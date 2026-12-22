@@ -159,3 +159,31 @@ disponible», no «en las 5».
 
 **Lo que NO se retira:** la comparación en sí era correcta y sigue en pie. Lo que se retira es el
 cardinal. El punto 7 se cumple con dos pieles.
+
+## ➕ Refuerzo 2026-11-03 — la referencia fabricada entró en un **DoD**, que es peor que en un reporte
+
+Escribí en `SM-N53` que los casos sin rastro eran `schedule_to_start` y `NotFound`, **por analogía
+con los modos de falla de Temporal**, sin medirlos contra **este** workflow. manejo-de-errores midió:
+`NotFound` sí, el timeout `start_to_close` sí, y **`schedule_to_start` no existe en el workflow**.
+
+**Por qué en un DoD es peor que en un reporte.** Un dato inventado en un reporte se refuta leyéndolo
+contra el sistema. Un caso inventado en un **DoD** se convierte en **trabajo**: el dueño lo toma, no
+puede reproducirlo, y de ahí sale cualquiera de las dos salidas malas — lo declara cumplido «porque
+no se da» (y el DoD queda verde por un caso que nunca existió), o se atasca persiguiendo un fantasma.
+El DoD es el contrato de cierre: lo que se escriba ahí **se va a intentar probar**.
+
+**Lo que lo hizo pasar:** el caso inventado era el **más plausible** de la lista. `schedule_to_start`
+es un modo de falla real de Temporal, el nombre es correcto, y aparecía al lado de dos casos que sí
+existen. Un id plausible y uno real no se distinguen al leerlos — y acá la vecindad con los
+verdaderos le prestó credibilidad.
+
+**Y el hallazgo que vino con la corrección vale más que el error:** la medición cambió la **forma del
+fix**. Saltear **enumerando tipos** («si la causa es `ApplicationError`») dejaría a `NotFound` sin
+ningún rastro, porque `NotFound` *es* un `ApplicationError`. La regla correcta es la **marca
+positiva**: saltear sólo cuando el interceptor marcó que ya depositó. **Enumerar lo que hay que
+ignorar es una lista que envejece; preguntar si el rastro bueno ya existe, no.**
+
+**How to apply:** un caso nombrado en un DoD se **mide contra el sistema concreto** antes de
+escribirlo, no se deriva del catálogo de modos de falla de la tecnología. Si no se midió, va con
+`[NO MEDIDO]` **y el DoD no lo exige** — exigir lo no medido es pedir que otro demuestre algo que
+nadie vio.
