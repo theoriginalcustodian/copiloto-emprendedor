@@ -5,6 +5,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 cd "$ROOT"
+# Clon superficial: las sesiones de Claude Code en la nube traen sólo los últimos 50 commits, y hay
+# tests de coordinación que leen commits anteriores (medido 2026-12-22: `test-podador-censo-bases.sh`
+# rojo por `52b5cd18` ausente). Se completa la historia ANTES de medir; si no se puede, aborta: un
+# rojo por historia ausente se lee como un defecto del código.
+if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+  echo "── clon superficial: completando la historia ──"
+  git fetch --quiet --unshallow origin || { echo "❌ no pude completar la historia: lint NO midió"; exit 1; }
+fi
 npm install --no-audit --no-fund
 npx eslint packages/core/src apps/mobile/src apps/copiloto-web/src
 
