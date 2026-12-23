@@ -34,6 +34,10 @@ check() { # check <desc> <esperado> <obtenido>
 }
 echo "test-nativo-freeze-evalua"
 
+# El guard también lee la aprobación del entorno: sin esto, un PR que la trae de verdad en su
+# descripción aprueba al caso 3 y este test sale rojo justo en los PR nativos (#1856).
+unset GITHUB_EVENT_PATH NATIVO_APROBADO
+
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 # A. El guard, sobre un repo FIXTURE. Se copia el script porque resuelve su ROOT desde su propia
 #    ubicación (`dirname $BASH_SOURCE/../..`), no desde el cwd: corrido desde otro directorio
@@ -79,6 +83,14 @@ sal4="$(NATIVO_BASE_REF=base-de-prueba NATIVO_APROBADO=contrato-de-prueba bash "
 check "4 con NATIVO_APROBADO -> exit 0" "0" "$rc4"
 check "4 y lo dice (permitido)" "si" \
   "$(printf '%s' "$sal4" | grep -q 'permitido' && echo si || echo no)"
+
+# Caso 4b: aprobada en la descripción del PR (el canal que usa GitHub Actions), y su control negativo.
+printf '{"pull_request":{"body":"NATIVO-APROBADO: contrato-en-el-pr"}}\n' > "$T/evento.json"
+printf '{"pull_request":{"body":"sin aprobacion"}}\n' > "$T/evento-sin.json"
+NATIVO_BASE_REF=base-de-prueba GITHUB_EVENT_PATH="$T/evento.json" bash "$GUARD" >/dev/null 2>&1; rc4b=$?
+check "4b aprobación en la descripción del PR -> exit 0" "0" "$rc4b"
+NATIVO_BASE_REF=base-de-prueba GITHUB_EVENT_PATH="$T/evento-sin.json" bash "$GUARD" >/dev/null 2>&1; rc4c=$?
+check "4b CONTROL: descripción sin aprobación -> exit 1" "1" "$rc4c"
 
 # Caso 5: aprobada en el MENSAJE DE COMMIT del rango (el otro canal que el guard documenta).
 ( cd "$R" && printf '{"name":"m","dependencies":{"react-native-algo":"1.0.1"}}\n' > apps/mobile/package.json \
@@ -139,7 +151,7 @@ check "10 workflow ausente -> 2" "2" "$rc10"
 
 echo
 if [ "$fallos" = 0 ]; then
-  echo "TODO VERDE -- el guard decide, su fail-open grita, y ningun job con historia corre superficial (10 casos)"
+  echo "TODO VERDE -- el guard decide, su fail-open grita, y ningun job con historia corre superficial (11 casos)"
   exit 0
 fi
 echo "$fallos check(s) fallaron"
