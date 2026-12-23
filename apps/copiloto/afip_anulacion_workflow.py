@@ -108,6 +108,17 @@ class AnulacionWorkflow:
             self._paso = "cancelada"
             return self.estado()
 
+        # Anulación abierta antes de leer los datos fiscales: emitirla repetiría el error. El orden
+        # importa: una anulación nueva trae la clave y no llega a llamar a `patched`.
+        if "fiscal" not in self._original and workflow.patched(
+                "nc-con-datos-fiscales-del-original"):
+            self._motivo = ("Esta anulación quedó abierta desde antes de una actualización. "
+                            "Empezala de nuevo.")
+            self._errores = [{"codigo": "anulacion_desactualizada", "campo": "comprobante",
+                              "mensaje": self._motivo}]
+            self._paso = "fallida"
+            return self.estado()
+
         self._paso = "emitiendo_nota_credito"
         hoy = workflow.now().date()
         payload = armar_payload_nota_credito(self._original, hoy=hoy)

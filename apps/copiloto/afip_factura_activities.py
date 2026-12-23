@@ -17,6 +17,12 @@ import psycopg2
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from afip_rules import datos_fiscales_original, validar_anulacion
+
+# Máximo de la lectura en ARCA antes de anular. Por debajo de los 60 s del `start_to_close` de
+# `buscar_comprobante`: la activity siempre alcanza a contestar, aunque sea sin datos fiscales.
+TOPE_CONSULTA_ARCA_S = 40
+
 _gateway_factory = None
 _cred_store_factory = None
 _perfil_store_factory = None
@@ -330,11 +336,31 @@ def _buscar_comprobante_sync(cliente_id: str, cuit: str, tipo_cbte: int, punto_v
             "nota_credito_nro": store.nota_credito_de(cuit=cuit, punto_venta=punto_venta, nro=nro)}
 
 
+def _datos_fiscales_sync(cliente_id: str, cuit: str, comprobante: dict) -> dict | None:
+    info = _gateway_con_certificado(cliente_id, cuit).info_comprobante(
+        numero=int(comprobante["nro"]), punto_venta=int(comprobante["punto_venta"]),
+        tipo_cbte=int(comprobante["tipo_cbte"]))
+    return datos_fiscales_original(info, comprobante)
+
+
 @activity.defn
 async def buscar_comprobante(cliente_id: str, cuit: str, tipo_cbte: int, punto_venta: int,
                              nro: int) -> dict | None:
-    return await asyncio.to_thread(_buscar_comprobante_sync, cliente_id, cuit, tipo_cbte,
-                                   punto_venta, nro)
+    comprobante = await asyncio.to_thread(_buscar_comprobante_sync, cliente_id, cuit, tipo_cbte,
+                                          punto_venta, nro)
+    # Si ya no se puede anular, no hay para qué consultar ARCA.
+    if comprobante is None or validar_anulacion(comprobante):
+        return comprobante
+    try:
+        fiscal = await asyncio.wait_for(
+            asyncio.to_thread(_datos_fiscales_sync, cliente_id, cuit, comprobante),
+            TOPE_CONSULTA_ARCA_S)
+    except Exception as exc:  # noqa: BLE001
+        # Nunca levanta: `fiscal: None` hace que el workflow no emita y se lo explique al usuario.
+        activity.logger.warning("no se pudo leer en ARCA el comprobante %s-%s: %s",
+                                punto_venta, nro, type(exc).__name__)
+        fiscal = None
+    return {**comprobante, "fiscal": fiscal}
 
 
 def _listar_sync(cliente_id: str, cuit: str, limite: int) -> list[dict]:
