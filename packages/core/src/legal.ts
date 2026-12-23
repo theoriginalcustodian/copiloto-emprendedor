@@ -9,6 +9,10 @@
  * OpenRouter/OpenAI/Groq (`motor/clients/agent/providers/{llm,vision,stt}.py` — el LLM del chat NO
  * es uno solo) y Google (login OAuth, `apps/mobile/src/modules/auth/oauth.ts`). Graphity queda
  * fuera de "terceros": es infraestructura propia self-hosted, no un proveedor externo.
+ *
+ * AfipSDK (2026-12-23) es el proveedor que hay detrás de `afip_gateway.py`: recibe la clave fiscal
+ * al vincular, y el certificado con su clave privada en cada operación. La clave fiscal no se guarda
+ * (`afip_credential_store.py`: depósito cifrado de un solo uso, `TTL_HANDOFF_SEGUNDOS`).
  */
 
 export const LEGAL_VERSION = '2026-11-13';
@@ -152,7 +156,7 @@ export const PRIVACIDAD_PARRAFOS: readonly LegalParrafo[] = [
   {
     titulo: '3. Con quién los compartimos.',
     cuerpo:
-      'Con los proveedores que vos conectás explícitamente (Composio, ARCA, Mercado Pago), con los proveedores de inteligencia artificial que procesan tus mensajes para que el asistente funcione (OpenRouter para el chat, OpenAI para leer fotos de comprobantes, Groq para transcribir notas de voz), y con Google cuando elegís iniciar sesión con esa cuenta. Cada proveedor externo procesa datos bajo su propia política de privacidad. La memoria de conversación del asistente (Graphity) es infraestructura propia: no es un tercero externo.',
+      'Con los proveedores que vos conectás explícitamente (Composio, ARCA, a través de AfipSDK, Mercado Pago), con los proveedores de inteligencia artificial que procesan tus mensajes para que el asistente funcione (OpenRouter para el chat, OpenAI para leer fotos de comprobantes, Groq para transcribir notas de voz), y con Google cuando elegís iniciar sesión con esa cuenta. Cada proveedor externo procesa datos bajo su propia política de privacidad. La memoria de conversación del asistente (Graphity) es infraestructura propia: no es un tercero externo.',
   },
   {
     titulo: '4. Aislamiento entre cuentas.',
@@ -162,7 +166,7 @@ export const PRIVACIDAD_PARRAFOS: readonly LegalParrafo[] = [
   {
     titulo: '5. Tu clave fiscal.',
     cuerpo:
-      'Si activás facturación, tu certificado y clave fiscal de ARCA se guardan cifrados y se usan sólo para emitir comprobantes en tu nombre. Nunca se muestran en el chat ni se comparten con otro proveedor.',
+      'Si activás facturación, tu clave fiscal se usa una sola vez, para vincular tu cuenta con ARCA, y no se guarda: mientras dura la vinculación queda cifrada en un depósito temporal que vence a los 15 minutos, y se borra al usarla. Lo que sí guardamos, cifrado, es el certificado que habilita a facturar en tu nombre y su clave privada, y se usan sólo para operar con ARCA por tu cuenta. Para comunicarnos con ARCA usamos un proveedor externo, AfipSDK: recibe tu clave fiscal en el momento de la vinculación, y el certificado con su clave privada cada vez que se consulta o se emite un comprobante. Nada de esto se muestra en el chat.',
   },
   {
     titulo: '6. Retención y baja.',
