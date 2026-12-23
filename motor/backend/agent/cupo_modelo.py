@@ -23,7 +23,7 @@ import asyncio
 import contextvars
 import functools
 import weakref
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable
 
 TOTAL_DEFAULT = 40
@@ -57,7 +57,7 @@ class CupoDelModelo:
                 lugar.release()
             raise
         if lugar is not None:
-            def liberar(_) -> None:  # noqa: ANN001 -- corre en el hilo que terminó
+            def liberar(_: Future) -> None:     # corre en el hilo que terminó
                 try:
                     loop.call_soon_threadsafe(lugar.release)
                 except RuntimeError:    # el loop ya se cerró: no queda nadie esperando
