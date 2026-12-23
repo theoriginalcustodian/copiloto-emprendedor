@@ -902,6 +902,7 @@ def _fecha_iso(valor, formato: str) -> str | None:
     try:
         return datetime.strptime(str(valor).strip(), formato).date().isoformat()
     except ValueError:
+        # Ausente o ilegible es lo mismo: se prueba la otra fuente y, si no, no se emite.
         return None
 
 
