@@ -6,9 +6,9 @@ el botón ANTES de apretarlo. `resumen_errores` ahora trae los dos, calculados a
 puede calcularlos sin violar el boundary de abajo.
 
 Reutiliza el MISMO patrón de selección de representante que ya usa
-`TraumaStore.tomar_un_bug_distinto` (`DISTINCT ON (fingerprint) ... ORDER BY dedupe_count DESC`,
-trauma_store.py:205) -- acá de LECTURA, sin `FOR UPDATE` ni filtro a `pendiente`: la consola quiere
-ver el bug en cualquier estado, no tomarlo para reparar.
+`TraumaStore.tomar_un_bug_distinto` (`DISTINCT ON (fingerprint) ... dedupe_count DESC`) -- acá de
+LECTURA, sin `FOR UPDATE` ni filtro a `pendiente`: la consola quiere ver el bug en cualquier estado,
+no tomarlo para reparar.
 
 ## El boundary que este archivo NO puede cruzar (SPECS §2, "telemetría sí, contenido no")
 

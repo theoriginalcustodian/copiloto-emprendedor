@@ -49,6 +49,11 @@ REINTENTO_LLM = RetryPolicy(maximum_attempts=2, initial_interval=timedelta(secon
 TIMEOUT_SUITE = timedelta(minutes=20)
 SIN_REINTENTO = RetryPolicy(maximum_attempts=1)
 
+#: Los desenlaces de `abrir_issue_de_trauma` en los que hay un issue abierto que alguien puede ver.
+#: Se listan los que SÍ y no los que no: un modo nuevo que nadie agregó acá cuenta como "no avisado",
+#: y el trauma se reintenta de más en vez de cerrarse de menos.
+MODOS_AVISADO = ("issue", "ya_existe")
+
 
 @workflow.defn
 class AutosanacionWorkflow:
@@ -87,24 +92,34 @@ class AutosanacionWorkflow:
             start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_CORTO)
         if not decision.get("permitido"):
             motivo = decision.get("motivo", "rechazado por gate")
-            # Pedir ayuda ANTES de mover el estado: si el issue falla, el trauma queda como estaba y
-            # el próximo ciclo lo reintenta. Al revés —descartar y después fallar el aviso— dejaría
-            # un error cerrado del que nadie se enteró nunca, que es exactamente el agujero que este
-            # escalón viene a tapar.
+            # Pedir ayuda ANTES de mover el estado, para poder decidir según si se avisó de verdad.
+            # Descartar sin aviso dejaría un error cerrado del que nadie se enteró nunca, que es
+            # exactamente el agujero que este escalón viene a tapar.
             aviso = {}
             if decision.get("necesita_humano"):
                 aviso = await workflow.execute_activity(
                     "abrir_issue_de_trauma", {"trauma": trauma, "motivo": motivo},
                     start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_CORTO)
+            # `abrir_issue_de_trauma` NO lanza cuando falla: devuelve `error` o `sin_canal`. Así que
+            # el fallo del aviso hay que LEERLO — con la credencial de GitHub vencida, todo rechazo
+            # permanente se descartaba igual y desaparecía en silencio.
+            falta_avisar = bool(decision.get("necesita_humano")
+                                and aviso.get("modo") not in MODOS_AVISADO)
             # Un rechazo PERMANENTE se cierra; uno transitorio se suelta. El default `True` mantiene
             # el comportamiento anterior para todo gate que no declare lo contrario: se reintenta de
-            # más, nunca se descarta de menos. Ver el docstring de `Decision`.
+            # más, nunca se descarta de menos. Ver el docstring de `Decision`. Uno permanente que
+            # nadie llegó a ver también se suelta: vuelve a intentar el AVISO en su próximo turno, y
+            # no tapa la cola porque `tomar_un_bug_distinto` reparte por turnos.
             if decision.get("reintentable", True):
                 await self._soltar(trauma, motivo)
+            elif falta_avisar:
+                await self._soltar(
+                    trauma, f"{motivo} — sin cerrar: falta avisar ({aviso.get('modo')})")
             else:
                 await self._descartar(trauma, motivo)
             return {"estado": "rechazado_por_gate", "motivo": decision.get("motivo"),
                     "reintentable": decision.get("reintentable", True),
+                    "falta_avisar": falta_avisar,
                     # El desenlace dice si se avisó o no: sin esto, "rechazado_por_gate" cubriría
                     # por igual un error escalado a una persona y uno que se tragó el silencio.
                     "aviso": aviso.get("modo", "no_aplica"),
@@ -192,9 +207,11 @@ class AutosanacionWorkflow:
         Es el hermano de `_soltar` para los rechazos cuya respuesta **no puede cambiar** — hoy, el
         canario. Soltar uno de esos lo deja circulando para siempre: medido en prod el 2026-08-02,
         las corridas de las 02, 04, 06 y 08 salieron todas `rechazado_por_gate` con el mismo
-        `trauma_id: 14`. Y como el ciclo toma UN trauma por corrida ordenado por `dedupe_count DESC`,
-        y cada prueba de vida del canario comparte fingerprint (⇒ su `dedupe_count` crece), el
-        vigilante habría terminado quedándose con todas las corridas y tapando a los bugs reales.
+        `trauma_id: 14`. Y como el ciclo tomaba UN trauma por corrida ordenado sólo por
+        `dedupe_count DESC`, y cada prueba de vida del canario comparte fingerprint (⇒ su
+        `dedupe_count` crece), el vigilante habría terminado quedándose con todas las corridas y
+        tapando a los bugs reales. Hoy la cola va por turnos y no la taparía, pero igual gastaría
+        un turno por vuelta en algo que nunca va a cambiar.
 
         `descartado`, no `resuelto`: nada se reparó. La fila queda —con su nota— porque **la fila ES
         lo que el canario viene a producir**: `verificar-autosanacion.py` lee su `created_at` para
