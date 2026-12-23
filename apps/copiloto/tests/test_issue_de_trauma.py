@@ -11,6 +11,8 @@ import asyncio
 import subprocess
 from pathlib import Path
 
+import pytest
+
 import autosanacion_activities as A
 
 TRAUMA = {"id": 7, "fingerprint": "fp-abc123", "error_type": "ConnectionError",
@@ -168,3 +170,66 @@ def test_si_la_ETIQUETA_no_existe_igual_abre_el_issue(monkeypatch, tmp_path):
     creados = [c for c in gh.comandos if c[:3] == ["gh", "issue", "create"]]
     assert len(creados) == 2, "tiene que reintentar sin --label"
     assert "--label" in creados[0] and "--label" not in creados[1]
+
+
+# ======================================================================================
+# El workflow sólo CIERRA lo que alguien llegó a ver
+# ======================================================================================
+# `abrir_issue_de_trauma` degrada en vez de lanzar, así que el workflow tiene que LEER el desenlace.
+# Hasta el 2026-12-23 no lo leía: con la credencial de GitHub vencida, cada rechazo permanente se
+# descartaba igual y el error desaparecía sin que nadie se enterara.
+def _correr_rechazo(monkeypatch, *, modo: str | None, reintentable: bool, necesita_humano: bool):
+    """Corre el workflow con un rechazo de gate y devuelve `(desenlace, payload de marcar_trauma)`."""
+    from autosanacion_workflow import AutosanacionWorkflow
+
+    respuestas = {
+        "tomar_trauma_para_reparar": {**TRAUMA, "cliente_id": "dueño"},
+        "evaluar_gates_de_reparacion": {"permitido": False, "motivo": "no se repara",
+                                        "reintentable": reintentable,
+                                        "necesita_humano": necesita_humano},
+        "abrir_issue_de_trauma": {"abierto": modo == "issue", "modo": modo},
+        "marcar_trauma": None,
+    }
+    enviados = []
+
+    async def _ejecutar(nombre, payload=None, **kw):
+        enviados.append((nombre, payload))
+        return respuestas[nombre]
+
+    monkeypatch.setattr("autosanacion_workflow.workflow.execute_activity", _ejecutar)
+    desenlace = asyncio.run(AutosanacionWorkflow().run())
+    marcas = [p for n, p in enviados if n == "marcar_trauma"]
+    assert len(marcas) == 1, "el trauma tomado tiene que volver a algún estado, una sola vez"
+    return desenlace, marcas[0]
+
+
+@pytest.mark.parametrize("modo", ["error", "sin_canal"])
+def test_un_rechazo_PERMANENTE_que_nadie_vio_NO_se_cierra(monkeypatch, modo):
+    desenlace, marca = _correr_rechazo(monkeypatch, modo=modo, reintentable=False,
+                                       necesita_humano=True)
+    assert marca["estado"] == "pendiente", "se cerró un error del que nadie se enteró"
+    assert "falta avisar" in marca["nota"] and modo in marca["nota"]
+    assert desenlace["falta_avisar"] is True and desenlace["aviso"] == modo
+
+
+@pytest.mark.parametrize("modo", ["issue", "ya_existe"])
+def test_CONTROL_un_rechazo_PERMANENTE_ya_avisado_SI_se_cierra(monkeypatch, modo):
+    """Sin este control, no descartar NUNCA pasaría el test de arriba y llenaría la cola."""
+    desenlace, marca = _correr_rechazo(monkeypatch, modo=modo, reintentable=False,
+                                       necesita_humano=True)
+    assert marca["estado"] == "descartado"
+    assert desenlace["falta_avisar"] is False
+
+
+def test_CONTROL_el_canario_se_cierra_sin_pedir_aviso(monkeypatch):
+    """No necesita a nadie, así que no tener canal no puede dejarlo dando vueltas."""
+    desenlace, marca = _correr_rechazo(monkeypatch, modo="sin_canal", reintentable=False,
+                                       necesita_humano=False)
+    assert marca["estado"] == "descartado"
+    assert desenlace["aviso"] == "no_aplica" and desenlace["falta_avisar"] is False
+
+
+@pytest.mark.parametrize("modo", ["issue", "error"])
+def test_CONTROL_un_rechazo_TRANSITORIO_vuelve_a_la_cola_se_haya_avisado_o_no(monkeypatch, modo):
+    _, marca = _correr_rechazo(monkeypatch, modo=modo, reintentable=True, necesita_humano=True)
+    assert marca["estado"] == "pendiente"

@@ -35,8 +35,13 @@ y **deja una propuesta que una persona revisa**. Nunca mergea nada.
 > defecto de nuestro código. El tenant es un atributo de la *ocurrencia*; la unidad de reparación es
 > el *bug*. Como el índice único de la DLQ es `(cliente_id, fingerprint)`, un solo defecto que toca N
 > tenants deja N filas: el ciclo toma **un representante por `fingerprint`** (el de mayor
-> `dedupe_count` — se repara primero lo que más duele) y, si llega a proponer PR, **cierra también a
+> `dedupe_count`) y, si llega a proponer PR, **cierra también a
 > los hermanos**, para no volver a proponer el mismo parche un día por tenant afectado.
+>
+> **La cola va por turnos** (2026-12-23): primero los bugs nunca intentados —entre ellos, el que más
+> duele— y después los ya intentados, empezando por el que hace más que espera. Antes iba sólo por
+> `dedupe_count`, y uno que se rechazaba y volvía a `pendiente` se quedaba con todas las corridas.
+> "Reintentar" desde la Consola lo pone de nuevo entre los nunca intentados.
 >
 > Corre con un rol propio, `copiloto_autosanacion` (`BYPASSRLS`, permisos sobre **una sola** tabla),
 > que se provisiona **una vez** con `deploy/copiloto/provision-rol-autosanacion.sh`. Sin su DSN
@@ -76,6 +81,7 @@ y **deja una propuesta que una persona revisa**. Nunca mergea nada.
 |---|---|---|
 | `sin_traumas` | la DLQ estaba vacía | no, es lo normal |
 | `rechazado_por_gate` | kill switch, dominio prohibido, tope diario, categoría no reparable, o sin `origen` | no; el motivo queda en `ultima_nota` |
+| `rechazado_por_gate` + **`falta_avisar: true`** | necesitaba a una persona y el issue no se pudo abrir (`aviso`: `sin_canal` o `error`). El trauma **no se cierra**: queda `pendiente` y reintenta el aviso en su próximo turno | **sí**: revisar la credencial de `gh` en el servidor (`gh auth status`) |
 | `sin_parche` | el modelo no produjo un parche aplicable en 3 intentos | no; el trauma vuelve a `pendiente` |
 | `rechazado_por_auditor` | el parche tocaba lo que no debía | no |
 | `rechazado_por_tests` | el parche rompía tests que pasaban | no; las regresiones quedan en el resultado |

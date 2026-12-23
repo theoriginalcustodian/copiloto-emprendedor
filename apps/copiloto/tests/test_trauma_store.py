@@ -420,3 +420,93 @@ def test_tomar_un_bug_distinto_agrupa_por_fingerprint_cross_tenant(tenants, conn
     # El hermano NO se tocó al tomar (se cierra recién al marcar `reparacion_propuesta`): sigue
     # pendiente, no en_proceso.
     assert _estado(conn_de_tenant, dueno_del_otro, hermanos[0]["id"]) == PENDIENTE
+
+
+# ======================================================================================
+# La cola va por TURNOS: un bug que rebota no puede quedarse con todas las corridas
+# ======================================================================================
+# Medido en prod el 2026-12-23: el mismo trauma sin categoría salió `rechazado_por_gate` en cinco
+# corridas seguidas. El rechazo lo devolvía a `pendiente` y, como el orden era sólo
+# `dedupe_count DESC`, volvía a ser el primero siempre. Ningún otro bug avanzaba.
+def _devolver_a_la_cola(conn_de_tenant, tomado: dict) -> None:
+    """Lo que hace `_soltar` del workflow: vuelve a `pendiente` y NO toca `ultimo_intento_en`."""
+    conn = conn_de_tenant(tomado["cliente_id"])()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"UPDATE {TABLA} SET estado = %s, updated_at = now() WHERE id = %s",
+                        (PENDIENTE, tomado["id"]))
+            assert cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+def _depositar_veces(store, fingerprint: str, veces: int) -> None:
+    for _ in range(veces):
+        _depositar(store, fingerprint=fingerprint)
+
+
+@necesita_pg
+@necesita_rol_dlq
+def test_un_bug_que_vuelve_a_la_cola_le_deja_el_turno_a_los_demas(tenants, conn_de_tenant,
+                                                                   store_cruda):
+    a, _ = tenants
+    store = _store(conn_de_tenant, a)
+    rebota, espera = (f"fp-{n}-{uuid.uuid4().hex[:8]}" for n in ("rebota", "espera"))
+    _depositar_veces(store, rebota, 12)
+    _depositar_veces(store, espera, 9)
+
+    # Control: entre los nunca intentados sigue primero el que más duele.
+    primero = store_cruda.tomar_un_bug_distinto()
+    assert primero["fingerprint"] == rebota
+    _devolver_a_la_cola(conn_de_tenant, primero)
+
+    segundo = store_cruda.tomar_un_bug_distinto()
+    assert segundo["fingerprint"] == espera, "el que rebotó le ganó el turno al que nunca se intentó"
+    _devolver_a_la_cola(conn_de_tenant, segundo)
+
+    # Y el que rebotó NO se perdió: cuando todos tuvieron su turno, le vuelve a tocar. En bucle y
+    # con tope porque esta conexión ve la DLQ entera: un residuo ajeno sin intentar va antes.
+    for _ in range(50):
+        tomado = store_cruda.tomar_un_bug_distinto()
+        _devolver_a_la_cola(conn_de_tenant, tomado)
+        assert tomado["fingerprint"] != espera, "le tocó dos veces a uno antes que al otro"
+        if tomado["fingerprint"] == rebota:
+            break
+    else:
+        pytest.fail("el bug que rebotó no volvió a tener turno")
+
+
+@necesita_pg
+@necesita_rol_dlq
+def test_el_turno_es_del_BUG_no_de_cada_tenant_que_lo_sufre(tenants, conn_de_tenant, store_cruda):
+    """Las filas hermanas del bug intentado siguen con `ultimo_intento_en` en NULL. Si el turno se
+    mirara por fila, pasarían por nunca intentadas y el mismo bug se llevaría un turno por tenant."""
+    a, b = tenants
+    store_a, store_b = _store(conn_de_tenant, a), _store(conn_de_tenant, b)
+    compartido, otro = (f"fp-{n}-{uuid.uuid4().hex[:8]}" for n in ("compartido", "otro"))
+    _depositar_veces(store_a, compartido, 12)
+    _depositar_veces(store_b, compartido, 12)
+    _depositar_veces(store_a, otro, 9)
+
+    primero = store_cruda.tomar_un_bug_distinto()
+    assert primero["fingerprint"] == compartido
+    _devolver_a_la_cola(conn_de_tenant, primero)
+
+    assert store_cruda.tomar_un_bug_distinto()["fingerprint"] == otro
+
+
+@necesita_pg
+@necesita_rol_dlq
+def test_REINTENTAR_desde_la_consola_no_lo_manda_al_final(tenants, conn_de_tenant, store_cruda):
+    """El reintento es un pedido explícito de una persona: entra con los nunca intentados."""
+    a, _ = tenants
+    store = _store(conn_de_tenant, a)
+    pedido, espera = (f"fp-{n}-{uuid.uuid4().hex[:8]}" for n in ("pedido", "espera"))
+    _depositar_veces(store, pedido, 12)
+    _depositar_veces(store, espera, 9)
+
+    tomado = store_cruda.tomar_un_bug_distinto()
+    assert tomado["fingerprint"] == pedido
+    assert store.reabrir(tomado["id"]) is True
+
+    assert store_cruda.tomar_un_bug_distinto()["fingerprint"] == pedido

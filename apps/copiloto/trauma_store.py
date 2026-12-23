@@ -244,9 +244,21 @@ class TraumaStore:
         el mismo fingerprint**. Sin agrupar, el ciclo propondría N parches idénticos y el humano que
         revisa recibiría N veces el mismo PR.
 
-        `DISTINCT ON (fingerprint)` elige un representante por bug —el de mayor `dedupe_count`, o sea
-        el que más veces pegó— y ordena por eso: **se repara primero lo que más duele**, no lo que
-        llegó primero.
+        `DISTINCT ON (fingerprint)` elige un representante por bug: el de mayor `dedupe_count`, o sea
+        el que más veces pegó.
+
+        ## El orden es por TURNOS, no sólo por dolor (2026-12-23)
+
+        Primero los bugs que nunca se intentaron —entre ellos, el que más duele—, y después los ya
+        intentados, empezando por el que hace más tiempo que no tiene su turno. Ordenar sólo por
+        `dedupe_count DESC` trababa la cola: el ciclo toma UNO por corrida, y uno que se rechaza y
+        vuelve a `pendiente` (categoría no reparable, parche que no pasó el gate) seguía siendo el
+        más alto y se quedaba con TODAS las corridas. Medido en prod: el mismo trauma, sin categoría,
+        cinco corridas seguidas, y nada más avanzaba.
+
+        El turno es del BUG y no de la fila (`max(...) OVER (PARTITION BY fingerprint)`): con N
+        tenants sufriendo el mismo bug, mirar sólo la fila tomada haría pasar a sus hermanas por
+        nunca intentadas, y el mismo bug se llevaría N turnos.
 
         Requiere una conexión que vea la DLQ entera: el rol `copiloto_autosanacion` con `BYPASSRLS`.
         Con una conexión de tenant esto devuelve sólo lo de ese tenant y el `DISTINCT` no agrupa
@@ -262,19 +274,21 @@ class TraumaStore:
                             -- Tres niveles, y el anidado NO es adorno: `FOR UPDATE` sólo se puede
                             -- aplicar sobre una tabla REAL (Postgres: *"FOR UPDATE is not allowed
                             -- with DISTINCT clause"* si el nivel que bloquea es una tabla derivada
-                            -- con DISTINCT). Así que el `DISTINCT ON` queda encerrado en el `IN`,
-                            -- que sólo elige candidatos, y el nivel que bloquea lee de {TABLA}.
-                            SELECT id FROM {TABLA}
-                             WHERE id IN (
-                                SELECT id FROM (
-                                    SELECT DISTINCT ON (fingerprint) id
+                            -- con DISTINCT). Así que el `DISTINCT ON` queda encerrado en el `JOIN`,
+                            -- que sólo elige candidatos, y `OF t` bloquea nada más que {TABLA}.
+                            SELECT t.id
+                              FROM {TABLA} t
+                              JOIN (
+                                    SELECT DISTINCT ON (fingerprint) id,
+                                           max(ultimo_intento_en) OVER (PARTITION BY fingerprint)
+                                               AS bug_intentado_en
                                       FROM {TABLA} WHERE estado = %s
                                      ORDER BY fingerprint, dedupe_count DESC, updated_at
-                                ) AS un_representante_por_bug
-                             )
-                             ORDER BY dedupe_count DESC, updated_at
+                              ) AS un_representante_por_bug ON un_representante_por_bug.id = t.id
+                             ORDER BY bug_intentado_en ASC NULLS FIRST,
+                                      t.dedupe_count DESC, t.updated_at
                              LIMIT 1
-                             FOR UPDATE SKIP LOCKED
+                             FOR UPDATE OF t SKIP LOCKED
                         )
                         RETURNING id, cliente_id::text, fingerprint, workflow, error_type, costura,
                                   contexto, dedupe_count, intentos""",
@@ -329,12 +343,16 @@ class TraumaStore:
         la Consola). Incondicional a propósito -- a diferencia de `depositar()`, que sólo reabre
         `resuelto` como efecto colateral de una ocurrencia nueva, esto es una acción EXPLÍCITA del
         operador: "quiero que el ciclo lo vuelva a intentar", sin importar si estaba `resuelto`,
-        `descartado` o `reparacion_propuesta`."""
+        `descartado` o `reparacion_propuesta`.
+
+        Borra `ultimo_intento_en` para que entre con los nunca intentados: `tomar_un_bug_distinto`
+        reparte por turnos, y sin esto apretar "reintentar" lo mandaría al final de la fila."""
         conn = self._conn_factory()
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    f"UPDATE {TABLA} SET estado = %s, updated_at = now() WHERE id = %s",
+                    f"UPDATE {TABLA} SET estado = %s, ultimo_intento_en = NULL, updated_at = now() "
+                    f"WHERE id = %s",
                     (PENDIENTE, trauma_id))
                 return cur.rowcount == 1
         finally:

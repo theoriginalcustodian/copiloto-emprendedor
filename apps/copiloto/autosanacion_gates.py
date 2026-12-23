@@ -224,9 +224,9 @@ def puede_reparar(*, ruta: str, reparaciones_hoy: int, categoria: str | None = N
     if dominio:
         # `reintentable=False`: "nunca se auto-repara" es literal — la respuesta de este gate es una
         # propiedad del DOMINIO, no del entorno, y no va a cambiar mañana. Y acá el costo de soltarlo
-        # es peor que con el canario: los errores de AFIP son frecuentes, así que un trauma de este
-        # tipo acumula `dedupe_count` alto y se sienta en el TOPE del orden que usa
-        # `tomar_un_bug_distinto` — bloqueando la cola para todos los bugs que SÍ se pueden reparar.
+        # es peor que con el canario: los errores de AFIP son frecuentes, y cada uno que circula le
+        # saca un turno a un bug que SÍ se puede reparar. El workflow lo cierra sólo si el aviso
+        # llegó: si no, lo suelta para volver a avisar en su próximo turno.
         return Decision(False, f"dominio DIAGNOSTIC_ONLY: {dominio} — efecto irreversible y externo "
                                "(CAE ante AFIP, secreto one-shot, token rotado). Nunca se auto-repara",
                         reintentable=False, necesita_humano=True)
