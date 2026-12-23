@@ -328,7 +328,7 @@ set -a
 . "$ENVDIR/copiloto.env"
 set +a
 cd "$REMOTE/deploy/worker"
-"$VENV/bin/python" ensure_mi_dia_schedules.py
+PYTHONPATH="$REMOTE/apps/copiloto" "$VENV/bin/python" ensure_mi_dia_schedules.py
 REMOTE_MI_DIA_SCHEDULES
 
 echo "==> [4.6/7] ensure_autosanacion_schedules.py (Fase 3 — nace PAUSADO si el kill switch está activo)"
@@ -378,7 +378,7 @@ set -a
 . "$ENVDIR/copiloto.env"
 set +a
 cd "$REMOTE/deploy/worker"
-"$VENV/bin/python" ensure_grafo_sync_schedules.py
+PYTHONPATH="$REMOTE/apps/copiloto" "$VENV/bin/python" ensure_grafo_sync_schedules.py
 REMOTE_GRAFO_SYNC_SCHEDULES
 
 echo "==> [4.9/7] gate de import: los entrypoints DEBEN importar antes de reiniciar nada"
