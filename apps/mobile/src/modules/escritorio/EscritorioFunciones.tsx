@@ -12,7 +12,7 @@
  * aplica igual acá — `automatizaciones recurrentes` y `trazabilidad` ya están anotadas como candidatas
  * post-v1 en la memoria del proyecto, así que este escritorio va a crecer.
  *
- * 🔵 **Grid 3×2 FIJO, sin scroll (Ola 4).** Hasta el 2026-09-18 eran 9 tiles en dos filas con scroll
+ * 🔵 **Grid FIJO, sin scroll (Ola 4; 2 columnas × 3 filas desde el 14/11).** Hasta el 2026-09-18 eran 9 tiles en dos filas con scroll
  * horizontal, más su afordancia de «hay más a la derecha» (fade + solapa + medición de anchos): la
  * mitad de las funciones vivía fuera de pantalla. Con 6 entra todo, así que el scroll y la
  * afordancia se fueron — una flecha que señala el vacío enseña a desconfiar de las que sí señalan
@@ -23,6 +23,7 @@
  * adentro. El negro va abajo, en lo que ya pasó: en Mi día va arriba, en lo que hay que hacer.
  */
 import { StyleSheet, Text, View } from 'react-native';
+import Svg, { G, Path } from 'react-native-svg';
 /**
  * 🔴 **`ScrollView` sale de Gesture Handler, NO de `react-native`, y no es preferencia de estilo.**
  *
@@ -47,10 +48,10 @@ import type { ActividadItem } from '@copiloto/core';
 import { FilaActividad } from '../actividad/FilaActividad';
 import { AvatarCuenta } from '../midia/AvatarCuenta';
 import { EncabezadoListado } from '../../theme/glass/EncabezadoListado';
-import { GlassIcon } from '../../theme/glass/GlassIcon';
 import type { NombreIconoGlass } from '../../theme/glass/icons';
 import { Tile } from '../../theme/glass/Tile';
 import { useTema } from '../../theme/ThemeProvider';
+import { DIBUJOS_CASILLA, DIBUJO_CASILLA_TRANSFORMACION, DIBUJO_CASILLA_VIEWBOX } from './dibujosCasilla';
 
 /** Las funciones del escritorio del copiloto. Ver `TILES` para la regla que fija su ORDEN. */
 export type FuncionKey =
@@ -121,6 +122,31 @@ export const TILES: readonly DefinicionTile[] = [
 
 
 /**
+ * El DIBUJO de cada función (Martin 14/11): trazo a mano + una mancha arena, en la familia de la taza de Mi día.
+ * Reemplaza al glifo sobre chip rosa, que se leía frío.
+ *
+ * Es UN solo dibujo para las dos pieles (Martin 17/11: «deberían ser los mismos en oscuro»): el boceto está
+ * vectorizado en `dibujosCasilla.ts` con el trazo y la mancha por separado, así el trazo toma la tinta de la
+ * piel —negro tostado en claro, crema en oscuro— y la mancha queda arena en las dos. Antes eran PNG con el
+ * fondo blanco pintado, que no empalmaban con la casilla oscura, y la piel oscura mostraba otro ícono.
+ */
+function DibujoCasilla({ funcion, testID }: { funcion: FuncionKey; testID: string }) {
+  const tema = useTema();
+  const d = DIBUJOS_CASILLA[funcion];
+  return (
+    // Decorativo: el nombre de la función ya lo dice el rótulo y el `accessibilityLabel` de la casilla.
+    <Svg testID={testID} width={LADO_DIBUJO} height={LADO_DIBUJO} viewBox={DIBUJO_CASILLA_VIEWBOX} accessible={false}>
+      <G transform={DIBUJO_CASILLA_TRANSFORMACION}>
+        <Path d={d.mancha} fill={tema.color.apoyo} />
+        <Path d={d.trazos} fill={tema.color.texto} />
+      </G>
+    </Svg>
+  );
+}
+
+const LADO_DIBUJO = 44;
+
+/**
  * Las funciones OPERATIVAS, en orden. Es lo que el DoD del contrato exige que se vea sin scrollear, y
  * lo que el test usa para frenar a quien meta una función nueva arriba sin pensarlo.
  */
@@ -132,15 +158,17 @@ export const KEYS_OPERATIVAS: readonly FuncionKey[] = [
 ];
 
 /**
- * Columnas del grid. **3×2 fijo, sin scroll** (`odobi-ui/CLAUDE.md` §Modelo de capas): con 6
- * funciones entra todo, y lo que entra no se esconde.
+ * Columnas del grid. **2×3 fijo, sin scroll** (Martin 14/11; eran 3 columnas): con 6 funciones entra
+ * todo, y lo que entra no se esconde. Dos columnas dan casillas anchas —el dibujo arriba, el nombre
+ * abajo a la izquierda—, «Inteligencia de Negocio» deja de apretarse y el grid ocupa la mitad de la
+ * pantalla que con tres columnas quedaba vacía.
  *
  * ⚠️ **Si mañana vuelven a ser 7+, esto NO se resuelve agregando una 3ª fila ni volviendo al scroll
  * horizontal** — se resuelve decidiendo qué función no es un lugar. El scroll horizontal existió
  * mientras el escritorio tenía 9 tiles, y lo que enseñó es que la mitad de las funciones vivían
  * fuera de pantalla.
  */
-const COLUMNAS_GRID = 3;
+const COLUMNAS_GRID = 2;
 
 /**
  * Agrupa `items` en filas de `porFila` elementos, preservando el orden. Genérica y sin el conteo de
@@ -194,6 +222,9 @@ export interface EscritorioFuncionesProps {
   inicialCuenta?: string;
   /** Enciende el punto del avatar. Ver `AvatarCuenta`. */
   avisa?: boolean;
+  /** Sólo para la muestra del tutorial del primer ingreso (Martin 14/11): sin el bloque «Actividad reciente»,
+   *  que ahí no tiene nada que mostrar y le saca lugar a los accesos. En la app real nunca se pasa. */
+  sinActividad?: boolean;
 }
 
 export function EscritorioFunciones({
@@ -205,6 +236,7 @@ export function EscritorioFunciones({
   onAjustes,
   inicialCuenta,
   avisa = false,
+  sinActividad = false,
 }: EscritorioFuncionesProps) {
   const tema = useTema();
 
@@ -217,7 +249,7 @@ export function EscritorioFunciones({
         Tus funciones
       </Text>
 
-      {/* 3×2 fijo. Se fue el `ScrollView` horizontal con su fade y su solapa: con 6 funciones no hay
+      {/* 2×3 fijo. Se fue el `ScrollView` horizontal con su fade y su solapa: con 6 funciones no hay
           nada a la derecha que anunciar, y una afordancia que señala hacia el vacío enseña a
           desconfiar de las que sí señalan algo. */}
       <View style={styles.contenedorGrid} testID="escritorio-grid-contenedor">
@@ -235,10 +267,7 @@ export function EscritorioFunciones({
                 // oscuro en device. En claro los dos son iguales: sin cambio.
                 style={[styles.tile, { backgroundColor: tema.color.superficie }]}
               >
-                {/* El chip es pastel fijo en las dos pieles, y por eso el glifo también va fijo. */}
-                <View style={[styles.chipIcono, { backgroundColor: tema.color.tileFuncion.arena }]}>
-                  <GlassIcon name={t.icono} size={22} color={tema.color.tileFuncion.tinta} />
-                </View>
+                <DibujoCasilla funcion={t.key} testID={`dibujo-${t.key}`} />
                 {/* `numberOfLines={2}` acota el peor caso: una etiqueta más larga que las actuales
                     no puede volver a romper la grilla creciendo a 3 líneas — se recorta con "…". */}
                 <Text
@@ -262,38 +291,44 @@ export function EscritorioFunciones({
           sería una regresión (quedaría inalcanzable desde el principal). El título tapeable, en cambio,
           es adelantable sobre el layout actual, y de yapa destraba ver la lista COMPLETA, que hoy no
           tiene entrada. */}
-      <View
-        testID="escritorio-bloque-actividad"
-        style={[styles.bloque, { backgroundColor: tema.color.bloque }]}
-      >
+      {!sinActividad && (
+      // Martin 14/11: SIN el bloque negro, que acá pesaba más que las funciones. Rótulo de sección suelto sobre
+      // el lienzo y, si hay movimientos, la lista en una tarjeta como las casillas. Vacío: una línea, sin caja.
+      <View testID="escritorio-bloque-actividad" style={styles.seccionReciente}>
         <EncabezadoListado
           titulo="Actividad reciente"
           onPress={onVerRecientes}
-          color={tema.color.bloqueApoyo}
           style={styles.encabezadoReciente}
           testID="escritorio-encabezado-recientes"
         />
 
-        <ScrollView style={styles.scrollReciente} testID="escritorio-actividad">
-          {!cargandoActividad && actividad.length === 0 && (
-            <Text
-              testID="escritorio-actividad-vacia"
-              style={[styles.vacio, { color: tema.color.bloqueApoyo, fontFamily: tema.fuente.mono }]}
-            >
-              Todavía no hay movimientos. Lo que hagas va a aparecer acá.
-            </Text>
-          )}
-          {actividad.map((item, i) => (
-            <FilaActividad
-              key={item.id}
-              item={item}
-              onPress={onAbrirActividad}
-              enBloque
-              ultima={i === actividad.length - 1}
-            />
-          ))}
-        </ScrollView>
+        {!cargandoActividad && actividad.length === 0 && (
+          <Text
+            testID="escritorio-actividad-vacia"
+            style={[styles.vacio, { color: tema.color.textoTenue, fontFamily: tema.fuente.ui }]}
+          >
+            Todavía no hay movimientos. Lo que hagas va a aparecer acá.
+          </Text>
+        )}
+        {actividad.length > 0 && (
+          <ScrollView
+            style={[styles.scrollReciente, styles.tarjetaReciente, { backgroundColor: tema.color.superficie }]}
+            testID="escritorio-actividad"
+          >
+            {actividad.map((item, i) => (
+              <FilaActividad
+                key={item.id}
+                item={item}
+                onPress={onAbrirActividad}
+                enBloque
+                sobreClaro
+                ultima={i === actividad.length - 1}
+              />
+            ))}
+          </ScrollView>
+        )}
       </View>
+      )}
     </View>
   );
 }
@@ -302,30 +337,30 @@ const styles = StyleSheet.create({
   // `paddingTop` y la fila del avatar repiten los de `PantallaMiDia`: si no, el avatar saltaría al cambiar de capa.
   contenedor: { flex: 1, paddingTop: 58, paddingHorizontal: 16, paddingBottom: 16 },
   filaAvatar: { flexDirection: 'row', justifyContent: 'flex-end', paddingBottom: 8 },
-  titulo: { fontSize: 20, lineHeight: 24, paddingHorizontal: 8, paddingBottom: 8 },
-  contenedorGrid: { marginBottom: 16, gap: 10 },
-  filaGrid: { flexDirection: 'row', gap: 10 },
+  // El título se alinea con el contenido de las casillas (16 + 4), no flota suelto más adentro.
+  titulo: { fontSize: 28, lineHeight: 32, paddingHorizontal: 4, paddingTop: 4, paddingBottom: 20 },
+  contenedorGrid: { marginBottom: 20, gap: 12 },
+  filaGrid: { flexDirection: 'row', gap: 12 },
   // `flex:1` y NO un ancho fijo: sin scroll horizontal las tres columnas se reparten el ancho real
   // del teléfono, que es lo que hace que el grid entre igual en un 360 y en un 430.
-  // Las casillas de una fila miden lo mismo porque la fila las estira.
-  // `paddingHorizontal` chico porque el rótulo es lo más ancho de la casilla: con los 16 de `Tile`
-  // «Presupuestos» se partía (SM-N6).
+  // Alto FIJO: todas las casillas miden lo mismo aunque un rótulo ocupe dos renglones (con `minHeight` la
+  // fila de «Inteligencia de Negocio» salía más alta que la otra). Dibujo arriba, nombre abajo a la izquierda.
   tile: {
     flex: 1,
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 96,
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    height: 128,
     paddingVertical: 14,
-    paddingHorizontal: 8,
+    paddingHorizontal: 16,
     borderRadius: 22,
     borderWidth: 0,
   },
-  chipIcono: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  labelTile: { fontSize: 13, lineHeight: 16, textAlign: 'center' },
+  labelTile: { fontSize: 15, lineHeight: 19 },
   // `flexShrink`: con muchas operaciones el bloque termina en el borde y la lista scrollea adentro. Con pocas,
   // mide lo que mide su contenido y no se estira hasta la pestaña.
-  bloque: { flexShrink: 1, borderRadius: 26, paddingTop: 16, paddingHorizontal: 16, paddingBottom: 8 },
-  encabezadoReciente: { marginBottom: 4 },
+  seccionReciente: { flexShrink: 1, paddingTop: 4 },
+  encabezadoReciente: { marginBottom: 10, paddingHorizontal: 4 },
   scrollReciente: { flexGrow: 0 },
-  vacio: { fontSize: 11, paddingVertical: 12 },
+  tarjetaReciente: { borderRadius: 22, paddingHorizontal: 16, paddingVertical: 4 },
+  vacio: { fontSize: 13, lineHeight: 18, paddingHorizontal: 4 },
 });

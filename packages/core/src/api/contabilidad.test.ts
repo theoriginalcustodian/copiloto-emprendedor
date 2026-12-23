@@ -119,7 +119,27 @@ describe('contabilidad', () => {
 
       expect(res.status).toBe('ok');
       if (res.status !== 'ok') return;
-      expect(res.resumen.facturado.tope).toEqual({ valor: '30000000', porcentaje: 40, semaforo: 'verde' });
+      expect(res.resumen.facturado.tope).toEqual({ valor: '30000000', porcentaje: 40, semaforo: 'verde', proyeccion: null });
+    });
+
+    it('`tope.proyeccion` se mapea si el backend la manda, y un mes mal formado degrada a null', async () => {
+      const conProyeccion = async (mesAlcance: string) => {
+        responder = () => respuesta(
+          200,
+          resumenCrudo({
+            facturado: {
+              periodo: '1',
+              doce_meses: '2',
+              tope: { valor: '30000000', porcentaje: 40, semaforo: 'verde', proyeccion: { mes_alcance: mesAlcance, porcentaje: 112 } },
+            },
+          }),
+        );
+        const res = await obtenerResumenContabilidad();
+        return res.status === 'ok' ? res.resumen.facturado.tope?.proyeccion : undefined;
+      };
+
+      expect(await conProyeccion('2027-03')).toEqual({ mesAlcance: '2027-03', porcentaje: 112 });
+      expect(await conProyeccion('marzo')).toEqual({ mesAlcance: null, porcentaje: 112 });
     });
 
     it('sin datos, el backend responde 200 con secciones vacías — nunca 404', async () => {

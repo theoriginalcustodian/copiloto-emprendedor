@@ -841,16 +841,6 @@
       "motivo": "No es unilateral: mobile lo emite derivado -- `CampoTexto` (theme/glass/campos/CampoTexto.tsx) pinta `${testID}-error` con testID=\"perfil-negocio-que-vende\", y el gate no resuelve templates (mismo caso que telefono-error/email-error). Verificado en el test mobile de PantallaPerfilNegocio ('«Qué vendés» corto'). Aviso no bloqueante, decision de planificacion 2026-10-13.",
       "pantalla": "modules/ajustes/negocio"
     },
-    "modules/ajustes/negocio::perfil-negocio-seccion-personalidad": {
-      "en": [
-        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "perfil-negocio-seccion-personalidad",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/ajustes/negocio"
-    },
     "modules/ajustes/negocio::perfil-negocio-telefono-error": {
       "en": [
         "apps/copiloto-web/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
@@ -968,26 +958,6 @@
       "falta_en": "web",
       "fecha": "2026-09-22",
       "id": "como-usar-contenido",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/ajustes"
-    },
-    "modules/ajustes::cuenta-avisos-rotulo": {
-      "en": [
-        "apps/mobile/src/modules/ajustes/PantallaCuenta.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-10-13",
-      "id": "cuenta-avisos-rotulo",
-      "motivo": "Mapeo `cuenta` (2026-10-13, bloque cascara-ajustes-auth): copy del prototipo (index.html:2372-2384) aplicado a la pantalla nativa Mi cuenta; la web lo tiene en modules/account con otra estructura y no lleva estos elementos. Paridad web diferida, no contenido faltante en mobile. Rotulo «Avisos» sobre No molestar.",
-      "pantalla": "modules/ajustes"
-    },
-    "modules/ajustes::cuenta-cambiar-contrasena": {
-      "en": [
-        "apps/mobile/src/modules/ajustes/CambiarCredenciales.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "cuenta-cambiar-contrasena",
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "modules/ajustes"
     },
@@ -1151,16 +1121,6 @@
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "modules/ajustes"
     },
-    "modules/ajustes::cuenta-credenciales": {
-      "en": [
-        "apps/mobile/src/modules/ajustes/CambiarCredenciales.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "cuenta-credenciales",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/ajustes"
-    },
     "modules/ajustes::cuenta-desde": {
       "en": [
         "apps/mobile/src/modules/ajustes/PantallaCuenta.tsx"
@@ -1259,16 +1219,6 @@
       "fecha": "2026-09-22",
       "id": "cuenta-no-molestar",
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/ajustes"
-    },
-    "modules/ajustes::cuenta-no-molestar-nota": {
-      "en": [
-        "apps/mobile/src/modules/ajustes/PantallaCuenta.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-10-13",
-      "id": "cuenta-no-molestar-nota",
-      "motivo": "Mapeo `cuenta` (2026-10-13, bloque cascara-ajustes-auth): copy del prototipo (index.html:2372-2384) aplicado a la pantalla nativa Mi cuenta; la web lo tiene en modules/account con otra estructura y no lleva estos elementos. Paridad web diferida, no contenido faltante en mobile. Nota con el porque de la demora de No molestar.",
       "pantalla": "modules/ajustes"
     },
     "modules/ajustes::cuenta-no-molestar-pronto": {
@@ -1643,16 +1593,6 @@
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "modules/auth"
     },
-    "modules/auth::login-google": {
-      "en": [
-        "apps/mobile/src/modules/auth/PantallaLogin.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "login-google",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/auth"
-    },
     "modules/auth::login-password": {
       "en": [
         "apps/mobile/src/modules/auth/PantallaLogin.tsx"
@@ -1660,16 +1600,6 @@
       "falta_en": "web",
       "fecha": "2026-09-22",
       "id": "login-password",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/auth"
-    },
-    "modules/auth::login-pie": {
-      "en": [
-        "apps/mobile/src/modules/auth/PantallaLogin.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "login-pie",
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "modules/auth"
     },
@@ -2721,26 +2651,6 @@
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "modules/clientes"
     },
-    "modules/clientes::ficha-facturas": {
-      "en": [
-        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "ficha-facturas",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/clientes"
-    },
-    "modules/clientes::ficha-presupuestos": {
-      "en": [
-        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "ficha-presupuestos",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/clientes"
-    },
     "modules/clientes::formulario-cliente": {
       "en": [
         "apps/copiloto-web/src/modules/clientes/FormularioCliente.tsx"
@@ -2851,26 +2761,26 @@
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "modules/facturacion"
     },
-  "modules/facturacion::facturacion-dictado": {
-    "en": [
-      "apps/mobile/src/modules/facturacion/PantallaFacturacion.tsx"
-    ],
-    "falta_en": "web",
-    "fecha": "2026-11-04",
-    "id": "facturacion-dictado",
-    "motivo": "SM-P13: indicador «interpretando» del dock de Facturacion mientras el motor arma la card (dictado:factura). Lo pinta AvisoDictado en mobile; el par web es de frontend2 (su rama frontend2/p13-factura-dictado) y puede usar otro id. Disparador para sacarla: que el lado web de SM-P13 mergee con su par o lo declare no aplicable.",
-    "pantalla": "modules/facturacion"
-  },
-  "modules/facturacion::facturacion-dictado-pregunta": {
-    "en": [
-      "apps/mobile/src/modules/facturacion/PantallaFacturacion.tsx"
-    ],
-    "falta_en": "web",
-    "fecha": "2026-11-04",
-    "id": "facturacion-dictado-pregunta",
-    "motivo": "SM-P13: la PREGUNTA del copiloto en un dictado incompleto (hilo abierto, la proxima frase la contesta). En web la pinta DockEntrada como su `aviso` {texto, alerta:false}, sin id propio (apps/copiloto-web/src/modules/facturacion/PantallaFacturacion.tsx:605-611): el par existe, solo que dentro de un componente compartido. Dueno: frontend2. Disparador para sacarla: que DockEntrada web exponga un id para el aviso, o que mobile reuse un componente de aviso con id comun.",
-    "pantalla": "modules/facturacion"
-  },
+    "modules/facturacion::facturacion-dictado": {
+      "en": [
+        "apps/mobile/src/modules/facturacion/PantallaFacturacion.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-11-04",
+      "id": "facturacion-dictado",
+      "motivo": "SM-P13: indicador «interpretando» del dock de Facturacion mientras el motor arma la card (dictado:factura). Lo pinta AvisoDictado en mobile; el par web es de frontend2 (su rama frontend2/p13-factura-dictado) y puede usar otro id. Disparador para sacarla: que el lado web de SM-P13 mergee con su par o lo declare no aplicable.",
+      "pantalla": "modules/facturacion"
+    },
+    "modules/facturacion::facturacion-dictado-pregunta": {
+      "en": [
+        "apps/mobile/src/modules/facturacion/PantallaFacturacion.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-11-04",
+      "id": "facturacion-dictado-pregunta",
+      "motivo": "SM-P13: la PREGUNTA del copiloto en un dictado incompleto (hilo abierto, la proxima frase la contesta). En web la pinta DockEntrada como su `aviso` {texto, alerta:false}, sin id propio (apps/copiloto-web/src/modules/facturacion/PantallaFacturacion.tsx:605-611): el par existe, solo que dentro de un componente compartido. Dueno: frontend2. Disparador para sacarla: que DockEntrada web exponga un id para el aviso, o que mobile reuse un componente de aviso con id comun.",
+      "pantalla": "modules/facturacion"
+    },
     "modules/facturacion::facturacion-error-borrador-botones": {
       "en": [
         "apps/mobile/src/modules/facturacion/PantallaFacturacion.tsx"
@@ -2891,16 +2801,16 @@
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "modules/facturacion"
     },
-  "modules/facturacion::facturacion-mic-error": {
-    "en": [
-      "apps/mobile/src/modules/facturacion/PantallaFacturacion.tsx"
-    ],
-    "falta_en": "web",
-    "fecha": "2026-11-04",
-    "id": "facturacion-mic-error",
-    "motivo": "SM-P13: aviso del degradado del dictado de Facturacion (no se pudo consultar / tardo / no alcanzo a armar la factura) o error de permiso de microfono. En web el mismo aviso lo pinta DockEntrada como `aviso` {alerta:true} sin id propio (PantallaFacturacion.tsx:608-609). Dueno: frontend2. Disparador para sacarla: que DockEntrada web exponga un id para el aviso.",
-    "pantalla": "modules/facturacion"
-  },
+    "modules/facturacion::facturacion-mic-error": {
+      "en": [
+        "apps/mobile/src/modules/facturacion/PantallaFacturacion.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-11-04",
+      "id": "facturacion-mic-error",
+      "motivo": "SM-P13: aviso del degradado del dictado de Facturacion (no se pudo consultar / tardo / no alcanzo a armar la factura) o error de permiso de microfono. En web el mismo aviso lo pinta DockEntrada como `aviso` {alerta:true} sin id propio (PantallaFacturacion.tsx:608-609). Dueno: frontend2. Disparador para sacarla: que DockEntrada web exponga un id para el aviso.",
+      "pantalla": "modules/facturacion"
+    },
     "modules/facturacion::facturacion-nueva-factura-fila": {
       "en": [
         "apps/mobile/src/modules/facturacion/PantallaFacturacion.tsx"
@@ -3481,26 +3391,6 @@
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "modules/inteligencia/graficos"
     },
-    "modules/inteligencia/graficos::grafico-entro-vs-salio": {
-      "en": [
-        "apps/mobile/src/modules/inteligencia/graficos/GraficosInteligencia.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "grafico-entro-vs-salio",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/inteligencia/graficos"
-    },
-    "modules/inteligencia/graficos::grafico-margen-trabajo": {
-      "en": [
-        "apps/mobile/src/modules/inteligencia/graficos/GraficosInteligencia.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "grafico-margen-trabajo",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/inteligencia/graficos"
-    },
     "modules/inteligencia/graficos::inteligencia-grafico-categorias-cargando": {
       "en": [
         "apps/mobile/src/modules/inteligencia/graficos/GraficosInteligencia.tsx"
@@ -3508,16 +3398,6 @@
       "falta_en": "web",
       "fecha": "2026-09-22",
       "id": "inteligencia-grafico-categorias-cargando",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/inteligencia/graficos"
-    },
-    "modules/inteligencia/graficos::inteligencia-grafico-entro-vs-salio-cargando": {
-      "en": [
-        "apps/mobile/src/modules/inteligencia/graficos/GraficosInteligencia.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "inteligencia-grafico-entro-vs-salio-cargando",
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "modules/inteligencia/graficos"
     },
@@ -3530,15 +3410,6 @@
       "id": "inteligencia-grafico-margen-trabajo-cargando",
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "modules/inteligencia/graficos"
-    },
-    "modules/inteligencia/graficos::inteligencia-grafico-margen-trabajo-peor": {
-      "en": [
-        "apps/mobile/src/modules/inteligencia/graficos/GraficosInteligencia.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-11-03",
-      "id": "inteligencia-grafico-margen-trabajo-peor",
-      "motivo": "SM-N32 (2026-11-03): margen ponderado «Sobre N trabajos cerrados» + peor trabajo, derivados en mobile segun el mapa. Web no los dibuja todavia (deuda visible, duena: frontend1/web)."
     },
     "modules/inteligencia/graficos::inteligencia-grafico-margen-trabajo-resumen": {
       "en": [
@@ -3836,46 +3707,6 @@
       "id": "tudia-subtitulo",
       "motivo": "SM-I1 separó Mi día y Tu día en mobile; la web sigue con una sola pantalla (`MidiaScreen.tsx`) porque en el sprint de correcciones del mapa manda mobile. Bajada de Tu día: en la web no existe esa pantalla.",
       "pantalla": "modules/midia"
-    },
-    "modules/onboarding::onboarding-cargando": {
-      "en": [
-        "apps/mobile/src/modules/onboarding/PantallaOnboarding.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "onboarding-cargando",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/onboarding"
-    },
-    "modules/onboarding::onboarding-chip-detalle-boton": {
-      "en": [
-        "apps/mobile/src/modules/onboarding/PantallaOnboarding.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-10-14",
-      "id": "onboarding-chip-detalle-boton",
-      "motivo": "visibilizado el 2026-10-14 al ensenar al gate la forma config-object (testID: '...' dentro de botones={[{...}]} de FilaBotones): el id existia en mobile y el gate no lo veia. Sin triage id-por-id todavia -- es deuda visible, no paridad confirmada. Dueno: frontend2. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/onboarding"
-    },
-    "modules/onboarding::onboarding-entrar-botones": {
-      "en": [
-        "apps/mobile/src/modules/onboarding/PantallaOnboarding.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "onboarding-entrar-botones",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/onboarding"
-    },
-    "modules/onboarding::onboarding-salida": {
-      "en": [
-        "apps/mobile/src/modules/onboarding/PantallaOnboarding.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-09-22",
-      "id": "onboarding-salida",
-      "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
-      "pantalla": "modules/onboarding"
     },
     "modules/presupuestos::detalle-presupuesto": {
       "en": [
@@ -5069,6 +4900,1026 @@
       "id": "marca-isotipo",
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "src/theme"
+    },
+    "modules/ajustes::como-usar-pie": {
+      "en": [
+        "apps/copiloto-web/src/modules/ajustes/PantallaComoUsarLaApp.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-22",
+      "id": "como-usar-pie",
+      "motivo": "El par existe: la app lo pasa como `notaTestID=\"como-usar-pie\"` (PantallaComoUsarLaApp.tsx) y el escaneo solo ve `testID=\"...\"`. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes"
+    },
+    "modules/ajustes/negocio::pantalla-modo": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "pantalla-modo",
+      "motivo": "Rediseno 2026-12: \"Como hablarle\" pasa a pantalla propia con ejemplo del tono y su volver; la web lo resuelve dentro del formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-cancelar": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-cancelar",
+      "motivo": "Rediseno 2026-12: Mi negocio abre como ficha de lectura con Editar/Cancelar; la web muestra directo el formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-editar": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-editar",
+      "motivo": "Rediseno 2026-12: Mi negocio abre como ficha de lectura con Editar/Cancelar; la web muestra directo el formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-ficha": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-ficha",
+      "motivo": "Rediseno 2026-12: Mi negocio abre como ficha de lectura con Editar/Cancelar; la web muestra directo el formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-ficha-a-quien": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-ficha-a-quien",
+      "motivo": "Rediseno 2026-12: Mi negocio abre como ficha de lectura con Editar/Cancelar; la web muestra directo el formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-ficha-email": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-ficha-email",
+      "motivo": "Rediseno 2026-12: Mi negocio abre como ficha de lectura con Editar/Cancelar; la web muestra directo el formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-ficha-horario": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-ficha-horario",
+      "motivo": "Rediseno 2026-12: Mi negocio abre como ficha de lectura con Editar/Cancelar; la web muestra directo el formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-ficha-nombre-comercial": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-ficha-nombre-comercial",
+      "motivo": "Rediseno 2026-12: Mi negocio abre como ficha de lectura con Editar/Cancelar; la web muestra directo el formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-ficha-que-vende": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-ficha-que-vende",
+      "motivo": "Rediseno 2026-12: Mi negocio abre como ficha de lectura con Editar/Cancelar; la web muestra directo el formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-ficha-telefono": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-ficha-telefono",
+      "motivo": "Rediseno 2026-12: Mi negocio abre como ficha de lectura con Editar/Cancelar; la web muestra directo el formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-modo-ejemplo": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-modo-ejemplo",
+      "motivo": "Rediseno 2026-12: \"Como hablarle\" pasa a pantalla propia con ejemplo del tono y su volver; la web lo resuelve dentro del formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-modo-ejemplo-botones": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-modo-ejemplo-botones",
+      "motivo": "Rediseno 2026-12: \"Como hablarle\" pasa a pantalla propia con ejemplo del tono y su volver; la web lo resuelve dentro del formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-modo-ejemplo-categoria": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-modo-ejemplo-categoria",
+      "motivo": "Rediseno 2026-12: \"Como hablarle\" pasa a pantalla propia con ejemplo del tono y su volver; la web lo resuelve dentro del formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-modo-ejemplo-descartar": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-modo-ejemplo-descartar",
+      "motivo": "Rediseno 2026-12: \"Como hablarle\" pasa a pantalla propia con ejemplo del tono y su volver; la web lo resuelve dentro del formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-modo-ejemplo-detalle": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-modo-ejemplo-detalle",
+      "motivo": "Rediseno 2026-12: \"Como hablarle\" pasa a pantalla propia con ejemplo del tono y su volver; la web lo resuelve dentro del formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-modo-ejemplo-fecha": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-modo-ejemplo-fecha",
+      "motivo": "Rediseno 2026-12: \"Como hablarle\" pasa a pantalla propia con ejemplo del tono y su volver; la web lo resuelve dentro del formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-modo-ejemplo-guardar": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-modo-ejemplo-guardar",
+      "motivo": "Rediseno 2026-12: \"Como hablarle\" pasa a pantalla propia con ejemplo del tono y su volver; la web lo resuelve dentro del formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-modo-ejemplo-monto": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-modo-ejemplo-monto",
+      "motivo": "Rediseno 2026-12: \"Como hablarle\" pasa a pantalla propia con ejemplo del tono y su volver; la web lo resuelve dentro del formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-modo-fila": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-modo-fila",
+      "motivo": "Rediseno 2026-12: \"Como hablarle\" pasa a pantalla propia con ejemplo del tono y su volver; la web lo resuelve dentro del formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/ajustes/negocio::perfil-negocio-modo-volver": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/negocio/PantallaPerfilNegocio.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "perfil-negocio-modo-volver",
+      "motivo": "Rediseno 2026-12: \"Como hablarle\" pasa a pantalla propia con ejemplo del tono y su volver; la web lo resuelve dentro del formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/ajustes/negocio"
+    },
+    "modules/auth::login-ayuda-contrasena": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaLogin.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "login-ayuda-contrasena",
+      "motivo": "Rediseno 2026-12: el ingreso enlaza al alta, a otras formas de entrar y muestra la ayuda de contrasena; la web no tiene esas pantallas separadas. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::login-crear-cuenta": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaLogin.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "login-crear-cuenta",
+      "motivo": "Rediseno 2026-12: el ingreso enlaza al alta, a otras formas de entrar y muestra la ayuda de contrasena; la web no tiene esas pantallas separadas. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::login-otras-formas": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaLogin.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "login-otras-formas",
+      "motivo": "Rediseno 2026-12: el ingreso enlaza al alta, a otras formas de entrar y muestra la ayuda de contrasena; la web no tiene esas pantallas separadas. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::metodo-apple": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaMetodo.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "metodo-apple",
+      "motivo": "Rediseno 2026-12: pantalla previa que elige como entrar (Google, Apple o mail); la web tiene un unico formulario de ingreso. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::metodo-google": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaMetodo.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "metodo-google",
+      "motivo": "Rediseno 2026-12: pantalla previa que elige como entrar (Google, Apple o mail); la web tiene un unico formulario de ingreso. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::metodo-mail": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaMetodo.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "metodo-mail",
+      "motivo": "Rediseno 2026-12: pantalla previa que elige como entrar (Google, Apple o mail); la web tiene un unico formulario de ingreso. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::metodo-screen": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaMetodo.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "metodo-screen",
+      "motivo": "Rediseno 2026-12: pantalla previa que elige como entrar (Google, Apple o mail); la web tiene un unico formulario de ingreso. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::metodo-wordmark": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaMetodo.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "metodo-wordmark",
+      "motivo": "Rediseno 2026-12: pantalla previa que elige como entrar (Google, Apple o mail); la web tiene un unico formulario de ingreso. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-alerta": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "registro-alerta",
+      "motivo": "Rediseno 2026-12: el alta con mail es una pantalla propia, separada del ingreso; la web alterna ambos modos en un formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-ayuda-contrasena": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "registro-ayuda-contrasena",
+      "motivo": "Rediseno 2026-12: el alta con mail es una pantalla propia, separada del ingreso; la web alterna ambos modos en un formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-email": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "registro-email",
+      "motivo": "Rediseno 2026-12: el alta con mail es una pantalla propia, separada del ingreso; la web alterna ambos modos en un formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-ir-ingreso": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "registro-ir-ingreso",
+      "motivo": "Rediseno 2026-12: el alta con mail es una pantalla propia, separada del ingreso; la web alterna ambos modos en un formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-ir-ingreso-existente": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "registro-ir-ingreso-existente",
+      "motivo": "Rediseno 2026-12: el alta con mail es una pantalla propia, separada del ingreso; la web alterna ambos modos en un formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-password": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "registro-password",
+      "motivo": "Rediseno 2026-12: el alta con mail es una pantalla propia, separada del ingreso; la web alterna ambos modos en un formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-regla": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "registro-regla",
+      "motivo": "Rediseno 2026-12: el alta con mail es una pantalla propia, separada del ingreso; la web alterna ambos modos en un formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-screen": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "registro-screen",
+      "motivo": "Rediseno 2026-12: el alta con mail es una pantalla propia, separada del ingreso; la web alterna ambos modos en un formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-submit": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "registro-submit",
+      "motivo": "Rediseno 2026-12: el alta con mail es una pantalla propia, separada del ingreso; la web alterna ambos modos en un formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-volver": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "registro-volver",
+      "motivo": "Rediseno 2026-12: el alta con mail es una pantalla propia, separada del ingreso; la web alterna ambos modos en un formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-wordmark": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "registro-wordmark",
+      "motivo": "Rediseno 2026-12: el alta con mail es una pantalla propia, separada del ingreso; la web alterna ambos modos en un formulario. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/auth"
+    },
+    "modules/chat::chat-bubble-avatar": {
+      "en": [
+        "apps/copiloto-web/src/modules/chat/Bubble.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-22",
+      "id": "chat-bubble-avatar",
+      "motivo": "Rediseno 2026-12: las burbujas de la app ya no llevan avatar; la web lo conserva. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/chat"
+    },
+    "modules/chat::tarjeta-confirmacion-acciones": {
+      "en": [
+        "apps/mobile/src/modules/chat/ListaMensajes.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tarjeta-confirmacion-acciones",
+      "motivo": "Rediseno 2026-12: contenedor de los botones de la tarjeta de confirmacion en la app; la web arma esa fila sin id propio. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/chat"
+    },
+    "modules/clientes::clientes-tarjeta": {
+      "en": [
+        "apps/mobile/src/modules/clientes/PantallaClientes.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "clientes-tarjeta",
+      "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/clientes"
+    },
+    "modules/clientes::ficha-cliente-contacto": {
+      "en": [
+        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "ficha-cliente-contacto",
+      "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/clientes"
+    },
+    "modules/clientes::ficha-cliente-desde": {
+      "en": [
+        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "ficha-cliente-desde",
+      "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/clientes"
+    },
+    "modules/clientes::ficha-cliente-facturado": {
+      "en": [
+        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "ficha-cliente-facturado",
+      "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/clientes"
+    },
+    "modules/clientes::ficha-cliente-llamar": {
+      "en": [
+        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "ficha-cliente-llamar",
+      "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/clientes"
+    },
+    "modules/clientes::ficha-cliente-mail": {
+      "en": [
+        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "ficha-cliente-mail",
+      "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/clientes"
+    },
+    "modules/clientes::ficha-historial": {
+      "en": [
+        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "ficha-historial",
+      "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/clientes"
+    },
+    "modules/clientes::ficha-historial-vacio": {
+      "en": [
+        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "ficha-historial-vacio",
+      "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/clientes"
+    },
+    "modules/gastos::gasto-categoria-cambiar": {
+      "en": [
+        "apps/mobile/src/modules/gastos/FormularioGasto.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "gasto-categoria-cambiar",
+      "motivo": "Rediseno 2026-12: alta de gasto por pasos (monto, categoria, mas datos) y desglose del mes; la web conserva el formulario completo. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/gastos"
+    },
+    "modules/gastos::gasto-mas-datos": {
+      "en": [
+        "apps/mobile/src/modules/gastos/FormularioGasto.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "gasto-mas-datos",
+      "motivo": "Rediseno 2026-12: alta de gasto por pasos (monto, categoria, mas datos) y desglose del mes; la web conserva el formulario completo. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/gastos"
+    },
+    "modules/gastos::gasto-monto-cambiar": {
+      "en": [
+        "apps/mobile/src/modules/gastos/FormularioGasto.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "gasto-monto-cambiar",
+      "motivo": "Rediseno 2026-12: alta de gasto por pasos (monto, categoria, mas datos) y desglose del mes; la web conserva el formulario completo. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/gastos"
+    },
+    "modules/gastos::gastos-desglose": {
+      "en": [
+        "apps/mobile/src/modules/gastos/ResumenMes.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "gastos-desglose",
+      "motivo": "Rediseno 2026-12: alta de gasto por pasos (monto, categoria, mas datos) y desglose del mes; la web conserva el formulario completo. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/gastos"
+    },
+    "modules/inteligencia::inteligencia-ganancia": {
+      "en": [
+        "apps/mobile/src/modules/inteligencia/PantallaInteligencia.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "inteligencia-ganancia",
+      "motivo": "Rediseno 2026-12: Inteligencia abre con el mes y la ganancia, y con un estado sin ventas; la web conserva la portada anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia"
+    },
+    "modules/inteligencia::inteligencia-mes": {
+      "en": [
+        "apps/mobile/src/modules/inteligencia/PantallaInteligencia.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "inteligencia-mes",
+      "motivo": "Rediseno 2026-12: Inteligencia abre con el mes y la ganancia, y con un estado sin ventas; la web conserva la portada anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia"
+    },
+    "modules/inteligencia::inteligencia-sin-ventas": {
+      "en": [
+        "apps/mobile/src/modules/inteligencia/PantallaInteligencia.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "inteligencia-sin-ventas",
+      "motivo": "Rediseno 2026-12: Inteligencia abre con el mes y la ganancia, y con un estado sin ventas; la web conserva la portada anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia"
+    },
+    "modules/inteligencia::pantalla-trabajos": {
+      "en": [
+        "apps/mobile/src/modules/inteligencia/PantallaTrabajos.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "pantalla-trabajos",
+      "motivo": "Rediseno 2026-12: \"Cuanto te deja cada trabajo\" es una pantalla propia de la app; la web lo muestra dentro de Inteligencia. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia"
+    },
+    "modules/inteligencia::trabajos-cargando": {
+      "en": [
+        "apps/mobile/src/modules/inteligencia/PantallaTrabajos.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "trabajos-cargando",
+      "motivo": "Rediseno 2026-12: \"Cuanto te deja cada trabajo\" es una pantalla propia de la app; la web lo muestra dentro de Inteligencia. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia"
+    },
+    "modules/inteligencia::trabajos-contenido": {
+      "en": [
+        "apps/mobile/src/modules/inteligencia/PantallaTrabajos.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "trabajos-contenido",
+      "motivo": "Rediseno 2026-12: \"Cuanto te deja cada trabajo\" es una pantalla propia de la app; la web lo muestra dentro de Inteligencia. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia"
+    },
+    "modules/inteligencia::trabajos-error": {
+      "en": [
+        "apps/mobile/src/modules/inteligencia/PantallaTrabajos.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "trabajos-error",
+      "motivo": "Rediseno 2026-12: \"Cuanto te deja cada trabajo\" es una pantalla propia de la app; la web lo muestra dentro de Inteligencia. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia"
+    },
+    "modules/inteligencia::trabajos-lista": {
+      "en": [
+        "apps/mobile/src/modules/inteligencia/PantallaTrabajos.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "trabajos-lista",
+      "motivo": "Rediseno 2026-12: \"Cuanto te deja cada trabajo\" es una pantalla propia de la app; la web lo muestra dentro de Inteligencia. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia"
+    },
+    "modules/inteligencia::trabajos-sin-ingreso": {
+      "en": [
+        "apps/mobile/src/modules/inteligencia/PantallaTrabajos.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "trabajos-sin-ingreso",
+      "motivo": "Rediseno 2026-12: \"Cuanto te deja cada trabajo\" es una pantalla propia de la app; la web lo muestra dentro de Inteligencia. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia"
+    },
+    "modules/inteligencia::trabajos-vacio": {
+      "en": [
+        "apps/mobile/src/modules/inteligencia/PantallaTrabajos.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "trabajos-vacio",
+      "motivo": "Rediseno 2026-12: \"Cuanto te deja cada trabajo\" es una pantalla propia de la app; la web lo muestra dentro de Inteligencia. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia"
+    },
+    "modules/inteligencia/graficos::inteligencia-grafico-entro-vs-salio": {
+      "en": [
+        "apps/copiloto-web/src/modules/inteligencia/graficos/GraficosInteligencia.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-22",
+      "id": "inteligencia-grafico-entro-vs-salio",
+      "motivo": "Rediseno 2026-12: la app retiro este grafico (sus tests afirman que no aparece) y lo reemplaza la cifra de ganancia del mes; la web lo conserva. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia/graficos"
+    },
+    "modules/inteligencia/graficos::inteligencia-grafico-margen-trabajo-ver-todos": {
+      "en": [
+        "apps/mobile/src/modules/inteligencia/graficos/GraficosInteligencia.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "inteligencia-grafico-margen-trabajo-ver-todos",
+      "motivo": "Rediseno 2026-12: boton que lleva a la pantalla de trabajos, que la web no tiene. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/inteligencia/graficos"
+    },
+    "modules/midia::midia-contador": {
+      "en": [
+        "apps/copiloto-web/src/modules/midia/ChipsCategoria.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-22",
+      "id": "midia-contador",
+      "motivo": "Rediseno 2026-12: Tu dia de la app reemplaza el contador de texto por las solapas; la web lo conserva. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/midia"
+    },
+    "modules/midia::agenda-dia-hoy": {
+      "en": [
+        "apps/mobile/src/modules/midia/PantallaAgenda.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "agenda-dia-hoy",
+      "motivo": "Rediseno 2026-12: marca del dia de hoy en la agenda de la app; la web no la identifica con un id. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/midia"
+    },
+    "modules/midia::midia-alta-abrir": {
+      "en": [
+        "apps/mobile/src/modules/midia/PantallaTuDia.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "midia-alta-abrir",
+      "motivo": "Rediseno 2026-12: el alta de una tarea se abre y se cancela desde un boton; la web la deja siempre visible. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/midia"
+    },
+    "modules/midia::midia-alta-cancelar": {
+      "en": [
+        "apps/mobile/src/modules/midia/PantallaTuDia.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "midia-alta-cancelar",
+      "motivo": "Rediseno 2026-12: el alta de una tarea se abre y se cancela desde un boton; la web la deja siempre visible. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/midia"
+    },
+    "modules/onboarding::onboarding-chip-detalle": {
+      "en": [
+        "apps/copiloto-web/src/modules/onboarding/Onboarding.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-22",
+      "id": "onboarding-chip-detalle",
+      "motivo": "Rediseno 2026-12: el onboarding de la app son dos pasos (conectar apps, contar que vendes) y ya no tiene el recibo final ni su resumen; la web conserva el flujo anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/onboarding"
+    },
+    "modules/onboarding::onboarding-entrar": {
+      "en": [
+        "apps/copiloto-web/src/modules/onboarding/Onboarding.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-22",
+      "id": "onboarding-entrar",
+      "motivo": "Rediseno 2026-12: el onboarding de la app son dos pasos (conectar apps, contar que vendes) y ya no tiene el recibo final ni su resumen; la web conserva el flujo anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/onboarding"
+    },
+    "modules/onboarding::onboarding-insight": {
+      "en": [
+        "apps/copiloto-web/src/modules/onboarding/Onboarding.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-22",
+      "id": "onboarding-insight",
+      "motivo": "Rediseno 2026-12: el onboarding de la app son dos pasos (conectar apps, contar que vendes) y ya no tiene el recibo final ni su resumen; la web conserva el flujo anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/onboarding"
+    },
+    "modules/onboarding::onboarding-perfil-guardar-botones": {
+      "en": [
+        "apps/copiloto-web/src/modules/onboarding/Onboarding.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-22",
+      "id": "onboarding-perfil-guardar-botones",
+      "motivo": "Rediseno 2026-12: el onboarding de la app son dos pasos (conectar apps, contar que vendes) y ya no tiene el recibo final ni su resumen; la web conserva el flujo anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/onboarding"
+    },
+    "modules/onboarding::onboarding-recibo": {
+      "en": [
+        "apps/copiloto-web/src/modules/onboarding/Onboarding.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-22",
+      "id": "onboarding-recibo",
+      "motivo": "Rediseno 2026-12: el onboarding de la app son dos pasos (conectar apps, contar que vendes) y ya no tiene el recibo final ni su resumen; la web conserva el flujo anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/onboarding"
+    },
+    "modules/onboarding::onboarding-recibo-servicios": {
+      "en": [
+        "apps/copiloto-web/src/modules/onboarding/Onboarding.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-22",
+      "id": "onboarding-recibo-servicios",
+      "motivo": "Rediseno 2026-12: el onboarding de la app son dos pasos (conectar apps, contar que vendes) y ya no tiene el recibo final ni su resumen; la web conserva el flujo anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/onboarding"
+    },
+    "modules/onboarding::onboarding-bajada": {
+      "en": [
+        "apps/mobile/src/modules/onboarding/PantallaOnboarding.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "onboarding-bajada",
+      "motivo": "Rediseno 2026-12: titulo, bajada, rotulo de paso y rubros sugeridos del onboarding nuevo de la app; la web conserva el flujo anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/onboarding"
+    },
+    "modules/onboarding::onboarding-perfil-rubro-ayuda": {
+      "en": [
+        "apps/mobile/src/modules/onboarding/PantallaOnboarding.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "onboarding-perfil-rubro-ayuda",
+      "motivo": "Rediseno 2026-12: titulo, bajada, rotulo de paso y rubros sugeridos del onboarding nuevo de la app; la web conserva el flujo anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/onboarding"
+    },
+    "modules/onboarding::onboarding-perfil-rubros": {
+      "en": [
+        "apps/mobile/src/modules/onboarding/PantallaOnboarding.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "onboarding-perfil-rubros",
+      "motivo": "Rediseno 2026-12: titulo, bajada, rotulo de paso y rubros sugeridos del onboarding nuevo de la app; la web conserva el flujo anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/onboarding"
+    },
+    "modules/onboarding::onboarding-rotulo": {
+      "en": [
+        "apps/mobile/src/modules/onboarding/PantallaOnboarding.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "onboarding-rotulo",
+      "motivo": "Rediseno 2026-12: titulo, bajada, rotulo de paso y rubros sugeridos del onboarding nuevo de la app; la web conserva el flujo anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/onboarding"
+    },
+    "modules/onboarding::onboarding-titulo": {
+      "en": [
+        "apps/mobile/src/modules/onboarding/PantallaOnboarding.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "onboarding-titulo",
+      "motivo": "Rediseno 2026-12: titulo, bajada, rotulo de paso y rubros sugeridos del onboarding nuevo de la app; la web conserva el flujo anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/onboarding"
+    },
+    "modules/presupuestos::presupuestos-tarjeta": {
+      "en": [
+        "apps/mobile/src/modules/presupuestos/PantallaPresupuestos.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "presupuestos-tarjeta",
+      "motivo": "Rediseno 2026-12: la lista de presupuestos va en una sola tarjeta; la web usa tarjetas sueltas. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "modules/presupuestos"
+    },
+    "src/shell::panel-capa": {
+      "en": [
+        "apps/mobile/src/shell/PanelDeslizable.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "panel-capa",
+      "motivo": "Mecanica del panel deslizable de la app (pestana, agarre, velo): gesto tactil que la web no tiene. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::panel-contenido": {
+      "en": [
+        "apps/mobile/src/shell/PanelDeslizable.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "panel-contenido",
+      "motivo": "Mecanica del panel deslizable de la app (pestana, agarre, velo): gesto tactil que la web no tiene. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::panel-pestana": {
+      "en": [
+        "apps/mobile/src/shell/PanelDeslizable.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "panel-pestana",
+      "motivo": "Mecanica del panel deslizable de la app (pestana, agarre, velo): gesto tactil que la web no tiene. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::panel-pestana-agarre": {
+      "en": [
+        "apps/mobile/src/shell/PanelDeslizable.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "panel-pestana-agarre",
+      "motivo": "Mecanica del panel deslizable de la app (pestana, agarre, velo): gesto tactil que la web no tiene. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::panel-pestana-velo": {
+      "en": [
+        "apps/mobile/src/shell/PanelDeslizable.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "panel-pestana-velo",
+      "motivo": "Mecanica del panel deslizable de la app (pestana, agarre, velo): gesto tactil que la web no tiene. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-barra": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-barra",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-barra-funciones": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-barra-funciones",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-cuerpo": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-cuerpo",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-fondo": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-fondo",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-hoja-chat": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-hoja-chat",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-hoja-funciones": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-hoja-funciones",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-pico": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-pico",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-progreso": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-progreso",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-saltar": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-saltar",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-siguiente": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-siguiente",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-tarjeta": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-tarjeta",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-titulo": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-titulo",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-velo-abajo": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-velo-abajo",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
+    },
+    "src/shell::tutorial-velo-arriba": {
+      "en": [
+        "apps/mobile/src/shell/TutorialPrimerIngreso.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-22",
+      "id": "tutorial-velo-arriba",
+      "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
+      "pantalla": "src/shell"
     }
   }
 }

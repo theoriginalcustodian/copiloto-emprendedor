@@ -316,6 +316,9 @@ const BASE_OSCURO: VidrioCrudo = {
   chip: 'rgba(255,255,255,.1)',
 };
 
+/** Velo crema parejo de la piel oscura — ver `PALETAS.oscuro`. */
+const VIDRIO_OSCURO_CALIDO = 'rgba(247,243,236,.05)';
+
 interface PaletaCruda extends Partial<VidrioCrudo> {
   accent: string;
   accentTinta: string;
@@ -523,6 +526,7 @@ const UB2 = '#722717';
 // Burbujas del chat, tema claro — del prototipo, no derivadas. `.mio` (`prototipo/index.html:385-387`):
 // fill `--arena-30` #F8E2DB, tinta `--negro` #1A1512 (14,56:1). `.msg` (`:330-331`): fill `--blanco` #FFFFFF
 // con sombra `0 4px 18px rgba(26,21,18,.07)`. Ninguna lleva borde: el borde se pinta del propio fill.
+const MIO_OSCURO = '#452920';
 const MIO_CLARO = '#F8E2DB';
 const TINTA_MIO_CLARO = '#1A1512';
 const ASISTENTE_CLARO = '#FFFFFF';
@@ -608,15 +612,20 @@ const PALETAS: Record<NombreSkin, PaletaCruda> = {
   oscuro: {
     accent: ACCENT, accentTinta: ACCENT_TINTA_OSCURO, accentSuperficie: ACCENT_TINTA_CLARO, accent2: ACCENT2, on: ACCENT_ON, glow: ACCENT_GLOW,
     ub1: UB1, ub2: UB2,
-    // Oscuro FUERA del alcance de SM-N43 (el prototipo no tiene tema oscuro: no hay fuente contra la
-    // cual alinearlo). Conserva EXACTO lo que pintaba antes: usuario = acento, asistente = vidrio `s1/s2`.
-    mio1: UB1, mio2: UB2, tintaMio: '#F1E4CC', bordeMio: 'rgba(241,228,204,.14)',
-    asistente1: BASE_OSCURO.s1, asistente2: BASE_OSCURO.s2, bordeAsistente: BASE_OSCURO.s1,
-    tx: '#F1E4CC',
-    // Texto secundario declarado (`rgba(241,228,204,.55)`) ya pasa AA (5.07:1) — sin ajustar.
-    dim: '#928777',
+    // La burbuja propia en oscuro (Martin 17/11): terracota APAGADA —la terracota al 22 % sobre el lienzo—, plana.
+    // La terracota profunda llena chocaba contra el negro tostado y competía con el micrófono, que es lo único
+    // que ejecuta. Texto crema: 12:1.
+    mio1: MIO_OSCURO, mio2: MIO_OSCURO, tintaMio: '#F7F3EC', bordeMio: MIO_OSCURO,
+    asistente1: VIDRIO_OSCURO_CALIDO, asistente2: VIDRIO_OSCURO_CALIDO, bordeAsistente: VIDRIO_OSCURO_CALIDO,
+    // `--text` es el crema de marca de `tokens/odobi.css` §oscuro. El secundario se aclara respecto del
+    // `--text-secondary` de ahí (Martin 17/11): el texto chico gris se perdía sobre las tarjetas.
+    tx: '#F7F3EC',
+    dim: '#CFC7BE',
     tint: TINT, tint2: TINT2,
-    superficie: '#251B11', superficieAlta: '#1B120B', // §2.3: superficie / campo aplanados
+    // Martin 17/11, sobre capturas de Mi día: con el `--surface` de la spec (un tono apenas arriba del lienzo)
+    // las tarjetas no se separaban del fondo y todo se leía como un solo plano. Se sube un escalón.
+    // `superficieAlta` sigue siendo el `--bg-alt` de `tokens/odobi.css` §oscuro.
+    superficie: '#33291F', superficieAlta: '#211B16',
     // El lienzo oscuro del sistema es el negro tostado `#1A1512` (`tokens/odobi.css` §oscuro:
     // `--bg: var(--odobi-negro)`), no el `#1E1610` que traía el código. El degradé usa el lienzo
     // alterno declarado ahí mismo (`--bg-alt: #211B16`) como pie.
@@ -625,9 +634,13 @@ const PALETAS: Record<NombreSkin, PaletaCruda> = {
     // Ni éxito ni peligro tienen valor propio en el DoD para oscuro — se reusa el par de
     // `SEMANTICOS_OSCURO` (ya validado, ≥8:1 contra este fondo — más margen del que exige AA).
     ...SEMANTICOS_OSCURO,
-    bd: 'rgba(241,228,204,.14)', // §2.2, exacto
-    s1: BASE_OSCURO.s1, s2: BASE_OSCURO.s2, hi: BASE_OSCURO.hi,
-    pill: BASE_OSCURO.pill, chip: BASE_OSCURO.chip,
+    // Aplanado sobre el lienzo da el `--border` del sistema (`#3A322B`), con un punto de diferencia.
+    bd: 'rgba(247,243,236,.14)',
+    // Campos, pastillas y tarjetas de vidrio: un velo crema PAREJO (sin degradé) en vez del vidrio blanco
+    // heredado, que se leía gris frío al lado de las tarjetas tostadas. Mismo criterio que en claro,
+    // donde el campo es un blanco liso.
+    s1: VIDRIO_OSCURO_CALIDO, s2: VIDRIO_OSCURO_CALIDO, hi: 'rgba(247,243,236,.16)',
+    pill: 'rgba(247,243,236,.5)', chip: 'rgba(247,243,236,.06)',
     fondoLuz: [],
     // §2.4: nivel 1 oscuro es NEGRO (no cálido) — geometría 12px/28px, distinta de claro (10px/26px).
     relieve: {
@@ -663,7 +676,9 @@ function construirTokens(p: PaletaCruda): Tokens {
       // Invierte con la piel: el bloque es lo contrario del lienzo, no un color fijo.
       bloque: p.esLight ? NEGRO_TOSTADO : CREMA,
       bloqueTexto: p.esLight ? CREMA : NEGRO_TOSTADO,
-      bloqueApoyo: p.esLight ? APOYO : p.dim,
+      // En oscuro el bloque es crema: su texto secundario es el del tema claro, no el del lienzo oscuro
+      // (que sobre crema queda lavado).
+      bloqueApoyo: p.esLight ? APOYO : PALETAS.claro.dim,
       bloqueChip: p.esLight ? 'rgba(247,243,236,.10)' : 'rgba(26,21,18,.08)',
       sombra: NEGRO_TOSTADO,
       superficie: p.superficie ?? mezclarHex(fondo, p.tx, 0.06),

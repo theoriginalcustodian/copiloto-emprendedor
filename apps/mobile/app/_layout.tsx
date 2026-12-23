@@ -24,6 +24,7 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 import '../src/adapters/plataforma';
 import { EntradaSesion, SessionProvider, useSession } from '../src/modules/auth';
 import { PantallaOnboarding } from '../src/modules/onboarding';
+import { pedirTutorial } from '../src/shell/tutorialPendiente';
 import { LimiteDeError } from '../src/shell/LimiteDeError';
 import { EntradaDiaria } from '../src/modules/splash/EntradaDiaria';
 import { BarraEstado } from '../src/theme/BarraEstado';
@@ -96,7 +97,15 @@ export function Guard({ children }: { children: React.ReactNode }) {
   if (estado === 'verificando') return <EntradaDiaria onFin={sinOp} />;
   if (estado === 'autenticado') {
     if (!onboardingCerrado && debeMostrarOnboarding(me)) {
-      return <PantallaOnboarding onTerminar={() => setOnboardingCerrado(true)} />;
+      return (
+        <PantallaOnboarding
+          onTerminar={() => {
+            // Recién terminó la configuración: la app lo recibe con el tutorial (Martin 13/11).
+            pedirTutorial();
+            setOnboardingCerrado(true);
+          }}
+        />
+      );
     }
     return <>{children}</>;
   }
@@ -177,6 +186,8 @@ export default function LayoutRaiz() {
                     // se abren SOBRE Ajustes, que queda visible detrás.
                     'ajustes-afip', 'ajustes-skins', 'ajustes-cuenta',
                     'ajustes-negocio',
+                    // La lista completa de trabajos: se abre sobre Inteligencia (Martin 15/11).
+                    'inteligencia-trabajos',
                     // Ayuda (Ola 5). `ajustes-soporte` y `ajustes-feedback` ya existían como
                     // pantallas y se entraba desde Mi cuenta; lo que cambió es la puerta.
                     'ajustes-como-usar', 'ajustes-soporte', 'ajustes-feedback', 'soporte-ticket',
