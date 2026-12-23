@@ -208,17 +208,11 @@ def create_clientes_app(*, require_tenant: Callable, cliente_store_factory: Call
 
     @app.get("/clientes/{cliente}")
     async def detalle_cliente(cliente: int, cliente_id: str = Depends(require_tenant)) -> dict:
-        ficha = await asyncio.to_thread(cliente_store_factory(cliente_id).detalle, cliente)
-        if ficha is None:
+        # SECCIONES, no un objeto plano (contrato §13): la ficha y, aparte, cada lista de su historial.
+        # La forma la define `ClienteStore.historial`.
+        historial = await asyncio.to_thread(cliente_store_factory(cliente_id).historial, cliente)
+        if historial is None:
             raise HTTPException(status_code=404, detail="cliente no encontrado")
-        # Devuelve SECCIONES, no un objeto plano (contrato §13): sumar «sus facturas» o «sus gastos»
-        # después no cambia el contrato de los consumidores actuales.
-        #
-        # `presupuestos` y `facturas` viajan vacías y DECLARADAS, que es distinto de no estar. En el
-        # hito 1 escribí acá que llegaban «en el hito 3», y estaba mal: el historial se cuelga del
-        # `cliente_ref` de §5, que lo llena el backfill — o sea el **hito 2**. Se corrige en vez de
-        # dejarlo, porque un comentario que promete una fecha equivocada es peor que no prometer
-        # nada: el que lo lee no vuelve a verificar.
-        return {"cliente": ficha, "presupuestos": [], "facturas": []}
+        return historial
 
     return app

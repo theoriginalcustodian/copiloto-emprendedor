@@ -13,11 +13,13 @@ from __future__ import annotations
 import datetime
 import os
 import uuid
+from decimal import Decimal
 
 import pytest
 
 from afip_comprobante_store import ESTADO_ANULADA, ESTADO_EMITIDA, AfipComprobanteStore
-from cliente_store import DOC_CONSUMIDOR_FINAL, DOC_DNI, ClienteStore
+from cliente_store import DOC_CONSUMIDOR_FINAL, DOC_CUIT, DOC_DNI, ClienteStore
+from cobro_store import CobroStore
 from gasto_store import hoy_del_negocio
 
 necesita_pg = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
@@ -291,3 +293,203 @@ def test_BL_V18_cliente_sin_documento_cuenta_cero(conn_de_tenant, comprobantes_l
     # Un comprobante de consumidor final sin identificar NO es de este cliente: `doc_nro` vacío no matchea.
     _comprobante(conn_de_tenant, a, 1, DOC_CONSUMIDOR_FINAL, "")
     assert _conteo(store, cliente["id"]) == 0
+
+
+# --- E1.15: el historial de la ficha --------------------------------------------------------------
+
+CUIT = "20111111112"   # ficticio
+NC_C, FACTURA_C = 13, 11
+
+
+@pytest.fixture
+def cuentas(conn_de_tenant, tenants):
+    yield tenants
+    for cid in tenants:
+        conn = conn_de_tenant(cid)()
+        with conn.cursor() as cur:
+            for t in ("copiloto_eventos", "copiloto_cobros", "copiloto_presupuestos", "afip_comprobantes"):
+                cur.execute(f"DELETE FROM uc_factory.{t} WHERE cliente_id = %s", (cid,))
+        conn.close()
+
+
+def _factura(conn_de_tenant, cid, nro, total, *, doc_tipo=DOC_CUIT, doc_nro=CUIT, dias_atras=0,
+             estado=None, tipo_cbte=FACTURA_C) -> int:
+    AfipComprobanteStore(conn_de_tenant(cid), cid).registrar(
+        cuit="30711111111", tipo_cbte=tipo_cbte, punto_venta=1, nro=nro, cae=f"CAE{nro}", cae_vto=None,
+        fecha_emision=hoy_del_negocio() - datetime.timedelta(days=dias_atras), doc_tipo=doc_tipo,
+        doc_nro=doc_nro, total=total, estado=estado)
+    conn = conn_de_tenant(cid)()
+    with conn.cursor() as cur:
+        cur.execute("SELECT id FROM uc_factory.afip_comprobantes WHERE cliente_id = %s AND tipo_cbte = %s "
+                    "AND nro = %s", (cid, tipo_cbte, nro))
+        fid = cur.fetchone()[0]
+    conn.close()
+    return fid
+
+
+def _presupuesto(conn_de_tenant, cid, cliente_ref, numero, total, *, concepto="Trabajo", dias_atras=0) -> int:
+    conn = conn_de_tenant(cid)()
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO uc_factory.copiloto_presupuestos (cliente_id, numero, fecha, concepto, total, "
+                    "cliente_ref) VALUES (%s, %s, now() - make_interval(days => %s), %s, %s, %s) RETURNING id",
+                    (cid, numero, dias_atras, concepto, total, cliente_ref))
+        pid = cur.fetchone()[0]
+    conn.close()
+    return pid
+
+
+def _cliente(conn_de_tenant, cid, nombre="Con documento", doc_tipo=DOC_CUIT, doc_nro=CUIT) -> int:
+    return ClienteStore(conn_de_tenant(cid), cid).crear(nombre=nombre, doc_tipo=doc_tipo, doc_nro=doc_nro)["id"]
+
+
+def _historial(conn_de_tenant, cid, cliente, **kw):
+    return ClienteStore(conn_de_tenant(cid), cid).historial(cliente, **kw)
+
+
+@necesita_pg
+def test_E115_historial_completo_ordenado_y_deuda_del_saldo(conn_de_tenant, cuentas):
+    a, _ = cuentas
+    cli = _cliente(conn_de_tenant, a)
+    viejo = _presupuesto(conn_de_tenant, a, cli, 1, "500", dias_atras=10, concepto="")
+    nuevo = _presupuesto(conn_de_tenant, a, cli, 2, "700", concepto="Pintura")
+    cobrada = _factura(conn_de_tenant, a, 1, "1000", dias_atras=20)
+    a_medias = _factura(conn_de_tenant, a, 2, "800", dias_atras=5)
+    nc = _factura(conn_de_tenant, a, 1, "300", tipo_cbte=NC_C)
+    cobros = CobroStore(conn_de_tenant(a), a)
+    total, _r = cobros.registrar(cobrada, fecha=hoy_del_negocio() - datetime.timedelta(days=3))
+    parcial, _r = cobros.registrar(a_medias, monto="250")
+
+    h = _historial(conn_de_tenant, a, cli)
+
+    assert [(p["id"], p["detalle"], p["total"]) for p in h["presupuestos"]] == [
+        (nuevo, "Pintura", "700.00"), (viejo, "Presupuesto", "500.00")]
+    assert [(f["id"], f["tipo"], f["detalle"], f["total"]) for f in h["facturas"]] == [
+        (nc, "nota_credito", "Nota de crédito 1-1", "300.00"),
+        (a_medias, "factura", "Factura 1-2", "800.00"),
+        (cobrada, "factura", "Factura 1-1", "1000.00")]
+    assert [(c["id"], c["total"]) for c in h["cobros"]] == [(parcial["id"], "250.00"), (total["id"], "1000.00")]
+    assert all(o["fecha"] for k in ("presupuestos", "facturas", "cobros") for o in h[k])
+    assert h["facturas_atribuibles"] is True and h["deuda"] == "550.00"
+    assert h["hay_mas"] == {"presupuestos": False, "facturas": False, "cobros": False}
+
+
+@necesita_pg
+def test_E115_las_deudas_por_cliente_mas_lo_no_atribuible_dan_el_te_deben(conn_de_tenant, cuentas):
+    a, _ = cuentas
+    con_cuit = _cliente(conn_de_tenant, a)
+    con_dni = _cliente(conn_de_tenant, a, "Otra ficha", DOC_DNI, "30111222")
+    de_mas = _factura(conn_de_tenant, a, 1, "1000.50")
+    _factura(conn_de_tenant, a, 2, "200", doc_tipo=DOC_DNI, doc_nro="30111222")
+    _factura(conn_de_tenant, a, 3, "0")                                             # monto en cero
+    _factura(conn_de_tenant, a, 4, "40", doc_tipo=DOC_CONSUMIDOR_FINAL, doc_nro="0")  # sin ficha posible
+    _factura(conn_de_tenant, a, 5, "7", doc_nro="20999999993")                      # documento sin ficha
+    _factura(conn_de_tenant, a, 1, "90", tipo_cbte=NC_C)
+    # Cobrada de más: no puede pasar por el store (lo rechaza), así que la fila se escribe a mano.
+    conn = conn_de_tenant(a)()
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO uc_factory.copiloto_cobros (cliente_id, comprobante_id, monto, fecha) "
+                    "VALUES (%s, %s, 1500, CURRENT_DATE)", (a, de_mas))
+    conn.close()
+
+    deudas = [_historial(conn_de_tenant, a, c)["deuda"] for c in (con_cuit, con_dni)]
+
+    assert deudas == ["0.00", "200.00"]
+    total = CobroStore(conn_de_tenant(a), a).impagos()["total_adeudado"]
+    assert sum(map(Decimal, deudas)) + Decimal("40") + Decimal("7") == Decimal(total)
+
+
+@necesita_pg
+def test_E115_la_anulada_no_suma_deuda(conn_de_tenant, cuentas):
+    """«Rechazada» y «sin CAE» no llegan a la tabla (`cae` es NOT NULL): el caso persistible es la anulada."""
+    a, _ = cuentas
+    cli = _cliente(conn_de_tenant, a)
+    _factura(conn_de_tenant, a, 1, "999", estado=ESTADO_ANULADA)
+    h = _historial(conn_de_tenant, a, cli)
+    assert h["deuda"] == "0.00" and len(h["facturas"]) == 1
+
+
+@necesita_pg
+def test_E115_sin_documento_no_se_afirma_un_cero(conn_de_tenant, cuentas):
+    a, _ = cuentas
+    cli = ClienteStore(conn_de_tenant(a), a).crear(nombre="Sin documento")["id"]
+    _factura(conn_de_tenant, a, 1, "100", doc_tipo=DOC_CONSUMIDOR_FINAL, doc_nro="")
+    pid = _presupuesto(conn_de_tenant, a, cli, 1, "10")
+    h = _historial(conn_de_tenant, a, cli)
+    assert h["facturas_atribuibles"] is False and h["deuda"] is None and h["facturas"] == []
+    assert [p["id"] for p in h["presupuestos"]] == [pid]   # lo que sí se puede atar, está
+
+
+@necesita_pg
+def test_E115_el_documento_con_guiones_o_puntos_se_encuentra(conn_de_tenant, cuentas):
+    a, _ = cuentas
+    cli = _cliente(conn_de_tenant, a)
+    _factura(conn_de_tenant, a, 1, "100", doc_nro="20-11111111-2")
+    _factura(conn_de_tenant, a, 2, "50", doc_nro="20.111.111.11 2")
+    h = _historial(conn_de_tenant, a, cli)
+    assert len(h["facturas"]) == 2 and h["deuda"] == "150.00"
+
+
+@necesita_pg
+def test_E115_tope_por_lista_y_la_deuda_no_se_corta(conn_de_tenant, cuentas):
+    a, _ = cuentas
+    cli = _cliente(conn_de_tenant, a)
+    for i in range(51):
+        _presupuesto(conn_de_tenant, a, cli, i + 1, "1", dias_atras=i)
+    h = _historial(conn_de_tenant, a, cli)
+    assert len(h["presupuestos"]) == 50 and h["hay_mas"]["presupuestos"] is True
+    assert h["hay_mas"]["facturas"] is False and h["hay_mas"]["cobros"] is False
+
+    for nro in (1, 2, 3):
+        fid = _factura(conn_de_tenant, a, nro, "100")
+        CobroStore(conn_de_tenant(a), a).registrar(fid, monto="10")
+    h = _historial(conn_de_tenant, a, cli, limite=2)
+    assert [len(h[k]) for k in ("presupuestos", "facturas", "cobros")] == [2, 2, 2]
+    assert all(h["hay_mas"].values()) and h["deuda"] == "270.00"
+
+
+@necesita_pg
+def test_E115_cliente_recien_creado_y_dos_fichas_con_el_mismo_nombre(conn_de_tenant, cuentas):
+    a, _ = cuentas
+    store = ClienteStore(conn_de_tenant(a), a)
+    primero = _cliente(conn_de_tenant, a, "Juan Pérez")
+    segundo = store.crear(nombre="Juan Pérez", forzar=True)["id"]
+    h = store.historial(primero)
+    assert h["presupuestos"] == h["facturas"] == h["cobros"] == [] and h["deuda"] == "0.00"
+    pid = _presupuesto(conn_de_tenant, a, primero, 1, "10")
+    assert [p["id"] for p in store.historial(primero)["presupuestos"]] == [pid]
+    assert store.historial(segundo)["presupuestos"] == []
+
+
+@necesita_pg
+def test_E115_ADVERSARIAL_A_no_ve_el_historial_de_B_ni_lo_del_mismo_documento(conn_de_tenant, cuentas):
+    a, b = cuentas
+    cli_a, cli_b = _cliente(conn_de_tenant, a), _cliente(conn_de_tenant, b)
+    _presupuesto(conn_de_tenant, b, cli_b, 1, "10")
+    fid = _factura(conn_de_tenant, b, 1, "500")
+    CobroStore(conn_de_tenant(b), b).registrar(fid, monto="100")
+
+    assert _historial(conn_de_tenant, a, cli_b) is None
+    propio = _historial(conn_de_tenant, a, cli_a)
+    assert propio["presupuestos"] == propio["facturas"] == propio["cobros"] == [] and propio["deuda"] == "0.00"
+    assert _historial(conn_de_tenant, b, cli_b)["deuda"] == "400.00"   # control: el dato existe
+
+
+@necesita_pg
+def test_E115_ADVERSARIAL_el_filtro_por_cuenta_no_depende_de_RLS(conn_de_tenant, cuentas):
+    """El docstring del store: el filtro explícito es la barrera y RLS la segunda. Acá la conexión del
+    historial declara la cuenta de B (RLS deja ver lo de B): si una consulta perdiera su `cliente_id`,
+    aparecería. La primera conexión (la ficha) declara la de A."""
+    a, b = cuentas
+    cli_a, cli_b = _cliente(conn_de_tenant, a), _cliente(conn_de_tenant, b)
+    _presupuesto(conn_de_tenant, b, cli_a, 1, "10")     # mismo `cliente_ref` que la ficha de A
+    fid = _factura(conn_de_tenant, b, 1, "500")
+    CobroStore(conn_de_tenant(b), b).registrar(fid, monto="100")
+
+    aperturas = iter([a])
+
+    def conn_cruzada():
+        return conn_de_tenant(next(aperturas, b))()
+
+    h = ClienteStore(conn_cruzada, a).historial(cli_a)
+    assert h["presupuestos"] == h["facturas"] == h["cobros"] == [] and h["deuda"] == "0.00"
+    assert cli_a != cli_b
