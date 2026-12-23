@@ -89,77 +89,13 @@ jobs:
           python-version: '3.12'
       - name: install deps
         run: pip install -r requirements.txt
-      # El provisionado activa RLS con una policy que llama `auth.jwt()` y otorga permisos a
-      # `anon`/`authenticated`/`service_role`: nada de eso es Postgres, es **Supabase**. En el VPS lo
-      # trae la instancia de Supabase; en un Postgres pelado hay que crearlo. Sin esto el provisionado
-      # muere con `schema "auth" does not exist` — y ese es el motivo real de que el runbook de
-      # "levantar el copiloto en un entorno nuevo" nunca se hubiera podido ejecutar.
-      # El rol con el que corren los tests. Se crea con el superuser del contenedor y a partir de ahí
-      # NO se lo vuelve a usar: si los tests corrieran como superuser, el RLS no los alcanzaría y el
-      # job daría verde sobre un aislamiento inexistente.
-      - name: rol de aplicación NO-superuser (replica producción)
-        run: |
-          psql "postgresql://copiloto:copiloto@localhost:5432/copiloto_test" -v ON_ERROR_STOP=1 -c \
-            "DO \$\$ BEGIN
-               IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='copiloto_app') THEN
-                 CREATE ROLE copiloto_app LOGIN PASSWORD 'copiloto' NOSUPERUSER NOBYPASSRLS;
-               END IF;
-             END \$\$;"
-          psql "postgresql://copiloto:copiloto@localhost:5432/copiloto_test" -v ON_ERROR_STOP=1 -c \
-            "GRANT ALL ON DATABASE copiloto_test TO copiloto_app;"
-      - name: compatibilidad Supabase (roles + auth.jwt) — sólo para la base efímera
-        run: |
-          psql "postgresql://copiloto:copiloto@localhost:5432/copiloto_test" -v ON_ERROR_STOP=1 \
-            -f deploy/worker/bootstrap-supabase-compat.sql
-          # El schema lo crea el superuser y se lo cede al rol de la app: `provision.py` corre como
-          # `copiloto_app` y necesita ser DUEÑO de sus tablas (igual que en producción), no sólo tener
-          # permiso de escritura.
-          psql "postgresql://copiloto:copiloto@localhost:5432/copiloto_test" -v ON_ERROR_STOP=1 -c \
-            "CREATE SCHEMA IF NOT EXISTS uc_factory AUTHORIZATION copiloto_app;
-             GRANT ALL ON SCHEMA uc_factory TO copiloto_app;
-             -- El schema \`auth\` lo crea el bootstrap de compatibilidad y pertenece al superuser;
-             -- el provisionado lo necesita (la policy legacy referencia \`auth.jwt()\`). En Supabase
-             -- real estos permisos vienen dados: acá hay que otorgarlos explícitamente.
-             GRANT USAGE ON SCHEMA auth TO copiloto_app;
-             GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO copiloto_app;"
-      # Espejo de `deploy/copiloto/test-db.sh:122-123,221-224`: mismo rol y MISMO recorte que en
-      # producción —una sola tabla—, así que un test que intente tocar otra falla acá igual que allá.
-      # Los GRANT van DESPUÉS de provisionar (no se otorga sobre una tabla que no existe); el
-      # `provision.py` de `backend.sh` vuelve a correr y es idempotente.
-      - name: rol del ciclo de autosanación (BYPASSRLS, recortado a copiloto_traumas)
-        run: |
-          psql "postgresql://copiloto:copiloto@localhost:5432/copiloto_test" -v ON_ERROR_STOP=1 -c \
-            "DO \$\$ BEGIN
-               IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='copiloto_autosanacion') THEN
-                 CREATE ROLE copiloto_autosanacion LOGIN PASSWORD 'copiloto' NOSUPERUSER BYPASSRLS;
-               END IF;
-             END \$\$;"
-          (cd apps/copiloto && python provision.py)
-          psql "postgresql://copiloto:copiloto@localhost:5432/copiloto_test" -v ON_ERROR_STOP=1 -c \
-            "GRANT USAGE ON SCHEMA uc_factory TO copiloto_autosanacion;
-             GRANT SELECT, INSERT, UPDATE, DELETE ON uc_factory.copiloto_traumas TO copiloto_autosanacion;
-             GRANT USAGE, SELECT ON SEQUENCE uc_factory.copiloto_traumas_id_seq TO copiloto_autosanacion;"
-      # Espejo de `deploy/copiloto/test-db.sh:129-131,233-239` (y de `provision-rol-consola.sh` en
-      # producción): SELECT-only sobre las mismas 7 tablas. Ningún GRANT de escritura — un test que
-      # intente escribir con este rol debe fallar, y falla. Las tablas ya existen: las provisionó el
-      # paso anterior.
-      - name: rol de la Consola de operador (BYPASSRLS, SELECT-only)
-        run: |
-          psql "postgresql://copiloto:copiloto@localhost:5432/copiloto_test" -v ON_ERROR_STOP=1 -c \
-            "DO \$\$ BEGIN
-               IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='copiloto_consola') THEN
-                 CREATE ROLE copiloto_consola LOGIN PASSWORD 'copiloto' NOSUPERUSER BYPASSRLS;
-               END IF;
-             END \$\$;"
-          psql "postgresql://copiloto:copiloto@localhost:5432/copiloto_test" -v ON_ERROR_STOP=1 -c \
-            "GRANT USAGE ON SCHEMA uc_factory TO copiloto_consola;
-             GRANT SELECT ON uc_factory.copiloto_metering  TO copiloto_consola;
-             GRANT SELECT ON uc_factory.copiloto_feedback  TO copiloto_consola;
-             GRANT SELECT ON uc_factory.copiloto_traumas   TO copiloto_consola;
-             GRANT SELECT ON uc_factory.copiloto_auditoria TO copiloto_consola;
-             GRANT SELECT ON uc_factory.tenants            TO copiloto_consola;
-             GRANT SELECT ON uc_factory.copiloto_tickets   TO copiloto_consola;
-             GRANT SELECT ON uc_factory.copiloto_mensajes  TO copiloto_consola;"
+      # Rol de aplicación NO-superuser, compatibilidad Supabase, schema `uc_factory` y roles de
+      # autosanación y consola: la definición (y el porqué de cada rol) vive en el script, el mismo
+      # que usa `scripts/ci/backend-nube.sh` en una sesión en la nube.
+      - name: preparar la base efímera (roles, schema, compatibilidad Supabase)
+        env:
+          UC_PG_ADMIN_URL: postgresql://copiloto:copiloto@localhost:5432/copiloto_test
+        run: bash scripts/ci/backend-preparar-base.sh
       # Provisiona + corre (collect y suite completa) -- la definición vive en scripts/ci/backend.sh,
       # el mismo script que invoca `sync-test-backend.sh` en el VPS (ADR-001). Sin lista de archivos:
       # todo lo que exista corre.

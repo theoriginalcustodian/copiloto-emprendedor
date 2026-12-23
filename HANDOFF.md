@@ -263,6 +263,8 @@ for u in json.load(sys.stdin).get(\"users\",[]):
 - `scripts/ci/lint.sh` completa solo la historia si el clon es superficial.
 - Los hooks del repo no corren solos (`core.hooksPath` sin configurar; con los dos repos clonados
   tampoco corrieron los de `.claude/settings.json`): los controles se ejecutan a mano.
+- Tests de backend: `bash scripts/ci/backend-nube.sh` (Postgres 16 local y efímero). La suite completa
+  necesita que la red del entorno permita `temporal.download`; sin eso fallan los tests que levantan Temporal.
 - Los deploys se hacen desde la PC del operador (§5.2).
 
 ## 6. El motor (fork duro desde 2026-07-07)
