@@ -30,7 +30,7 @@ import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Callable
 
-from afip_rules import NOTAS_CREDITO
+from afip_rules import NOTAS_CREDITO, facturado_filtro_sql
 from evento_store import registrar_evento
 from gasto_store import dos_decimales, hoy_del_negocio
 
@@ -95,6 +95,29 @@ def estado_de_cobro(total, cobrado) -> str:
     return COBRADA if c >= t else PARCIAL
 
 
+def cobrado_sql(alias: str) -> str:
+    """Lo cobrado de un comprobante, como subconsulta atada a la fila `alias` (y a su tenant)."""
+    return (f"coalesce((SELECT sum(k.monto) FROM {_TABLE} k "
+            f"WHERE k.cliente_id = {alias}.cliente_id AND k.comprobante_id = {alias}.id), 0)")
+
+
+def impago_filtro_sql(alias: str) -> str:
+    """Fragmento WHERE: ese comprobante todavía se debe. UNA definición: la usan `impagos()` («Te deben») y la
+    deuda de la ficha del cliente, para que las dos pantallas no puedan dar números distintos.
+
+    **Las anuladas quedan afuera.** Una factura anulada con nota de crédito no es una deuda: si entrara,
+    *«me deben»* mostraría plata que nadie va a pagar nunca — y ese número mal una vez hace que el
+    emprendedor no vuelva a mirar la pantalla.
+
+    **Y las notas de crédito también** (F1.4, quinto camino): la NC tiene CAE, no está `anulada` y nadie le
+    registra un cobro, así que caía como «deuda» por su total — la devolución aparecía como plata que te
+    deben. Una NC no es un crédito a cobrar: es lo que cancela la factura.
+    """
+    return (f"{alias}.estado <> 'anulada' AND {facturado_filtro_sql(alias)} "
+            f"AND {alias}.tipo_cbte NOT IN {tuple(NOTAS_CREDITO)} "
+            f"AND {cobrado_sql(alias)} < {alias}.total")
+
+
 class CobroStore:
     def __init__(self, conn_factory: Callable, cliente_id: str) -> None:
         self._conn_factory = conn_factory
@@ -138,29 +161,15 @@ class CobroStore:
     def impagos(self) -> dict:
         """Todo lo que le deben, servido: las filas y el total. La pantalla no tiene que sumar nada.
 
-        **Las anuladas quedan afuera.** Una factura anulada con nota de crédito no es una deuda: si
-        entrara, *«me deben»* mostraría plata que nadie va a pagar nunca — y ese número mal una vez
-        hace que el emprendedor no vuelva a mirar la pantalla.
-
-        **Y las notas de crédito también** (F1.4, quinto camino): la NC tiene CAE, no está `anulada` y
-        nadie le registra un cobro, así que caía como «deuda» por su total — la devolución aparecía
-        como plata que te deben. Una NC no es un crédito a cobrar: es lo que cancela la factura.
+        Qué cuenta como deuda lo define `impago_filtro_sql`.
         """
         with self._conn_factory() as conn, conn.cursor() as cur:
             cur.execute(f"""
                 SELECT c.id, c.nro, c.receptor_nombre, c.fecha_emision, c.total,
-                       coalesce((SELECT sum(k.monto) FROM {_TABLE} k
-                                  WHERE k.cliente_id = c.cliente_id AND k.comprobante_id = c.id), 0)
-                                AS cobrado,
+                       {cobrado_sql('c')} AS cobrado,
                        (CURRENT_DATE - c.fecha_emision) AS dias
                   FROM {_COMPROBANTES} c
-                 WHERE c.cliente_id = %s
-                   AND c.estado <> 'anulada'
-                   AND c.cae IS NOT NULL
-                   AND c.tipo_cbte NOT IN {tuple(NOTAS_CREDITO)}
-                   AND coalesce((SELECT sum(k.monto) FROM {_TABLE} k
-                                  WHERE k.cliente_id = c.cliente_id AND k.comprobante_id = c.id), 0)
-                       < c.total
+                 WHERE c.cliente_id = %s AND {impago_filtro_sql('c')}
                  ORDER BY c.fecha_emision
             """, (self._cliente_id,))
             filas, adeudado = [], Decimal(0)

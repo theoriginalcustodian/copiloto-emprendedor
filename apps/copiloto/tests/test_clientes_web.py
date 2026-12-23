@@ -60,6 +60,15 @@ class _FakeClienteStore:
     def detalle(self, cliente: int):
         return self._b.get(self._cid, {}).get(cliente)
 
+    def historial(self, cliente: int):
+        # La forma, sin operaciones: los números los prueba `test_cliente_store.py` contra Postgres.
+        ficha = self.detalle(cliente)
+        if ficha is None:
+            return None
+        return {"cliente": ficha, "presupuestos": [], "facturas": [], "cobros": [],
+                "facturas_atribuibles": False, "deuda": None,
+                "hay_mas": {"presupuestos": False, "facturas": False, "cobros": False}}
+
     # --- hito 3 ---
     #
     # El fake imita el EFECTO del índice único (chocar y devolver el dueño), no su mecanismo. Sirve
@@ -146,14 +155,14 @@ def test_una_ficha_inexistente_es_404():
 
 
 def test_la_ficha_devuelve_SECCIONES_no_un_objeto_plano():
-    """Contrato §13: sumar «sus pagos» después no cambia el contrato de los consumidores actuales.
-    `presupuestos` y `facturas` viajan vacías y DECLARADAS, que es distinto de no estar."""
+    """Contrato §13: cada lista del historial es una sección propia (E1.15), y vacía viaja DECLARADA,
+    que es distinto de no estar."""
     cli, bucket = _app()
     _FakeClienteStore(bucket, "cid-A").sembrar("Panadería Los Tilos")
     r = cli.get("/clientes/1")
     assert r.status_code == 200
-    assert set(r.json()) == {"cliente", "presupuestos", "facturas"}
-    assert r.json()["presupuestos"] == [] and r.json()["facturas"] == []
+    assert set(r.json()) == {"cliente", "presupuestos", "facturas", "cobros", "facturas_atribuibles",
+                             "deuda", "hay_mas"}
 
 
 def test_el_total_del_listado_es_el_del_TENANT_no_el_de_la_pagina():
