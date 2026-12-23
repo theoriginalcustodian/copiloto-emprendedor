@@ -187,23 +187,27 @@ retención de audio, huérfanos): traer esa maquinaria es el error espejo.
 (regla 7) y el contrato `POST /chat` + polling `GET /reply`. Si algo de documed choca con eso,
 ganan las reglas de este repo.
 
-## 3.quater Tres sesiones paralelas — el buzón manda
+## 3.quater Varias sesiones, locales y en la nube — el buzón son issues
 
-El repo se trabaja con **varias sesiones simultáneas** (hay **6** skills de rol instaladas:
-planificación, backend, frontend-1, frontend-2, auditoría, manejo-de-errores). Las reglas vivas
-—quién es dueño de qué, git, estado compartido, tipos de mensaje, prompts de los crones— están en
-**`coordinacion/COORDINACION.md`**, y se leen **al arrancar la sesión y antes de cualquier commit**.
+El repo se trabaja con **varias sesiones**, en la PC o en la nube, cada una con un rol: planificación,
+backend, frontend-1, frontend-2, auditoría, manejo de errores.
 
-📖 **Entrada para quien llega de cero (o clona el repo): [`docs/copiloto-emprendedor/COORDINACION-README.md`](docs/copiloto-emprendedor/COORDINACION-README.md)**
-— el manual de operación de las sesiones: roles, arranque, buzón, tipos de mensaje, git compartido,
-los 4 estados de «terminado», el **housekeeping obligatorio al cerrar (§9.bis)** y los instrumentos.
-Vive en `docs/` **a propósito**: `coordinacion/` no está versionada, así que un README ahí adentro no
-lo ve nadie que clone. `COORDINACION.md` sigue siendo la norma canónica — si discrepan, gana ella. Diseño y razonamiento:
-`docs/superpowers/specs/2026-07-21-formato-coordinacion-tres-sesiones-design.md`.
+📬 **Desde el 2026-12-22 el buzón son los issues del repo PRIVADO `copiloto-coordinacion`** (decisión
+del operador: poder seguir desde cualquier lugar). La carpeta local `coordinacion/` quedó como archivo:
+**no se escribe más ahí**, y en la nube no existe. Al arrancar, leé lo que te toca:
 
-⚠️ **`coordinacion/` NO es parte del repo** (`.gitignore`). Es una carpeta física única apuntada por
-los crones vía ruta absoluta. Si se versionara, `git worktree add` la duplicaría por worktree y el
-mensaje de una sesión no existiría para la otra. **No la vuelvas a versionar.**
+```bash
+gh api "repos/theoriginalcustodian/copiloto-coordinacion/issues?state=open&per_page=100" --jq '.[] | "#\(.number) [\([.labels[].name]|join(","))] \(.title)"'
+```
+
+Cómo crear, tomar y cerrar un mensaje: `README.md` de ese repo. En la nube, abrí la sesión con los
+**dos** repos. Lo que mencione clientes, seguridad o producción va siempre al privado: éste es público.
+
+📖 **Manual de operación: [`docs/copiloto-emprendedor/COORDINACION-README.md`](docs/copiloto-emprendedor/COORDINACION-README.md)**
+(roles, tipos de mensaje, git compartido, cierre). Las reglas completas siguen en
+`buzon/COORDINACION.md` del repo privado; de ahí **ya no valen** la mecánica de archivos (§4) ni los
+crones, que el operador mandó desactivar. Donde este repo diga `contrato_`, `pedido_` o `cierre_`,
+leé el issue con esa etiqueta, o el comentario de cierre.
 
 Lo que hay que saber sin abrir nada más:
 
@@ -213,9 +217,8 @@ Lo que hay que saber sin abrir nada más:
    esperanza: emitís `pedido_` y marcás `[ASSUMED_PENDING_VERIFY]`.
    *Por qué existe:* los cuatro incidentes del 2026-07-21 fueron la misma falla — cada lado verificó
    su mitad y la costura no era de nadie.
-2. **El estado es la ubicación del archivo**, no un tablero: `abierto/` → `en-curso/` →
-   `cerrado/<fecha>/`. Quien toma un trabajo lo mueve; quien lo termina, también. Un tablero que hay
-   que acordarse de actualizar se desincroniza y **miente**; un `mv` no puede.
+2. **El estado es el del issue**, no un tablero: abierto → abierto con `en-curso` → cerrado. Quien toma
+   un trabajo le pone `en-curso` y comenta quién es; quien lo termina, lo cierra con la evidencia.
 3. **Nadie edita la carpeta de otra sesión. Se pide.** Y con checkout compartido: `git add` con rutas
    explícitas, nunca `-A`; jamás `checkout` / `pull` / `stash` / `reset --hard`.
 
