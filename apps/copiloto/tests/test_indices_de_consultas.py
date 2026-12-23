@@ -19,8 +19,18 @@ from reply_store import read_replies
 necesita_pg = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
                                  reason="requiere Postgres (DATABASE_URL)")
 
-INDICES = ("copiloto_web_replies_sesion_ix", "copiloto_eventos_tenant_ix",
-           "copiloto_eventos_alta_ix", "copiloto_metering_fecha_ix")
+# nombre → firma del contrato (tabla, columnas EN ORDEN y predicado), como la devuelve `indexdef`
+INDICES = {
+    "copiloto_web_replies_sesion_ix":
+        "copiloto_web_replies USING btree (cliente_id, session_id, id)",
+    "copiloto_eventos_tenant_ix":
+        "copiloto_eventos USING btree (cliente_id, id)",
+    "copiloto_eventos_alta_ix":
+        "copiloto_eventos USING btree (cliente_id, entidad_tipo, entidad_id, id) "
+        "WHERE (evento = 'creado'::text)",
+    "copiloto_metering_fecha_ix":
+        "copiloto_metering USING btree (created_at)",
+}
 CUENTAS = 50
 FILAS = 5000
 SESION = "sesion-compartida"   # el MISMO session_id en todas las cuentas (caso borde)
@@ -145,9 +155,12 @@ def _exige(conn, sql, args, indice, columnas, sin_filtro=()):
 @necesita_pg
 def test_los_cuatro_indices_existen_una_vez(provisionada):
     with provisionada.cursor() as cur:
-        cur.execute("SELECT indexname, count(*) FROM pg_indexes WHERE schemaname = 'uc_factory' "
-                    "AND indexname = ANY(%s) GROUP BY indexname", (list(INDICES),))
-        assert dict(cur.fetchall()) == {i: 1 for i in INDICES}
+        cur.execute("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'uc_factory' "
+                    "AND indexname = ANY(%s)", (list(INDICES),))
+        filas = cur.fetchall()
+    # el orden de las columnas se comprueba acá: el plan las muestra en `Index Cond` en cualquier orden
+    assert sorted(filas) == sorted(
+        (nombre, f"CREATE INDEX {nombre} ON uc_factory.{firma}") for nombre, firma in INDICES.items())
 
 
 @necesita_pg
