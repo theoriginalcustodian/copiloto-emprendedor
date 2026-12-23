@@ -159,14 +159,14 @@ def test_el_par_no_es_vacio_el_fixture_trae_objetos_con_condicion_en_alcance():
 
 
 # ── SM-I7: `icono` por fila, opcional ──────────────────────────────────────────────────────────────────
-_PHOSPHOR_TS = Path(__file__).resolve().parents[3] / "apps" / "mobile" / "src" / "theme" / "glass" / "phosphor.ts"
+_GLIFOS_TS = Path(__file__).resolve().parents[3] / "apps" / "mobile" / "src" / "theme" / "glass" / "glifos.ts"
 
 
 def _glifos_de_la_app() -> set[str]:
-    """Las claves de `PHOSPHOR` leídas del TS (el backend no ve la app, pero el repo sí)."""
+    """Las claves de `GLIFOS` leídas del TS (el backend no ve la app, pero el repo sí)."""
     import re
-    texto = _PHOSPHOR_TS.read_text(encoding="utf-8")
-    return set(re.findall(r"^\s{2}'([a-z0-9-]+)':\s*\[", texto, flags=re.M))
+    texto = _GLIFOS_TS.read_text(encoding="utf-8")
+    return set(re.findall(r"^\s{2}'([a-z0-9-]+)':\s*\{", texto, flags=re.M))
 
 
 def _iconos(items) -> list:
@@ -205,10 +205,10 @@ def test_CONTROL_un_icono_en_PRESENTATION_aparece_y_una_fila_nueva_sin_icono_tam
 
 
 # Sin `skipif`: la costura se afirma o falla. Un salto acá dejó el test mudo en el VPS (el sync no llevaba el archivo).
-def test_ningun_icono_emitido_esta_fuera_de_PHOSPHOR():
+def test_ningun_icono_emitido_esta_fuera_de_GLIFOS():
     """El backend nunca manda un nombre que la app no dibuje (DoD 2 del contrato SM-I7)."""
     glifos = _glifos_de_la_app()
-    assert {"coins", "link", "eye", "check", "plugs-connected"} <= glifos, "el parser no leyó PHOSPHOR"
+    assert {"coins", "link", "eye", "check", "plugs-connected"} <= glifos, "el parser no leyó GLIFOS"
     emitidos = set()
     for entrada in _catalogo_con_mp():
         emitidos |= set(_iconos(entrada["alcance_items"]))
