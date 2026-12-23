@@ -14,7 +14,7 @@ import { debeMostrarOnboarding } from '@copiloto/core';
 import { Inter_400Regular, Inter_500Medium, useFonts } from '@expo-google-fonts/inter';
 import { Stack, usePathname } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -86,13 +86,6 @@ function sinOp() {}
  * `App.tsx` en web: un flag local `onboardingCerrado` evita que, tras «Entrar»/«Después», un
  * `me` todavía no refrescado por el backend vuelva a mostrar el hilo en el mismo arranque.
  */
-/**
- * ⚠️ SÓLO DESARROLLO, SACAR ANTES DEL PR. Muestra el onboarding en CADA arranque aunque la cuenta ya lo
- * haya completado, para que Martin pueda revisar su diseño en el teléfono. Nunca en tests ni en producción.
- */
-// En el navegador no: ahí se sacan las capturas de revisión y el onboarding taparía cada pantalla.
-const REVISAR_ONBOARDING = __DEV__ && process.env.NODE_ENV !== 'test' && Platform.OS !== 'web';
-
 export function Guard({ children }: { children: React.ReactNode }) {
   const { estado, me } = useSession();
   const ruta = usePathname();
@@ -103,7 +96,7 @@ export function Guard({ children }: { children: React.ReactNode }) {
   // `/me`, no la extiende (`EntradaDiaria` no gatea nada por sí sola).
   if (estado === 'verificando') return <EntradaDiaria onFin={sinOp} />;
   if (estado === 'autenticado') {
-    if (!onboardingCerrado && (REVISAR_ONBOARDING || debeMostrarOnboarding(me))) {
+    if (!onboardingCerrado && debeMostrarOnboarding(me)) {
       return (
         <PantallaOnboarding
           onTerminar={() => {

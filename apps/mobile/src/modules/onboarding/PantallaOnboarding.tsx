@@ -101,49 +101,9 @@ export interface PantallaOnboardingProps {
   onTerminar: () => void;
 }
 
-export function PantallaOnboarding(props: PantallaOnboardingProps) {
-  if (!VISTA_PREVIA_DISENO) return <Recorrido {...props} />;
-  return <ConVistaPrevia {...props} />;
-}
-
-/**
- * ⚠️ VISTA PREVIA DE DISEÑO — SÓLO EN DESARROLLO, SACAR ANTES DEL PR (junto con `REVISAR_ONBOARDING` en
- * `app/_layout.tsx`). Una barra arriba para saltar entre las dos pantallas sin recorrerlas en orden,
- * porque Martin revisa el diseño en el teléfono. Nunca corre en tests ni en producción.
- * Ojo: en «Perfil», guardar escribe de verdad en la cuenta con la que se entró.
- */
-const VISTA_PREVIA_DISENO = __DEV__ && process.env.NODE_ENV !== 'test';
-const VISTAS: readonly { id: Paso; etiqueta: string }[] = [
-  { id: 'conectar', etiqueta: 'Conectar' },
-  { id: 'perfil', etiqueta: 'Perfil' },
-];
-
-function ConVistaPrevia(props: PantallaOnboardingProps) {
-  const tema = useTema();
-  const insets = useSafeAreaInsets();
-  const [vista, setVista] = useState<Paso>('conectar');
-  return (
-    <View style={styles.raiz}>
-      <Recorrido key={vista} {...props} pasoInicial={vista} />
-      <View style={[styles.barraPrevia, { top: insets.top + 4 }]}>
-        {VISTAS.map((v) => (
-          <Pressable
-            key={v.id}
-            onPress={() => setVista(v.id)}
-            hitSlop={6}
-            style={{ backgroundColor: vista === v.id ? tema.color.bloque : tema.color.superficie, borderRadius: tema.radio.completo, paddingHorizontal: 10, paddingVertical: 5 }}
-          >
-            <Text style={{ color: vista === v.id ? tema.color.bloqueTexto : tema.color.textoTenue, fontFamily: tema.fuente.uiMedium, fontSize: 12 }}>{v.etiqueta}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </View>
-  );
-}
-
-/** El recorrido real: decide qué pantalla toca y cierra la configuración al final. */
-function Recorrido({ onTerminar, pasoInicial = 'conectar' }: PantallaOnboardingProps & { pasoInicial?: Paso }) {
-  const [paso, setPaso] = useState<Paso>(pasoInicial);
+/** Decide qué pantalla toca y cierra la configuración al final. */
+export function PantallaOnboarding({ onTerminar }: PantallaOnboardingProps) {
+  const [paso, setPaso] = useState<Paso>('conectar');
   /** Lo que el backend dijo que falta al intentar entrar (409): se le muestra al perfil al volver. */
   const [rechazo, setRechazo] = useState<readonly CampoPerfilMinimo[] | null>(null);
   const vivo = useRef(true);
@@ -566,7 +526,6 @@ function PasoPerfil({ rechazo, onListo }: { rechazo: readonly CampoPerfilMinimo[
 
 const styles = StyleSheet.create({
   raiz: { flex: 1 },
-  barraPrevia: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 },
   fila: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   logo: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   textos: { flex: 1, gap: 2 },

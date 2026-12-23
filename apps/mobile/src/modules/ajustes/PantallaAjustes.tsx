@@ -1,9 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 
 
-import { cambiarModoDemo, demoActivo, HAY_MODO_DEMO } from '../../demo/modoDemo';
 import { elevacion } from '../../theme/BloqueCifra';
 import { conAlfa } from '../../theme/glass/conAlfa';
 import { MarcoGlass } from '../../theme/glass/MarcoGlass';
@@ -125,43 +123,6 @@ const TAMANO_ICONO = 22;
  * Pantalla Ajustes -- lista de filas agrupadas por rótulo. Esta pantalla sólo cablea la navegación
  * (identifica QUÉ fila se tocó), nunca decide a dónde va cada una.
  */
-/**
- * ⚠️ MODO DEMO — sólo en desarrollo, SACAR ANTES DEL PR (ver `demo/modoDemo.ts`). Prende y apaga los datos de
- * ejemplo; cambiarlo recarga la app.
- */
-function InterruptorDemo() {
-  const tema = useTema();
-  const [activo, setActivo] = useState<boolean | null>(null);
-  useEffect(() => {
-    void demoActivo().then(setActivo);
-  }, []);
-  return (
-    <View style={styles.grupo}>
-      <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, fontFamily: tema.fuente.uiMedium, paddingHorizontal: 4 }}>
-        Sólo en desarrollo
-      </Text>
-      <View style={[styles.demo, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}>
-        <View style={styles.textos}>
-          <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: tema.fuente.uiMedium }}>Datos de ejemplo</Text>
-          <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>
-            Un electricista con Mercado Pago y Google conectados. No toca tu cuenta ni guarda nada.
-          </Text>
-        </View>
-        <Switch
-          testID="ajustes-modo-demo"
-          value={activo === true}
-          disabled={activo == null}
-          onValueChange={(v) => {
-            setActivo(v);
-            void cambiarModoDemo(v);
-          }}
-          trackColor={{ true: tema.color.acento }}
-        />
-      </View>
-    </View>
-  );
-}
-
 export function PantallaAjustes({ onAjuste }: PantallaAjustesProps) {
   const tema = useTema();
   const nombreComercial = useNombreComercial();
@@ -220,7 +181,6 @@ export function PantallaAjustes({ onAjuste }: PantallaAjustesProps) {
               </View>
             </View>
           ))}
-          {HAY_MODO_DEMO && <InterruptorDemo />}
         </View>
       </ScrollView>
     </MarcoGlass>
@@ -233,7 +193,6 @@ const styles = StyleSheet.create({
   // a mitad de camino entre dos (antes 16 y 8 — casi lo mismo, y no se sabía a cuál pertenecía).
   lista: { gap: 28 },
   grupo: { gap: 10 },
-  demo: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 22, paddingVertical: 14, paddingHorizontal: 16 },
   tarjeta: { borderRadius: 22, paddingLeft: 16 },
   fila: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   icono: { width: LADO_ICONO, height: LADO_ICONO, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
