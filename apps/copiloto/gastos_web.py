@@ -56,6 +56,9 @@ def _monto_o_400(valor, campo: str = "monto") -> Decimal:
         d = Decimal(str(valor))
     except (InvalidOperation, ValueError, TypeError):
         raise HTTPException(status_code=400, detail=f"{campo} no es un número: {valor!r}") from None
+    # `Decimal("NaN")` parsea y revienta recién al compararlo; infinito parsea y pasaba el `<= 0`.
+    if not d.is_finite():
+        raise HTTPException(status_code=400, detail=f"{campo} no es un número: {valor!r}")
     if d <= 0:
         raise HTTPException(status_code=400, detail=f"{campo} tiene que ser mayor a cero")
     return d
@@ -71,27 +74,67 @@ def _fecha_o_400(valor: str | None) -> datetime.date | None:
                             detail=f"fecha inválida: {valor!r} (se espera YYYY-MM-DD)") from None
 
 
-def _validar(body: NuevoGastoBody) -> dict:
-    monto = _monto_o_400(body.monto)
-    categoria = (body.categoria or "otros").strip().lower()
+def _categoria_o_400(valor: str) -> str:
+    categoria = valor.strip().lower()
     if categoria not in CATEGORIAS:
         raise HTTPException(status_code=400,
                             detail=f"categoria tiene que ser una de: {', '.join(CATEGORIAS)}")
+    return categoria
+
+
+def _topes_o_400(campos: dict) -> None:
+    for campo, tope in LIMITES.items():
+        if len(campos.get(campo, "")) > tope:
+            raise HTTPException(status_code=400,
+                                detail=f"{campo} no puede superar los {tope} caracteres")
+
+
+def _validar(body: NuevoGastoBody) -> dict:
+    monto = _monto_o_400(body.monto)
+    categoria = _categoria_o_400(body.categoria or "otros")
     origen = (body.origen or "").strip().lower()
     if origen not in ORIGENES:
         raise HTTPException(status_code=400,
                             detail=f"origen tiene que ser uno de: {', '.join(ORIGENES)}")
     campos = {"proveedor": body.proveedor or "", "medio_pago": body.medio_pago or "",
               "descripcion": body.descripcion or ""}
-    for campo, tope in LIMITES.items():
-        if len(campos[campo]) > tope:
-            raise HTTPException(status_code=400,
-                                detail=f"{campo} no puede superar los {tope} caracteres")
+    _topes_o_400(campos)
     return {"monto": monto, "fecha": _fecha_o_400(body.fecha), "categoria": categoria,
             "origen": origen,
             "monto_sugerido": (_monto_o_400(body.monto_sugerido, "monto_sugerido")
                                if body.monto_sugerido is not None else None),
             **campos}
+
+
+class CorregirGastoBody(BaseModel):
+    """Cuerpo PARCIAL: lo ausente no se toca, y por eso se lee con `exclude_unset`. Las claves que no
+    están acá se ignoran."""
+    monto: str | float | int | None = None
+    fecha: str | None = None
+    categoria: str | None = None
+    proveedor: str | None = None
+    medio_pago: str | None = None
+    descripcion: str | None = None
+
+
+def _validar_cambios(body: CorregirGastoBody) -> dict:
+    cambios = body.model_dump(exclude_unset=True)
+    if not cambios:
+        raise HTTPException(status_code=400, detail="no hay nada para corregir")
+    if "monto" in cambios:
+        cambios["monto"] = _monto_o_400(cambios["monto"])
+    if "fecha" in cambios:
+        fecha = _fecha_o_400(cambios["fecha"])
+        if fecha is None:
+            raise HTTPException(status_code=400, detail="falta fecha")
+        cambios["fecha"] = fecha
+    if "categoria" in cambios:
+        cambios["categoria"] = _categoria_o_400(cambios["categoria"] or "")
+    for campo in LIMITES:
+        if campo in cambios:
+            cambios[campo] = cambios[campo] or ""      # `null` y "" vacían el campo
+    _topes_o_400(cambios)
+    return cambios
 
 
 class ImputacionBody(BaseModel):
@@ -160,6 +203,21 @@ def create_gastos_app(*, require_tenant: Callable, gasto_store_factory: Callable
         if gasto is None:
             raise HTTPException(status_code=404, detail="gasto no encontrado")
         return gasto
+
+    @app.patch("/gastos/{gasto_id}")
+    async def corregir_gasto(gasto_id: int, body: CorregirGastoBody,
+                             cliente_id: str = Depends(require_tenant)) -> dict:
+        cambios = _validar_cambios(body)      # 400 ANTES de tocar la base
+        gasto = await asyncio.to_thread(gasto_store_factory(cliente_id).corregir, gasto_id, cambios)
+        if gasto is None:
+            raise HTTPException(status_code=404, detail="gasto no encontrado")
+        return gasto
+
+    @app.delete("/gastos/{gasto_id}")
+    async def borrar_gasto(gasto_id: int, cliente_id: str = Depends(require_tenant)) -> dict:
+        if not await asyncio.to_thread(gasto_store_factory(cliente_id).borrar, gasto_id):
+            raise HTTPException(status_code=404, detail="gasto no encontrado")
+        return {"borrado": gasto_id}
 
     # --- imputación al trabajo (addendum del hito 3) ------------------------------
 

@@ -7,13 +7,18 @@ estaría sobre-aplicando y el hallazgo sería el inverso (se pierden gastos real
 """
 from __future__ import annotations
 
+import datetime
 import os
 import uuid
 from decimal import Decimal
 
+import psycopg2.extensions
 import pytest
 
+import gasto_store
 from gasto_store import GastoStore
+from presupuesto_store import PresupuestoStore
+from trabajo_store import TrabajoStore
 
 necesita_pg = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
                                  reason="requiere Postgres del VPS (DATABASE_URL)")
@@ -26,8 +31,9 @@ def tenants(conn_de_tenant):
     for cid in (a, b):
         conn = conn_de_tenant(cid)()
         with conn.cursor() as cur:
-            cur.execute("DELETE FROM uc_factory.copiloto_gastos WHERE cliente_id = %s", (cid,))
-            cur.execute("DELETE FROM uc_factory.copiloto_eventos WHERE cliente_id = %s", (cid,))
+            for t in ("copiloto_gastos", "copiloto_eventos", "copiloto_presupuesto_items",
+                      "copiloto_presupuestos"):
+                cur.execute(f"DELETE FROM uc_factory.{t} WHERE cliente_id = %s", (cid,))
         conn.close()
 
 
@@ -96,3 +102,160 @@ def test_la_misma_clave_en_otro_tenant_NO_colisiona_ni_devuelve_lo_ajeno(conn_de
     gb, rep = _crear(GastoStore(conn_de_tenant(b), b), idem_key="clave-compartida")
     assert rep is False and gb["id"] != ga["id"]
     assert GastoStore(conn_de_tenant(b), b).detalle(ga["id"]) is None
+
+
+# --- corregir y borrar (E1.4) ---------------------------------------------------------------------
+
+def _store(conn_de_tenant, cid):
+    return GastoStore(conn_de_tenant(cid), cid)
+
+
+def _eventos_de(conn_de_tenant, cid):
+    conn = conn_de_tenant(cid)()
+    with conn.cursor() as cur:
+        cur.execute("SELECT evento FROM uc_factory.copiloto_eventos WHERE cliente_id = %s ORDER BY id",
+                    (cid,))
+        return [r[0] for r in cur.fetchall()]
+
+
+@necesita_pg
+def test_corregir_el_monto_cambia_detalle_lista_y_resumen(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = _store(conn_de_tenant, a)
+    g, _rep = _crear(store)
+    corregido = store.corregir(g["id"], {"monto": Decimal("15000")})
+    assert corregido["monto"] == "15000.00"
+    assert corregido == store.detalle(g["id"])      # misma forma que el GET
+    assert store.listar()[0][0]["monto"] == "15000.00"
+    assert store.resumen()["total"] == "15000.00"
+
+
+@necesita_pg
+def test_corregir_la_fecha_mueve_el_gasto_de_mes(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = _store(conn_de_tenant, a)
+    g, _rep = _crear(store, fecha=datetime.date(2026, 3, 10))
+    assert store.resumen("2026-03")["total"] == "1500.00"
+    store.corregir(g["id"], {"fecha": datetime.date(2026, 4, 2)})
+    assert store.resumen("2026-03")["total"] == "0.00"
+    assert store.resumen("2026-04")["total"] == "1500.00"
+
+
+@necesita_pg
+def test_borrar_saca_el_gasto_y_la_segunda_vez_da_False(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = _store(conn_de_tenant, a)
+    g, _rep = _crear(store, fecha=datetime.date(2026, 3, 10))
+    assert store.borrar(g["id"]) is True
+    assert store.detalle(g["id"]) is None
+    assert store.listar() == ([], 0)
+    assert store.resumen("2026-03")["total"] == "0.00"
+    assert store.borrar(g["id"]) is False
+    assert store.corregir(g["id"], {"monto": Decimal("1")}) is None
+    assert _eventos_de(conn_de_tenant, a) == ["creado", "borrado"]
+
+
+@necesita_pg
+def test_gasto_imputado_corregir_conserva_la_imputacion_y_borrar_lo_saca_del_margen(
+        conn_de_tenant, tenants):
+    a, _ = tenants
+    cf = conn_de_tenant(a)
+    store = GastoStore(cf, a)
+    presu = PresupuestoStore(cf, a).crear(
+        concepto="Flete", receptor={"nombre": "Panadería"},
+        items=[{"descripcion": "flete", "cantidad": Decimal(1), "precio_unitario": Decimal("5000")}])
+    trabajo = TrabajoStore(cf, a)
+    g, _rep = _crear(store)
+    trabajo.imputar(g["id"], "presupuesto", presu["id"])
+    antes = trabajo.margen("presupuesto", presu["id"])
+    corregido = store.corregir(g["id"], {"monto": Decimal("2000")})
+    assert corregido["imputacion"]["presupuesto_ref"] == presu["id"]
+    assert corregido["imputacion"]["etiqueta"]
+    despues = trabajo.margen("presupuesto", presu["id"])
+    assert Decimal(antes["margen"]) - Decimal(despues["margen"]) == Decimal("500")
+    assert store.borrar(g["id"]) is True
+    sin = trabajo.margen("presupuesto", presu["id"])
+    assert sin["gastos_imputados"] == 0 and Decimal(sin["gastado"]) == 0
+
+
+@necesita_pg
+def test_otra_cuenta_no_puede_corregir_ni_borrar(conn_de_tenant, tenants):
+    a, b = tenants
+    de_a = _store(conn_de_tenant, a)
+    g, _rep = _crear(de_a)
+    fila = de_a.detalle(g["id"])
+    ajeno = _store(conn_de_tenant, b)
+    assert ajeno.corregir(g["id"], {"monto": Decimal("1")}) is None
+    assert ajeno.borrar(g["id"]) is False
+    assert de_a.detalle(g["id"]) == fila
+    assert _eventos_de(conn_de_tenant, a) == ["creado"]
+    assert _eventos_de(conn_de_tenant, b) == []
+
+
+@necesita_pg
+def test_el_filtro_explicito_aisla_aunque_la_conexion_sea_la_del_dueno(conn_de_tenant, tenants):
+    """RLS tapa la falta del filtro: acá la conexión declara el tenant de A y el store dice ser B, así
+    que la única barrera que puede frenarlo es el `cliente_id = %s` del SQL."""
+    a, b = tenants
+    g, _rep = _crear(_store(conn_de_tenant, a))
+    cruzado = GastoStore(conn_de_tenant(a), b)
+    assert cruzado.corregir(g["id"], {"monto": Decimal("1")}) is None
+    assert cruzado.borrar(g["id"]) is False
+    assert _store(conn_de_tenant, a).detalle(g["id"])["monto"] == "1500.00"
+
+
+@necesita_pg
+@pytest.mark.parametrize("operacion", ["corregir", "borrar"])
+def test_si_falla_el_evento_se_deshace_la_operacion(conn_de_tenant, tenants, monkeypatch, operacion):
+    a, _ = tenants
+    store = _store(conn_de_tenant, a)
+    g, _rep = _crear(store)
+    fila = store.detalle(g["id"])
+
+    def revienta(*_a, **_kw):
+        raise RuntimeError("sin log")
+
+    monkeypatch.setattr(gasto_store, "registrar_evento", revienta)
+    with pytest.raises(RuntimeError):
+        if operacion == "corregir":
+            store.corregir(g["id"], {"monto": Decimal("1")})
+        else:
+            store.borrar(g["id"])
+    assert store.detalle(g["id"]) == fila
+
+
+@necesita_pg
+def test_dos_correcciones_iguales_a_la_vez_dejan_UN_evento(conn_de_tenant, tenants):
+    from concurrent.futures import ThreadPoolExecutor
+    a, _ = tenants
+    g, _rep = _crear(_store(conn_de_tenant, a))
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        list(ex.map(lambda _: _store(conn_de_tenant, a).corregir(g["id"], {"monto": Decimal("7")}),
+                    range(2)))
+    assert _eventos_de(conn_de_tenant, a) == ["creado", "corregido"]
+
+
+@necesita_pg
+def test_cada_sentencia_sobre_gastos_filtra_por_cuenta(conn_de_tenant, tenants):
+    """El UPDATE va detrás de un SELECT que ya filtra, así que sacarle el `cliente_id` no cambia
+    ningún resultado: sólo se ve mirando el SQL. Es la segunda barrera y no puede irse en silencio."""
+    a, _ = tenants
+    g, _rep = _crear(_store(conn_de_tenant, a))
+    vistas = []
+
+    class Espia(psycopg2.extensions.cursor):
+        def execute(self, sql, params=None):
+            vistas.append(" ".join(sql.split()))
+            return super().execute(sql, params)
+
+    def factory():
+        conn = conn_de_tenant(a)()
+        conn.cursor_factory = Espia
+        return conn
+
+    store = GastoStore(factory, a)
+    store.corregir(g["id"], {"monto": Decimal("2")})
+    store.borrar(g["id"])
+    sobre_gastos = [s for s in vistas if "uc_factory.copiloto_gastos" in s]
+    assert {s.split()[0] for s in sobre_gastos} == {"SELECT", "UPDATE", "DELETE"}
+    assert all("WHERE cliente_id = %s AND id = %s" in s for s in sobre_gastos), sobre_gastos
