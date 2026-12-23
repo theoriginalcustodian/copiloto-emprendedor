@@ -1,0 +1,377 @@
+{
+ "capturas": [
+  {
+   "archivo": "01-midia-reposo.png",
+   "sha": "af9d955994b4",
+   "igual_a_la_anterior": false,
+   "anterior": null,
+   "desc": "Mi dia en reposo (capa chat abajo, escritorio cerrado)",
+   "estado": {
+    "transformMidia": "translateY(0px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Bajá para tus funciones",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": false,
+    "abiertas": [
+     "cargando"
+    ]
+   }
+  },
+  {
+   "archivo": "01b-peek-chat-recorte.png",
+   "sha": "264626a84ccf",
+   "igual_a_la_anterior": false,
+   "anterior": "01-midia-reposo.png",
+   "desc": "Recorte de #peek-chat (zona de entrada) y alrededor",
+   "bbox": {
+    "x": 766,
+    "y": 864,
+    "width": 388,
+    "height": 97
+   }
+  },
+  {
+   "archivo": "02-escritorio-abierto.png",
+   "sha": "a58ba4321ad9",
+   "igual_a_la_anterior": false,
+   "anterior": "01b-peek-chat-recorte.png",
+   "desc": "Escritorio abierto: Mi dia asoma solo su borde (grip-arriba arrastrado con mouse real)",
+   "estado": {
+    "transformMidia": "translateY(780px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Subí para volver a Mi día",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": true,
+    "abiertas": []
+   }
+  },
+  {
+   "archivo": "02b-grips-con-escritorio-abierto.png",
+   "sha": "f776e3f90b9f",
+   "igual_a_la_anterior": false,
+   "anterior": "02-escritorio-abierto.png",
+   "desc": "Recorte de las solapas con el escritorio abierto",
+   "estado": {
+    "transformMidia": "translateY(780px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Subí para volver a Mi día",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": true,
+    "abiertas": []
+   }
+  },
+  {
+   "archivo": "03-chat-abierto.png",
+   "sha": "c85a655f09b0",
+   "igual_a_la_anterior": false,
+   "anterior": "02b-grips-con-escritorio-abierto.png",
+   "desc": "Chat abierto desde Mi dia (peek-chat arrastrado hacia arriba con mouse real)",
+   "estado": {
+    "transformMidia": "translateY(0px)",
+    "transformChat": "translateY(0px)",
+    "gripArriba": "Bajá para tus funciones",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": false,
+    "abiertas": []
+   }
+  },
+  {
+   "archivo": "05-chat-bajado-con-grip-chat.png",
+   "sha": "c5e3583295e3",
+   "igual_a_la_anterior": false,
+   "anterior": "04-escritorio-abierto-y-intento-de-subir-chat.png",
+   "desc": "Chat abierto y bajado con #grip-chat (vuelve a Mi dia)",
+   "estado": {
+    "transformMidia": "translateY(0px)",
+    "transformChat": "translateY(0px)",
+    "gripArriba": "Bajá para tus funciones",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": false,
+    "abiertas": []
+   }
+  },
+  {
+   "archivo": "06-card-gasto.png",
+   "sha": "02cbce84b835",
+   "igual_a_la_anterior": false,
+   "anterior": "05-chat-bajado-con-grip-chat.png",
+   "desc": "#card clave 'gasto' (deep link del propio prototipo ?ver=card-gasto)",
+   "estado": {
+    "transformMidia": "translateY(0px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Bajá para tus funciones",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": false,
+    "abiertas": [
+     "cargando",
+     "funcion",
+     "card"
+    ]
+   },
+   "esperado": [
+    "card"
+   ],
+   "esperado_ok": true
+  },
+  {
+   "archivo": "06-card-cobro.png",
+   "sha": "b370bddbe88f",
+   "igual_a_la_anterior": false,
+   "anterior": "06-card-gasto.png",
+   "desc": "#card clave 'cobro' (deep link del propio prototipo ?ver=card-cobro)",
+   "estado": {
+    "transformMidia": "translateY(0px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Bajá para tus funciones",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": false,
+    "abiertas": [
+     "cargando",
+     "funcion",
+     "card"
+    ]
+   },
+   "esperado": [
+    "card"
+   ],
+   "esperado_ok": true
+  },
+  {
+   "archivo": "06-card-factura.png",
+   "sha": "0667c3fccc66",
+   "igual_a_la_anterior": false,
+   "anterior": "06-card-cobro.png",
+   "desc": "#card clave 'factura' (deep link del propio prototipo ?ver=card-factura)",
+   "estado": {
+    "transformMidia": "translateY(0px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Bajá para tus funciones",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": false,
+    "abiertas": [
+     "cargando",
+     "funcion",
+     "card"
+    ]
+   },
+   "esperado": [
+    "card"
+   ],
+   "esperado_ok": true
+  },
+  {
+   "archivo": "06-card-presu.png",
+   "sha": "a77609c64f0e",
+   "igual_a_la_anterior": false,
+   "anterior": "06-card-factura.png",
+   "desc": "#card clave 'presu' (deep link del propio prototipo ?ver=card-presu)",
+   "estado": {
+    "transformMidia": "translateY(0px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Bajá para tus funciones",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": false,
+    "abiertas": [
+     "cargando",
+     "funcion",
+     "card"
+    ]
+   },
+   "esperado": [
+    "card"
+   ],
+   "esperado_ok": true
+  },
+  {
+   "archivo": "06-card-cliente.png",
+   "sha": "7e335a216747",
+   "igual_a_la_anterior": false,
+   "anterior": "06-card-presu.png",
+   "desc": "#card clave 'cliente' (deep link del propio prototipo ?ver=card-cliente)",
+   "estado": {
+    "transformMidia": "translateY(0px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Bajá para tus funciones",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": false,
+    "abiertas": [
+     "cargando",
+     "funcion",
+     "card"
+    ]
+   },
+   "esperado": [
+    "card"
+   ],
+   "esperado_ok": true
+  },
+  {
+   "archivo": "07-funcion-gastos.png",
+   "sha": "208aba73fbec",
+   "igual_a_la_anterior": false,
+   "anterior": "06-card-cliente.png",
+   "desc": "#funcion (Gastos) abierta desde el escritorio",
+   "opener": ".fn[data-fn]",
+   "estado": {
+    "transformMidia": "translateY(780px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Subí para volver a Mi día",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": true,
+    "abiertas": [
+     "funcion"
+    ]
+   }
+  },
+  {
+   "archivo": "08-factura.png",
+   "sha": "a6161f9ba357",
+   "igual_a_la_anterior": false,
+   "anterior": "07-funcion-gastos.png",
+   "desc": "#factura abierta desde el escritorio",
+   "opener": ".fn[data-fact]",
+   "estado": {
+    "transformMidia": "translateY(780px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Subí para volver a Mi día",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": true,
+    "abiertas": [
+     "factura"
+    ]
+   }
+  },
+  {
+   "archivo": "09-presupuestos.png",
+   "sha": "f3db86a712fe",
+   "igual_a_la_anterior": false,
+   "anterior": "08-factura.png",
+   "desc": "#presu abierta desde el escritorio",
+   "opener": ".fn[data-presu]",
+   "estado": {
+    "transformMidia": "translateY(780px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Subí para volver a Mi día",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": true,
+    "abiertas": [
+     "presu"
+    ]
+   }
+  },
+  {
+   "archivo": "10-clientes.png",
+   "sha": "954063ca5012",
+   "igual_a_la_anterior": false,
+   "anterior": "09-presupuestos.png",
+   "desc": "#clientes abierta desde el escritorio",
+   "opener": ".fn[data-cli]",
+   "estado": {
+    "transformMidia": "translateY(780px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Subí para volver a Mi día",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": true,
+    "abiertas": [
+     "clientes"
+    ]
+   }
+  },
+  {
+   "archivo": "11-ingresos.png",
+   "sha": "20e03b3a7703",
+   "igual_a_la_anterior": false,
+   "anterior": "10-clientes.png",
+   "desc": "#ingresos abierta desde el escritorio",
+   "opener": ".fn[data-ing]",
+   "estado": {
+    "transformMidia": "translateY(780px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Subí para volver a Mi día",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": true,
+    "abiertas": [
+     "ingresos"
+    ]
+   }
+  },
+  {
+   "archivo": "12-ajustes.png",
+   "sha": "203306d1c1c4",
+   "igual_a_la_anterior": false,
+   "anterior": "11-ingresos.png",
+   "desc": "#ajustes abierto con click en el avatar de Mi dia",
+   "opener": "#midia .avatar",
+   "estado": {
+    "transformMidia": "translateY(0px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Bajá para tus funciones",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": false,
+    "abiertas": [
+     "cargando",
+     "ajustes"
+    ]
+   }
+  },
+  {
+   "archivo": "13-tablero.png",
+   "sha": "8ba3f7dbdb07",
+   "igual_a_la_anterior": false,
+   "anterior": "12-ajustes.png",
+   "desc": "#tablero (deep link del propio prototipo ?ver=tablero)",
+   "estado": {
+    "transformMidia": "translateY(0px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Bajá para tus funciones",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": false,
+    "abiertas": [
+     "cargando",
+     "tablero"
+    ]
+   },
+   "esperado": [
+    "tablero"
+   ],
+   "esperado_ok": true
+  },
+  {
+   "archivo": "14-agenda.png",
+   "sha": "07ebafba345f",
+   "igual_a_la_anterior": false,
+   "anterior": "13-tablero.png",
+   "desc": "#agenda (deep link del propio prototipo ?ver=agenda)",
+   "estado": {
+    "transformMidia": "translateY(0px)",
+    "transformChat": "translateY(842px)",
+    "gripArriba": "Bajá para tus funciones",
+    "gripChat": "Bajá para volver a Mi día",
+    "midiaBorde": false,
+    "abiertas": [
+     "cargando",
+     "agenda"
+    ]
+   },
+   "esperado": [
+    "agenda"
+   ],
+   "esperado_ok": true
+  }
+ ],
+ "consola": {
+  "carga_inicial": [],
+  "final": []
+ },
+ "viewport_estado0": {
+  "transformMidia": "translateY(0px)",
+  "transformChat": "translateY(842px)",
+  "gripArriba": "Bajá para tus funciones",
+  "gripChat": "Bajá para volver a Mi día",
+  "midiaBorde": false,
+  "abiertas": [
+   "cargando"
+  ]
+ },
+ "nota_04": "CORREGIDA: el 1460 de la primera pasada se midio con la transicion .snap (440 ms) en vuelo. Medido ya asentado: ver _medicion-estado-escritorio-abierto.json (peek.y=1640, marco #app 118..962). El estado escritorio+chat a la vez no es alcanzable: el peek va dentro de la capa de Mi dia y se va con ella."
+}
