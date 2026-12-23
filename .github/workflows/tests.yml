@@ -1,8 +1,9 @@
 name: tests
 
 on:
-  push:
-    branches: [main]
+  # NO corre al mergear a `main` (David, 2026-12-23): repetía las pruebas del PR y era el 45% de los
+  # minutos de Actions. La verificación de `main` se pide a mano, UNA vez, antes de desplegar y sobre
+  # el sha exacto que se despliega: HANDOFF.md §5.2. Sin ese verde no se despliega.
   pull_request:
   # Sin esto, un run que se pierde (outage de Actions, race, rama con historia rara) queda sin
   # medir PARA SIEMPRE: no hay forma de pedir una corrida a demanda, sólo de esperar un evento.
