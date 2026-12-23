@@ -1,8 +1,8 @@
 """agent_activities — activities GENERICAS del agente (capa PLANTILLA). Corren fuera del sandbox del workflow,
 asi que SI pueden hacer I/O (LLM, DB, HTTP). Resuelven dominio/canal via el registry (agent_runtime).
 
-El I/O bloqueante (HTTP del LLM, del canal) se corre en thread (asyncio.to_thread) para no bloquear el event
-loop del worker — mismo patron que `infer` en la fabrica.
+El I/O bloqueante (HTTP del LLM, del canal) se corre en thread para no bloquear el event loop del worker:
+el del modelo con sus propios hilos y topes (`cupo_modelo`), el resto con `asyncio.to_thread`.
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import asyncio
 from temporalio import activity
 
 from backend.agent.agent_runtime import get_channel, get_domain, get_staff_notifier, get_stt_provider
+from backend.agent.cupo_modelo import con_cupo_del_modelo
 from backend.agent.observabilidad import log_evento
 from backend.agent.types import DispatchResult, Intent
 
@@ -34,8 +35,8 @@ async def call_llm(payload: dict) -> dict:
                 system = system + "\n\n" + ctx
         except Exception as exc:  # noqa: BLE001 — memoria best-effort: nunca romper el turno
             activity.logger.warning(f"[call_llm] recall degradado: {exc}")
-    return await asyncio.to_thread(
-        provider.complete, system, payload["user"], history=payload.get("history"))
+    return await con_cupo_del_modelo(
+        payload.get("cliente_id"), provider.complete, system, payload["user"], history=payload.get("history"))
 
 
 @activity.defn
@@ -250,8 +251,8 @@ async def call_llm_tools(payload: dict) -> dict:
     directa = _respuesta_directa(dom, messages, payload)
     if directa is not None:
         return directa
-    result = await asyncio.to_thread(
-        provider.complete_tools, system, messages, tools, tool_choice=tool_choice)
+    result = await con_cupo_del_modelo(
+        cliente_id, provider.complete_tools, system, messages, tools, tool_choice=tool_choice)
     # Observabilidad de `finish_reason` (pedido planificación 2026-08-09): viaja en el dict de
     # `complete_tools` pero nadie lo miraba -- si el LLM corta por max_tokens ("length"), `content`
     # es una respuesta a mitad de frase y el loop la trataba como cierre normal. Métrica de cada
