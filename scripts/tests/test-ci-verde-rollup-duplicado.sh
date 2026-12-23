@@ -21,6 +21,8 @@
 # el fix de hoy podría estar tomando «cualquiera de los dos» y la corrida real no lo distinguiría
 # (los dos duplicados eran SUCCESS) — un fail-open que mergea con el CI nuevo roto.
 set -uo pipefail
+# El `gh` de este test es un stub del camino normal: en la nube, gh-rest.sh lo traduciría a REST.
+unset CLAUDE_CODE_REMOTE UC_GH_REST
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/ci-verde.sh"
 [ -f "$SCRIPT" ] || { echo "no existe $SCRIPT"; exit 1; }

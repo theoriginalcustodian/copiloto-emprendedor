@@ -42,6 +42,8 @@
 # porque la salida VERDE tampoco contiene esa frase. Quedan porque fijan la redacción del fix, pero
 # **no las cuentes como cobertura**: las que distinguen son el rc, el invariante y el canario.
 set -uo pipefail
+# El `gh` de este test es un stub del camino normal: en la nube, gh-rest.sh lo traduciría a REST.
+unset CLAUDE_CODE_REMOTE UC_GH_REST
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fallos=0
