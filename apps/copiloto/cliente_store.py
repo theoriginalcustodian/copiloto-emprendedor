@@ -14,8 +14,9 @@ from decimal import Decimal
 from typing import Callable
 
 from afip_rules import NOTAS_CREDITO, facturado_filtro_sql, facturado_monto_sql
+from cobro_store import cobrado_sql, impago_filtro_sql
 from evento_store import registrar_evento
-from gasto_store import ZONA_DEL_NEGOCIO, hoy_del_negocio
+from gasto_store import ZONA_DEL_NEGOCIO, dos_decimales, hoy_del_negocio
 
 _SCHEMA = "uc_factory"
 _TABLE = f"{_SCHEMA}.copiloto_clientes"
@@ -108,11 +109,11 @@ def clave_de_cobro(ficha, nombre: str, doc_tipo, doc_nro) -> tuple[str | None, t
 
 def agrupar_cobros(cur, cliente_id: str) -> dict[str, dict]:
     """Los cobros del tenant agrupados por `clave_de_cobro`: `{clave: {cliente, ficha_id, total, doc,
-    cobros: [{fecha, monto}]}}`, con los cobros más nuevos primero. MP no tiene cliente: queda afuera solo
+    cobros: [{id, fecha, monto}]}}`, con los cobros más nuevos primero. MP no tiene cliente: queda afuera solo
     (no trae nombre ni ficha), igual que antes."""
     cur.execute(f"""
         SELECT k.cliente_ref, nullif(trim(k.cliente_nombre), ''), c.receptor_nombre,
-               c.doc_tipo, c.doc_nro, k.monto, k.fecha
+               c.doc_tipo, c.doc_nro, k.monto, k.fecha, k.id
           FROM {_SCHEMA}.copiloto_cobros k
           LEFT JOIN {_SCHEMA}.afip_comprobantes c
                  ON c.cliente_id = k.cliente_id AND c.id = k.comprobante_id
@@ -129,7 +130,7 @@ def agrupar_cobros(cur, cliente_id: str) -> dict[str, dict]:
         por_nombre.setdefault(f[2], []).append(f)
 
     grupos: dict[str, dict] = {}
-    for ref, nombre_cobro, receptor, doc_tipo, doc_nro, monto, fecha in cobros:
+    for ref, nombre_cobro, receptor, doc_tipo, doc_nro, monto, fecha, cobro_id in cobros:
         ficha = por_id.get(ref)
         nombre = nombre_cobro or (ficha[1] if ficha else None) or receptor or ""
         if ficha is None and nombre:
@@ -142,7 +143,7 @@ def agrupar_cobros(cur, cliente_id: str) -> dict[str, dict]:
                                       "ficha_id": ficha[0] if ficha else None,
                                       "total": Decimal(0), "doc": doc, "cobros": []})
         g["total"] += Decimal(str(monto or 0))
-        g["cobros"].append({"fecha": fecha.isoformat() if fecha else None,
+        g["cobros"].append({"id": cobro_id, "fecha": fecha.isoformat() if fecha else None,
                             "monto": f"{Decimal(str(monto or 0)):.2f}"})
     return grupos
 
@@ -765,6 +766,71 @@ class ClienteStore:
         operaciones.sort(key=lambda o: o["fecha"] or "", reverse=True)
         resumen["operaciones"] = operaciones[:ultimas]
         return resumen
+
+    # ── la ficha: el historial de UN cliente, en listas separadas (E1.15) ─────────────────────────
+
+    def historial(self, cliente: int, *, limite: int = 50) -> dict | None:
+        """Presupuestos, facturas y cobros del cliente (más nuevos primero, hasta `limite` cada lista) y
+        cuánto debe. `None` si el cliente no existe o es de otro tenant.
+
+        Se atan con las mismas reglas que `resumen_operaciones` (presupuestos por `cliente_ref`, facturas por
+        documento, cobros por `agrupar_cobros`) y la deuda usa el predicado de «Te deben»
+        (`impago_filtro_sql`). La deuda se calcula sobre TODAS las facturas, no sólo las listadas.
+
+        Sin documento no se le pueden atar facturas: `facturas` va vacía y `deuda` en `None`, nunca "0.00".
+        `total` es siempre positivo; que sea una nota de crédito lo dicen `tipo` y `detalle`.
+        """
+        ficha = self.detalle(cliente)
+        if ficha is None:
+            return None
+
+        doc = normalizar_documento(ficha.get("doc_nro"))
+        doc_tipo = ficha.get("doc_tipo")
+        atribuible = _es_atribuible(doc_tipo, doc)
+        facturas: list[dict] = []
+        deuda = None
+        # Una fila de más que el tope: alcanza para saber si hay más sin contarlas.
+        tope = limite + 1
+
+        with self._conn_factory() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT id, fecha, concepto, total FROM {_SCHEMA}.copiloto_presupuestos "
+                        f"WHERE cliente_id = %s AND cliente_ref = %s "
+                        f"ORDER BY fecha DESC NULLS LAST, id DESC LIMIT %s", (self._cliente_id, cliente, tope))
+            presupuestos = [{"id": pid, "fecha": f.isoformat() if f else None,
+                             "detalle": concepto or "Presupuesto", "total": dos_decimales(total)}
+                            for pid, f, concepto, total in cur.fetchall()]
+
+            if atribuible:
+                comunes = (self._cliente_id, doc_tipo, doc)
+                cur.execute(
+                    f"SELECT id, fecha_emision, tipo_cbte, punto_venta, nro, total "
+                    f"  FROM {_SCHEMA}.afip_comprobantes a "
+                    f" WHERE a.cliente_id = %s AND {_facturas_del_documento_sql('a', '%s', '%s')} "
+                    f" ORDER BY fecha_emision DESC NULLS LAST, id DESC LIMIT %s", (*comunes, tope))
+                for fid, fecha, tipo_cbte, pv, nro, total in cur.fetchall():
+                    es_nc = int(tipo_cbte) in NOTAS_CREDITO
+                    facturas.append({
+                        "id": fid, "fecha": fecha.isoformat() if fecha else None,
+                        "detalle": f"{'Nota de crédito' if es_nc else 'Factura'} {pv}-{nro}",
+                        "total": dos_decimales(total), "tipo": "nota_credito" if es_nc else "factura"})
+
+                cur.execute(
+                    f"SELECT coalesce(sum(a.total - {cobrado_sql('a')}), 0) "
+                    f"  FROM {_SCHEMA}.afip_comprobantes a "
+                    f" WHERE a.cliente_id = %s AND {_facturas_del_documento_sql('a', '%s', '%s')} "
+                    f"   AND {impago_filtro_sql('a')}", comunes)
+                deuda = dos_decimales(cur.fetchone()[0])
+
+            ficha_t = (cliente, ficha.get("nombre"), ficha.get("nombre_normalizado"), doc_tipo, ficha.get("doc_nro"))
+            clave, _ = clave_de_cobro(ficha_t, ficha.get("nombre") or "", None, None)
+            grupo = agrupar_cobros(cur, self._cliente_id).get(clave) if clave else None
+            cobros = [{"id": c["id"], "fecha": c["fecha"], "detalle": "Cobro", "total": c["monto"]}
+                      for c in (grupo or {}).get("cobros", [])[:tope]]
+
+        listas = {"presupuestos": presupuestos, "facturas": facturas, "cobros": cobros}
+        return {"cliente": ficha, **{k: v[:limite] for k, v in listas.items()},
+                "facturas_atribuibles": atribuible, "deuda": deuda,
+                "hay_mas": {k: len(v) > limite for k, v in listas.items()}}
 
     def duplicados_probables(self) -> list[dict]:
         """El `[ASSUMED_PENDING_VERIFY @ 2026-11-03 vigente: nadie corrió `derivar_clientes.py` contra tenants reales; el número sigue sin medirse]` de §3.4: **cuántos duplicados reales genera esto**.
