@@ -1,14 +1,14 @@
-"""Crea el Temporal Schedule diario de "Mi día" (hito 7) para cada tenant activo — idempotente.
+"""Recorre las cuentas activas y asegura el Temporal Schedule diario de "Mi día" (hito 7) — idempotente.
 
-Un Schedule POR `cliente_id`, que dispara `MiDiaDetectorWorkflow` una vez por día a la mañana
-(contrato `mi-dia-y-el-detector-proactivo` §1.1: "una sola vez alcanza" — decisión del operador).
+El alta ya crea las tareas de cada cuenta; este script es la red que repara: crea las que falten y
+corrige el horario de las viejas sin tocar la pausa.
 
-Idempotente: `schedule_id` es determinístico (`mi-dia-{cliente_id}`), así que correr este script
-N veces no crea Schedules duplicados — `ScheduleAlreadyRunningError` se atrapa y se trata como
-"ya existe, seguí".
+Ids y horarios viven en `apps/copiloto/tareas_del_tenant.py`. La hora de "Mi día" es UTC
+(`COPILOTO_MI_DIA_HORA`, default 9 = 6 de la mañana en Argentina); el minuto es propio de cada cuenta.
 
 Uso:
-    DATABASE_URL=... TEMPORAL_TARGET=127.0.0.1:7233 python ensure_mi_dia_schedules.py
+    PYTHONPATH=apps/copiloto DATABASE_URL=... TEMPORAL_TARGET=127.0.0.1:7233 \
+        python deploy/worker/ensure_mi_dia_schedules.py
 
 Se corre después de `provision.py` (necesita la tabla `tenants`) y con el worker YA registrando
 `MiDiaDetectorWorkflow`/`avanzar_tablero_mi_dia` (si el Schedule dispara antes de que el worker
@@ -18,14 +18,10 @@ from __future__ import annotations
 
 import asyncio
 import os
-from datetime import timedelta
 
-HORA_DISPARO = int(os.environ.get("COPILOTO_MI_DIA_HORA", "9"))  # 9am, hora del servidor
+from tareas_del_tenant import HORA_MI_DIA, asegurar_mi_dia
+
 SCHEMA = "uc_factory"
-
-
-def _schedule_id(cliente_id: str) -> str:
-    return f"mi-dia-{cliente_id}"
 
 
 def _tenants_activos(database_url: str) -> list[str]:
@@ -38,31 +34,6 @@ def _tenants_activos(database_url: str) -> list[str]:
             return [r[0] for r in cur.fetchall()]
     finally:
         conn.close()
-
-
-async def ensure_schedule(client, cliente_id: str, task_queue: str) -> str:
-    """`"creado"` | `"ya existía"` — nunca lanza si el Schedule ya está."""
-    from temporalio.client import (Schedule, ScheduleActionStartWorkflow, ScheduleAlreadyRunningError,
-                                   ScheduleCalendarSpec, ScheduleRange, ScheduleSpec)
-
-    schedule_id = _schedule_id(cliente_id)
-    try:
-        await client.create_schedule(
-            schedule_id,
-            Schedule(
-                action=ScheduleActionStartWorkflow(
-                    "MiDiaDetectorWorkflow", cliente_id,
-                    id=f"mi-dia-run-{cliente_id}", task_queue=task_queue,
-                ),
-                spec=ScheduleSpec(
-                    calendars=[ScheduleCalendarSpec(
-                        hour=[ScheduleRange(HORA_DISPARO)], minute=[ScheduleRange(0)])],
-                ),
-            ),
-        )
-        return "creado"
-    except ScheduleAlreadyRunningError:
-        return "ya existía"
 
 
 async def main() -> None:
@@ -78,8 +49,8 @@ async def main() -> None:
 
     client = await Client.connect(target, namespace=namespace)
     for cliente_id in tenants:
-        resultado = await ensure_schedule(client, cliente_id, task_queue)
-        print(f"  {cliente_id}: {resultado} (dispara {HORA_DISPARO:02d}:00, task_queue={task_queue})",
+        resultado = await asegurar_mi_dia(client, cliente_id, task_queue)
+        print(f"  {cliente_id}: {resultado} (dispara a las {HORA_MI_DIA:02d} h UTC, task_queue={task_queue})",
               flush=True)
 
 

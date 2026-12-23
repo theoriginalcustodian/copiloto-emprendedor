@@ -56,7 +56,7 @@ from mp_web import create_mp_app
 from onboarding import GoTrueAdmin
 from reply_store import make_pg_reply_sink
 from actividad_al_hilo import make_publicar_actividad
-from web import (create_web_app, make_abrir_borrador_de_presupuesto, make_confirmar_anulacion,
+from web import (create_web_app, make_abrir_borrador_de_presupuesto, make_asegurar_tareas, make_confirmar_anulacion,
                  make_cancelar_factura, make_confirmar_factura, make_consultar_anulacion,
                  make_consultar_factura,
                  make_consultar_onboarding, make_iniciar_anulacion, make_iniciar_factura,
@@ -321,6 +321,7 @@ async def _serve() -> None:
         gotrue=gotrue,
         mp_gateway=mp_gateway, composio_gateway=composio_gateway,
         warm_fn=(memory_provider.warm if memory_provider is not None else None),
+        asegurar_tareas=make_asegurar_tareas(client),
         # H-A4-10: mismo secreto+issuer que `require_tenant` -- el rate-limit cupa por usuario, no por IP.
         jwt_secret=os.environ["SUPABASE_JWT_SECRET"], jwt_issuer=issuer,
         # `transcribe` sin inyectar -- `create_web_app` usa su default de producción

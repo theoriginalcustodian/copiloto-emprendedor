@@ -30,7 +30,7 @@ from typing import Callable
 from _paths import ensure_paths
 ensure_paths()
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -70,6 +70,7 @@ from onboarding import GoTrueUserError, InvalidCredentials, provision_oauth_tena
 from reply_store import read_replies as _read_replies
 from soporte_store import CANALES_VALIDOS as SOPORTE_FUNCIONES_VALIDAS
 from stt_fantasmas import es_fantasma
+from tareas_del_tenant import asegurar_tareas as _asegurar_tareas_del_tenant
 from upload_validacion import FIRMAS_AUDIO, FIRMAS_IMAGEN, magic_bytes_validos
 from soporte_store import ESTADOS_VALIDOS as SOPORTE_ESTADOS_VALIDOS
 from soporte_store import MAX_ADJUNTOS_POR_TICKET, TicketStore
@@ -154,6 +155,29 @@ def make_start_refresh(temporal_client, *, task_queue: str = AGENT_B_TASK_QUEUE,
         )
 
     return start_refresh
+
+
+#: Máximo que el alta le dedica a crear las tareas programadas. Corre después de responder: si
+#: Temporal no contesta, se registra y la publicación siguiente las crea.
+TIMEOUT_ASEGURAR_TAREAS_S = 10.0
+
+
+def make_asegurar_tareas(temporal_client, *, task_queue: str = AGENT_B_TASK_QUEUE) -> Callable:
+    """Fábrica de `asegurar_tareas` (alta): crea "Mi día" y la memoria del negocio de UNA cuenta.
+
+    Nunca lanza: el alta ya respondió y un fallo acá no la puede deshacer. Queda en el log con la cuenta.
+    """
+
+    async def asegurar_tareas(cliente_id: str) -> None:
+        try:
+            await asyncio.wait_for(
+                _asegurar_tareas_del_tenant(temporal_client, cliente_id, task_queue=task_queue),
+                TIMEOUT_ASEGURAR_TAREAS_S)
+        except Exception as exc:  # noqa: BLE001
+            from log_estructurado import log_error
+            log_error(exc, workflow="asegurar_tareas", cliente_id=cliente_id)
+
+    return asegurar_tareas
 
 
 def make_start_onboarding(temporal_client, *, task_queue: str = AGENT_B_TASK_QUEUE) -> Callable:
@@ -837,6 +861,7 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
                    transcribe: Callable[[bytes, str], str] | None = None,
                    extraer_ticket: Callable[[bytes, str], dict] | None = None,
                    warm_fn: Callable[[str], bool] | None = None,
+                   asegurar_tareas: Callable | None = None,
                    jwt_secret: str | None = None, jwt_issuer: str | None = None) -> FastAPI:
     """Composition root del front-door (spec §3). `read_replies_fn(cliente_id, session_id, after_id)
     -> list`; si no se inyecta, usa el default de producción (`reply_store.read_replies` atado al
@@ -859,6 +884,9 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
     mensaje → el grafo llega caliente y el 1er turno no paga el cache-miss). `None` (default) → `/warm` es
     no-op (`{"warmed": false}`): apps sin memoria no cambian. En prod lo inyecta `serve.py` desde los MISMOS
     `GRAPHITY_*` que el worker (via `build_memory_provider`). Best-effort: nunca 500.
+
+    `asegurar_tareas(cliente_id)` (`make_asegurar_tareas`): el alta la agenda para DESPUÉS de responder.
+    `None` (default) -> el alta no crea tareas programadas.
 
     `jwt_secret`/`jwt_issuer` (H-A4-10): mismo secreto+issuer que `require_tenant`, inyectados acá
     SOLO para que `RateLimitMiddleware` pueda cupar por usuario (`sub` del JWT) en vez de por IP.
@@ -1499,7 +1527,7 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
     # --- SIN auth (spec §5.3) ---------------------------------------------------
 
     @app.post("/auth/signup")
-    def signup(body: SignupIn) -> dict:
+    def signup(body: SignupIn, despues: BackgroundTasks) -> dict:
         # Admin-mediado (disable_signup:true en fusion): crea el user + la fila `tenants` + el
         # claim (Task 3). Sin `require_tenant` -- todavía no hay tenant al momento del signup.
         # `def` (no async): httpx sync + psycopg2 -> threadpool, no bloquea el loop.
@@ -1508,8 +1536,11 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
         # frontera HTTP por la que entra un desconocido; si alguna vez vuelve una barrera, va ACÁ y no
         # en `signup_and_provision` (la usa también el provisioning interno: meterle el gate obligaría
         # a inventarle un bypass, la forma habitual de que un fail-closed se vuelva fail-open).
-        return signup_and_provision(email=body.email, password=body.password, gotrue=gotrue,
-                                    conn_factory=conn_factory)
+        result = signup_and_provision(email=body.email, password=body.password, gotrue=gotrue,
+                                      conn_factory=conn_factory)
+        if asegurar_tareas is not None:
+            despues.add_task(asegurar_tareas, result["cliente_id"])
+        return result
 
     @app.post("/auth/login")
     def login(body: LoginIn) -> dict:
@@ -1616,7 +1647,8 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
     # Se registra SOLO si el composition root inyecta `require_claims` (serve.py siempre lo hace).
     if require_claims is not None:
         @app.post("/auth/oauth/ensure-tenant")
-        def oauth_ensure_tenant(claims: dict = Depends(require_claims)) -> dict:
+        def oauth_ensure_tenant(despues: BackgroundTasks,
+                                claims: dict = Depends(require_claims)) -> dict:
             """El frontend lo llama UNA vez tras el redirect de Google (antes de usar el resto de la
             API). Provisiona el tenant (idempotente) SOLO si el login es de un proveedor OAuth EXTERNO
             — nunca 'email'/'phone', cuyo alta es admin-mediada (evita self-signup por la puerta de
@@ -1639,6 +1671,8 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
                 raise HTTPException(status_code=403, detail="alta por invitación: email no habilitado")
             result = provision_oauth_tenant(auth_user_id=claims["sub"], email=email,
                                             gotrue=gotrue, conn_factory=conn_factory)
+            if asegurar_tareas is not None:
+                despues.add_task(asegurar_tareas, result["cliente_id"])
             return {"cliente_id": result["cliente_id"]}
 
     @app.get("/healthz")
