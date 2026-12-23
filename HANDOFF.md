@@ -179,6 +179,18 @@ bash deploy/copiloto/sync-test-backend.sh tests/test_dispatcher.py -v
 ```
 
 ### 5.2 Deploy (backend + frontend, idempotente, desde la PC)
+**Antes de `deploy.sh` o de `sync-web.sh`: las pruebas en verde sobre el sha exacto que se despliega. Sin ese verde no se
+despliega.** Desde el 2026-12-23 las pruebas no corren solas al mergear a `main`; las del PR no reemplazan a éstas, porque
+`main` pudo moverse después.
+```bash
+git fetch origin main && SHA=$(git rev-parse origin/main) && echo "$SHA"
+gh workflow run tests.yml --ref main            # corre los 6 jobs sobre la punta de main
+gh run list --workflow tests.yml --commit "$SHA" --event workflow_dispatch   # tiene que aparecer; si no, main se movió
+gh run watch <id> --exit-status                 # 0 = verde; cualquier otra cosa, no se despliega
+```
+Si `main` avanza antes de desplegar, se corre de nuevo: vale para un sha, no para la rama. Si ese sha ya tiene una corrida en
+verde, no hace falta repetirla. `deploy.sh` todavía **no** controla esto solo: es un paso de quien despliega.
+
 ```bash
 bash deploy/copiloto/deploy.sh        # sync worktree→VPS + build PWA + provision + units + Caddy + smoke [7/7]
 bash deploy/copiloto/sync-web.sh      # SOLO frontend (sync+build del PWA; correr DESPUÉS de deploy.sh)
