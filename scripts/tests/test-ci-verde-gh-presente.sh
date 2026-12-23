@@ -16,6 +16,8 @@
 #        «VERDE»), UNSTABLE sigue verde, un estado desconocido → exit 2, y la lista de
 #        esperados en blanco → exit 2 en vez de «6/0 jobs VERDE».
 set -uo pipefail
+# El `gh` de este test es un stub del camino normal: en la nube, gh-rest.sh lo traduciría a REST.
+unset CLAUDE_CODE_REMOTE UC_GH_REST
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fallos=0

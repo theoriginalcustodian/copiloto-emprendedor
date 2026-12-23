@@ -24,6 +24,8 @@
 # y con el PATH de la máquina. Salió verde igual — el test pasaba mientras ejecutaba algo que no
 # había previsto (`memoria/probar-que-el-instrumento-miente-no-te-exime-de-leer-lo-que-senala.md`).
 set -uo pipefail
+# El `gh` de este test es un stub del camino normal: en la nube, gh-rest.sh lo traduciría a REST.
+unset CLAUDE_CODE_REMOTE UC_GH_REST
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="${MERGEAR_BAJO_PRUEBA:-$ROOT/scripts/mergear-pr.sh}"
 [ -f "$SCRIPT" ] || { echo "no existe $SCRIPT"; exit 1; }

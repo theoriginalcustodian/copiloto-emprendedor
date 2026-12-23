@@ -58,3 +58,27 @@ además declarar **sobre cuántos transcripts miró** — hoy miró cero y sonó
 Aplica a cualquier monitoreo por transcript en este repo, y a cualquier flujo que asuma "una sesión =
 un slug". Con `git worktree` como patrón estándar de trabajo aislado, la suposición es falsa por
 diseño, no por accidente.
+
+## ➕ Refuerzo 2026-11-03 — la DIRECCIÓN no es la SESIÓN, y su ausencia no es una vacante
+
+Medido: `ListAgents` dejó de listar `copiloto-emprendedor-c3`, que el prompt de los crones documenta
+como **frontend1, la dueña del device**. Concluí **vacante** y le ofrecí el rol —con su PR y sus
+fichas— a la única sesión idle. frontend1 **estaba viva**, bajo `-dc`, y es la que emitió ese mismo
+PR: *«la dirección "-c3" que ya no ves es otra, esta sigue viva»*.
+
+**Qué falló exactamente:** tomé la **dirección** como identidad de la **sesión**. Una dirección es un
+canal; sobrevive menos que el rol y menos que el trabajo. Y el prompt del cron la fija por escrito
+(«`-c3` = frontend1»), lo que vuelve la lista de direcciones una **premisa con fecha** que se cita
+como si fuera de hoy — el mismo defecto que el propio prompt advierte sobre el device dos párrafos más
+abajo, y que no me frenó acá.
+
+**Lo que impidió el daño no fue el instrumento, fue la pregunta.** Pregunté «¿qué rol tenés?» en vez
+de asignar. Si hubiera despachado, le habría dado a una sesión el PR **abierto de otra**, con dos
+sesiones sobre la misma ficha y el device de dueño ambiguo — que es justamente lo que fabrica
+evidencia falsa ([[device-fisico-exige-dueno-unico]]).
+
+**How to apply:** una dirección ausente en `ListAgents` es un **canal cambiado**, no una sesión caída
+ni un rol libre. El sujeto que identifica a una sesión es **su trabajo**: las ramas que empujó y los
+PR que abrió. Antes de declarar vacante un rol, medí si su trabajo sigue teniendo dueño —
+`gh pr list --head <rama>` y `git log` lo dicen—, y **preguntá antes de reasignar**. Un rol se declara
+vacante cuando lo suelta su dueño con un `dato_`, no cuando cambia su dirección.

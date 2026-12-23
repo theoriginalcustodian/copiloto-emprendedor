@@ -3,6 +3,16 @@ description: Arranque VERIFICADO de la sesión MANEJO DE ERRORES: cron + harness
 allowed-tools: CronList, CronCreate, Read, Bash, Glob, Grep
 ---
 
+> ⛔ **SUSPENDIDO desde el 2026-12-22. No crees los crones de abajo:** el operador los mandó desactivar,
+> y leen la carpeta `coordinacion/`, que ya no recibe mensajes. Para arrancar este rol hacé sólo esto:
+>
+> 1. Leé tu buzón, los issues abiertos con `para:manejo-errores` o `para:todos`:
+>    `gh api "repos/theoriginalcustodian/copiloto-coordinacion/issues?state=open&per_page=100" --jq '.[] | select([.labels[].name] | any(. == "para:manejo-errores" or . == "para:todos")) | "#\(.number) [\([.labels[].name]|join(","))] \(.title)"'`
+> 2. Mirá el sprint: `python -I -X utf8 scripts/sprint-estado.py --pct`.
+> 3. Decí en una línea qué vas a hacer primero.
+>
+> Lo que sigue queda como referencia, por si el operador pide volver a los crones.
+
 # Arrancar el monitoreo de la sesión MANEJO DE ERRORES
 
 Instalá el cron de heartbeat de ESTA sesión (manejo de errores). **Corré este comando EN LA VENTANA

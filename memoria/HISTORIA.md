@@ -585,3 +585,45 @@ Si alguna vuelve a morder, subila de nuevo: eso es la señal de que el criterio 
 - [📬🗃️ El `mv` archiva el archivo, no la ORDEN](un-mv-que-archiva-un-contrato-silencia-el-gate-no-la-orden.md) — con un `dato_`.
 - [📭🕳️ Buzón no versionado, ruta RELATIVA = 0](leer-un-buzon-no-versionado-por-ruta-relativa-da-cero.md) — absoluta + control+.
 - [`>>` a ruta supuesta + `mv` pisa el contrato](append-a-ruta-supuesta-del-buzon-crea-un-stub-y-el-mv-pisa-el-contrato.md) - perdí 4: `find` + `mv -n`.
+
+## Bajadas e indexadas el 2026-11-04
+
+Las dos lineas de estado vivo del sprint **mobile**: quedaron vencidas cuando el sprint en curso
+paso a ser el de **correcciones del mapa** (97 fichas). Se bajan con su texto, no se borran —
+la cifra 53/54 sigue siendo la del sprint mobile y se cita para ESA pregunta, no para esta.
+
+- **📊 2 cifras, 2 medidores (15-10 @`410250ec`): criterio 3 web 54/54 · mobile **53/54** (techo: `(home)` espera OAuth) · 🎯 SPRINT **53/54**=98%, 1 pendiente real `soporte`**. Citar una por otra = el error del día.
+- **📱 SPRINT VIGENTE = MOBILE, y device está DENTRO** (13-10). El de la beta cerró 08/10 (`DEC-14` 7/7 @`92fd8a06`): «al sprint siguiente» YA VENCIÓ — el siguiente es ESTE.
+
+Y las cinco entradas que no tenian linea en NINGUN indice, o sea invisibles para toda sesion
+(una entrada sin linea no existe para la proxima sesion, y se vuelve a escribir desde cero):
+
+- [El gate de paridad no veia la forma config-object, y el core viejo por junction da rojos falsos](el-gate-de-paridad-no-veia-la-forma-config-object-y-el-core-viejo-por-junction-da-rojos-falsos.md)
+- [El guard que te acusa de apagar algo suele tener razon](el-guard-que-te-acusa-de-apagar-algo-suele-tener-razon.md)
+- [El mock de Reanimated hace inalcanzable finished=false y el callback del spring](el-mock-de-reanimated-hace-inalcanzable-finished-false-y-el-callback-del-spring.md)
+- [La skill de swmansion dice runOnJS removido y en Reanimated 4.5.0 existe](la-skill-swmansion-dice-runOnJS-removido-y-en-reanimated-4-5-0-existe.md)
+- [Una receta con premisa vencida produce un falso VERDE](una-receta-con-premisa-vencida-produce-un-falso-VERDE.md)
+
+- [🔍 Auditorías van en `docs/copiloto-emprendedor/Auditorias/`](auditorias-van-en-carpeta-auditorias.md) - regla del operador. Nunca sueltas en `docs/`. — BAJADA 2026-11-04: la regla vive textual en `CLAUDE.md §5`
+  («TODO lo relacionado con auditorías se guarda ACÁ, nunca suelto en docs/»), así que la
+  línea del índice pagaba bytes por una norma que ya se lee en el arranque de cada sesión.
+
+- [✈️ Receta avión + reverse + Connect para el dev-launcher](receta-avion-reverse-connect-destraba-dev-launcher.md) — sin deep-link ni rebuild. **Subida 13-10: device habilitado.** — BAJADA 2026-11-04: la receta vive versionada en
+  `docs/copiloto-emprendedor/2026-10-14-receta-rebuild-dev-client-eas.md` y en las otras 7 recetas de
+  device del repo, que son el lugar donde se la busca. El índice pagaba bytes por un procedimiento
+  operativo duplicado, misma razón medida que [[auditorias-van-en-carpeta-auditorias]].
+
+- [🫥 Un escape por una CAPA EXTRA llega como byte INVISIBLE](un-escape-que-pasa-por-una-capa-extra-llega-como-byte-invisible.md) — `\x08`; el visor lo borra. — BAJADA 2026-11-04: el caso del `\x08` es el MÁS específico del bloque
+  de evidencia (un byte concreto, en una capa concreta, con fix ya en código) y su mecanismo general
+  —lo que el visor te esconde— lo cubren [[el-instrumento-tambien-CONDENA-no-solo-absuelve]] y
+  [[la-capa-de-lectura-normalizo-el-sujeto-antes-de-medirlo]], que siguen en el índice. Se baja el
+  caso, no la clase.
+
+## Rescatadas el 2026-12-22 (vivían sólo en la PC del operador)
+Se indexan acá y no en `MEMORY.md` porque ese índice está en su techo de bytes.
+
+- [⏱️📤 El disparador del push lo fijaba el CRON, no el criterio de lote](el-disparador-del-push-lo-fijaba-el-cron-no-el-criterio-de-lote.md)
+- [🧩 El gate de paridad no veía la forma config-object, y el core viejo por junction da rojos falsos](el-gate-de-paridad-no-veia-la-forma-config-object-y-el-core-viejo-por-junction-da-rojos-falsos.md)
+- [⚓ Gate en ROJO PERMANENTE por el ancla](gate-en-rojo-permanente-por-el-ancla.md)
+- [🔀 Con SQUASH, «mergeado» no sale de la historia local](el-criterio-de-mergeado-no-se-deduce-con-squash.md)
+- [🪟 PowerShell siempre en segundo plano](powershell-siempre-en-segundo-plano.md)

@@ -25,8 +25,9 @@ sí; frontend-pesado-como-producto, no.
 
 ## 1. Estado actual (2026-10-08)
 
-> **El tablero de frentes vivo es `coordinacion/PLAN.md`** (COLA-VIVA + `scripts/cola-check.sh`), no
-> esta tabla: acá va lo estructural, que cambia poco. Si los dos discrepan, **gana el tablero**.
+> **Lo vivo está en dos lugares, no en esta tabla:** el estado de cada ficha, en el backlog del sprint
+> (`scripts/sprint-estado.py --pct`); los pedidos entre sesiones, en los issues del repo privado
+> `copiloto-coordinacion` (`CLAUDE.md` §3.quater). Acá va lo estructural; si discrepan, ganan ellos.
 
 | Frente | Estado |
 |---|---|
@@ -34,7 +35,7 @@ sí; frontend-pesado-como-producto, no.
 | **Sprint BETA + sprint M-WEB** | ✅ **Cerrados el 2026-08-05**, verificados independientemente. Los dos gates de BETA-5 satisfechos. **Lo que bloquea la beta HOY no es esto:** es **Cierre A** (criterio 3 — la paridad de testids web/mobile, medida sobre 7 de 54 ids) + **Cierre B** (los interruptores que sólo toca el operador). Las invitaciones son una consecuencia, no la causa. |
 | **Beta Odobi — criterio de cierre §13** | ✍️ **CERRADA el 2026-10-08 — `DEC-20`, firmada por el operador** («damos por cerrado el sprint… lo firmo») sobre `4ca28551f96b914d520f75f72c6773eae69f8090`. **No se reabre:** `DEC-18` fijó que un hallazgo nuevo no reabre un punto cerrado. Lo que sigue es el sprint **MOBILE**, que **abre el operador** (`docs/copiloto-emprendedor/2026-10-08-ARRANQUE-sprint-mobile.md`; su ítem cero `M-00` es **instrumental**, no una pantalla). Deuda que la firma **no** cancela: `BL-O8` (rotar token `39decb95` + `DATABASE_URL`, diferido a pre-prod). ⚠️ **Firmar cierra el SPRINT, no congela el runtime:** el día que un commit toque `apps/`, `motor/` o `packages/`, el `39 PASS` sobre `4ca28551f` deja de acreditar lo desplegado. — *Lo de abajo es cómo se llegó, no el estado:* con `DEC-19` fuera los puntos **3** y **5** (matriz mobile 13/54 y tester externo con video → **sprint MOBILE**; cambian de sprint, no de alcance), el criterio vivo son **tres**: **1** ✅ (`§12.bis` del backlog en `main`, `BL-O1`·`BL-O2` con su firma) · **2** ✅ (los **3 falsos** que el muestreo adversarial encontró — `BL-J9`, `BL-J11`, `BL-B1` — corregidos y mergeados: #981, #984, #985) · **4** ✅ (`smoke_beta_e2e.py` → **39 PASS · 0 FAIL sobre `4ca28551`**, con prod desplegado en ese SHA — verificado por `data-build-sha` **y** `/healthz` — y el gate de durabilidad post-restart en **VERDE**). **La fuente única es `docs/copiloto-emprendedor/ALCANCE-CIERRE-BETA.md`** (bloque 🏁 + la tabla declarada «la que mide»); si esta fila la contradice, **gana el doc**. ⚠️ **Esta fila envejeció TRES veces en un mismo día:** dijo «3, 4 y 5 siguen 🔴» con el 4 ya cerrado, después citó el `39 PASS` **sobre `92fd8a06`** cuando prod ya había cambiado de SHA, y dio el punto 2 por «0 filas asignables» cuando tenía tres. **Un número de evidencia sin su SHA al lado no es evidencia: es una fecha.** |
 | **CI propio (ADR-001)** | ✅ **Cerrado 2026-08-06**, ADR `ACCEPTED`. La definición de la suite ya **no vive en GitHub**: `scripts/ci/{backend,core,web,mobile,lint}.sh` + `scripts/gate.sh` (escribe recibo `.ci-recibos/<sha>.json`) + guard `no-drift.sh`. Actions es respaldo/atestación. Nació de un outage `critical` de 5 h con los webhooks al 15%. **Deuda PAGADA el 2026-08-07 por backend**, con control positivo: el bare del VPS existía pero `main` nunca había llegado (`does not have any commits yet`). Tras `setup-vps-mirror.sh main`, verificado por SSH en `8d040e4`, idéntico a `origin/main`. |
-| **Sprint CONSOLA DE OPERADOR** | ✅ **Cerrado el 2026-08-07** (CONS8, 30/30). El sprint vivo es la **beta Odobi** → `coordinacion/PLAN.md` (bloque COLA-VIVA). |
+| **Sprint CONSOLA DE OPERADOR** | ✅ **Cerrado el 2026-08-07** (CONS8, 30/30). |
 | **Graduación Fase 0+1+2** | ✅ Hecha. Repo propio `github.com/theoriginalcustodian/copiloto-emprendedor`, con la historia preservada (filter-repo, 2026-07-06). Motor vendorizado en `motor/` (**fork duro** desde 2026-07-07: no se sincroniza más con la fábrica). |
 | **Copiloto vivo (prod-beta)** | ✅ Desplegado en el VPS, multitenant real, smoke E2E en **BETA-READY**. Corre desde `/opt/uc-repos/copiloto`, **deployado desde ESTE repo** (cutover hecho 2026-07-06). |
 | **Fase 2.5 — cutover del deploy** | ✅ **Hecho (2026-07-06).** El servicio vivo corre desde este repo (layout `motor/`; PYTHONPATH del proceso verificado en `/proc/PID/environ`; `reference` viejo eliminado). Smoke E2E **BETA-READY** post-switch. Backup del origen previo: `/opt/uc-repos/copiloto.bak-pre-graduacion-20260706T141252Z`. |
@@ -254,6 +255,16 @@ for u in json.load(sys.stdin).get(\"users\",[]):
 
 `bash scripts/podar-worktrees.sh --base /c/gfw-src` (DRY-RUN) y después el mismo comando con **`--podar`**. ⚠️ **Los dos flags importan y hasta el 2026-10-08 esta línea los tenía mal los dos:** `--aplicar` **no existe** (el flag es `--podar`, y el inexistente sale con `exit 2`, así que al menos falla ruidoso) y **sin `--base /c/gfw-src` el podador mira 1 de 54 y dice «1 podable»** — con el flag mira 48 y encuentra **21**. Ese es el error que engaña: produce un éxito falso en vez de un error. **El veredicto no es que el script termine bien:** en Windows el `remove` falla sobre el junction de `node_modules` y **desregistra igual**, así que cada poda parcial deja un huérfano que ninguna poda posterior ve. Medido el 2026-10-08 al cierre: **54 registrados contra 140 en disco ⇒ 86 invisibles** (a la mañana eran 52/117/65 — **el número crece con cada worktree del día, así que se mide al podar, no se cita de memoria**). Se verifica contando las dos cosas, y un huérfano se juzga por **contenido**, no por `mtime`. Detalle y procedimiento: §13.bis del backlog de la beta.
 
+### 5.7 Trabajar desde una sesión en la nube
+
+- Abrí la sesión con los dos repos: éste y `copiloto-coordinacion` (reglas, skills y buzón).
+- `gh pr` y `gh issue` no funcionan (GraphQL bloqueado): usá `gh api` (REST).
+- `scripts/ci-verde.sh <PR>` y `scripts/mergear-pr.sh <PR>` traen esa adaptación (`scripts/lib/gh-rest.sh`).
+- `scripts/ci/lint.sh` completa solo la historia si el clon es superficial.
+- Los hooks del repo no corren solos (`core.hooksPath` sin configurar; con los dos repos clonados
+  tampoco corrieron los de `.claude/settings.json`): los controles se ejecutan a mano.
+- Los deploys se hacen desde la PC del operador (§5.2).
+
 ## 6. El motor (fork duro desde 2026-07-07)
 
 `motor/` **nació** como copia vendorizada del arquetipo `conversational_agent/reference/` de la fábrica
@@ -296,9 +307,8 @@ nunca un sync ciego.
 
 ## 9. Qué sigue
 
-**La cola viva no vive acá: está en `coordinacion/PLAN.md` (bloque COLA-VIVA) y se consulta con
-`bash scripts/cola-check.sh`.** Esto es lo estructural, que cambia poco; si discrepan, **gana el
-tablero**.
+**La cola viva no vive acá:** está en el backlog del sprint y en los issues abiertos del repo privado
+`copiloto-coordinacion` (`CLAUDE.md` §3.quater). Esto es lo estructural; si discrepan, ganan ellos.
 
 🚩 **ESTA LISTA DE ABAJO ES DEL 2026-09-23 Y ESTÁ VENCIDA EN SU PUNTO 1. Se conserva para que se vea cómo envejeció; el estado vigente está en la tabla de arriba (fila «Beta Odobi — criterio de cierre §13») y en `docs/copiloto-emprendedor/ALCANCE-CIERRE-BETA.md`.** El punto 1 decía «7 de 54 ids»: al 2026-10-08 es **web 54/54 ✅ y mergeado en `main`** · mobile 13/54 (device). ⚠️ **ESE SPRINT ES ESTE (13-10)** — el sprint vigente ES el de mobile y device está DENTRO. **Por qué importa que esto estuviera acá sin anotar:** la corrección se aplicó en la tabla de arriba y **no** en este bloque, así que una sesión que entraba por el final del archivo arrancaba con la foto del 23/09 — el mismo defecto, dos veces en el mismo archivo.
 

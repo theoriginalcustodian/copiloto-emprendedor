@@ -34,6 +34,8 @@ PR="${1:-}"
 [ -n "$PR" ] || { echo "uso: mergear-pr.sh <número de PR>"; exit 1; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# En la nube `gh pr` está bloqueado (GraphQL): esto lo traduce a REST. En local no define nada.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/gh-rest.sh"
 command -v gh >/dev/null 2>&1 || {
   echo "❌ gh no está en el PATH: no puedo medir el estado del PR (≠ «no verde»)"; exit 2; }
 

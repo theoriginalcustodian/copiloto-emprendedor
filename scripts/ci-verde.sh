@@ -67,6 +67,8 @@
 #   ingenuas del texto fallen CERRADAS en vez de una sola.
 set -uo pipefail
 
+# En la nube `gh pr` está bloqueado (GraphQL): esto lo traduce a REST. En local no define nada.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/gh-rest.sh"
 command -v gh >/dev/null 2>&1 || { echo "ROJO — no pude medir: gh no está en el PATH"; exit 2; }
 
 # Devuelve «<mergeable>/<mergeStateStatus>» del PR. Repregunta UNA vez si vuelve UNKNOWN: GitHub

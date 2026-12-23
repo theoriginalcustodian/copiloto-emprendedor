@@ -4,11 +4,16 @@
 > tenga que convivir con las otras sesiones. Si es tu primera vez acá, **este es el documento de
 > entrada**; leelo completo antes de tocar un archivo.
 
+> 📬 **Desde el 2026-12-22 el buzón son los issues del repo privado `copiloto-coordinacion`** (§4). La
+> carpeta local `coordinacion/` es archivo. Los crones están desactivados por orden del operador: lo
+> que este manual diga de crones, `mi-buzon.sh`, el janitor o los escaladores describe cómo se
+> trabajaba antes, y se conserva porque explica de dónde sale cada regla.
+
 ## 0. Precedencia — leé esto o vas a confundir el manual con la ley
 
 | Artefacto | Qué es | Dónde |
 |---|---|---|
-| `coordinacion/COORDINACION.md` | **La NORMA canónica.** 94 KB, ~1.370 líneas, 60+ secciones. Gana siempre. | **no versionado** |
+| `coordinacion/COORDINACION.md` | **La NORMA canónica.** 94 KB, ~1.370 líneas, 60+ secciones. Gana, salvo en la mecánica de archivos (§4) y los crones. | repo privado, `buzon/COORDINACION.md` |
 | **este README** | **Manual de operación.** Explica el sistema y te deja operar sin leer los 94 KB. | versionado |
 | `CLAUDE.md` (raíz) | Constitución técnica del proyecto (reglas de producto, deploy, seguridad). | versionado |
 
@@ -17,10 +22,8 @@ mal** — reportalo como hallazgo. La regla existe porque entre dos artefactos c
 gana el que circula, y el que circula es el corto: sin esta línea, el resumen se vuelve la ley de
 hecho.
 
-⚠️ **`coordinacion/` NO está en el repo** (`.gitignore`). Es una carpeta física única apuntada por
-ruta absoluta. **No la versiones:** `git worktree add` la duplicaría por worktree (hay decenas
-activos) y el mensaje de una sesión dejaría de existir para la otra. Por eso este README vive en
-`docs/`, que sí se clona.
+⚠️ **`coordinacion/` no se versiona en este repo**, que es público: tiene datos de clientes y de
+producción. Su copia completa está en `buzon/` del repo privado.
 
 ---
 
@@ -28,13 +31,10 @@ activos) y el mensaje de una sesión dejaría de existir para la otra. Por eso e
 
 - Hay **varias sesiones de Claude Code trabajando a la vez** sobre el mismo repo, cada una con un
   **rol** fijo y su propio **git worktree**.
-- Comparten **un solo checkout** (`copiloto-emprendedor/`) y **un solo buzón de archivos**
-  (`coordinacion/`).
-- La comunicación es **archivos `.md` con nombre convencionado**, no un chat ni un tablero.
-- **El estado de un trabajo ES la ubicación de su archivo:** `abierto/` → `en-curso/` →
-  `cerrado/<fecha>/`. Quien lo toma lo mueve; quien lo termina, también.
-- Un tablero que hay que acordarse de actualizar **se desincroniza y miente**. Un `mv` no puede.
-- Lo mecánico (archivar, limpiar, marcar estado) **lo hacen scripts**, no la disciplina de nadie.
+- En la PC comparten **un solo checkout** (`copiloto-emprendedor/`); en la nube cada sesión clona el suyo.
+- La comunicación son **issues del repo privado**, no un chat ni un tablero.
+- **El estado de un trabajo ES el del issue:** abierto → abierto con `en-curso` → cerrado.
+- Lo mecánico (limpiar, marcar estado de fichas) **lo hacen scripts**, no la disciplina de nadie.
 - Nadie edita el worktree ni la carpeta de otra sesión: **se pide**.
 
 ---
@@ -59,29 +59,12 @@ rol instala los crones equivocados.
 
 ---
 
-## 3. Arranque de sesión — cinco pasos, en este orden
+## 3. Arranque de sesión — en este orden
 
-```bash
-# 1. ORDEN DE TRABAJO. Sin esto no se trabaja.
-bash scripts/goal.sh set <ID>      # el id tiene que existir en el padrón, o el comando RECHAZA
-
-# 2. La skill de TU rol (ver tabla §2) — instala los crones del heartbeat
-/monitoreo            # ← la que corresponda a tu rol
-
-# 3. CONFIRMAR los crones. Sin verlos, no están.
-CronList
-
-# 4. Tu buzón
-bash scripts/vigia.sh mi-buzon.sh <tu-rol> --todo
-
-# 5. Decir en una línea qué vas a hacer primero, y arrancar.
-```
-
-**Por qué el paso 3 no es ritual.** Una sesión de Claude Code **termina su turno y queda idle para
-siempre**: no tiene bucle propio. Sin crones trabajás bien y después te apagás hasta que alguien te
-escriba. El 2026-11-03 eso dejó **4 sesiones paradas entre 7 y 22 horas con 38 fichas pendientes**.
-No faltó contrato: faltó algo que las volviera a invocar. Los crones **mueren con la sesión**,
-sobreviven a `--continue`/`--resume` **pero no a una sesión nueva**, y auto-expiran a los 7 días.
+1. **Orden de trabajo:** `bash scripts/goal.sh set <ID>`. El id tiene que existir en el padrón, o el
+   comando lo rechaza.
+2. **Tu buzón:** los issues abiertos con `para:<tu-rol>` o `para:todos` (§4).
+3. **Decir en una línea qué vas a hacer primero, y arrancar.**
 
 **Por qué el paso 1 es primero.** `goal.sh` guarda el DoD **tal como está en el doc** y rechaza un id
 inventado: un goal que el agente se inventa no es una orden. Desde ahí, el gate de atribución marca
@@ -93,54 +76,27 @@ falta de recordatorio sino falta de **un sujeto único** contra el que comparar.
 
 ## 4. El buzón
 
-### 4.1 Ciclo de vida — el estado es la ubicación
+Cada mensaje es un issue de `copiloto-coordinacion`, con **una etiqueta de tipo** (`contrato`, `pedido`,
+`urgente`, `dato`) y **una de destinatario por cada rol** (`para:backend`, `para:frontend1`, …,
+`para:todos`). Los comandos están en el `README.md` de ese repo y funcionan igual en la PC y en la nube.
 
-```
-coordinacion/
-├── abierto/            trabajo disponible, nadie lo tomó
-├── en-curso/           tomado (quien lo toma, lo mueve acá)
-├── cerrado/<fecha>/    terminado o archivado por TTL
-├── Contexto/           handoffs y contexto de sesión (no son mensajes)
-├── evidencia/          capturas, outputs y pruebas citadas por los cierres
-├── entregas/           artefactos entregados
-├── Antigravity/        canal auxiliar BAJO DEMANDA (no es una sesión más)
-├── Supabase fusion Rag/  canal cross-repo con el proyecto fusion
-├── COORDINACION.md     la norma
-├── PLAN.md             la cola viva (es una VISTA, no el registro de verdad)
-└── CRONES.md           los prompts de los crones
-```
+| Momento | Qué se hace |
+|---|---|
+| Mandar | Issue con tipo y destinatario. La primera línea dice de qué rol sale |
+| Tomar | Etiqueta `en-curso` y un comentario con quién lo tomó |
+| Avanzar | Comentario en el mismo issue, no un issue nuevo |
+| Terminar | Comentario con `FICHA`, `SHA` y `DOD`, y se cierra |
 
-### 4.2 Nombre del archivo
-
-```
-<fecha>_<tipo>_<de-quién>-a-<a-quién>_<asunto-en-kebab>.md
-2026-11-09_contrato_planificacion-a-backend_endpoint-de-presupuestos.md
-```
-
-- **El destinatario puede ser compuesto** (`-a-planificacion-y-backend_`). Por eso **no escribas el
-  filtro a mano**: un `find '*planificacion_*'` parece correcto y dejaba **7 de 12 invisibles**
-  (medido 2026-10-12) porque exige `planificacion` pegada al `_`. Usá `mi-buzon.sh`, que delega en la
-  misma definición que el gate de vigilancia.
-- **El nombre puede mentir sobre a quién le toca responder.** Un archivo dirigido a otro puede
-  interrogarte a vos en una sección del final. El cuerpo manda, no el nombre.
-- Hay **tope de largo** del nombre, medido y no estético (ver `COORDINACION.md`, última sección).
-
-### 4.3 Archivado: lo hace un janitor, no vos
-
-```bash
-bash scripts/vigia.sh archivar-buzon.sh
-```
-
-Es determinista e idempotente: las obligaciones (`contrato_`, `pedido_`, `urgente_`) **nunca** se
-tocan — son el ancla; el resto con `mtime` > TTL va a `cerrado/<fecha>/`.
-
-**No archives a mano.** Ordenar a mano fue la regla escrita el 2026-07-22 y **empeoró**: `abierto/`
-pasó de **32 a 136** archivos. El `mv` cae en el hueco entre tareas y los broadcasts `-a-todos_`
-nunca tienen un acuse que los cierre.
+- **Un trabajo, un issue.** La respuesta va como comentario: así queda junto a la pregunta.
+- **Mensaje para dos roles:** lleva las dos etiquetas y lo cierra el último que cumple su parte.
+- **Un `dato` lo cierra quien lo lee.** Si va a `para:todos`, lo cierra quien lo mandó cuando deja de servir.
 
 ---
 
 ## 5. Los tipos de mensaje — y cuál se persigue
+
+> Esta tabla es la medición del buzón de archivos. Hoy `avance_` y `cierre_` son comentarios; los demás
+> tipos que no están en §4 van como `dato` o como comentario.
 
 Hay **22 prefijos en uso real** (medidos el 2026-11-09 sobre 3.873 archivos). Lo que importa no es
 la lista: es que **el tipo decide si alguien persigue el mensaje**.
@@ -302,8 +258,7 @@ bash scripts/housekeeping.sh --aplicar    # borra lo que ya no tiene nada propio
 
 #### B. Lo que se ASIENTA al terminar
 
-- [ ] **mover los archivos del buzón:** `en-curso/` → `cerrado/<fecha>/`
-- [ ] **emitir el `cierre_`** con los tres campos fijos: `FICHA: SM-XX` · `SHA: <merge commit>` ·
+- [ ] **cerrar el issue** con un comentario que lleve los tres campos fijos: `FICHA: SM-XX` · `SHA: <merge commit>` ·
       `DOD:` una línea por punto con su evidencia. Sin los tres, no acredita nada.
 - [ ] **marcar la ficha** con `sprint-estado.py --marcar`
 - [ ] **propagar al doc maestro** del sprint
@@ -377,14 +332,14 @@ No son anécdotas: son la causa de que cada regla de arriba sea como es.
 
 ## 12. Lo mínimo que tenés que recordar
 
-1. **`/goal <ID>` o no trabajás.** Y confirmá los crones con `CronList`.
+1. **`/goal <ID>` o no trabajás.**
 2. **`git add` con rutas explícitas.** Nunca `-A`, `--amend`, `rebase`, `reset`, `checkout`, `pull`,
    `stash`, `clean`.
 3. **Worktree propio** por hito, y **se borra al mergear**.
 4. **El repo es PÚBLICO.** Antes de commitear algo con forma de credencial, asumí que lo estás
    publicando.
-5. **Mové el archivo del buzón** cuando tomás y cuando terminás. El estado es la ubicación.
-6. **`dato_` no se persigue.** Si necesitás acción, es `pedido_`.
+5. **`en-curso` cuando tomás un issue; cerrarlo cuando terminás.** El estado es el del issue.
+6. **`dato` no se persigue.** Si necesitás acción, es `pedido`.
 7. **«Terminado» = DoD completo con evidencia**, marcado por `sprint-estado.py`. Tu autoevaluación no
    cuenta.
 8. **Al cerrar: borrá la basura y actualizá los documentos.** Un doc que dice `EN-CURSO` sobre algo

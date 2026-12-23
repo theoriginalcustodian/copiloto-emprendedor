@@ -35,6 +35,8 @@
 # El veredicto de `ci-verde.sh` sigue siendo EL EXIT CODE. Este test no cambia eso: verifica que
 # leer el texto mal no pueda fallar hacia el lado peligroso.
 set -uo pipefail
+# El `gh` de este test es un stub del camino normal: en la nube, gh-rest.sh lo traduciría a REST.
+unset CLAUDE_CODE_REMOTE UC_GH_REST
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fallos=0
