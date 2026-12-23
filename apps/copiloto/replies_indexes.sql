@@ -18,3 +18,9 @@
 CREATE UNIQUE INDEX IF NOT EXISTS copiloto_web_replies_idem_key_uk
   ON uc_factory.copiloto_web_replies (cliente_id, idem_key)
   WHERE idem_key IS NOT NULL;
+
+-- Sirve `reply_store.read_replies` (el long-poll del chat): `cliente_id = ? AND session_id = ? AND id > ?
+-- ORDER BY id`. Sin él la lectura entraba por la PK y recorría las respuestas de TODAS las cuentas
+-- posteriores al último id visto. El único parcial de arriba no sirve: su predicado es `idem_key`.
+CREATE INDEX IF NOT EXISTS copiloto_web_replies_sesion_ix
+  ON uc_factory.copiloto_web_replies (cliente_id, session_id, id);
