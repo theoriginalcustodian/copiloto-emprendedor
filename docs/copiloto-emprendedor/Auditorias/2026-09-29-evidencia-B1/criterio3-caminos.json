@@ -1,0 +1,11 @@
+{
+  "corrida": "2026-09-29T20:18:07.956Z",
+  "caminos": {
+    "apar": "Ajustes -> tile «Apariencia». (`rail-user` NO abre menu: va derecho a Ajustes.)",
+    "comousar": "Ajustes -> tile «Como usar la app». NO clickear un tema: navega al chat.",
+    "esc": "Tab/rail «Funciones». El header difiere a proposito entre shells: mobile monta `avatar-cuenta`, desktop no.",
+    "factura": "Funciones -> tile «Facturacion». EL LISTADO, no el wizard — y ese es justamente el punto: el wizard tiene DOS origenes con UI distinta (pill «Nueva factura» = borrador VACIO · chip del chat «Completar a mano» = borrador PRELLENADO).",
+    "soporte": "Ajustes -> tile «Soporte tecnico». NO el tile «Como usar la app»: comparten TabKey y muestran componentes distintos."
+  },
+  "no_medibles_por_captura": []
+}
