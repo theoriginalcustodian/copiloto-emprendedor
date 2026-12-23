@@ -26,7 +26,7 @@ def _entero(env: Mapping[str, str], nombre: str, default: int) -> int:
     try:
         valor = int(crudo)
     except ValueError:
-        valor = 0
+        valor = 0   # no es un entero: cae en el ValueError de abajo, que nombra la variable
     if valor < 1:
         raise ValueError(f"{nombre} tiene que ser un entero mayor que 0 (vino {crudo!r})")
     return valor
