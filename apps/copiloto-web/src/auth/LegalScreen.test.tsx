@@ -44,7 +44,7 @@ describe('LegalScreen', () => {
 
   it('la clave fiscal se declara no guardada en texto plano', () => {
     render(<LegalScreen kind="privacidad" onVolver={vi.fn()} />);
-    expect(screen.getByText(/clave fiscal de ARCA se guardan cifrados/)).toBeInTheDocument();
+    expect(screen.getByText(/tu clave fiscal se usa una sola vez.*no se guarda/)).toBeInTheDocument();
   });
 
   it('muestra la versión compartida del documento', () => {

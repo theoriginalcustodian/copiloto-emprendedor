@@ -47,6 +47,11 @@ describe('PantallaLegal — port mobile de LegalScreen (BL-O6 parte A)', () => {
     expect(screen.getAllByText(/OpenRouter/).length).toBeGreaterThan(0);
   });
 
+  it('kind="privacidad" -> §5 declara que la clave fiscal no se guarda y nombra a AfipSDK', async () => {
+    await montar('privacidad');
+    expect(screen.getByText(/tu clave fiscal se usa una sola vez.*no se guarda.*AfipSDK/)).toBeTruthy();
+  });
+
   it('muestra la versión compartida del documento', async () => {
     await montar('privacidad');
     expect(screen.getByTestId('legal-screen-version')).toHaveTextContent(new RegExp(LEGAL_VERSION));
