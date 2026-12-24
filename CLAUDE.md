@@ -1,19 +1,20 @@
 # Copiloto del Emprendedor — Constitución Técnica
 
-> **Repo:** `copiloto-emprendedor` — **privado desde el 2026-12-23** (lo cambió el operador). Entre el
-> 2026-08-06 y esa fecha estuvo abierto a cualquiera.
-> **Owner:** David Lin / Agencia HyC.
-> ⚠️ **Que hoy sea privado no baja la regla ni borra lo anterior.** «Cero secretos en repo» (§3.1) sigue
-> igual, y todo lo que estuvo en la historia durante esos meses **pudo copiarse**: se trata como expuesto.
+> **Repo:** `copiloto-emprendedor` — **público desde el 2026-12-24** (lo cambió el dueño). También lo fue
+> entre el 2026-08-06 y el 2026-12-23.
+> **Owner:** Agencia HyC.
+> ⚠️ **Todo lo que se sube queda a la vista:** código, PR, issues, comentarios y commits. «Cero secretos en repo» (§3.1)
+> sigue igual, y lo que estuvo en la historia **pudo copiarse**: se trata como expuesto.
 > - **Un token real entró el 2026-08-19** (PR#464, el de **60fps.design**) y se sacó de HEAD el 2026-09-08
 >   (#505). Sigue en la historia. El operador aceptó ese riesgo
 >   (`SEC-D5`, `Auditorias/Seguridad/DECISIONES-OPERADOR.md`): no se vuelve a preguntar.
 > - **La auditoría de secretos del 2026-08-06 dio 0 y vale para esa fecha**, no como estado vigente.
 > - **10 cortes de la fuente comercial Neue Einstellung** siguen en la historia. El operador decidió
 >   dejarlos: `docs/copiloto-emprendedor/Auditorias/2026-10-12-fonts-comerciales-en-la-historia-publica-decision-A-dejarlo.md`.
-> **Actions ya no es ilimitado:** en privado se paga por minuto pasado el cupo del plan. Se prueba en la
-> nube o en la PC antes de subir, y se sube una vez.
-> **`main` no tiene protección técnica** (en privado la pide un plan pago): rama y PR siempre, por regla.
+> **Actions no gasta minutos del plan** en un repo público. Igual se prueba en la nube o en la PC antes de
+> subir, y se sube una vez.
+> **`main` está protegida:** GitHub exige PR y rechaza el push forzado y borrar la rama. No exige aprobación ni
+> CI en verde: eso lo cubre la regla.
 > **Qué se construye ahora →** [`docs/copiloto-emprendedor/2026-12-24-MVP-definicion-y-orden-de-sprints.md`](docs/copiloto-emprendedor/2026-12-24-MVP-definicion-y-orden-de-sprints.md).
 > **Idioma:** instrucciones y comentarios en español; código, scripts e identificadores en inglés.
 > **Origen:** graduado de `unreal-copilot` el 2026-07-06 vía `git filter-repo` (historia/blame preservada). El copiloto era la app-estrella del arquetipo `conversational_agent` de la fábrica; se extrajo a repo propio para separación comercial/producto.
@@ -198,7 +199,7 @@ gh api "repos/theoriginalcustodian/copiloto-coordinacion/issues?state=open&per_p
 ```
 
 Cómo crear, tomar y cerrar un mensaje: `README.md` de ese repo. En la nube, abrí la sesión con los
-**dos** repos. Lo que mencione clientes, seguridad o producción va siempre a ese repo, aunque éste también sea privado desde el 2026-12-23.
+**dos** repos. Lo que mencione clientes, seguridad o producción va siempre a ese repo: éste es público.
 
 📖 **Manual de operación: [`docs/copiloto-emprendedor/COORDINACION-README.md`](docs/copiloto-emprendedor/COORDINACION-README.md)**
 (roles, tipos de mensaje, git compartido, cierre). Las reglas completas siguen en

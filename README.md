@@ -104,4 +104,4 @@ La documentación técnica —arquitectura, deploy, cómo correr los tests, el m
 
 ---
 
-<sub>Producto de Agencia HyC. Repositorio privado.</sub>
+<sub>Producto de Agencia HyC.</sub>
