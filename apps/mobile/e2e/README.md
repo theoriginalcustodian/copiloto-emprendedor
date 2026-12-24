@@ -23,7 +23,7 @@ Variables: `UC_E2E_PUENTE_PORT`, `UC_E2E_HERRAMIENTAS`, `UC_E2E_SALIDA` y las `U
 | `alta` | Crear la cuenta por correo y leer los textos legales | Los términos quedaron aceptados |
 | `gasto` | Cargar, corregir y borrar un gasto | El gasto existe, el total sube y al borrarlo vuelve |
 | `factura` | Emitir una factura en homologación y anularla | CAE de prueba y factura anulada |
-| `cobro` | Marcar una factura como cobrada | El cobro existe |
+| `cobro` | Anotar un ingreso a mano | El ingreso figura con su monto |
 | `chat` | Conversar y guardar el gasto que propone Odobi | El gasto existe |
 | `midia` | Anotar una tarea en Mi día | La tarea existe |
 | `cuenta` | Descargar los datos y borrar la cuenta | La cuenta ya no entra |

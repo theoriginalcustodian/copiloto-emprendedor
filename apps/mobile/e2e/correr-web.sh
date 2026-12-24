@@ -84,6 +84,8 @@ echo "correr-web: exportando la app…"
   >"$SALIDA/export.log" 2>&1 || no_pude "falló la exportación: $SALIDA/export.log"
 bash "$AQUI/comprobar-direccion.sh" "$TRABAJO/app" "$PUENTE" || no_pude "la app exportada no habla con el puente"
 
+# Un puente que quedó de antes contestaría con la app vieja y la corrida la daría por buena.
+! local_ -o /dev/null "$PUENTE/" || no_pude "el puerto $PUERTO_PUENTE ya está ocupado: cerrá ese proceso o usá UC_E2E_PUENTE_PORT"
 node "$AQUI/web/puente.mjs" "$TRABAJO/app" "$PUERTO_PUENTE" "$PUERTO" >"$SALIDA/pedidos.log" 2>&1 &
 puente_pid=$!
 for _ in $(seq 50); do local_ -o /dev/null "$PUENTE/" && break; sleep 0.1; done
@@ -96,6 +98,8 @@ sed -i "s#^appId: .*#url: $PUENTE#" "$TRABAJO"/flujos/*.yaml
 # ---------------------------------------------------------------- de a uno
 # Caídas de Maestro (no de la app): ese guion se repite una vez. Una comprobación que falla, nunca.
 CAIDA='null cannot be cast to non-null type kotlin\.Int|No message with id .* received'
+# El motivo está en `maestro.log`, no en la consola. Sólo cuenta si es lo que cortó el guion.
+se_cayo_maestro() { grep -rqsE --include=maestro.log "CommandFailed: .*($CAIDA)" "$1"; }
 corridos=0
 fallados=()
 repetidos=()
@@ -116,7 +120,7 @@ for guion in "${guiones[@]}"; do
   nombre="${guion%.yaml}"
   rc=0
   correr "$guion" 1 || rc=$?
-  if [ "$rc" != 0 ] && grep -qE "$CAIDA" "$SALIDA/$nombre-1.log"; then
+  if [ "$rc" != 0 ] && se_cayo_maestro "$SALIDA/$nombre-1"; then
     repetidos+=("$nombre")
     rc=0
     correr "$guion" 2 || rc=$?
