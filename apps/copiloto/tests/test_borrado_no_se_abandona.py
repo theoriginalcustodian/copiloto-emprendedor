@@ -13,7 +13,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from temporalio import activity, workflow
-from temporalio.client import Schedule, ScheduleActionStartWorkflow, ScheduleIntervalSpec, ScheduleSpec
+from temporalio.client import (Schedule, ScheduleActionStartWorkflow, ScheduleIntervalSpec, ScheduleSpec,
+                               WorkflowExecutionStatus)
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import ActivityEnvironment, WorkflowEnvironment
 from temporalio.worker import Worker
@@ -190,24 +191,46 @@ async def test_no_muestra_mas_que_el_tope(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_borrar_una_tarea_ya_borrada_no_es_una_falla():
-    cid = str(uuid.uuid4())
-    tarea = Schedule(
-        action=ScheduleActionStartWorkflow("Nada", id=f"nada-{cid}", task_queue=COLA),
-        spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=timedelta(days=1))]))
+async def test_borrar_una_tarea_ya_borrada_no_es_una_falla_ni_toca_a_otra_cuenta():
+    a, b = str(uuid.uuid4()), str(uuid.uuid4())
+    propio = workflow_id(a)
     async with await WorkflowEnvironment.start_local() as env:
-        for prefijo in ("grafo-sync-", "mi-dia-"):
-            await env.client.create_schedule(f"{prefijo}{cid}", tarea)
+        cliente = env.client
+        # `nuevo-` no está en PREFIJOS_SCHEDULE: sólo la alcanza el barrido por la lista.
+        tareas = {f"{prefijo}{cid}" for prefijo in ("grafo-sync-", "mi-dia-", "nuevo-") for cid in (a, b)}
+        for id_ in tareas:
+            await cliente.create_schedule(id_, Schedule(
+                action=ScheduleActionStartWorkflow("Nada", id=f"nada-{id_}", task_queue=COLA),
+                spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=timedelta(days=1))])))
+        # Sin worker: quedan corriendo hasta que alguien las corte.
+        corridas = {propio, f"copiloto-{a}", f"copiloto-{b}", workflow_id(b)}
+        for id_ in corridas:
+            await cliente.start_workflow(OtroQueNoTermina.run, id=id_, task_queue=COLA)
 
-        async def de_la_cuenta():
-            return [s.id async for s in await env.client.list_schedules() if s.id.endswith(cid)]
+        async def programadas():
+            return {s.id async for s in await cliente.list_schedules()}
 
-        await _hasta(de_la_cuenta, lambda ids: len(ids) == 2)
-        await env.client.get_schedule_handle(f"grafo-sync-{cid}").delete()   # borrada por afuera
-        entorno = ActivityEnvironment(client=env.client)
+        async def corriendo():
+            return {w.id async for w in cliente.list_workflows('ExecutionStatus="Running"')}
+
+        await _hasta(programadas, lambda ids: ids == tareas)
+        await _hasta(corriendo, lambda ids: ids == corridas)
+        await cliente.get_schedule_handle(f"grafo-sync-{a}").delete()   # borrada por afuera
+        entorno = ActivityEnvironment(client=cliente)
         for _ in range(2):
-            await entorno.run(tenant_erasure_temporal, cid, workflow_id(cid))
-        await _hasta(de_la_cuenta, lambda ids: ids == [])
+            await entorno.run(tenant_erasure_temporal, a, propio)
+            # La lista se atrasa: sin esperar, la segunda pasada querría cortar otra vez la misma corrida.
+            await _hasta(corriendo, lambda ids: ids == corridas - {f"copiloto-{a}"})
+
+        # Lo de B sigue entero, preguntado de a uno: la lista se actualiza con demora.
+        for id_ in tareas:
+            if id_.endswith(b):
+                await cliente.get_schedule_handle(id_).describe()       # si no existe, levanta
+        for id_ in (propio, f"copiloto-{b}", workflow_id(b)):
+            assert (await cliente.get_workflow_handle(id_).describe()).status == WorkflowExecutionStatus.RUNNING
+        # De A no queda nada, salvo el borrado que está corriendo.
+        await _hasta(programadas, lambda ids: ids == {id_ for id_ in tareas if id_.endswith(b)})
+        await _hasta(corriendo, lambda ids: ids == corridas - {f"copiloto-{a}"})
 
 
 class _ClienteFalso:
