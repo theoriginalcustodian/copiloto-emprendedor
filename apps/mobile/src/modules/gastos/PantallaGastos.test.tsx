@@ -888,3 +888,246 @@ describe('PantallaGastos — corregir y borrar (E1.11)', () => {
     expect(screen.queryByTestId('gastos-error')).toBeNull();
   });
 });
+
+describe('PantallaGastos — respuestas tardías y cortes (E1.11b)', () => {
+  const mockCorregir = corregirGasto as jest.MockedFunction<typeof corregirGasto>;
+  const mockBorrar = borrarGasto as jest.MockedFunction<typeof borrarGasto>;
+  const g7 = (monto = '1500.00') => gasto({ id: 7, monto, proveedor: null });
+  const lista = (...gastos: Gasto[]) => ({ status: 'ok' as const, gastos, total: gastos.length });
+  const delMes = (total: string) => ({ status: 'ok' as const, resumen: resumen({ total, porCategoria: [] }) });
+  const corte = () => new TypeError('Network request failed');
+
+  /** Una respuesta que se contesta a mano. */
+  function retenida<T>() {
+    let ok: (v: T) => void = () => {};
+    let mal: (e: unknown) => void = () => {};
+    const promesa = new Promise<T>((a, b) => { ok = a; mal = b; });
+    return {
+      promesa,
+      ok: async (v: T) => { await act(async () => { ok(v); }); },
+      mal: async (e: unknown) => { await act(async () => { mal(e); }); },
+    };
+  }
+  type Corregido = Awaited<ReturnType<typeof corregirGasto>>;
+  type Creado = Awaited<ReturnType<typeof crearGasto>>;
+  type Borrado = Awaited<ReturnType<typeof borrarGasto>>;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    [mockListar, mockResumen, mockDetalle, mockCrear, mockCorregir, mockBorrar].forEach((m) => m.mockReset());
+    mockListar.mockResolvedValue(lista(g7()));
+    mockResumen.mockResolvedValue(delMes('1500.00'));
+    mockDetalle.mockResolvedValue({ status: 'ok', gasto: g7() });
+    mockBorrar.mockResolvedValue({ status: 'ok' });
+  });
+
+  /** El servidor ya tiene otro importe. */
+  const servidorEn = (monto: string) => {
+    mockListar.mockResolvedValue(lista(g7(monto)));
+    mockResumen.mockResolvedValue(delMes(monto));
+    mockDetalle.mockResolvedValue({ status: 'ok', gasto: g7(monto) });
+  };
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  const valor = () => screen.getByTestId('gasto-monto-input').props.value as string;
+  async function empezar() {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('gasto-7')).toBeTruthy());
+  }
+  async function abrirDetalle() {
+    await tocar('gasto-7');
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto-corregir')).toBeTruthy());
+  }
+  async function guardarMonto(monto: string) {
+    await escribir('gasto-monto', monto);
+    await tocar('gasto-guardar');
+  }
+  /** Guardar un alta, cancelar sin esperar y empezar a escribir otra. */
+  async function altaCanceladaYOtra() {
+    await tocar('gastos-nuevo');
+    await guardarMonto('10');
+    await tocar('gasto-cancelar');
+    await tocar('gastos-nuevo');
+    await escribir('gasto-monto', '20');
+  }
+  /** Guardar una corrección y cancelar sin esperar: queda el detalle abierto. */
+  async function correccionCancelada(monto = '15000') {
+    await abrirDetalle();
+    await tocar('detalle-gasto-corregir');
+    await guardarMonto(monto);
+    await tocar('gasto-cancelar');
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto-corregir')).toBeTruthy());
+  }
+
+  it('(b) el alta que contesta tarde no cierra el formulario nuevo, y relee', async () => {
+    const primera = retenida<Creado>();
+    mockCrear.mockReturnValue(primera.promesa);
+    await empezar();
+    await altaCanceladaYOtra();
+    const lecturas = mockListar.mock.calls.length;
+    await primera.ok({ status: 'ok', gasto: g7('10.00') });
+    expect(valor()).toBe('20');
+    expect(mockListar).toHaveBeenCalledTimes(lecturas + 1);
+  });
+
+  it.each([
+    ['bien', { status: 'ok' as const, gasto: g7('15000.00') }],
+    ['404', { status: 'no_encontrado' as const }],
+  ])('(c) la corrección que contesta tarde (%s) no mueve la pantalla', async (_nombre, respuesta) => {
+    const primera = retenida<Corregido>();
+    mockCorregir.mockReturnValue(primera.promesa);
+    await empezar();
+    await correccionCancelada();
+    await tocar('detalle-gasto-cerrar');
+    await tocar('gastos-nuevo');
+    await escribir('gasto-monto', '20');
+    const lecturas = mockListar.mock.calls.length;
+    await primera.ok(respuesta);
+    expect(valor()).toBe('20');
+    expect(screen.queryByTestId('gastos-aviso')).toBeNull();
+    expect(screen.queryByTestId('detalle-gasto')).toBeNull();
+    expect(mockListar).toHaveBeenCalledTimes(lecturas + 1);
+  });
+
+  it('(d) alta: cancelar y después se corta → se relee', async () => {
+    const primera = retenida<Creado>();
+    mockCrear.mockReturnValue(primera.promesa);
+    await empezar();
+    await tocar('gastos-nuevo');
+    await guardarMonto('10');
+    await tocar('gasto-cancelar');
+    const lecturas = mockListar.mock.calls.length;
+    await primera.mal(corte());
+    expect(mockListar).toHaveBeenCalledTimes(lecturas + 1);
+  });
+
+  it('(d) corrección: cancelar y después se corta → se relee', async () => {
+    const primera = retenida<Corregido>();
+    mockCorregir.mockReturnValue(primera.promesa);
+    await empezar();
+    await correccionCancelada();
+    await tocar('detalle-gasto-cerrar');
+    const lecturas = mockListar.mock.calls.length;
+    await primera.mal(corte());
+    expect(mockListar).toHaveBeenCalledTimes(lecturas + 1);
+  });
+
+  it('(d) borrar, «Cerrar» y después se corta → se relee', async () => {
+    const primera = retenida<Borrado>();
+    mockBorrar.mockReturnValue(primera.promesa);
+    await empezar();
+    await abrirDetalle();
+    await tocar('detalle-gasto-borrar');
+    await tocar('detalle-gasto-borrar-si');
+    await tocar('detalle-gasto-cerrar');
+    const lecturas = mockListar.mock.calls.length;
+    await primera.mal(corte());
+    expect(mockListar).toHaveBeenCalledTimes(lecturas + 1);
+  });
+
+  it('(d2) con el detalle abierto, el corte que llega tarde lo pone al día junto con la lista', async () => {
+    const primera = retenida<Corregido>();
+    mockCorregir.mockReturnValue(primera.promesa);
+    await empezar();
+    await correccionCancelada();
+    servidorEn('15000.00');
+    await primera.mal(corte());
+    expect(screen.getByTestId('gasto-7-monto')).toHaveTextContent('$15.000,00');
+    expect(screen.getByTestId('detalle-gasto-monto')).toHaveTextContent('$15.000,00');
+  });
+
+  it('(e) con el detalle abierto, la respuesta tardía lo relee una vez y sigue abierto', async () => {
+    const primera = retenida<Corregido>();
+    mockCorregir.mockReturnValue(primera.promesa);
+    await empezar();
+    await correccionCancelada();
+    const pedidos = mockDetalle.mock.calls.length;
+    servidorEn('15000.00');
+    await primera.ok({ status: 'ok', gasto: g7('15000.00') });
+    expect(screen.getByTestId('detalle-gasto-monto')).toHaveTextContent('$15.000,00');
+    expect(screen.getByTestId('gasto-7-monto')).toHaveTextContent('$15.000,00');
+    expect(mockDetalle).toHaveBeenCalledTimes(pedidos + 1);
+  });
+
+  it('(e) y con 404 el detalle lo dice y la tarjeta no está', async () => {
+    const primera = retenida<Corregido>();
+    mockCorregir.mockReturnValue(primera.promesa);
+    await empezar();
+    await correccionCancelada();
+    mockListar.mockResolvedValue(lista());
+    mockDetalle.mockResolvedValue({ status: 'no_encontrado' });
+    await primera.ok({ status: 'no_encontrado' });
+    expect(screen.getByTestId('detalle-gasto-no-encontrado')).toHaveTextContent('No encontramos ese gasto.');
+    expect(screen.queryByTestId('gasto-7')).toBeNull();
+  });
+
+  it.each(['antes de que conteste', 'después de que contestó bien', 'después de que se cortó'] as const)(
+    '(f) volver a «Corregir» y guardar sin tocar nada manda el valor a la vista: %s',
+    async (cuando) => {
+      const primera = retenida<Corregido>();
+      mockCorregir.mockReturnValueOnce(primera.promesa).mockResolvedValue({ status: 'ok', gasto: g7() });
+      await empezar();
+      await correccionCancelada();
+      await tocar('detalle-gasto-corregir');
+      if (cuando === 'después de que contestó bien') await primera.ok({ status: 'ok', gasto: g7('15000.00') });
+      if (cuando === 'después de que se cortó') await primera.mal(corte());
+      await tocar('gasto-guardar');
+      expect(mockCorregir).toHaveBeenCalledTimes(2);
+      expect(mockCorregir).toHaveBeenLastCalledWith(7, { monto: '1500.00' });
+    },
+  );
+
+  it('(f2) la respuesta vieja que llega última no pisa lo corregido después', async () => {
+    const primera = retenida<Corregido>();
+    mockCorregir.mockReturnValueOnce(primera.promesa)
+      .mockResolvedValue({ status: 'ok', gasto: g7('1600.00') });
+    await empezar();
+    await correccionCancelada();
+    await tocar('detalle-gasto-corregir');
+    servidorEn('1600.00');
+    await guardarMonto('1600');
+    mockListar.mockResolvedValue({ status: 'no_disponible' });
+    await primera.ok({ status: 'ok', gasto: g7('15000.00') });
+    expect(screen.getByTestId('gasto-7-monto')).toHaveTextContent('$1.600,00');
+    expect(screen.getByTestId('detalle-gasto-monto')).toHaveTextContent('$1.600,00');
+  });
+
+  it('(g) si esa relectura falla, el formulario sigue con lo escrito y al cancelar la lista está', async () => {
+    const primera = retenida<Creado>();
+    mockCrear.mockReturnValue(primera.promesa);
+    await empezar();
+    await altaCanceladaYOtra();
+    mockListar.mockResolvedValue({ status: 'no_disponible' });
+    await primera.ok({ status: 'ok', gasto: g7('10.00') });
+    expect(valor()).toBe('20');
+    await tocar('gasto-cancelar');
+    expect(screen.getByTestId('gasto-7')).toBeTruthy();
+  });
+
+  it('(g2) una recarga común que falla no saca el formulario a medio escribir', async () => {
+    await empezar();
+    const refrescar = screen.getByTestId('gastos-lista').props.refreshControl.props.onRefresh as () => void;
+    await tocar('gastos-nuevo');
+    await escribir('gasto-monto', '20');
+    mockListar.mockRejectedValue(new ApiError(500, 'x'));
+    await act(async () => { refrescar(); });
+    expect(valor()).toBe('20');
+  });
+
+  it('(n) corregir, cancelar, cerrar y escribir en el dock un gasto: es un alta', async () => {
+    mockCrear.mockResolvedValue({ status: 'ok', gasto: g7('10.00') });
+    await empezar();
+    await abrirDetalle();
+    await tocar('detalle-gasto-corregir');
+    await tocar('gasto-cancelar');
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto-cerrar')).toBeTruthy());
+    await tocar('detalle-gasto-cerrar');
+    await act(async () => { fireEvent.changeText(screen.getByTestId('chat-composer'), 'nafta'); });
+    await tocar('chat-enviar');
+    await waitFor(() => expect(screen.getByTestId('gasto-monto-input')).toBeTruthy());
+    await guardarMonto('10');
+    expect(mockCrear).toHaveBeenCalledTimes(1);
+    expect(mockCorregir).not.toHaveBeenCalled();
+  });
+});

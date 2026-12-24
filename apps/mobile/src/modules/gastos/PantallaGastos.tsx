@@ -8,6 +8,7 @@ import {
   listarGastos,
   obtenerGasto,
   obtenerResumenGastos,
+  type CambiosGasto,
   type Gasto,
   type OrigenGasto,
   type ResumenGastos,
@@ -89,6 +90,8 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
   const [corrigiendo, setCorrigiendo] = useState<Gasto | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [totalesViejos, setTotalesViejos] = useState(false);
+  // Campos de las correcciones que salieron, por gasto (ver `FormularioGasto.enDuda`).
+  const [enDuda] = useState(() => new Map<number, Set<keyof CambiosGasto>>());
   // Número de la última carga: la respuesta de una anterior se descarta.
   const cargaActual = useRef(0);
   const vivo = useRef(true);
@@ -169,7 +172,13 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
     if (vivo.current) setRefrescando(false);
   }
 
-  function alCrear() {
+  // `abierto` falso = contestó un formulario ya cerrado: se actualizan los datos y nada más. No pasa
+  // por `cargar(true)`: si la relectura falla, la lista queda.
+  function alCrear(_gasto: Gasto, abierto: boolean) {
+    if (!abierto) {
+      releer();
+      return;
+    }
     setVista('listado');
     setInicialesDictado(undefined);
     setOrigenAlta('manual');
@@ -180,6 +189,15 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
   }
 
   const releer = () => { void cargar(true, { conservar: true }); };
+
+  /**
+   * Algo se guardó (o pudo guardarse) sin formulario abierto. El gasto de esa respuesta no se usa —puede
+   * ser más viejo que otra corrección ya contestada—: se relee, el detalle incluido si es de ese gasto.
+   */
+  function alTardio(id: number) {
+    setDetalle((d) => (d?.id === id ? { ...d } : d));
+    releer();
+  }
 
   function abrirDetalle(gasto: Gasto) {
     setAviso(null);
@@ -202,7 +220,11 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
     setVista('formulario');
   }
 
-  function alCorregido(gasto: Gasto) {
+  function alCorregido(gasto: Gasto, abierto: boolean) {
+    if (!abierto) {
+      alTardio(gasto.id);
+      return;
+    }
     setGastos((lista) => lista.map((g) => (g.id === gasto.id ? gasto : g)));
     setCorrigiendo(null);
     setVista('listado');
@@ -218,7 +240,11 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
     releer();
   }
 
-  function alNoEncontrado(id: number) {
+  function alNoEncontrado(id: number, abierto: boolean) {
+    if (!abierto) {
+      alTardio(id);
+      return;
+    }
     setCorrigiendo(null);
     setVista('listado');
     alBorrado(id);
@@ -279,8 +305,9 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
 
   const hayGastos = gastos.length > 0;
   const correccion = vista === 'formulario' ? corrigiendo : null;
-  // Corrigiendo, el formulario se muestra aunque la lista esté cargando o en error.
-  const estadoVisible: EstadoLista = correccion != null ? 'ok' : estado;
+  // El formulario se muestra aunque la lista esté cargando o en error: una relectura que falla no
+  // puede sacar de la pantalla un formulario con datos.
+  const estadoVisible: EstadoLista = vista === 'formulario' ? 'ok' : estado;
 
   // Las dos vías de alta que no son la voz, PAREJAS (ver `BotonAcceso`). Dictar y escribir viven en el dock del
   // pie; leer una foto abre el formulario con la propuesta del OCR prellenada.
@@ -376,8 +403,9 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
               iniciales={inicialesDictado}
               corrige={correccion ?? undefined}
               onCreado={correccion != null ? alCorregido : alCrear}
-              onNoEncontrado={correccion != null ? () => alNoEncontrado(correccion.id) : undefined}
-              onReleer={releer}
+              onNoEncontrado={correccion != null ? (abierto) => alNoEncontrado(correccion.id, abierto) : undefined}
+              onReleer={correccion != null ? () => alTardio(correccion.id) : releer}
+              enDuda={enDuda}
               onCancelar={cancelarFormulario}
             />
           ) : (
@@ -464,7 +492,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
           onCerrar={() => setDetalle(null)}
           onCorregir={abrirCorreccion}
           onBorrado={alBorrado}
-          onReleer={releer}
+          onReleer={() => alTardio(detalle.id)}
         />
       )}
     </MarcoGlass>

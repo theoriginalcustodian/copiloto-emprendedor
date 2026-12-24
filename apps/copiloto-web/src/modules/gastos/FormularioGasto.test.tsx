@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: solo la red. Mismo arnes que `TarjetaGastoPropuesto.test.tsx`: lo demas, REAL. */
@@ -165,7 +166,7 @@ describe('FormularioGasto — corregir (E1.11)', () => {
     await guardar();
 
     expect(mockCorregir).not.toHaveBeenCalled();
-    expect(props.onCreado).toHaveBeenCalledWith(ORIGINAL);
+    expect(props.onCreado).toHaveBeenCalledWith(ORIGINAL, true);
   });
 
   it('(f) dos toques en el mismo turno mandan una sola corrección', () => {
@@ -237,5 +238,173 @@ describe('FormularioGasto — corregir (E1.11)', () => {
     montar();
     fireEvent.change(screen.getByTestId('gasto-fecha'), { target: { value: '' } });
     expect(boton()).toBeDisabled();
+  });
+});
+
+describe('FormularioGasto — cortes y respuestas tardías (E1.11b)', () => {
+  const mockCorregir = vi.mocked(corregirGasto);
+  const BASE: Gasto = {
+    id: 7, monto: '1500.00', montoSugerido: null, fecha: '2026-10-14', categoria: 'otros',
+    proveedor: null, medioPago: null, descripcion: null, origen: 'manual',
+    creadoEn: '2026-10-14T01:00:00+00:00', imputacion: null,
+  };
+  const corte = () => new TypeError('Failed to fetch');
+  let props: ReturnType<typeof nuevasProps>;
+  const nuevasProps = () => ({ onCreado: vi.fn(), onCancelar: vi.fn(), onReleer: vi.fn(), onNoEncontrado: vi.fn() });
+
+  beforeEach(() => {
+    mockCrear.mockReset();
+    mockCorregir.mockReset();
+    props = nuevasProps();
+  });
+
+  // `StrictMode`, como la app: monta, desmonta y vuelve a montar.
+  const montar = (corrige?: Gasto) =>
+    render(<FormularioGasto origen="manual" corrige={corrige} {...props} />, { wrapper: StrictMode });
+  const escribir = (testID: string, value: string) =>
+    fireEvent.change(screen.getByTestId(testID), { target: { value } });
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.click(screen.getByTestId(testID)); });
+  };
+  const guardarMonto = async (monto: string) => {
+    escribir('gasto-monto', monto);
+    await tocar('gasto-guardar');
+  };
+
+  it('(h) tras un corte, volver al valor original manda igual el campo', async () => {
+    mockCorregir.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: BASE });
+    montar(BASE);
+    await guardarMonto('15000');
+    await guardarMonto('1500');
+    expect(mockCorregir).toHaveBeenLastCalledWith(7, { monto: '1500' });
+  });
+
+  it('(h) y con el proveedor cambiado además, van los dos', async () => {
+    mockCorregir.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: BASE });
+    montar(BASE);
+    await guardarMonto('15000');
+    escribir('gasto-proveedor', 'Otro');
+    await guardarMonto('1500');
+    expect(mockCorregir).toHaveBeenLastCalledWith(7, { monto: '1500', proveedor: 'Otro' });
+  });
+
+  it('(i) dos cortes con campos distintos: el tercer pedido lleva los dos', async () => {
+    mockCorregir.mockRejectedValueOnce(corte()).mockRejectedValueOnce(corte())
+      .mockResolvedValue({ status: 'ok', gasto: BASE });
+    montar(BASE);
+    await guardarMonto('15000');
+    escribir('gasto-proveedor', 'Otro');
+    await guardarMonto('1500');
+    escribir('gasto-proveedor', '');
+    await tocar('gasto-guardar');
+    expect(mockCorregir).toHaveBeenCalledTimes(3);
+    expect(mockCorregir).toHaveBeenLastCalledWith(7, { monto: '1500', proveedor: null });
+  });
+
+  async function altaConCorte() {
+    mockCrear.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: BASE });
+    await guardarMonto('1500');
+    await guardarMonto('1600');
+  }
+
+  it('(j) el alta repetida que no es lo escrito se corrige sola', async () => {
+    mockCorregir.mockResolvedValue({ status: 'ok', gasto: { ...BASE, monto: '1600.00' } });
+    montar();
+    await altaConCorte();
+    expect(mockCorregir.mock.calls).toEqual([[7, { monto: '1600' }]]);
+    expect(props.onCreado).toHaveBeenCalledWith({ ...BASE, monto: '1600.00' }, true);
+  });
+
+  it('(k) si esa corrección se corta se dice, y el reintento repite la clave y corrige', async () => {
+    mockCorregir.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: BASE });
+    montar();
+    await altaConCorte();
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('No pudimos confirmar si se guardó. Probá de nuevo.');
+    await tocar('gasto-guardar');
+    expect(mockCrear.mock.calls[2]?.[0]?.idemKey).toBe(mockCrear.mock.calls[0]?.[0]?.idemKey);
+    expect(mockCorregir).toHaveBeenCalledTimes(2);
+    expect(props.onCreado).toHaveBeenCalledTimes(1);
+  });
+
+  /** El alta corregida queda cortada y en camino; se vuelve al primer valor. */
+  it('(r) tras cortarse la corrección del alta, volver al primer valor manda el importe', async () => {
+    mockCorregir.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: BASE });
+    montar();
+    await altaConCorte();
+    await guardarMonto('1500');
+    expect(mockCorregir).toHaveBeenCalledTimes(2);
+    expect(mockCorregir).toHaveBeenLastCalledWith(7, { monto: '1500' });
+  });
+
+  it('(r2) y con el proveedor cambiado además, van los dos', async () => {
+    mockCorregir.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: BASE });
+    montar();
+    await altaConCorte();
+    escribir('gasto-proveedor', 'Otro');
+    await guardarMonto('1500');
+    expect(mockCorregir).toHaveBeenLastCalledWith(7, { monto: '1500', proveedor: 'Otro' });
+  });
+
+  it('(k2) con la corrección sin salir, «Cancelar» no dice que no se anotó', async () => {
+    mockCorregir.mockResolvedValue({ status: 'no_disponible' });
+    montar();
+    await altaConCorte();
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('Todavía no se puede corregir gastos en tu copiloto.');
+    await tocar('gasto-cancelar');
+    expect(props.onCreado).toHaveBeenCalledWith(BASE, true);
+    expect(props.onCancelar).not.toHaveBeenCalled();
+  });
+
+  it('(k3) si la corrección da 404, el gasto no está: «Cancelar» cancela y relee', async () => {
+    mockCorregir.mockResolvedValue({ status: 'no_encontrado' });
+    montar();
+    await altaConCorte();
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('No pudimos guardar el gasto.');
+    expect(props.onNoEncontrado).not.toHaveBeenCalled();
+    await tocar('gasto-cancelar');
+    expect(props.onCancelar).toHaveBeenCalledTimes(1);
+    expect(props.onReleer).toHaveBeenCalledTimes(1);
+    expect(props.onCreado).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['corte', corte()],
+    ['error que se sabe', new ApiError(400, 'x')],
+    ['404', { status: 'no_encontrado' as const }],
+  ])('(k4) cerrado con la corrección en curso y falla (%s): relee', async (_nombre, fallo) => {
+    let terminar: () => void = () => {};
+    mockCorregir.mockReturnValue(new Promise((ok, mal) => {
+      terminar = () => (fallo instanceof Error ? mal(fallo) : ok(fallo));
+    }));
+    const vista = montar();
+    await altaConCorte();
+    vista.unmount();
+    expect(props.onReleer).not.toHaveBeenCalled();
+    await act(async () => { terminar(); });
+    expect(props.onReleer).toHaveBeenCalledTimes(1);
+  });
+
+  it('(l) sin un corte previo no se compara nada, devuelva lo que devuelva el servidor', async () => {
+    mockCrear.mockResolvedValue({ status: 'ok', gasto: BASE });
+    montar();
+    await guardarMonto('1600');
+    expect(mockCorregir).not.toHaveBeenCalled();
+    expect(props.onCreado).toHaveBeenCalledWith(BASE, true);
+  });
+
+  it('(m) cerrado antes de que conteste: no se escribe nada más y se avisa como cerrado', async () => {
+    let contestar: () => void = () => {};
+    mockCrear.mockRejectedValueOnce(corte()).mockReturnValue(new Promise((r) => {
+      contestar = () => r({ status: 'ok', gasto: BASE });
+    }));
+    const vista = montar();
+    await guardarMonto('1500');
+    await guardarMonto('1600');
+    await tocar('gasto-cancelar');
+    expect(props.onReleer).toHaveBeenCalledTimes(1);
+    vista.unmount();
+    await act(async () => { contestar(); });
+    expect(mockCorregir).not.toHaveBeenCalled();
+    expect(props.onCreado).toHaveBeenCalledWith(BASE, false);
   });
 });

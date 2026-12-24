@@ -56,7 +56,7 @@ export interface DetalleGastoProps {
   /** Recibe el gasto recién leído, no el de la lista. */
   onCorregir?: (gasto: Gasto) => void;
   onBorrado?: (id: number) => void;
-  /** Se sale después de un borrado incierto: el servidor pudo haber borrado. */
+  /** El borrado quedó incierto y ya se salió (o el corte llegó después): el servidor pudo haber borrado. */
   onReleer?: () => void;
 }
 
@@ -300,7 +300,9 @@ export function DetalleGasto({ gasto, onCerrar, onCorregir, onBorrado, onReleer 
         if (!cancelado && vivo.current) setEstado('error');
       });
     return () => { cancelado = true; };
-  }, [gasto.id]);
+    // Depende del objeto y no del `id`: la pantalla pasa una copia para que se vuelva a leer. No se
+    // limpia nada antes de pedir: lo que está a la vista sigue hasta que llegue lo nuevo.
+  }, [gasto]);
 
   // Mientras llega el fresco se muestra el de la lista: es el mismo gasto y evita un salto en blanco.
   // Cuando llega, gana el del servidor.
@@ -330,6 +332,7 @@ export function DetalleGasto({ gasto, onCerrar, onCorregir, onBorrado, onReleer 
       if (esResultadoIncierto(err)) {
         incierto.current = true;
         liberar('No pudimos confirmar si se borró. Probá de nuevo.');
+        if (!vivo.current) onReleer?.();
         return;
       }
       liberar((err instanceof ApiError && err.detail) || 'No pudimos borrar el gasto.');
