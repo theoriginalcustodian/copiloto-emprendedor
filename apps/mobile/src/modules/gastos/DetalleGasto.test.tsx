@@ -362,3 +362,60 @@ describe('DetalleGasto — releer sin esconder lo que hay (E1.11b)', () => {
     expect(screen.getByTestId('detalle-gasto-trabajo-imputado')).toHaveTextContent(/Trabajo de prueba/);
   });
 });
+
+describe('E1.33b · «Probar de nuevo» en el detalle', () => {
+  it.each([
+    ['no_disponible', () => mockObtener.mockResolvedValueOnce({ status: 'no_disponible' }), 'detalle-gasto-no-disponible'],
+    ['un 500', () => mockObtener.mockRejectedValueOnce(new ApiError(500, 'x')), 'detalle-gasto-error'],
+  ])('(a) %s: se ve el aviso y reintentar vuelve a leer', async (_caso, fallar, testID) => {
+    fallar();
+    await montar(gasto());
+
+    expect(await screen.findByTestId(testID)).toHaveTextContent('No pudimos cargar el detalle.');
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    expect(await screen.findByTestId('detalle-gasto-corregir')).toBeTruthy();
+    expect(screen.queryByTestId(testID)).toBeNull();
+    expect(mockObtener).toHaveBeenCalledTimes(2);
+  });
+
+  it('mientras reintenta se ve el indicador', async () => {
+    mockObtener.mockResolvedValueOnce({ status: 'no_disponible' });
+    await montar(gasto());
+    await screen.findByTestId('detalle-gasto-no-disponible');
+    mockObtener.mockReturnValue(new Promise(() => {}));
+
+    await fireEvent.press(screen.getByTestId('detalle-gasto-no-disponible-reintentar'));
+
+    expect(screen.getByTestId('detalle-gasto-cargando')).toBeTruthy();
+  });
+
+  it('una respuesta que ya no es la última se descarta', async () => {
+    let contestarVieja: () => void = () => {};
+    mockObtener.mockReturnValueOnce(new Promise((r) => { contestarVieja = () => r({ status: 'no_disponible' }); }));
+    const vista = await montar(gasto());
+    await vista.rerender(<ThemeProvider><DetalleGasto gasto={gasto()} onCerrar={() => {}} /></ThemeProvider>);
+    await screen.findByTestId('detalle-gasto-corregir');
+
+    await act(async () => { contestarVieja(); });
+
+    expect(screen.queryByTestId('detalle-gasto-no-disponible')).toBeNull();
+    expect(screen.getByTestId('detalle-gasto-corregir')).toBeTruthy();
+  });
+
+  it.each([
+    ['no_disponible', () => mockTrabajos.mockResolvedValueOnce({ status: 'no_disponible' })],
+    ['una excepción', () => mockTrabajos.mockRejectedValueOnce(new ApiError(500, 'x'))],
+  ])('(a) los trabajos con %s: reintentar trae la lista', async (_caso, fallar) => {
+    fallar();
+    await montar(gasto());
+    await fireEvent.press(await screen.findByTestId('detalle-gasto-imputar'));
+
+    expect(await screen.findByTestId('detalle-gasto-trabajos-no-disponible')).toHaveTextContent(
+      'No pudimos traer tus trabajos.',
+    );
+    await fireEvent.press(screen.getByTestId('detalle-gasto-trabajos-no-disponible-reintentar'));
+
+    expect(await screen.findByTestId('detalle-gasto-trabajos')).toBeTruthy();
+  });
+});

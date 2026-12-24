@@ -622,3 +622,26 @@ describe('PantallaIngresos — «Cargar más» (E1.21a)', () => {
     expect(screen.queryByTestId('ingresos-cargar-mas-error')).toBeNull();
   });
 });
+
+describe('E1.33b · «Probar de nuevo»', () => {
+  beforeEach(() => {
+    listarMock.mockReset();
+    listarMock.mockResolvedValue({ status: 'ok', ingresos: [DICTADO], total: '95000.00' });
+  });
+
+  it.each([
+    ['no_disponible', () => listarMock.mockResolvedValueOnce({ status: 'no_disponible' }), 'ingresos-no-disponible'],
+    ['un 500', () => listarMock.mockRejectedValueOnce(new ApiError(500, 'x')), 'ingresos-no-disponible'],
+  ])('(a) %s: se ve el aviso y reintentar trae el contenido', async (_caso, fallar, testID) => {
+    fallar();
+    await montar();
+
+    expect(await screen.findByTestId(testID)).toHaveTextContent('No pudimos cargar tus ingresos.');
+    expect(screen.queryByText(/Tirá hacia abajo|todavía no/i)).toBeNull();
+
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    expect(await screen.findByTestId('ingresos-lista')).toBeTruthy();
+    expect(listarMock).toHaveBeenCalledTimes(2);
+  });
+});

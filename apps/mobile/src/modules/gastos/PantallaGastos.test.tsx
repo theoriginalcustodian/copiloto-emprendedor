@@ -1244,3 +1244,27 @@ describe('PantallaGastos — «Cargar más» (E1.21a)', () => {
     expect(mockListar).toHaveBeenLastCalledWith({ cursor: 'c2' });
   });
 });
+
+describe('E1.33b · «Probar de nuevo»', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockListar.mockResolvedValue({ status: 'ok', gastos: [gasto()], total: 1 });
+    mockResumen.mockResolvedValue({ status: 'ok', resumen: resumen() });
+  });
+
+  it.each([
+    ['no_disponible', () => mockListar.mockResolvedValueOnce({ status: 'no_disponible' }), 'gastos-no-disponible'],
+    ['un 500', () => mockListar.mockRejectedValueOnce(new ApiError(500, 'x')), 'gastos-error'],
+  ])('(a) %s: se ve el aviso y reintentar trae el contenido', async (_caso, fallar, testID) => {
+    fallar();
+    await montar();
+
+    expect(await screen.findByTestId(testID)).toHaveTextContent('No pudimos cargar tus gastos.');
+    expect(screen.queryByText(/Tirá hacia abajo|todavía no/i)).toBeNull();
+
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    expect(await screen.findByTestId('gastos-lista')).toBeTruthy();
+    expect(mockListar).toHaveBeenCalledTimes(2);
+  });
+});

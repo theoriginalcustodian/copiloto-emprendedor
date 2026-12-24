@@ -24,6 +24,7 @@ import { BuscadorActividad } from '../actividad/BuscadorActividad';
 import { CargarMas } from '../paginas/CargarMas';
 import { usePaginas } from '../paginas/usePaginas';
 import { AvisoDictado, DockFuncion, inicialesDeGasto, useDictadoPorFuncion, type ViaTexto } from '../voz';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
 import { elevacion } from '../../theme/BloqueCifra';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
@@ -355,20 +356,13 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
 
       {estadoVisible === 'error' && (
         <View style={styles.centro}>
-          <Text testID="gastos-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-            No pudimos cargar tus gastos. Tirá hacia abajo para reintentar.
-          </Text>
+          <AvisoReintentar testID="gastos-error" texto="No pudimos cargar tus gastos." onReintentar={() => cargar()} />
         </View>
       )}
 
       {estadoVisible === 'no_disponible' && (
         <View style={styles.centro}>
-          <Text
-            testID="gastos-no-disponible"
-            style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-          >
-            Los gastos todavía no están disponibles en tu copiloto.
-          </Text>
+          <AvisoReintentar testID="gastos-no-disponible" texto="No pudimos cargar tus gastos." onReintentar={() => cargar()} />
         </View>
       )}
 

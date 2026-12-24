@@ -37,8 +37,6 @@ export function PantallaRecientes() {
         fuente={listarActividad}
         testIDBase="recientes"
         textoVacio="Todavía no hay movimientos. Lo que factures, presupuestes o gastes va a aparecer acá."
-        textoNoDisponible="Tu actividad todavía no está disponible en tu copiloto."
-        textoError="No pudimos cargar tu actividad. Tirá hacia abajo para reintentar."
       />
     </MarcoGlass>
   );

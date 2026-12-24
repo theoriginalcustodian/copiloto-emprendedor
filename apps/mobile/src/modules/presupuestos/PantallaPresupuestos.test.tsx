@@ -823,3 +823,26 @@ describe('PantallaPresupuestos — «Cargar más» (E1.21a)', () => {
     expect(screen.queryByTestId('presupuestos-cargar-mas-error')).toBeNull();
   });
 });
+
+describe('E1.33b · «Probar de nuevo»', () => {
+  beforeEach(() => {
+    mockListar.mockReset();
+    mockListar.mockResolvedValue({ status: 'ok', presupuestos: [presupuesto()] });
+  });
+
+  it.each([
+    ['no_disponible', () => mockListar.mockResolvedValueOnce({ status: 'no_disponible' }), 'presupuestos-no-disponible'],
+    ['un 500', () => mockListar.mockRejectedValueOnce(new ApiError(500, 'x')), 'presupuestos-error'],
+  ])('(a) %s: se ve el aviso y reintentar trae el contenido', async (_caso, fallar, testID) => {
+    fallar();
+    await montar();
+
+    expect(await screen.findByTestId(testID)).toHaveTextContent('No pudimos cargar tus presupuestos.');
+    expect(screen.queryByText(/Tirá hacia abajo|todavía no/i)).toBeNull();
+
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    expect(await screen.findByTestId('presupuestos-lista')).toBeTruthy();
+    expect(mockListar).toHaveBeenCalledTimes(2);
+  });
+});

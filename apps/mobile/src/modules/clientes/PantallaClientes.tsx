@@ -19,6 +19,7 @@ import { TarjetaCliente } from './TarjetaCliente';
 import { DIBUJO_CLIENTE } from './dibujoCliente';
 import { IconoLupa } from '../actividad/BuscadorActividad';
 import { AvisoDictado, DockFuncion, useDictadoPorFuncion } from '../voz';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
 import { CampoTexto, FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
 import { BloqueCifra, elevacion } from '../../theme/BloqueCifra';
@@ -269,20 +270,13 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
 
       {estado === 'error' && (
         <View style={styles.centro}>
-          <Text testID="clientes-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-            No pudimos cargar tu cartera. Tirá hacia abajo para reintentar.
-          </Text>
+          <AvisoReintentar testID="clientes-error" texto="No pudimos cargar tus clientes." onReintentar={() => cargar()} />
         </View>
       )}
 
       {estado === 'no_disponible' && (
         <View style={styles.centro}>
-          <Text
-            testID="clientes-no-disponible"
-            style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-          >
-            Tus clientes todavía no están disponibles en tu copiloto.
-          </Text>
+          <AvisoReintentar testID="clientes-no-disponible" texto="No pudimos cargar tus clientes." onReintentar={() => cargar()} />
         </View>
       )}
 
