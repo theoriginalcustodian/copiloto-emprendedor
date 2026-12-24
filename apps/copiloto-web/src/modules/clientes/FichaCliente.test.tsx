@@ -9,6 +9,7 @@ vi.mock('@copiloto/core', async (importOriginal) => {
 
 import {
   archivarCliente,
+  configurarApi,
   enlaceMail,
   obtenerCliente,
   type Cliente,
@@ -198,5 +199,134 @@ describe('FichaCliente — deuda, historial, archivo y contacto', () => {
 
     await waitFor(() => expect(screen.getByTestId('ficha-cliente-error')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Llamar a Ana' })).toHaveAttribute('href', 'tel:+5491155550000');
+  });
+});
+
+describe('FichaCliente — «Cargar más» del historial (E1.21b)', () => {
+  let pedidos: string[];
+  let contestar: (seccion: string) => { status: number; body: unknown };
+
+  const renglon = (id: number) => ({ id, fecha: '2026-01-01', total: '10.00', detalle: `Viejo ${id}` });
+  const bien = (seccion: string) => ({
+    status: 200,
+    body: { seccion, items: [renglon(seccion === 'facturas' ? 11 : 12)], cursor: null },
+  });
+  const conCursores = () =>
+    ficha({
+      deuda: '1250.50',
+      facturas: [{ id: 1, fecha: '2026-09-01', total: '100.00', detalle: 'Factura C 1' }],
+      hayMas: { presupuestos: false, facturas: true, cobros: true },
+      cursores: { facturas: 'f1', cobros: 'c1' },
+    });
+  const tocar = async () => {
+    await act(async () => { fireEvent.click(screen.getByTestId('ficha-historial-cargar-mas')); });
+  };
+  const ids = (seccion: string) =>
+    Array.from(screen.getByTestId(seccion).querySelectorAll('[data-testid]'))
+      .map((e) => e.getAttribute('data-testid'))
+      .filter((t) => /-\d+$/.test(t!));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    pedidos = [];
+    contestar = bien;
+    configurarApi({
+      http: {
+        async enviar(p) {
+          pedidos.push(p.path);
+          const r = contestar(new URL(p.path, 'http://x').searchParams.get('seccion')!);
+          return { ok: r.status < 300, status: r.status, json: async () => r.body };
+        },
+      },
+      tokens: {
+        leerToken: async () => null,
+        guardarToken: async () => {},
+        leerRefresh: async () => null,
+        guardarRefresh: async () => {},
+        limpiar: async () => {},
+      },
+    });
+  });
+
+  it('(k) un toque trae las dos secciones; el aviso y el botón se van, y la deuda no cambia', async () => {
+    await abrir(conCursores());
+    const deuda = screen.getByTestId('ficha-cliente-deuda').textContent;
+    expect(screen.getByTestId('ficha-historial-hay-mas')).toBeInTheDocument();
+
+    await tocar();
+
+    expect(pedidos).toEqual([
+      '/clientes/4/historial?seccion=facturas&cursor=f1',
+      '/clientes/4/historial?seccion=cobros&cursor=c1',
+    ]);
+    expect(ids('ficha-facturas')).toEqual(['ficha-facturas-1', 'ficha-facturas-11']);
+    expect(ids('ficha-cobros')).toEqual(['ficha-cobros-12']);
+    expect(screen.queryByTestId('ficha-historial-hay-mas')).toBeNull();
+    expect(screen.queryByTestId('ficha-historial-cargar-mas')).toBeNull();
+    expect(screen.getByTestId('ficha-cliente-deuda').textContent).toBe(deuda);
+  });
+
+  it('(k) mientras queda algo siguen el aviso y el botón, y el toque siguiente pide sólo eso', async () => {
+    contestar = (s) => ({
+      status: 200,
+      body: { items: [renglon(s === 'facturas' ? 11 : 12)], cursor: s === 'facturas' ? 'f2' : null },
+    });
+    await abrir(conCursores());
+    await tocar();
+    expect(screen.getByTestId('ficha-historial-hay-mas')).toBeInTheDocument();
+    pedidos = [];
+
+    await tocar();
+
+    expect(pedidos).toEqual(['/clientes/4/historial?seccion=facturas&cursor=f2']);
+  });
+
+  it('(l) si falla una sección no aparece nada, sale el error, y el segundo toque trae todo sin repetir', async () => {
+    contestar = (s) => (s === 'cobros' ? { status: 500, body: {} } : bien(s));
+    await abrir(conCursores());
+
+    await tocar();
+
+    expect(ids('ficha-facturas')).toEqual(['ficha-facturas-1']);
+    expect(ids('ficha-cobros')).toEqual([]);
+    expect(screen.getByTestId('ficha-historial-cargar-mas-error')).toBeInTheDocument();
+
+    contestar = bien;
+    await tocar();
+
+    expect(ids('ficha-facturas')).toEqual(['ficha-facturas-1', 'ficha-facturas-11']);
+    expect(ids('ficha-cobros')).toEqual(['ficha-cobros-12']);
+    expect(screen.queryByTestId('ficha-historial-cargar-mas-error')).toBeNull();
+  });
+
+  it('(m) servidor de antes (hay más y no hay cursores): el aviso, sin botón', async () => {
+    await abrir(ficha({ hayMas: { presupuestos: false, facturas: true, cobros: false } }));
+
+    expect(screen.getByTestId('ficha-historial-hay-mas')).toBeInTheDocument();
+    expect(screen.queryByTestId('ficha-historial-cargar-mas')).toBeNull();
+  });
+
+  it('(n) otra cuenta: el historial contesta 404, sale el error y no se agrega nada', async () => {
+    contestar = () => ({ status: 404, body: { detail: 'cliente no encontrado' } });
+    await abrir(conCursores());
+
+    await tocar();
+
+    expect(screen.getByTestId('ficha-historial-cargar-mas-error')).toBeInTheDocument();
+    expect(ids('ficha-facturas')).toEqual(['ficha-facturas-1']);
+    expect(ids('ficha-cobros')).toEqual([]);
+  });
+
+  it('con el cursor roto relee la ficha sin volver a «cargando»; si la relectura falla, queda como estaba', async () => {
+    contestar = () => ({ status: 400, body: { detail: 'cursor inválido' } });
+    await abrir(conCursores());
+    mockObtener.mockRejectedValueOnce(new Error('500'));
+
+    await tocar();
+
+    expect(mockObtener).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('ficha-cliente-cargando')).toBeNull();
+    expect(screen.queryByTestId('ficha-cliente-error')).toBeNull();
+    expect(ids('ficha-facturas')).toEqual(['ficha-facturas-1']);
   });
 });

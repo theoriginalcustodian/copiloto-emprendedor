@@ -1130,11 +1130,22 @@ function normalizarComprobante(raw: ComprobanteRaw): Comprobante {
  * silencio. Si el backend no tiene `comprobante_store_factory` inyectado devuelve `{comprobantes:[]}`
  * con 200 (no un error) — eso NO es `no_disponible`, es "todavía no facturaste nada" indistinguible a
  * propósito del lado del backend; `no_disponible` acá sólo cubre la ruta sin montar. */
-export async function listarComprobantes(cuit: string, limite = 50): Promise<ConDisponibilidad<{ comprobantes: Comprobante[] }>> {
+export async function listarComprobantes(
+  cuit: string,
+  limite = 50,
+  cursor?: string,
+): Promise<ConDisponibilidad<{ comprobantes: Comprobante[]; cursor?: string }>> {
   const query = new URLSearchParams({ cuit, limite: String(limite) });
+  if (cursor !== undefined) query.set('cursor', cursor);
   try {
-    const raw = await apiClient.get<{ comprobantes: ComprobanteRaw[] }>(`/afip/comprobantes?${query.toString()}`);
-    return { status: 'ok', comprobantes: raw.comprobantes.map(normalizarComprobante) };
+    const raw = await apiClient.get<{ comprobantes: ComprobanteRaw[]; cursor?: unknown }>(
+      `/afip/comprobantes?${query.toString()}`,
+    );
+    return {
+      status: 'ok',
+      comprobantes: raw.comprobantes.map(normalizarComprobante),
+      ...(typeof raw.cursor === 'string' && raw.cursor !== '' ? { cursor: raw.cursor } : {}),
+    };
   } catch (err) {
     if (esNoDisponible(err)) return { status: 'no_disponible' };
     throw err;

@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: sólo la red. Mismo arnés que el gemelo de mobile
  *  (`apps/mobile/src/modules/facturacion/SeccionMisComprobantes.test.tsx`). */
@@ -24,7 +25,7 @@ import {
 } from '@copiloto/core';
 
 import '../../design-system/themes.css';
-import { SeccionMisComprobantes } from './SeccionMisComprobantes';
+import { SeccionMisComprobantes, type SeccionMisComprobantesHandle } from './SeccionMisComprobantes';
 
 const CUIT = '20111111112';
 const TESTID = 'facturacion-mis-comprobantes';
@@ -200,5 +201,108 @@ describe('SeccionMisComprobantes — sólo una factura emitida se puede anular (
     await waitFor(() => expect(screen.getByTestId(`${TESTID}-anular-${EMITIDA}`)).toBeTruthy());
 
     expect(screen.queryByTestId(`${TESTID}-anular-${ANULADA}`)).toBeNull();
+  });
+});
+
+describe('SeccionMisComprobantes — «Cargar más» (web, E1.21b)', () => {
+  type Listado = Awaited<ReturnType<typeof listarComprobantes>>;
+  const nro = (n: number) => comprobanteMock({ nro: n });
+  const pagina = (nros: number[], cursor?: string): Listado => ({
+    status: 'ok',
+    comprobantes: nros.map(nro),
+    ...(cursor ? { cursor } : {}),
+  });
+  const filas = () =>
+    screen.getAllByTestId(new RegExp(`^${TESTID}-fila-`)).map((e) => e.getAttribute('data-testid')!.split('-').pop());
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.click(screen.getByTestId(testID)); });
+  };
+  const retenida = () => {
+    let contestar!: (v: Listado) => void;
+    const promesa = new Promise<Listado>((r) => { contestar = r; });
+    return { promesa, contestar: async (v: Listado) => { await act(async () => { contestar(v); }); } };
+  };
+  async function empezar(cuit = CUIT) {
+    const ref = createRef<SeccionMisComprobantesHandle>();
+    const vista = render(<SeccionMisComprobantes ref={ref} cuit={cuit} onVerDetalle={() => {}} />);
+    await screen.findByTestId(`${TESTID}-fila-11-6-1`);
+    return { ref, vista };
+  }
+  const recargar = async (ref: { current: SeccionMisComprobantesHandle | null }) => {
+    await act(async () => { void ref.current!.recargar(); });
+  };
+
+  beforeEach(() => {
+    vi.mocked(listarComprobantes)
+      .mockReset()
+      .mockImplementation(async (_cuit, _limite, cursor) => (cursor === 'c1' ? pagina([3]) : pagina([1, 2], 'c1')));
+    vi.mocked(anularComprobante).mockReset().mockResolvedValue({ status: 'ok', ok: true, anulacionId: `${CUIT}-11-6-3` });
+    vi.mocked(estadoAnulacion).mockReset().mockRejectedValue(new ApiError(404, 'anulación no encontrada'));
+  });
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('(e) la página siguiente se agrega abajo, sin claves repetidas, y anular actúa sobre ese comprobante', async () => {
+    await empezar();
+    await tocar('comprobantes-cargar-mas');
+
+    expect(listarComprobantes).toHaveBeenLastCalledWith(CUIT, 50, 'c1');
+    expect(filas()).toEqual(['1', '2', '3']);
+    expect(new Set(filas()).size).toBe(3);
+    expect(screen.queryByTestId('comprobantes-cargar-mas')).toBeNull();
+
+    await tocar(`${TESTID}-anular-11-6-3`);
+    await tocar(`${TESTID}-anulacion-11-6-3-si`);
+    expect(anularComprobante).toHaveBeenCalledWith({ cuit: CUIT, tipoCbte: 11, puntoVenta: 6, nro: 3 });
+  });
+
+  it('(f) recargar con una página en vuelo deja sólo la primera página nueva, con el botón', async () => {
+    const { ref } = await empezar();
+    const masVieja = retenida();
+    vi.mocked(listarComprobantes).mockReturnValueOnce(masVieja.promesa);
+    await tocar('comprobantes-cargar-mas');
+    // Además de la página, una relectura anterior que todavía no contestó.
+    const relecturaVieja = retenida();
+    vi.mocked(listarComprobantes).mockReturnValueOnce(relecturaVieja.promesa);
+    await recargar(ref);
+    await recargar(ref);
+
+    await masVieja.contestar(pagina([3]));
+    await relecturaVieja.contestar(pagina([9]));
+
+    expect(filas()).toEqual(['1', '2']);
+    expect(screen.getByTestId('comprobantes-cargar-mas')).toBeEnabled();
+  });
+
+  it('(f2) recargar con el panel abierto en la segunda página lo cierra y no consulta más', async () => {
+    const { ref } = await empezar();
+    await tocar('comprobantes-cargar-mas');
+    vi.mocked(estadoAnulacion).mockResolvedValue({ ...estadoEsperando, paso: 'emitiendo_nota_credito' });
+    vi.useFakeTimers();
+    await tocar(`${TESTID}-anular-11-6-3`);
+    expect(screen.getByTestId(`${TESTID}-anulacion-11-6-3-espera`)).toBeInTheDocument();
+
+    await recargar(ref);
+    expect(screen.queryByTestId(`${TESTID}-anulacion-11-6-3`)).toBeNull();
+    const consultas = vi.mocked(estadoAnulacion).mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(estadoAnulacion).toHaveBeenCalledTimes(consultas);
+  });
+
+  it('(f2) con el panel en la primera página, recargar lo deja abierto', async () => {
+    const { ref } = await empezar();
+    await tocar(`${TESTID}-anular-11-6-1`);
+    await recargar(ref);
+    expect(screen.getByTestId(`${TESTID}-anulacion-11-6-1-si`)).toBeInTheDocument();
+  });
+
+  it('al cambiar el CUIT se relee desde el principio, sin lo cargado antes', async () => {
+    const { vista } = await empezar();
+    await tocar('comprobantes-cargar-mas');
+    await act(async () => {
+      vista.rerender(<SeccionMisComprobantes cuit="" onVerDetalle={() => {}} />);
+    });
+    expect(listarComprobantes).toHaveBeenLastCalledWith('');
+    expect(filas()).toEqual(['1', '2']);
   });
 });

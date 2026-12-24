@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { createRef } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react-native';
 
 import {
   ApiError,
@@ -21,7 +22,7 @@ jest.mock('@copiloto/core', () => {
 });
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
-import { SeccionMisComprobantes } from './SeccionMisComprobantes';
+import { SeccionMisComprobantes, type SeccionMisComprobantesHandle } from './SeccionMisComprobantes';
 
 const CUIT = '20111111112';
 const TESTID = 'facturacion-mis-comprobantes';
@@ -184,5 +185,108 @@ describe('SeccionMisComprobantes — sólo una factura emitida se puede anular',
     await waitFor(() => expect(screen.getByTestId(`${TESTID}-anular-${EMITIDA}`)).toBeTruthy());
 
     expect(screen.queryByTestId(`${TESTID}-anular-${ANULADA}`)).toBeNull();
+  });
+});
+
+describe('SeccionMisComprobantes — «Cargar más» (E1.21b)', () => {
+  /** Una respuesta que se contesta a mano, para que llegue después de otra. */
+  function retenida<T>() {
+    let soltar!: (v: T) => void;
+    const promesa = new Promise<T>((resolve) => { soltar = resolve; });
+    return {
+      promesa,
+      contestar: (v: T) => act(async () => { soltar(v); }),
+    };
+  }
+  
+  const fila = (nro: number) => comprobanteMock({ nro });
+  const pagina = (nros: number[], cursor?: string) => ({
+    status: 'ok' as const,
+    comprobantes: nros.map(fila),
+    ...(cursor ? { cursor } : {}),
+  });
+  const listar = jest.mocked(listarComprobantes);
+  const visibles = () =>
+    screen.queryAllByTestId(new RegExp(`^${TESTID}-fila-`)).map((f) => String(f.props.testID).split('-').pop());
+
+  beforeEach(() => {
+    listar.mockReset().mockImplementation(async (_cuit, _limite, cursor) =>
+      cursor === 'c2' ? pagina([3, 4]) : pagina([1, 2], 'c2'),
+    );
+    jest.mocked(anularComprobante).mockReset().mockResolvedValue({ status: 'ok', ok: true, anulacionId: 'x' });
+    jest.mocked(estadoAnulacion).mockReset().mockRejectedValue(new ApiError(404, 'no hay'));
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  async function empezar() {
+    const ref = createRef<SeccionMisComprobantesHandle>();
+    await render(
+      <ThemeProvider>
+        <SeccionMisComprobantes ref={ref} cuit={CUIT} onVerDetalle={() => {}} />
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(visibles()).toEqual(['1', '2']));
+    return ref;
+  }
+  const tocar = async (testID: string) => {
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(testID));
+    });
+  };
+
+  it('(e) agrega abajo, y anular uno de la segunda página pide sobre ése', async () => {
+    await empezar();
+    await tocar('comprobantes-cargar-mas');
+
+    expect(visibles()).toEqual(['1', '2', '3', '4']);
+    expect(screen.queryByTestId('comprobantes-cargar-mas')).toBeNull();
+    expect(listar).toHaveBeenLastCalledWith(CUIT, 50, 'c2');
+    await tocar(`${TESTID}-anular-11-6-3`);
+    await tocar(`${TESTID}-anulacion-11-6-3-si`);
+    expect(anularComprobante).toHaveBeenCalledWith({ cuit: CUIT, tipoCbte: 11, puntoVenta: 6, nro: 3 });
+  });
+
+  it('(f) recargar con una página en vuelo deja sólo la primera página nueva, con el botón', async () => {
+    const ref = await empezar();
+    const masVieja = retenida<ReturnType<typeof pagina>>();
+    listar.mockReturnValueOnce(masVieja.promesa);
+    await tocar('comprobantes-cargar-mas');
+    // Además de la página, una relectura anterior que todavía no contestó.
+    const relecturaVieja = retenida<ReturnType<typeof pagina>>();
+    listar.mockReturnValueOnce(relecturaVieja.promesa);
+    await act(async () => { void ref.current!.recargar(); });
+    await act(async () => { await ref.current!.recargar(); });
+
+    await masVieja.contestar(pagina([3]));
+    await relecturaVieja.contestar(pagina([9]));
+
+    expect(visibles()).toEqual(['1', '2']);
+    expect(screen.getByTestId('comprobantes-cargar-mas')).toBeEnabled();
+  });
+
+  it('(f2) recargar con el panel en la segunda página lo cierra y no consulta más', async () => {
+    const ref = await empezar();
+    await tocar('comprobantes-cargar-mas');
+    jest.mocked(estadoAnulacion).mockResolvedValue({ ...estadoEsperando, paso: 'emitiendo_nota_credito' });
+    jest.useFakeTimers();
+    await tocar(`${TESTID}-anular-11-6-3`);
+    expect(screen.getByTestId(`${TESTID}-anulacion-11-6-3-espera`)).toBeTruthy();
+
+    await act(async () => { await ref.current!.recargar(); });
+
+    expect(screen.queryByTestId(`${TESTID}-anulacion-11-6-3`)).toBeNull();
+    const consultas = jest.mocked(estadoAnulacion).mock.calls.length;
+    await act(async () => { await jest.advanceTimersByTimeAsync(6000); });
+    expect(estadoAnulacion).toHaveBeenCalledTimes(consultas);
+  });
+
+  it('(f2) con el panel en la primera página, recargar lo deja abierto', async () => {
+    const ref = await empezar();
+    await tocar(`${TESTID}-anular-11-6-1`);
+    await act(async () => { await ref.current!.recargar(); });
+
+    expect(screen.getByTestId(`${TESTID}-anulacion-11-6-1-si`)).toBeTruthy();
   });
 });

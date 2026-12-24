@@ -3,6 +3,8 @@
 import { listarClientes, obtenerCliente, sufijoArchivado, type Cliente, type DatosCliente, type DuplicadoCliente } from '@copiloto/core';
 
 import { Button, Skeleton, Surface } from '../../design-system';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 import { DockDictadoFuncion, useDictadoFuncion } from '../voz';
 import { FichaCliente } from './FichaCliente';
 import { FormularioCliente } from './FormularioCliente';
@@ -26,10 +28,6 @@ type EstadoLista = 'cargando' | 'ok' | 'error' | 'no_disponible';
  * esta función no tiene mes) + bloque negro (`Surface variant="bloque"`, la cifra accionable es
  * el TAMAÑO de la cartera, no plata) + rótulo "Con movimiento" con pill de alta "Nuevo cliente".
  */
-export function ordenarAlfabetico(clientes: readonly Cliente[]): Cliente[] {
-  return [...clientes].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
-}
-
 export interface ClientesScreenProps {
   /** D14 — id de un cliente a abrir apenas monta (fila de Actividad, botón "Ver cliente" de
    * `TarjetaClientePropuesto`). El shell lo resetea a `null` en cada cambio de tab (ver
@@ -85,12 +83,23 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
     return () => clearTimeout(t);
   }, [busqueda]);
 
-  /** Sólo la última carga pedida puede escribir: una vieja que contesta tarde no pisa la vista nueva. */
-  const ultimaCarga = useRef(0);
+  // La primera página y las siguientes piden lo mismo.
+  const filtro = {
+    ...(busquedaAplicada !== '' ? { q: busquedaAplicada } : {}),
+    ...(verArchivados ? { archivados: true } : {}),
+  };
+  const { cortar, empezar, cargarMas, hayMas, cargando, error } = usePaginas<Cliente>({
+    pedir: async (cursor) => {
+      const res = await listarClientes({ ...filtro, cursor });
+      return res.status === 'ok' ? { status: 'ok', filas: res.clientes, cursor: res.cursor } : res;
+    },
+    alSumar: (filas) => setClientes((prev) => [...prev, ...filas]),
+    alCursorRoto: () => void cargar(true),
+  });
 
   const cargar = useCallback(
     (silencioso = false): Promise<void> => {
-      const carga = ++ultimaCarga.current;
+      const vigente = cortar();
       if (!silencioso) setEstado('cargando');
       const qActual = busquedaAplicada;
       return listarClientes({
@@ -98,7 +107,7 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
         ...(verArchivados ? { archivados: true } : {}),
       })
         .then((res) => {
-          if (!vivo.current || carga !== ultimaCarga.current) return;
+          if (!vivo.current || !vigente()) return;
           if (res.status === 'no_disponible') {
             setEstado('no_disponible');
             setClientes([]);
@@ -106,6 +115,7 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
           }
           setClientes(res.clientes);
           setTotal(res.total);
+          empezar(res.cursor);
           setEstado('ok');
           if (qActual === '' && !verArchivados) {
             setCarteraBase({
@@ -115,10 +125,10 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
           }
         })
         .catch(() => {
-          if (vivo.current && carga === ultimaCarga.current) setEstado('error');
+          if (vivo.current && vigente()) setEstado('error');
         });
     },
-    [busquedaAplicada, verArchivados],
+    [busquedaAplicada, verArchivados, cortar, empezar],
   );
 
   /** El último `cargar`: la ficha avisa un cambio cuando la vista ya puede ser otra. */
@@ -192,7 +202,6 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
 
   const hayClientes = clientes.length > 0;
   const buscando = busquedaAplicada !== '';
-  const clientesOrdenados = ordenarAlfabetico(clientes);
 
   return (
     <div className="clientes-screen dock-host" data-testid="pantalla-clientes">
@@ -342,10 +351,18 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
               )}
 
               <div className="clientes-screen__lista">
-                {clientesOrdenados.map((c) => (
+                {clientes.map((c) => (
                   <TarjetaCliente key={c.id} cliente={c} onSelect={setFicha} />
                 ))}
               </div>
+
+              <CargarMas
+                hayMas={hayMas}
+                cargando={cargando}
+                error={error}
+                onCargarMas={() => void cargarMas()}
+                data-testid="clientes-cargar-mas"
+              />
 
               {hayClientes && total > clientes.length && (
                 <p className="clientes-screen__total" data-testid="clientes-total">
