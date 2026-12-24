@@ -93,7 +93,9 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
   const tema = useTema();
   const [estadoLista, setEstadoLista] = useState<EstadoLista>('cargando');
   const [comprobantes, setComprobantes] = useState<Comprobante[]>([]);
-  const [objetivoAnulacion, setObjetivoAnulacion] = useState<Comprobante | null>(null);
+  // La factura del panel abierto y el número de ese panel van juntos: un botón lee las dos cosas del mismo
+  // dibujo, así que no puede mezclar la factura de un panel con el número de otro.
+  const [panel, setPanel] = useState<{ comprobante: Comprobante; pedido: number } | null>(null);
   const [anulacionId, setAnulacionId] = useState<string | null>(null);
   const [estadoAnulacionActual, setEstadoAnulacionActual] = useState<EstadoAnulacion | null>(null);
   const [enviandoAnulacion, setEnviandoAnulacion] = useState(false);
@@ -180,7 +182,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
   /** Cambia de panel: invalida las respuestas en vuelo y deja el flujo en cero. */
   function reiniciarPanel(c: Comprobante | null) {
     pedidoRef.current += 1;
-    setObjetivoAnulacion(c);
+    setPanel(c ? { comprobante: c, pedido: pedidoRef.current } : null);
     setEnviandoAnulacion(false);
     setErrorAnulacion(null);
     setAnulacionId(null);
@@ -193,8 +195,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
    * recargarse entre «Sí, anular» y «Confirmar». Sólo el 404 quiere decir «no hay»; otro fallo no lo
    * sabe y no ofrece anular.
    */
-  async function consultarPrevia(c: Comprobante) {
-    const pedido = pedidoRef.current;
+  async function consultarPrevia(c: Comprobante, pedido: number) {
     const id = anulacionIdDe(cuit, c);
     let previa: EstadoAnulacion;
     try {
@@ -215,13 +216,22 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
 
   function pedirAnulacion(c: Comprobante) {
     reiniciarPanel(c);
-    void consultarPrevia(c);
+    void consultarPrevia(c, pedidoRef.current);
+  }
+
+  /**
+   * El panel cuyo botón se tocó, o `null` si ya no es el vigente: con dos toques seguidos, el segundo llega
+   * antes del redibujado, desde un panel que el primero ya cerró. Ahí no se pide nada.
+   */
+  function panelVigente() {
+    return panel != null && panel.pedido === pedidoRef.current ? panel : null;
   }
 
   function reconsultar() {
-    if (!objetivoAnulacion) return;
+    const vigente = panelVigente();
+    if (!vigente) return;
     setConsultaPrevia('consultando');
-    void consultarPrevia(objetivoAnulacion);
+    void consultarPrevia(vigente.comprobante, vigente.pedido);
   }
 
   function cancelarPedido() {
@@ -235,16 +245,17 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
   //
   // Sirve para «Sí, anular» y para «Probar de nuevo».
   async function confirmarPedido() {
-    if (!objetivoAnulacion) return;
-    const pedido = pedidoRef.current;
+    const vigente = panelVigente();
+    if (!vigente) return;
+    const { comprobante, pedido } = vigente;
     setEnviandoAnulacion(true);
     setErrorAnulacion(null);
     try {
       const res = await anularComprobante({
         cuit,
-        tipoCbte: objetivoAnulacion.tipoCbte,
-        puntoVenta: objetivoAnulacion.puntoVenta,
-        nro: objetivoAnulacion.nro,
+        tipoCbte: comprobante.tipoCbte,
+        puntoVenta: comprobante.puntoVenta,
+        nro: comprobante.nro,
       });
       if (!vivo.current || pedidoRef.current !== pedido) return;
       if (res.status === 'ok') {
@@ -261,8 +272,9 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
   }
 
   async function confirmarNotaCredito() {
-    if (!anulacionId) return;
-    const pedido = pedidoRef.current;
+    const vigente = panelVigente();
+    if (!vigente || !anulacionId) return;
+    const { pedido } = vigente;
     setEnviandoAnulacion(true);
     setErrorAnulacion(null);
     try {
@@ -332,7 +344,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
         <View style={[styles.tarjeta, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}>
         {comprobantes.map((c, n) => {
           const clave = claveDe(c);
-          const esteEsElObjetivo = objetivoAnulacion != null && claveDe(objetivoAnulacion) === clave;
+          const esteEsElObjetivo = panel != null && claveDe(panel.comprobante) === clave;
           const conCliente = c.receptorNombre != null && c.receptorNombre !== '';
           const fecha = c.fechaEmision != null ? formatearFechaCorta(c.fechaEmision) : null;
           return (

@@ -96,7 +96,9 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
   // `cobros.ts::ComprobanteImpago`) -- se cruza acá por `id` de fila, no se inventa un campo nuevo.
   // Un id ausente del mapa significa "no está impago" (cobrada, o el endpoint no está disponible).
   const [diasImpagoPorId, setDiasImpagoPorId] = useState<Map<number, number | null>>(new Map());
-  const [objetivoAnulacion, setObjetivoAnulacion] = useState<Comprobante | null>(null);
+  // La factura del panel abierto y el número de ese panel van juntos: un botón lee las dos cosas del mismo
+  // dibujo, así que no puede mezclar la factura de un panel con el número de otro.
+  const [panel, setPanel] = useState<{ comprobante: Comprobante; pedido: number } | null>(null);
   const [anulacionId, setAnulacionId] = useState<string | null>(null);
   const [estadoAnulacionActual, setEstadoAnulacionActual] = useState<EstadoAnulacion | null>(null);
   const [enviandoAnulacion, setEnviandoAnulacion] = useState(false);
@@ -194,7 +196,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
   /** Cambia de panel: invalida las respuestas en vuelo y deja el flujo en cero. */
   function reiniciarPanel(c: Comprobante | null) {
     pedidoRef.current += 1;
-    setObjetivoAnulacion(c);
+    setPanel(c ? { comprobante: c, pedido: pedidoRef.current } : null);
     setEnviandoAnulacion(false);
     setErrorAnulacion(null);
     setAnulacionId(null);
@@ -207,8 +209,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
    * recargarse entre «Sí, anular» y «Confirmar». Sólo el 404 quiere decir «no hay»; otro fallo no lo
    * sabe y no ofrece anular.
    */
-  async function consultarPrevia(c: Comprobante) {
-    const pedido = pedidoRef.current;
+  async function consultarPrevia(c: Comprobante, pedido: number) {
     const id = anulacionIdDe(cuit, c);
     let previa: EstadoAnulacion;
     try {
@@ -229,13 +230,22 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
 
   function pedirAnulacion(c: Comprobante) {
     reiniciarPanel(c);
-    void consultarPrevia(c);
+    void consultarPrevia(c, pedidoRef.current);
+  }
+
+  /**
+   * El panel cuyo botón se tocó, o `null` si ya no es el vigente: con dos toques seguidos, el segundo llega
+   * antes del redibujado, desde un panel que el primero ya cerró. Ahí no se pide nada.
+   */
+  function panelVigente() {
+    return panel != null && panel.pedido === pedidoRef.current ? panel : null;
   }
 
   function reconsultar() {
-    if (!objetivoAnulacion) return;
+    const vigente = panelVigente();
+    if (!vigente) return;
     setConsultaPrevia('consultando');
-    void consultarPrevia(objetivoAnulacion);
+    void consultarPrevia(vigente.comprobante, vigente.pedido);
   }
 
   function cancelarPedido() {
@@ -249,16 +259,17 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
   //
   // Sirve para «Sí, anular» y para «Probar de nuevo».
   async function confirmarPedido() {
-    if (!objetivoAnulacion) return;
-    const pedido = pedidoRef.current;
+    const vigente = panelVigente();
+    if (!vigente) return;
+    const { comprobante, pedido } = vigente;
     setEnviandoAnulacion(true);
     setErrorAnulacion(null);
     try {
       const res = await anularComprobante({
         cuit,
-        tipoCbte: objetivoAnulacion.tipoCbte,
-        puntoVenta: objetivoAnulacion.puntoVenta,
-        nro: objetivoAnulacion.nro,
+        tipoCbte: comprobante.tipoCbte,
+        puntoVenta: comprobante.puntoVenta,
+        nro: comprobante.nro,
       });
       if (!vivo.current || pedidoRef.current !== pedido) return;
       if (res.status === 'ok') {
@@ -275,8 +286,9 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
   }
 
   async function confirmarNotaCredito() {
-    if (!anulacionId) return;
-    const pedido = pedidoRef.current;
+    const vigente = panelVigente();
+    if (!vigente || !anulacionId) return;
+    const { pedido } = vigente;
     setEnviandoAnulacion(true);
     setErrorAnulacion(null);
     try {
@@ -335,7 +347,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
       {estadoLista === 'ok' &&
         comprobantes.map((c) => {
           const clave = claveDe(c);
-          const esteEsElObjetivo = objetivoAnulacion != null && claveDe(objetivoAnulacion) === clave;
+          const esteEsElObjetivo = panel != null && claveDe(panel.comprobante) === clave;
           // `id` es lo que cruza con `listarImpagos()` (ver el docstring de `diasImpagoPorId`);
           // sin `id` (activities de Temporal, ver `Comprobante.id`) no hay forma de saber si está
           // impago -- se trata como "no impago" en vez de arriesgar un chip inventado.

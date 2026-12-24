@@ -421,3 +421,91 @@ describe('SeccionMisComprobantes — E1.30: reintentar, esperas y salidas', () =
     expect(anularComprobante).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('SeccionMisComprobantes — E1.30: dos toques antes del redibujado no cruzan facturas', () => {
+  const B = `${TESTID}-anulacion-11-6-9`;
+  const noHay = () => Promise.reject(new ApiError(404, 'anulación no encontrada'));
+
+  beforeEach(() => {
+    vi.mocked(listarComprobantes)
+      .mockReset()
+      .mockResolvedValue({ status: 'ok', comprobantes: [comprobante, { ...comprobante, nro: 9 }] });
+    vi.mocked(anularComprobante).mockReset().mockResolvedValue({ status: 'ok', ok: true, anulacionId: ID_ANULACION });
+    vi.mocked(confirmarAnulacion).mockReset().mockResolvedValue({ ok: true });
+    vi.mocked(estadoAnulacion).mockReset().mockImplementation(noHay);
+  });
+  afterEach(() => cleanup());
+
+  async function abrir8(sufijo: string) {
+    await waitFor(() => expect(screen.getByTestId(`${TESTID}-anular-${CLAVE}`)).toBeTruthy());
+    fireEvent.click(screen.getByTestId(`${TESTID}-anular-${CLAVE}`));
+    await waitFor(() => expect(screen.getByTestId(ID(sufijo))).toBeTruthy());
+  }
+  /** «Anular» en la 9 y enseguida un botón del panel de la 8, sin redibujado en el medio. */
+  async function cruzar(sufijo: string) {
+    const otra = screen.getByTestId(`${TESTID}-anular-11-6-9`);
+    const boton = screen.getByTestId(ID(sufijo));
+    act(() => {
+      fireEvent.click(otra);
+      fireEvent.click(boton);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  it('«Sí, anular» de la factura anterior no pide nada ni toca el panel nuevo', async () => {
+    montar();
+    await abrir8('si');
+    vi.mocked(estadoAnulacion).mockImplementation((id) =>
+      id === ID_ANULACION ? Promise.resolve(estadoEsperando) : noHay(),
+    );
+    await cruzar('si');
+
+    expect(anularComprobante).not.toHaveBeenCalled();
+    expect(screen.queryByTestId(`${B}-confirmar`)).toBeNull();
+    expect(screen.getByTestId(`${B}-si`)).toBeTruthy();
+  });
+
+  it('«Confirmar anulación» de la factura anterior no confirma', async () => {
+    vi.mocked(estadoAnulacion).mockImplementation((id) =>
+      id === ID_ANULACION ? Promise.resolve(estadoEsperando) : noHay(),
+    );
+    montar();
+    await abrir8('confirmar');
+    await cruzar('confirmar');
+
+    expect(confirmarAnulacion).not.toHaveBeenCalled();
+    expect(screen.getByTestId(`${B}-si`)).toBeTruthy();
+  });
+
+  it('«Probar de nuevo» de la consulta anterior no dibuja su anulación en el panel nuevo', async () => {
+    vi.mocked(estadoAnulacion).mockImplementation(() => Promise.reject(new ApiError(503, 'x')));
+    montar();
+    await abrir8('reconsultar');
+    vi.mocked(estadoAnulacion).mockImplementation((id) =>
+      id === ID_ANULACION ? Promise.resolve(estadoEsperando) : noHay(),
+    );
+    await cruzar('reconsultar');
+
+    expect(screen.queryByTestId(`${B}-confirmar`)).toBeNull();
+    expect(screen.getByTestId(`${B}-si`)).toBeTruthy();
+  });
+
+  it('la respuesta tardía de confirmar no deja su error en el panel de otra factura', async () => {
+    vi.mocked(estadoAnulacion).mockImplementation((id) =>
+      id === ID_ANULACION ? Promise.resolve(estadoEsperando) : noHay(),
+    );
+    let fallar: (e: unknown) => void = () => {};
+    vi.mocked(confirmarAnulacion).mockImplementation(() => new Promise((_resolve, reject) => { fallar = reject; }));
+    montar();
+    await abrir8('confirmar');
+    fireEvent.click(screen.getByTestId(ID('confirmar')));
+    fireEvent.click(screen.getByTestId(ID('salir')));
+    await waitFor(() => expect(screen.getByTestId(`${TESTID}-anular-11-6-9`)).toBeTruthy());
+    fireEvent.click(screen.getByTestId(`${TESTID}-anular-11-6-9`));
+    await waitFor(() => expect(screen.getByTestId(`${B}-si`)).toBeTruthy());
+
+    fallar(new Error('network'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByTestId(`${B}-error`)).toBeNull();
+  });
+});
