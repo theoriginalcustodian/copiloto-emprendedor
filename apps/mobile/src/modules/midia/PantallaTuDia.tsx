@@ -28,6 +28,7 @@ import { conAlfa } from '../../theme/glass/conAlfa';
 import { MarcoGlass } from '../../theme/glass/MarcoGlass';
 import { pressableStyle } from '../../theme/glass/presion';
 import { useTema } from '../../theme/ThemeProvider';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 
 /**
  * `PantallaTuDia` — el tablero del detector proactivo (hito 7), la puerta «Ver tablero ›» de Mi día
@@ -476,12 +477,7 @@ export function PantallaTuDia({ onAjustes, onDestino, onAvisoAlChat }: PantallaT
 
         {estado === 'no_disponible' && (
           <View style={styles.centro}>
-            <Text
-              testID="midia-no-disponible"
-              style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-            >
-              Tu día todavía no está disponible en tu copiloto.
-            </Text>
+            <AvisoReintentar testID="midia-no-disponible" texto="No pudimos cargar tu día." onReintentar={cargar} />
           </View>
         )}
 

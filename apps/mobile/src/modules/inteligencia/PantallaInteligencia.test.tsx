@@ -498,3 +498,17 @@ describe('PantallaInteligencia — el indicador NATIVO del refresh no se dibuja 
     expect(props.refreshing).toBe(false);
   });
 });
+
+describe('PantallaInteligencia — no pudo cargar (E1.33a)', () => {
+  it('ofrece probar de nuevo, y si la segunda lectura anda muestra el resumen', async () => {
+    leerMock.mockResolvedValueOnce({ status: 'no_disponible' });
+    await montar();
+
+    await waitFor(() => expect(screen.getByTestId('inteligencia-no-disponible')).toHaveTextContent('No pudimos cargar el resumen de tu negocio.'));
+    expect(screen.queryByText(/todavía no está disponible/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('inteligencia-no-disponible-reintentar'));
+
+    await waitFor(() => expect(screen.getByTestId('inteligencia-caja')).toBeTruthy());
+    expect(screen.queryByTestId('inteligencia-no-disponible')).toBeNull();
+  });
+});

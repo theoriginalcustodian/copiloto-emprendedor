@@ -7,7 +7,7 @@ jest.mock('@copiloto/core', () => {
   return { ...actual, listarActividad: jest.fn() };
 });
 
-import { listarActividad, type ActividadItem } from '@copiloto/core';
+import { ApiError, listarActividad, type ActividadItem } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { BuscadorActividad } from './BuscadorActividad';
@@ -132,3 +132,41 @@ async function tipearYEsperar(texto: string, testIDEsperado: string) {
   await tipear(texto);
   await waitFor(() => expect(screen.getByTestId(testIDEsperado)).toBeTruthy(), { timeout: 2000 });
 }
+
+describe('BuscadorActividad -- no pudo buscar (E1.33a)', () => {
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockBuscar.mockResolvedValue({ status: 'ok', items: [item()], cursor: null });
+    await montar();
+  });
+
+  it.each([
+    ['busq-no-disponible', () => mockBuscar.mockResolvedValueOnce({ status: 'no_disponible' })],
+    ['busq-error', () => mockBuscar.mockRejectedValueOnce(new ApiError(500, 'error'))],
+  ])('%s: ofrece probar de nuevo y la segunda búsqueda muestra los resultados', async (testID, fallar) => {
+    fallar();
+    await tipearYEsperar('nafta', testID);
+
+    expect(screen.getByTestId(testID)).toHaveTextContent('No pudimos buscar.');
+    expect(screen.queryByText(/todavía no está disponible/)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    await waitFor(() => expect(screen.getByTestId('actividad-gasto:8-titulo')).toBeTruthy());
+    expect(screen.queryByTestId(testID)).toBeNull();
+    expect(mockBuscar).toHaveBeenCalledTimes(2);
+  });
+
+  it('reintentar enseguida busca lo que está escrito AHORA, con un solo pedido', async () => {
+    mockBuscar.mockResolvedValueOnce({ status: 'no_disponible' });
+    await tipearYEsperar('ana', 'busq-no-disponible');
+
+    await tipear('beto');
+    await fireEvent.press(screen.getByTestId('busq-no-disponible-reintentar'));
+
+    expect(mockBuscar).toHaveBeenCalledTimes(2);
+    expect(mockBuscar).toHaveBeenLastCalledWith({ funcion: 'gastos', q: 'beto', limit: 20 });
+    // Pasada la espera de tipeo, no sale un tercer pedido.
+    await act(async () => new Promise((r) => setTimeout(r, 500)));
+    expect(mockBuscar).toHaveBeenCalledTimes(2);
+  });
+});

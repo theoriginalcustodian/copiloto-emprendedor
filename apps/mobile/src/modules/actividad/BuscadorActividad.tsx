@@ -6,6 +6,7 @@ import { listarActividad, type ActividadItem } from '@copiloto/core';
 
 import { FilaActividad } from './FilaActividad';
 import { elevacion } from '../../theme/BloqueCifra';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { CampoTexto } from '../../theme/glass/campos';
 import { useTema } from '../../theme/ThemeProvider';
 
@@ -94,6 +95,8 @@ export function BuscadorActividad({
   const [items, setItems] = useState<ActividadItem[]>([]);
   const [hayMas, setHayMas] = useState(false);
   const [estado, setEstado] = useState<EstadoBusqueda>('buscando');
+  /** Sube con «Probar de nuevo»: repite la búsqueda aunque el texto aplicado no cambie. */
+  const [intento, setIntento] = useState(0);
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
 
@@ -126,7 +129,13 @@ export function BuscadorActividad({
         if (!cancelado && vivo.current) setEstado('error');
       });
     return () => { cancelado = true; };
-  }, [funcion, aplicada]);
+  }, [funcion, aplicada, intento]);
+
+  // Busca lo que está escrito AHORA, aunque no haya pasado la espera.
+  function reintentar() {
+    setAplicada(texto.trim());
+    setIntento((n) => n + 1);
+  }
 
   const buscando = aplicada !== '';
 
@@ -163,15 +172,11 @@ export function BuscadorActividad({
       )}
 
       {buscando && estado === 'error' && (
-        <Text testID={`${testIDBase}-error`} style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-          No pudimos buscar. Probá de nuevo en un momento.
-        </Text>
+        <AvisoReintentar testID={`${testIDBase}-error`} texto="No pudimos buscar." onReintentar={reintentar} />
       )}
 
       {buscando && estado === 'no_disponible' && (
-        <Text testID={`${testIDBase}-no-disponible`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
-          La búsqueda todavía no está disponible en tu copiloto.
-        </Text>
+        <AvisoReintentar testID={`${testIDBase}-no-disponible`} texto="No pudimos buscar." onReintentar={reintentar} />
       )}
 
       {buscando && estado === 'ok' && items.length === 0 && (
