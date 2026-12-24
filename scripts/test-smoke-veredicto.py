@@ -112,6 +112,8 @@ class _R:
         self.headers = {"content-type": ctype, **(headers or {})}
     def json(self): return self._d
     def raise_for_status(self): pass
+# Con forma de JWT: el smoke lee la cuenta del token para compararla con la de /me.
+TOKEN = "x." + __import__("base64").urlsafe_b64encode(b'{"app_metadata": {"cliente_id": "c1"}}').decode().rstrip("=") + ".x"
 BODY = {"cliente_id": "c1", "access_token": "t", "refresh_token": "r", "es_admin": True,
         "services": [1], "url": "http://x", "accepted": True, "wf_id": "w1",
         "replies": [{"reply_text": "hola"}], "eventos": [{"accion": "tenant.estado", "detalle": {"cliente_id": "c1", "a": "suspended"}}],
@@ -138,9 +140,11 @@ class Client:
             # La sonda del alta (SM-C2): body inválido => la validación del contrato corta con 422 y no
             # escribe nada. STUB_SIGNUP_MODE=GATE simula que reapareció un gate previo (403).
             return _R(403 if _os.environ.get("STUB_SIGNUP_MODE") == "GATE" else 422, {"detail": "x"})
+        if path == "/auth/signup":
+            return _R(data={"email": json["email"], "cuenta_nueva": True})
         if path == "/auth/login":
             d = {k: None for k in CLAVES_LOGIN}
-            d["access_token"] = "t"; d["refresh_token"] = "r"
+            d["access_token"] = TOKEN; d["refresh_token"] = "r"
             if _os.environ.get("STUB_LOGIN_MODE") == "SOBRA": d["clave_de_mentira"] = 1
             if _os.environ.get("STUB_LOGIN_MODE") == "FALTA": d.pop("refresh_token")
             return _R(data=d)
