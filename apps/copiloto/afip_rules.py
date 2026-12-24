@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import Enum
 from typing import Iterable
@@ -868,7 +868,85 @@ def validar_anulacion(comprobante: dict | None, *, importe_nc=None) -> list[Erro
                     "La nota de crédito no puede superar el importe de la factura original."))
         except ValueError:
             errores.append(ErrorValidacion("importe_invalido", "importe", "Importe no numérico."))
+
+    # La clave `fiscal` la agrega `buscar_comprobante`. Presente y en `None` = ARCA no contestó: no se
+    # emite, porque una nota mal armada no se deshace. Ausente = historia vieja de Temporal.
+    if not errores and "fiscal" in comprobante and comprobante["fiscal"] is None:
+        errores.append(ErrorValidacion(
+            "datos_fiscales_no_disponibles", "comprobante",
+            "No pudimos leer la factura original en ARCA, así que no emitimos la nota de crédito. "
+            "Probá de nuevo en unos minutos."))
     return errores
+
+
+# Fechas de servicio: clave en `fiscal`, campo que devuelve ARCA y clave en `params_pdf_json`.
+_FECHAS_SERVICIO = (
+    ("fch_serv_desde", "FchServDesde", "billing_from"),
+    ("fch_serv_hasta", "FchServHasta", "billing_to"),
+    ("fch_vto_pago", "FchVtoPago", "payment_due_date"),
+)
+
+
+def _entero(valor) -> int | None:
+    """ARCA devuelve los enteros como número o como texto. Cualquier otra cosa es "no vino"."""
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, int):
+        return valor
+    if isinstance(valor, str) and valor.strip().isdigit():
+        return int(valor.strip())
+    return None
+
+
+def _fecha_iso(valor, formato: str) -> str | None:
+    try:
+        return datetime.strptime(str(valor).strip(), formato).date().isoformat()
+    except ValueError:
+        # Ausente o ilegible es lo mismo: se prueba la otra fuente y, si no, no se emite.
+        return None
+
+
+def datos_fiscales_original(info: dict, original: dict) -> dict | None:
+    """Tipo de venta, fechas de servicio y condición del receptor de la factura que se anula.
+
+    `info` es lo que devuelve `AfipGateway.info_comprobante` (la fuente principal). El
+    `params_pdf_json` del original cubre `Concepto` y fechas si ARCA no los trae. La condición del
+    receptor nunca sale del PDF: ahí es un texto que junta varias en «Consumidor Final».
+    `None` = no se pudo saber, y entonces no se emite.
+    """
+    if not info:
+        return None
+    params = original.get("params_pdf_json") or {}
+
+    concepto = _entero(info.get("Concepto"))
+    if concepto not in {c.value for c in Concepto}:
+        concepto = _entero(params.get("concept"))
+    if concepto not in {c.value for c in Concepto}:
+        return None
+
+    fechas: dict[str, str | None] = {clave: None for clave, _, _ in _FECHAS_SERVICIO}
+    if concepto != Concepto.PRODUCTOS:
+        for clave, campo_arca, campo_pdf in _FECHAS_SERVICIO:
+            fechas[clave] = (_fecha_iso(info.get(campo_arca), "%Y%m%d")
+                             or _fecha_iso(params.get(campo_pdf), "%d/%m/%Y"))
+        if None in fechas.values():
+            return None
+
+    if int(original.get("doc_tipo") or TipoDoc.CONSUMIDOR_FINAL) == TipoDoc.CONSUMIDOR_FINAL:
+        condicion = int(CondicionIVA.CONSUMIDOR_FINAL)
+    else:
+        condicion = _entero(info.get("CondicionIVAReceptorId"))
+        if condicion is None or condicion <= 0:
+            return None
+
+    return {"concepto": concepto, "condicion_iva_receptor": condicion, **fechas}
+
+
+def vto_pago_nota_credito(fiscal: dict, *, fecha_nc: date) -> date | None:
+    """ARCA (regla 10036) rechaza un vencimiento de pago anterior a la fecha del comprobante."""
+    if fiscal["concepto"] == Concepto.PRODUCTOS:
+        return None
+    return max(date.fromisoformat(fiscal["fch_vto_pago"]), fecha_nc)
 
 
 def armar_payload_nota_credito(original: dict, *, hoy: date, fecha: date | None = None) -> dict:
@@ -885,12 +963,14 @@ def armar_payload_nota_credito(original: dict, *, hoy: date, fecha: date | None 
     tipo_nc = tipo_nota_credito(tipo_original)
     total = a_decimal(original["total"], campo="total")
     fecha_nc = fecha or hoy
+    # Sin la clave sólo llega la repetición de historias viejas de Temporal: se arma como entonces.
+    fiscal = original.get("fiscal")
 
     payload = {
         "CantReg": 1,
         "PtoVta": int(original["punto_venta"]),
         "CbteTipo": int(tipo_nc),
-        "Concepto": int(Concepto.PRODUCTOS),
+        "Concepto": fiscal["concepto"] if fiscal else int(Concepto.PRODUCTOS),
         "DocTipo": int(original.get("doc_tipo") or TipoDoc.CONSUMIDOR_FINAL),
         "DocNro": int(original.get("doc_nro") or 0),
         "CbteFch": int(fecha_nc.strftime("%Y%m%d")),
@@ -903,7 +983,7 @@ def armar_payload_nota_credito(original: dict, *, hoy: date, fecha: date | None 
         "MonId": "PES",
         "MonCotiz": 1,
         # Misma regla R1 que en la emisión: sin documento, la condición es 5.
-        "CondicionIVAReceptorId": int(
+        "CondicionIVAReceptorId": fiscal["condicion_iva_receptor"] if fiscal else int(
             CondicionIVA.CONSUMIDOR_FINAL
             if int(original.get("doc_tipo") or 99) == int(TipoDoc.CONSUMIDOR_FINAL)
             else CondicionIVA.RESPONSABLE_INSCRIPTO),
@@ -917,6 +997,11 @@ def armar_payload_nota_credito(original: dict, *, hoy: date, fecha: date | None 
         raise NotImplementedError(
             "Sólo está implementada la nota de crédito C (monotributo). Para A/B falta el desglose "
             "de IVA — fallar acá es preferible a emitir una NC con importes mal discriminados.")
+    if fiscal and fiscal["concepto"] != Concepto.PRODUCTOS:
+        for clave, campo_arca, _ in _FECHAS_SERVICIO:
+            valor = (vto_pago_nota_credito(fiscal, fecha_nc=fecha_nc) if clave == "fch_vto_pago"
+                     else date.fromisoformat(fiscal[clave]))
+            payload[campo_arca] = int(valor.strftime("%Y%m%d"))
     return payload
 
 
@@ -951,13 +1036,18 @@ def armar_params_pdf_nota_credito(original: dict, *, numero: int, cae: str, cae_
         raise ValueError(
             "el comprobante original no tiene params_pdf_json (se emitió antes de la migración "
             "2026-08-04) — no se puede reconstruir el PDF de la nota de crédito")
-    return {
+    params = {
         **base,
         "voucher_number": numero,
         "issue_date": fecha_emision.strftime("%d/%m/%Y"),
         "cae": cae,
         "cae_due_date": cae_vto.strftime("%d/%m/%Y"),
     }
+    fiscal = original.get("fiscal")
+    vto = vto_pago_nota_credito(fiscal, fecha_nc=fecha_emision) if fiscal else None
+    if vto:
+        params["payment_due_date"] = _ddmmyyyy(vto)  # el mismo que fue a ARCA
+    return params
 
 
 def fecha_valida_para_afip(fecha: date, *, hoy: date) -> bool:

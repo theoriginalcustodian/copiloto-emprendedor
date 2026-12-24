@@ -30,6 +30,9 @@ from afip_rules import (
     a_decimal,
     armar_params_pdf,
     armar_params_pdf_nota_credito,
+    armar_payload_nota_credito,
+    datos_fiscales_original,
+    validar_anulacion,
     receptor_desde_payload,
     armar_payload_wsfe,
     calcular_totales,
@@ -781,3 +784,132 @@ def test_SME1_nunca_las_dos_lo_prometido_es_exactamente_lo_que_se_emite(cond):
         emite = False
     prometido = not any(e.codigo == "condicion_iva_no_soportada" for e in validar_perfil(perfil))
     assert prometido == emite, f"{cond}: promesa={prometido} emisión={emite}"
+
+
+# ---------------------------------------------------------------------------
+# La nota de crédito sale con el tipo de venta, las fechas y el receptor de la factura original (E1.2)
+# ---------------------------------------------------------------------------
+
+_HOY_NC = date(2026, 8, 20)
+
+
+def _factura_c(**kw) -> dict:
+    base = {"tipo_cbte": 11, "punto_venta": 1, "nro": 6, "cae": "CAE-6", "estado": "emitida",
+            "total": "200.00", "doc_tipo": 96, "doc_nro": "20111111112",
+            "nota_credito_nro": None, "cbte_asoc_nro": None}
+    return {**base, **kw}
+
+
+def _fiscal(concepto=2, condicion=6, vto="2026-09-10") -> dict:
+    con_fechas = concepto != 1
+    return {"concepto": concepto, "condicion_iva_receptor": condicion,
+            "fch_serv_desde": "2026-07-01" if con_fechas else None,
+            "fch_serv_hasta": "2026-07-31" if con_fechas else None,
+            "fch_vto_pago": vto if con_fechas else None}
+
+
+@pytest.mark.parametrize("concepto", [1, 2, 3])
+def test_la_nc_lleva_el_concepto_y_las_fechas_del_original(concepto):
+    payload = armar_payload_nota_credito(
+        _factura_c(fiscal=_fiscal(concepto=concepto)), hoy=_HOY_NC)
+
+    assert payload["Concepto"] == concepto
+    fechas = {k: payload[k] for k in ("FchServDesde", "FchServHasta", "FchVtoPago") if k in payload}
+    assert fechas == ({} if concepto == 1 else
+                      {"FchServDesde": 20260701, "FchServHasta": 20260731, "FchVtoPago": 20260910})
+
+
+@pytest.mark.parametrize("condicion", [1, 4, 5, 6, 13])
+@pytest.mark.parametrize("doc_tipo", [80, 96])
+def test_con_documento_viaja_la_condicion_del_original(condicion, doc_tipo):
+    original = _factura_c(doc_tipo=doc_tipo)
+    fiscal = datos_fiscales_original(
+        {"Concepto": 1, "CondicionIVAReceptorId": condicion}, original)
+
+    payload = armar_payload_nota_credito({**original, "fiscal": fiscal}, hoy=_HOY_NC)
+
+    assert payload["CondicionIVAReceptorId"] == condicion
+
+
+@pytest.mark.parametrize("doc_tipo", [99, None])
+@pytest.mark.parametrize("condicion_arca", [1, 6, None])
+def test_consumidor_final_viaja_siempre_con_condicion_5(doc_tipo, condicion_arca):
+    original = _factura_c(doc_tipo=doc_tipo, doc_nro=0)
+    fiscal = datos_fiscales_original(
+        {"Concepto": 1, "CondicionIVAReceptorId": condicion_arca}, original)
+
+    payload = armar_payload_nota_credito({**original, "fiscal": fiscal}, hoy=_HOY_NC)
+
+    assert payload["CondicionIVAReceptorId"] == 5
+
+
+@pytest.mark.parametrize("vto, esperado", [
+    ("2026-08-01", date(2026, 8, 20)),   # ya vencido: va la fecha de la nota (regla 10036)
+    ("2026-09-10", date(2026, 9, 10)),   # posterior: va el original
+])
+def test_el_vencimiento_nunca_es_anterior_a_la_nota_y_el_pdf_dice_lo_mismo(vto, esperado):
+    original = _factura_c(fiscal=_fiscal(vto=vto), params_pdf_json=_params_pdf_de_ejemplo())
+
+    payload = armar_payload_nota_credito(original, hoy=_HOY_NC)
+    params = armar_params_pdf_nota_credito(
+        original, numero=901, cae="CAE-NC", cae_vto=date(2026, 8, 30), fecha_emision=_HOY_NC)
+
+    assert payload["FchVtoPago"] == int(esperado.strftime("%Y%m%d"))
+    assert params["payment_due_date"] == esperado.strftime("%d/%m/%Y")
+
+
+_PDF_SERVICIOS = {"concept": 2, "billing_from": "01/07/2026", "billing_to": "31/07/2026",
+                  "payment_due_date": "10/09/2026"}
+
+
+def test_datos_fiscales_con_arca_completo_no_necesitan_el_pdf():
+    info = {"Concepto": "3", "CondicionIVAReceptorId": "6", "FchServDesde": "20260701",
+            "FchServHasta": 20260731, "FchVtoPago": "20260910"}
+
+    assert datos_fiscales_original(info, _factura_c()) == _fiscal(concepto=3, condicion=6)
+
+
+def test_sin_concepto_ni_fechas_en_arca_salen_del_pdf():
+    fiscal = datos_fiscales_original(
+        {"CondicionIVAReceptorId": 6}, _factura_c(params_pdf_json=_PDF_SERVICIOS))
+
+    assert fiscal == _fiscal(concepto=2, condicion=6)
+
+
+@pytest.mark.parametrize("info, original", [
+    ({"CondicionIVAReceptorId": 6}, _factura_c()),                          # sin Concepto
+    ({"Concepto": 1}, _factura_c()),                                        # sin condición, con doc
+    ({"Concepto": 1, "CondicionIVAReceptorId": 0}, _factura_c()),
+    ({"Concepto": 2, "CondicionIVAReceptorId": 6}, _factura_c()),           # servicios sin fechas
+    ({"Concepto": 2, "CondicionIVAReceptorId": 6, "FchServDesde": "20260701",
+      "FchServHasta": "20260731"}, _factura_c(params_pdf_json={"concept": 2})),  # falta una
+    ({}, _factura_c(doc_tipo=99, params_pdf_json=_PDF_SERVICIOS)),          # ARCA no lo conoce
+])
+def test_si_falta_un_dato_no_hay_datos_fiscales(info, original):
+    assert datos_fiscales_original(info, original) is None
+
+
+def test_sin_la_clave_fiscal_el_payload_es_el_de_siempre():
+    """Sólo lo usa la repetición de historias viejas de Temporal."""
+    assert armar_payload_nota_credito(_factura_c(), hoy=_HOY_NC) == {
+        "CantReg": 1, "PtoVta": 1, "CbteTipo": 13, "Concepto": 1, "DocTipo": 96,
+        "DocNro": 20111111112, "CbteFch": 20260820, "ImpTotal": 200.0, "ImpTotConc": 0,
+        "ImpNeto": 200.0, "ImpOpEx": 0, "ImpIVA": 0, "ImpTrib": 0, "MonId": "PES", "MonCotiz": 1,
+        "CondicionIVAReceptorId": 1,
+        "CbtesAsoc": [{"Tipo": 11, "PtoVta": 1, "Nro": 6}],
+    }
+
+
+def test_sin_datos_fiscales_no_se_anula_y_se_explica():
+    errores = validar_anulacion(_factura_c(fiscal=None))
+
+    assert [(e.codigo, e.campo, e.mensaje) for e in errores] == [(
+        "datos_fiscales_no_disponibles", "comprobante",
+        "No pudimos leer la factura original en ARCA, así que no emitimos la nota de crédito. "
+        "Probá de nuevo en unos minutos.")]
+
+
+def test_una_factura_ya_anulada_solo_dice_eso():
+    errores = validar_anulacion(_factura_c(fiscal=None, nota_credito_nro=7))
+
+    assert [e.codigo for e in errores] == ["ya_anulada"]

@@ -22,12 +22,15 @@ pregunta por esa asociación.
 """
 from __future__ import annotations
 
+import asyncio
+import time
 import uuid
+from datetime import timedelta
 
 import pytest
-from temporalio import activity
-from temporalio.testing import WorkflowEnvironment
-from temporalio.worker import Worker
+from temporalio import activity, workflow
+from temporalio.testing import ActivityEnvironment, WorkflowEnvironment
+from temporalio.worker import Replayer, UnsandboxedWorkflowRunner, Worker
 
 from afip_anulacion_workflow import AnulacionWorkflow
 
@@ -38,13 +41,17 @@ ORIGINAL = {"cuit": CUIT, "tipo_cbte": 11, "punto_venta": 1, "nro": 6, "cae": "C
             "cae_vto": "2026-08-01", "fecha_emision": "2026-07-21", "total": "200.00",
             "estado": "emitida", "pdf_url": None, "cbte_asoc_nro": None,
             "doc_tipo": 96, "doc_nro": "20111111112", "receptor_nombre": "Juan Pérez",
-            "nota_credito_nro": None}
+            "nota_credito_nro": None,
+            "fiscal": {"concepto": 1, "condicion_iva_receptor": 5, "fch_serv_desde": None,
+                       "fch_serv_hasta": None, "fch_vto_pago": None}}
+# La fila tal como sale de la base: `fiscal` lo agrega la activity.
+FILA = {k: v for k, v in ORIGINAL.items() if k != "fiscal"}
 
 
 def _actividades(*, marcar_falla: bool, marcados: list, original: dict | None = None,
                  pdfs: list | None = None, pdf_falla: bool = False,
                  reservas: list | None = None, emisiones: list | None = None,
-                 emitir_falla_primera_vez: bool = False):
+                 emitir_falla_primera_vez: bool = False, payloads: list | None = None):
     """Las activities que el workflow agenda, por nombre. `marcar` falla o no según el caso.
 
     `pdfs` (opt-in): si se pasa una lista, se registra `generar_pdf_comprobante` de verdad y cada
@@ -72,6 +79,8 @@ def _actividades(*, marcar_falla: bool, marcados: list, original: dict | None = 
     async def emitir_comprobante(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                                  workflow_id: str, receptor_nombre: str = "",
                                  nro_reservado: int | None = None) -> dict:
+        if payloads is not None:
+            payloads.append(payload)
         if emisiones is not None:
             emisiones.append(nro_reservado)
             if emitir_falla_primera_vez and len(emisiones) == 1:
@@ -356,3 +365,216 @@ def test_buscar_comprobante_inexistente_sigue_siendo_None(monkeypatch):
     monkeypatch.setattr(act, "_comprobante_store_factory", lambda cid: Store())
 
     assert act._buscar_comprobante_sync("t1", CUIT, 11, 1, 999) is None
+
+
+# ---------------------------------------------------------------------------
+# E1.2: la nota de crédito sale con los datos fiscales de la factura original.
+# ---------------------------------------------------------------------------
+
+def _preparar_activity(monkeypatch, *, filas: dict, info=None, error: Exception | None = None,
+                       sin_certificado: bool = False, demora: float = 0):
+    """`buscar_comprobante` de verdad contra base, certificados y ARCA simulados. Devuelve las
+    consultas que llegaron a ARCA."""
+    import afip_factura_activities as act
+
+    consultas: list = []
+
+    class Store:
+        def __init__(self, cliente_id):
+            self.fila = filas.get(cliente_id)
+
+        def get(self, **kw):
+            return dict(self.fila) if self.fila else None
+
+        def nota_credito_de(self, **kw):
+            return self.fila.get("nota_credito_nro")
+
+    class Creds:
+        def __init__(self, cliente_id):
+            self.cliente_id = cliente_id
+
+        def get(self, cuit):
+            return None if sin_certificado else {"cert": self.cliente_id, "key": "y"}
+
+    class Gateway:
+        def __init__(self, cert):
+            self.cert = cert
+
+        def info_comprobante(self, *, numero, punto_venta, tipo_cbte):
+            consultas.append((self.cert, numero, punto_venta, tipo_cbte))
+            time.sleep(demora)
+            if error:
+                raise error
+            return info
+
+    monkeypatch.setattr(act, "_comprobante_store_factory", Store)
+    monkeypatch.setattr(act, "_cred_store_factory", Creds)
+    monkeypatch.setattr(act, "_gateway_factory", lambda cuit, cert, key, ambiente: Gateway(cert))
+    return consultas
+
+
+async def _buscar(cliente_id: str = "t1") -> dict | None:
+    import afip_factura_activities as act
+
+    return await ActivityEnvironment().run(act.buscar_comprobante, cliente_id, CUIT, 11, 1, 6)
+
+
+@pytest.mark.asyncio
+async def test_buscar_comprobante_trae_los_datos_fiscales_de_arca(monkeypatch):
+    consultas = _preparar_activity(monkeypatch, filas={"t1": FILA}, info={
+        "Concepto": 2, "CondicionIVAReceptorId": 6, "FchServDesde": "20260701",
+        "FchServHasta": "20260731", "FchVtoPago": "20260910"})
+
+    encontrado = await _buscar()
+
+    assert encontrado["fiscal"] == {
+        "concepto": 2, "condicion_iva_receptor": 6, "fch_serv_desde": "2026-07-01",
+        "fch_serv_hasta": "2026-07-31", "fch_vto_pago": "2026-09-10"}
+    assert consultas == [("t1", 6, 1, 11)], "se consulta con el certificado de la propia cuenta"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fallo", [
+    {"error": RuntimeError("ARCA caído")},
+    {"sin_certificado": True},
+    {"info": {"Concepto": 1, "CondicionIVAReceptorId": 6}, "demora": 0.5},   # más que el tope
+])
+async def test_si_arca_no_contesta_devuelve_fiscal_None_sin_levantar(monkeypatch, fallo):
+    import afip_factura_activities as act
+
+    monkeypatch.setattr(act, "TOPE_CONSULTA_ARCA_S", 0.05)
+    _preparar_activity(monkeypatch, filas={"t1": FILA}, **fallo)
+
+    encontrado = await _buscar()
+
+    assert encontrado["fiscal"] is None
+    assert encontrado["nro"] == 6
+
+
+@pytest.mark.asyncio
+async def test_no_se_consulta_arca_por_una_factura_ya_anulada_ni_ajena(monkeypatch):
+    consultas = _preparar_activity(monkeypatch,
+                                   filas={"t1": {**FILA, "nota_credito_nro": 7}}, info={})
+
+    anulada = await _buscar("t1")
+    ajena = await _buscar("t2")   # mismo CUIT y número, otra cuenta
+
+    assert anulada["nota_credito_nro"] == 7 and "fiscal" not in anulada
+    assert ajena is None
+    assert consultas == []
+
+
+async def _resultado_sin_confirmar(env, actividades) -> dict:
+    """Para los casos que terminan sin pasar por el gate: con cota, para fallar en vez de colgar."""
+    async with Worker(env.client, task_queue=COLA, workflows=[AnulacionWorkflow],
+                      activities=actividades):
+        return await asyncio.wait_for(env.client.execute_workflow(
+            AnulacionWorkflow.run, args=["t1", CUIT, 11, 1, 6, f"idem-{uuid.uuid4()}"],
+            id=f"anul-{uuid.uuid4()}", task_queue=COLA), timeout=30)
+
+
+@pytest.mark.asyncio
+async def test_servicios_a_un_monotributista_se_anulan_como_tales():
+    original = {**ORIGINAL, "fiscal": {
+        "concepto": 2, "condicion_iva_receptor": 6, "fch_serv_desde": "2026-07-01",
+        "fch_serv_hasta": "2026-07-31", "fch_vto_pago": "2099-09-10"}}
+    payloads: list = []
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        estado = await _correr_hasta_el_final(env, _actividades(
+            marcar_falla=False, marcados=[], original=original, payloads=payloads))
+
+    assert estado["paso"] == "anulada"
+    (payload,) = payloads
+    assert payload["Concepto"] == 2 and payload["CondicionIVAReceptorId"] == 6
+    assert (payload["FchServDesde"], payload["FchServHasta"], payload["FchVtoPago"]) == (
+        20260701, 20260731, 20990910)
+
+
+@pytest.mark.asyncio
+async def test_sin_datos_fiscales_termina_fallida_y_no_emite():
+    emisiones: list = []
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        estado = await _resultado_sin_confirmar(env, _actividades(
+            marcar_falla=False, marcados=[], original={**ORIGINAL, "fiscal": None},
+            emisiones=emisiones))
+
+    assert estado["paso"] == "fallida" and estado["terminado"] is True
+    assert estado["motivo"].startswith("No pudimos leer la factura original en ARCA")
+    assert emisiones == []
+
+
+@pytest.mark.asyncio
+async def test_una_anulacion_abierta_de_antes_se_frena_sin_emitir():
+    emisiones: list = []
+    reservas: list = []
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        estado = await _correr_hasta_el_final(env, _actividades(
+            marcar_falla=False, marcados=[], original=FILA, emisiones=emisiones,
+            reservas=reservas))
+
+    assert estado["paso"] == "fallida" and estado["terminado"] is True
+    assert [(e["codigo"], e["campo"]) for e in estado["errores"]] == [
+        ("anulacion_desactualizada", "comprobante")]
+    assert estado["motivo"] == ("Esta anulación quedó abierta desde antes de una actualización. "
+                                "Empezala de nuevo.")
+    assert emisiones == [] and reservas == []
+
+
+@workflow.defn(name="AnulacionWorkflow")
+class _AnulacionAnterior:
+    """Los comandos del workflow tal como corrían antes de E1.2, para grabar una historia real."""
+
+    def __init__(self) -> None:
+        self._paso = "iniciado"
+        self._confirmado = False
+
+    @workflow.query
+    def estado(self) -> dict:
+        return {"paso": self._paso}
+
+    @workflow.signal
+    def confirmar(self) -> None:
+        if self._paso == "esperando_confirmacion":
+            self._confirmado = True
+
+    @workflow.run
+    async def run(self, cliente_id: str, cuit: str, tipo_cbte: int, punto_venta: int,
+                  nro: int, idem_key: str) -> None:
+        tope = {"start_to_close_timeout": timedelta(seconds=60)}
+        await workflow.execute_activity(
+            "buscar_comprobante", args=[cliente_id, cuit, tipo_cbte, punto_venta, nro], **tope)
+        self._paso = "esperando_confirmacion"
+        await workflow.wait_condition(lambda: self._confirmado)
+        assert workflow.patched("reservar-nro-nc-antes-de-emitir")
+        reservado = await workflow.execute_activity(
+            "reservar_numero_comprobante", args=[cliente_id, cuit, 1, 13], **tope)
+        nc = await workflow.execute_activity(
+            "emitir_comprobante",
+            args=[cliente_id, cuit, {}, idem_key, workflow.info().workflow_id, "", reservado],
+            **tope)
+        await workflow.execute_activity(
+            "marcar_comprobante_anulado",
+            args=[cliente_id, cuit, tipo_cbte, punto_venta, nro, nc["nro"]], **tope)
+
+
+@pytest.mark.asyncio
+async def test_una_historia_anterior_completa_se_repite_sin_error():
+    """Sin `patched`, el workflow nuevo cortaría acá una historia que ya había emitido."""
+    marcados: list = []
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        async with Worker(env.client, task_queue=COLA, workflows=[_AnulacionAnterior],
+                          activities=_actividades(marcar_falla=False, marcados=marcados,
+                                                  original=FILA),
+                          workflow_runner=UnsandboxedWorkflowRunner()):
+            handle = await env.client.start_workflow(
+                "AnulacionWorkflow", args=["t1", CUIT, 11, 1, 6, "idem-vieja"],
+                id=f"anul-{uuid.uuid4()}", task_queue=COLA)
+            for _ in range(300):
+                if (await handle.query("estado"))["paso"] == "esperando_confirmacion":
+                    break
+            await handle.signal("confirmar")
+            await asyncio.wait_for(handle.result(), timeout=30)
+        historia = await handle.fetch_history()
+
+    assert marcados == [6], "la historia grabada tiene que llegar hasta el final"
+    await Replayer(workflows=[AnulacionWorkflow]).replay_workflow(historia)
