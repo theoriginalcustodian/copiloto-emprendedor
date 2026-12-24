@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   agregarItem,
   cancelarFactura,
+  confirmacionTomada,
   confirmarConTokenFresco,
   crearFactura,
   estadoAfip,
@@ -24,6 +25,8 @@ import {
   type EstadoFacturaResp,
   type NuevoItem,
   type ReceptorInput,
+  esSesionCambiada,
+  MOTIVO_EN_DUDA,
 } from '@copiloto/core';
 
 import { Button, Skeleton } from '../../design-system';
@@ -44,6 +47,8 @@ import { useDictadoFuncion } from '../voz/useDictadoFuncion';
 import './facturacion.css';
 
 const INTERVALO_POLL_EMISION_MS = 1500;
+/** Sin saber si la confirmación entró, cada cuánto se vuelve a mirar. */
+const INTERVALO_EN_DUDA_MS = 5000;
 
 const CLAVE_IDEM_STORAGE_KEY = 'copiloto-facturacion-idem-key';
 const CLAVE_IDEM_TTL_MS = 10 * 60 * 1000;
@@ -214,6 +219,11 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   const claveIdem = useRef<string | null>(null);
 
   const vivo = useRef(true);
+  // La factura de la que no se sabe si la confirmación entró; vale sólo mientras sea la que se muestra.
+  const [facturaEnDuda, setFacturaEnDuda] = useState<string | null>(null);
+  const enDuda = facturaId !== null && facturaEnDuda === facturaId;
+  const facturaALaVista = useRef(facturaId);
+  facturaALaVista.current = facturaId;
   useEffect(() => {
     vivo.current = true;
     return () => {
@@ -352,23 +362,30 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   useEffect(() => {
     if (!facturaId) return;
     const emitiendo = estadoFacturaActual?.estado === 'emitiendo' || estadoFacturaActual?.estado === 'emitida';
-    if (!emitiendo || estadoFacturaActual?.terminado === true) return;
+    const mirandoDuda =
+      enDuda &&
+      estadoFacturaActual !== null &&
+      !confirmacionTomada(estadoFacturaActual) &&
+      estadoFacturaActual.estado !== 'cancelada';
+    if (!mirandoDuda && (!emitiendo || estadoFacturaActual?.terminado === true)) return;
     let detenido = false;
     const intervalo = setInterval(() => {
       consultarEstadoFactura(facturaId)
         .then((nuevo) => {
           if (detenido || !vivo.current) return;
+          // En duda la persona puede estar editando: una lectura atrasada no le pisa lo que ve.
+          if (mirandoDuda && !confirmacionTomada(nuevo) && nuevo.estado !== 'cancelada') return;
           setEstadoFacturaActual(nuevo);
         })
         .catch(() => {
           // Un fallo de red puntual no aborta el polling -- el próximo tick reintenta.
         });
-    }, INTERVALO_POLL_EMISION_MS);
+    }, mirandoDuda ? INTERVALO_EN_DUDA_MS : INTERVALO_POLL_EMISION_MS);
     return () => {
       detenido = true;
       clearInterval(intervalo);
     };
-  }, [facturaId, estadoFacturaActual?.estado, estadoFacturaActual?.terminado]);
+  }, [facturaId, enDuda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado]);
 
   /**
    * 6. La factura recién emitida entra en "Mis comprobantes".
@@ -447,10 +464,25 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
 
   const confirmarYEmitir = useCallback(async (): Promise<ConfirmarResultado> => {
     if (!facturaId) return { emitida: false, motivo: 'no hay una factura activa' };
-    const resultado = await confirmarConTokenFresco(facturaId);
-    if (resultado.estado && vivo.current) setEstadoFacturaActual(resultado.estado);
+    let resultado: ConfirmarResultado;
+    try {
+      resultado = await confirmarConTokenFresco(facturaId);
+    } catch (error) {
+      if (esSesionCambiada(error)) throw error;
+      return { emitida: false, motivo: enDuda ? MOTIVO_EN_DUDA : 'No pudimos emitirla. Probá de nuevo.' };
+    }
+    // «Nueva factura» está a la vista mientras se confirma: si ya se muestra otra, no se toca nada.
+    if (!vivo.current || facturaALaVista.current !== facturaId) return resultado;
+    if (resultado.enDuda) setFacturaEnDuda(facturaId);
+    if (resultado.estado) {
+      setEstadoFacturaActual(resultado.estado);
+    } else if (resultado.emitida) {
+      setEstadoFacturaActual((actual) =>
+        actual && !confirmacionTomada(actual) ? { ...actual, estado: 'emitiendo', tokenConfirmacion: null } : actual,
+      );
+    }
     return resultado;
-  }, [facturaId]);
+  }, [facturaId, enDuda]);
 
   const cancelarYActualizar = useCallback(async () => {
     if (!facturaId) return;

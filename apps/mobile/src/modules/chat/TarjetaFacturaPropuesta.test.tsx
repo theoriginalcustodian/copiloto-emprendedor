@@ -25,6 +25,7 @@ import {
   esperarEcoDelSignal,
   estadoFactura,
   leerFacturaPropuesta,
+  MOTIVO_EN_DUDA,
   quitarItem,
   setCliente,
   setDatosVenta,
@@ -870,5 +871,78 @@ describe('TarjetaFacturaPropuesta — «emitida» sólo cuando ARCA contestó (#
 
     await avanzar(1500);
     yaNoSeConsulta();
+  });
+});
+
+describe('TarjetaFacturaPropuesta — sin saber si salió (E1.55)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    mockEstado.mockResolvedValue(borrador());
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const EN_DUDA = { emitida: false, enDuda: true as const, motivo: MOTIVO_EN_DUDA };
+  const conCae = () => emitida({ estado: 'emitida', pdf: null, terminado: false });
+  const avanzar = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+  const montarYLeer = async () => {
+    await montar();
+    await avanzar(0);
+  };
+  const emitir = async () => {
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('factura-propuesta-emitir'));
+    });
+    await avanzar(0);
+  };
+
+  it('(g) confirmada sin estado: «Emitiendo la factura…», y con el CAE pasa a emitida', async () => {
+    mockConfirmar.mockResolvedValue({ emitida: true });
+    await montarYLeer();
+    await emitir();
+
+    expect(screen.getByTestId('factura-propuesta-emitiendo-titulo')).toHaveTextContent('Emitiendo la factura…');
+    mockEstado.mockResolvedValue(conCae());
+    await avanzar(1500);
+    expect(screen.getByTestId('factura-propuesta-emitida-cae')).toBeTruthy();
+  });
+
+  it('(h) en duda: lo dice, deja Emitir activo y se corrige sola', async () => {
+    mockConfirmar.mockResolvedValue({ ...EN_DUDA, estado: borrador() });
+    await montarYLeer();
+    await emitir();
+
+    expect(screen.getByText(MOTIVO_EN_DUDA)).toBeTruthy();
+    expect(screen.getByTestId('factura-propuesta-emitir')).toBeEnabled();
+    mockEstado.mockResolvedValue(conCae());
+    await avanzar(5000);
+    expect(screen.getByTestId('factura-propuesta-emitida-cae')).toBeTruthy();
+  });
+
+  it('(h3) en duda, se toca Emitir y lanza: sigue en duda y se corrige sola', async () => {
+    mockConfirmar.mockResolvedValueOnce(EN_DUDA).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await montarYLeer();
+    await emitir();
+    await emitir();
+
+    expect(screen.getByText(MOTIVO_EN_DUDA)).toBeTruthy();
+    expect(screen.queryByText(/No pudimos emitirla/)).toBeNull();
+    mockEstado.mockResolvedValue(conCae());
+    await avanzar(5000);
+    expect(screen.getByTestId('factura-propuesta-emitida-cae')).toBeTruthy();
+  });
+
+  it('(h5) cambio de sesión: ningún aviso; otro error sin duda previa: el de siempre', async () => {
+    mockConfirmar
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'SesionCambiadaError' }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await montarYLeer();
+    await emitir();
+    expect(screen.queryByTestId('factura-propuesta-error')).toBeNull();
+
+    await emitir();
+    expect(screen.getByTestId('factura-propuesta-error')).toHaveTextContent('No pudimos emitirla. Probá de nuevo.');
   });
 });
