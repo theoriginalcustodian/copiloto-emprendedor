@@ -15,6 +15,7 @@ import {
   type EstadoAfip,
 } from '@copiloto/core';
 
+import { useSession } from '../../../auth/useSession';
 import { Badge, Button, useFocoAlMontar } from '../../../design-system';
 import '../ajustes.css';
 
@@ -98,6 +99,10 @@ const CAMPOS_PERFIL_VACIOS: CamposPerfil = {
 type EstadoOperacion = 'idle' | 'cargando' | 'enviando' | 'ok' | 'error' | 'no_disponible';
 
 export function PantallaAfipSetup() {
+  // Una cuenta común sólo vincula Producción: el servidor rechaza Homologación a quien no es administrador.
+  const esAdmin = useSession().me?.es_admin === true;
+  const ambientesVisibles: readonly AmbienteAfip[] = esAdmin ? ['dev', 'prod'] : ['prod'];
+
   // -------------------------------------------------------------------------------------------
   // CUIT compartido (ver docstring del módulo).
   // -------------------------------------------------------------------------------------------
@@ -297,13 +302,15 @@ export function PantallaAfipSetup() {
     const claveEnviada = claveArca;
     setClaveArca('');
     setErrorArca(null);
+    // Queda fijado lo que se leyó: si el alta falla a medias, «Rehacer» repite este ambiente.
+    setAmbienteObjetivo(ambienteDestino);
     setEnviandoArca(true);
     try {
       const res = await conectarArca({
         cuit,
         usuario: usuarioArca,
         claveFiscal: claveEnviada,
-        ambiente: ambienteObjetivo ?? undefined,
+        ambiente: ambienteDestino ?? undefined,
       });
       if (res.status === 'no_disponible') {
         setErrorArca('La vinculación con ARCA todavía no está disponible. Probá más tarde.');
@@ -377,6 +384,11 @@ export function PantallaAfipSetup() {
   // Bloque 3 -- Ambiente.
   // -------------------------------------------------------------------------------------------
   const ambientesVinculados = estadoGeneral?.ambientesVinculados;
+  // El ambiente al que va a vincular el formulario, y el que viaja en el pedido: el elegido; si no hay,
+  // el primero sin vincular. Para un administrador con todo vinculado no se afirma ninguno.
+  const ambientePendiente =
+    ambientesVinculados != null ? ambientesVisibles.find((e) => !ambientesVinculados.includes(e)) : undefined;
+  const ambienteDestino: AmbienteAfip | null = ambienteObjetivo ?? ambientePendiente ?? (esAdmin ? null : 'prod');
 
   // -------------------------------------------------------------------------------------------
   // Render.
@@ -623,6 +635,9 @@ export function PantallaAfipSetup() {
           <>
             {pasoArca === 1 && (
               <div data-testid="afip-arca-paso-1">
+                {ambienteDestino != null && (
+                  <p className="afip-setup-bloque__texto">Vas a vincular en {ETIQUETA_AMBIENTE[ambienteDestino]}.</p>
+                )}
                 <label className="afip-setup-bloque__campo">
                   <span className="afip-setup-bloque__etiqueta">CUIT</span>
                   <input
@@ -649,7 +664,8 @@ export function PantallaAfipSetup() {
             {pasoArca === 2 && (
               <div data-testid="afip-arca-paso-2">
                 <p className="afip-setup-bloque__texto">
-                  Vas a vincular el CUIT {formatearCuit(cuit)} con ARCA.
+                  Vas a vincular el CUIT {formatearCuit(cuit)} con ARCA
+                  {ambienteDestino != null ? ` en ${ETIQUETA_AMBIENTE[ambienteDestino]}` : ''}.
                 </p>
                 <div className="afip-setup-bloque__acciones" data-testid="afip-arca-paso-2-botones">
                   <Button variant="cancel" data-testid="afip-arca-paso-2-cancelar" onClick={() => setPasoArca(1)}>
@@ -719,8 +735,9 @@ export function PantallaAfipSetup() {
       <section className="afip-setup-bloque" data-testid="afip-bloque-ambiente">
         <h2 className="afip-setup-bloque__titulo">3. Ambiente</h2>
         <p className="afip-setup-bloque__texto afip-setup-bloque__texto--tenue">
-          Homologación — facturas de prueba, sin efecto fiscal. Producción — comprobantes fiscales
-          reales.
+          {esAdmin
+            ? 'Homologación — facturas de prueba, sin efecto fiscal. Producción — comprobantes fiscales reales.'
+            : 'Producción — comprobantes fiscales reales.'}
         </p>
 
         {ambientesVinculados == null ? (
@@ -734,7 +751,7 @@ export function PantallaAfipSetup() {
           </p>
         ) : (
           <div className="afip-setup-ambiente-lista" data-testid="afip-ambiente-lista">
-            {(['dev', 'prod'] as const).map((env) => {
+            {ambientesVisibles.map((env) => {
               const vinculado = ambientesVinculados.includes(env);
               const activo = estadoGeneral?.ambiente === env;
               return (
