@@ -60,7 +60,7 @@ ESTADO, PRECIO, IMPUTACION = "Estado", "Precio", "Imputacion"
 ESTADO_PRESUPUESTO, ESTADO_COMPROBANTE = "ESTADO_PRESUPUESTO", "ESTADO_COMPROBANTE"
 PRECIO_DE, DE_CONCEPTO = "PRECIO_DE", "DE_CONCEPTO"
 IMPUTADO_A, AL_TRABAJO = "IMPUTADO_A", "AL_TRABAJO"
-# eje `registro`: la versión vigente de una entidad cuyo alta es un EVENTO con snapshot (cobro, cliente).
+# eje `registro`: la versión vigente de una entidad cuyo alta es un EVENTO con snapshot (cobro, cliente, gasto).
 # Corregir/editar crea un nodo-evento nuevo y supersede al anterior; borrar sólo invalida (ver
 # `grafo_sync_activities` — la primera revisión invalida las aristas del ALTA).
 REGISTRO_COBRO, FICHA_CLIENTE = "RegistroCobro", "FichaCliente"
@@ -70,6 +70,9 @@ REGISTRO_COBRO, FICHA_CLIENTE = "RegistroCobro", "FichaCliente"
 # son el mismo hecho («esta entidad quedó registrada así») sobre entidades distintas. Los alias se
 # conservan para que el código lea qué eje escribe; el acumulador de cada uno tiene clave propia.
 MAX_EDGE_TYPES = 20
+# La versión corregida de un gasto. No es `REGISTRO_GASTO` (la arista del alta): es el tipo de NODO,
+# y cuelga del mismo `TIENE_REGISTRO` para no gastar otro tipo de arista.
+REGISTRO_GASTO_CORREGIDO = "RegistroGasto"
 # Rótulo del negocio cuando el perfil no tiene `nombre_comercial`: nunca el `cliente_id` (un UUID en
 # un fact es ruido que el LLM le repite al usuario — medido en prod el 2026-11-06).
 NEGOCIO_SIN_NOMBRE = "el negocio"
@@ -91,7 +94,7 @@ E_TIENE_REGISTRO, ESTADO_CONCEPTO = "TIENE_REGISTRO", "ESTADO_CONCEPTO"
 E_REGISTRO_COBRO = E_FICHA_CLIENTE = E_TIENE_REGISTRO
 CAMPO_REGISTRO = "registro"
 # entidades cuyo alta (`creado`) es una arista de EVENTO que la revisión tiene que invalidar.
-REVISABLES = ("cobro", "cliente")
+REVISABLES = ("cobro", "cliente", "gasto")
 
 # valor_a de "gasto/imputado" trae {"eslabon": "...", "ref": "..."} — el eslabon nombra el tipo del ref.
 _ESLABON_A_TIPO = {"comprobante": COMPROBANTE, "presupuesto": PRESUPUESTO, "cobro": COBRO}
@@ -519,6 +522,8 @@ class MapeadorEstado:
                                   fact_sujeto="El concepto")
         elif ev.entidad_tipo == "cobro" and ev.campo == CAMPO_REGISTRO:
             self._registro_cobro(orden, ev, group_logico=group_logico)
+        elif ev.entidad_tipo == "gasto" and ev.campo == CAMPO_REGISTRO:
+            self._registro_gasto(orden, ev, group_logico=group_logico)
         elif ev.entidad_tipo == "cliente" and ev.campo == CAMPO_REGISTRO:
             self._ficha_cliente(orden, ev, group_logico=group_logico)
         # cualquier otro (entidad_tipo, campo) no está en la ontología congelada — se ignora, no inventa.
@@ -636,6 +641,33 @@ class MapeadorEstado:
         self._registrar(group_logico, orden, source_type=COBRO, source_key=cobro_key,
                         edge_type=E_REGISTRO_COBRO, target_type=REGISTRO_COBRO, target_key=reg_key)
 
+    def _registro_gasto(self, orden: int, ev, *, group_logico: str) -> None:
+        """La versión corregida de un gasto (misma forma que `_registro_cobro`). `valor_a=None` es un
+        BORRADO: no nace nada y la baja la hace el caller."""
+        d = ev.valor_a
+        if not d:
+            return
+        gasto_key = ev.entidad_id
+        fecha = d.get("fecha") or _fecha(ev.ocurrido_en)
+        reg_key = f"{gasto_key}|{orden}"
+        concepto = d.get("categoria") or "sin categoría"
+        if d.get("proveedor"):
+            concepto += f", pagado a {d['proveedor']}"
+        self._acumulador(
+            "registro_gasto", edge_type=E_TIENE_REGISTRO, source_type=GASTO,
+            source_name_col="gasto_label", source_id_col="gasto_key",
+            target_type=REGISTRO_GASTO_CORREGIDO, target_col="registro_label",
+            target_id_col="registro_key",
+            fact_template="El gasto quedó corregido: ${monto} en {concepto}, con fecha {fecha}",
+            property_cols=("monto", "concepto", "fecha"),
+        ).agregar({"gasto_key": gasto_key, "gasto_label": f"gasto {gasto_key}",
+                  "registro_key": reg_key, "registro_label": f"registro del gasto {gasto_key}",
+                  "valid_at": ev.ocurrido_en.isoformat(), "monto": d.get("monto"),
+                  "concepto": concepto, "fecha": fecha})
+        self._registrar(group_logico, orden, source_type=GASTO, source_key=gasto_key,
+                        edge_type=E_TIENE_REGISTRO, target_type=REGISTRO_GASTO_CORREGIDO,
+                        target_key=reg_key)
+
     def _ficha_cliente(self, orden: int, ev, *, group_logico: str) -> None:
         """La ficha vigente de un cliente editado. El source es el nodo `Cliente` por su clave de
         NOMBRE (la misma de todas las aristas): si el emprendedor lo renombró, la ficha nueva cuelga
@@ -747,6 +779,7 @@ def ontologia() -> tuple[list[dict], list[dict]]:
         _et(IMPUTACION, ("fecha",)),
         _et(REGISTRO_COBRO, ("monto", "medio", "cliente", "concepto", "fecha")),
         _et(FICHA_CLIENTE, ("documento", "condicion_iva", "email", "telefono", "domicilio", "fecha")),
+        _et(REGISTRO_GASTO_CORREGIDO, ("monto", "concepto", "fecha")),
     ]
     edge_types = [
         _edt(EMITIO, ("tipo", "pto", "nro", "total", "fecha"), ((NEGOCIO, COMPROBANTE),)),
@@ -770,7 +803,7 @@ def ontologia() -> tuple[list[dict], list[dict]]:
         _edt(ESTADO_CONCEPTO, ("estado", "fecha"), ((CONCEPTO, ESTADO),)),
         _edt(E_TIENE_REGISTRO, ("monto", "medio", "cliente", "concepto", "documento", "condicion_iva",
                                 "email", "telefono", "domicilio", "fecha"),
-             ((COBRO, REGISTRO_COBRO), (CLIENTE, FICHA_CLIENTE))),
+             ((COBRO, REGISTRO_COBRO), (CLIENTE, FICHA_CLIENTE), (GASTO, REGISTRO_GASTO_CORREGIDO))),
     ]
     if len(edge_types) > MAX_EDGE_TYPES:   # fail-fast acá y no un 422 en cada tick del Schedule
         raise ValueError(f"ontología con {len(edge_types)} edge types > límite {MAX_EDGE_TYPES} de Graphity")
