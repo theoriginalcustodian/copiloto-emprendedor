@@ -111,7 +111,9 @@ STUB
 correr() {
   local guion="$1"; shift
   set +e
-  SALIDA="$(env PATH="$S/bin:$PATH" MUNDO="$S" UC_DEPLOY_HOST=h UC_DEPLOY_PATH="$R" UC_ENV_DIR="$S/etc" \
+  # `--default-signal`: el runner del CI ignora SIGPIPE y una shell no puede atrapar lo que heredó ignorado;
+  # en el servidor, sshd entrega las señales por defecto.
+  SALIDA="$(env --default-signal=PIPE PATH="$S/bin:$PATH" MUNDO="$S" UC_DEPLOY_HOST=h UC_DEPLOY_PATH="$R" UC_ENV_DIR="$S/etc" \
     UC_VENV="$S/venv" UC_UNIT_DIR="$S/units" UC_AUTH_URL="" UC_TEST_CORTAR="${CORTAR:-}" UC_TEST_CORTE="${CORTE:-}" UC_TEST_SIN_ESPACIO="${SIN_ESPACIO:-}" \
     UC_DEPLOY_FUERA_DE_MAIN="${FUERA:-}" UC_SKIP_DRIFT_CHECK="${FUERA:-}" \
     bash "$L/deploy/copiloto/$guion" "$@" 2>&1)"
