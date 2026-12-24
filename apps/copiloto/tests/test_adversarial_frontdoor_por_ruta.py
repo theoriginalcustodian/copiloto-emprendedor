@@ -48,6 +48,7 @@ class _Tenant:
 @dataclass
 class _Espia:
     vistos: list = field(default_factory=list)   # cliente_id con el que se invocó cada factory
+    consultas: list = field(default_factory=list)   # (sql, parámetros) de cada consulta directa
 
     def factory(self, *args, **_kw):
         self.vistos.append(args[0] if args and isinstance(args[0], str) else tenant_actual())
@@ -55,7 +56,33 @@ class _Espia:
 
     def conn_factory(self):
         self.vistos.append(tenant_actual())
-        raise RuntimeError("conn_factory-espia: el handler llegó a la capa de datos")
+        return _ConexionEspia(self)
+
+
+class _ConexionEspia:
+    """Conexión y cursor a la vez. Anota la primera consulta y aborta, como las factories."""
+
+    autocommit = True
+
+    def __init__(self, espia: _Espia) -> None:
+        self._espia = espia
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def cursor(self, *_a, **_k):
+        return self
+
+    def execute(self, sql, params=None):
+        self._espia.consultas.append((sql, params))
+        raise RuntimeError("conn_factory-espia: el handler llegó a la base")
+
+    def commit(self): ...
+    def rollback(self): ...
+    def close(self): ...
 
 
 class _RequireTenantPorToken:

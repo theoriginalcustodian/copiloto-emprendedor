@@ -25,7 +25,7 @@ _CAMPO = {
     "modo_ceremonia": "confirmacion", "telefono": "1155555555", "cantidad": "1", "precio_unitario": "100",
     "precio": "100", "monto": "100", "monto_sugerido": "100", "importe": "100", "origen": "manual",
     "service": "gmail", "funcion": "soporte_tecnico", "fecha": "2026-01-15", "categoria": "mercaderia",
-    "seccion": "presupuestos",
+    "seccion": "presupuestos", "email": "a@example.com",
 }
 
 # `estado` significa algo distinto en cada ruta: se pisa sólo en el body de estas dos.
@@ -72,7 +72,6 @@ _NO_LLEGAN: dict[tuple[str, str], str] = {
     ("POST", "/afip/perfil"): _REGLA,
     ("POST", "/afip/conectar"): _REGLA,
     ("POST", "/afip/ambiente"): _REGLA,
-    ("POST", "/perfil-negocio"): _REGLA,
     ("GET", "/perfil-negocio/ejemplo"): _REGLA,
     ("GET", "/mp/callback"): _REGLA,
     ("GET", "/capacidades"): _SIN_DATOS,
@@ -148,7 +147,7 @@ def _comparar_alcance(no_llegaron: set, declaradas: set) -> None:
 
 def test_cross_tenant_profundo_todas_las_rutas(frontdoor):  # noqa: F811
     c, espia, a, b = frontdoor
-    total, no_llegaron = 0, set()
+    total, no_llegaron, directas = 0, set(), set()
     for path, verbo, op, comps in _rutas(c.app):
         total += 1
         url = path
@@ -168,19 +167,25 @@ def test_cross_tenant_profundo_todas_las_rutas(frontdoor):  # noqa: F811
             if (verbo, path) in _CUERPO:
                 cuerpo.update(_CUERPO[(verbo, path)])
             kw["json"] = cuerpo
-        antes = len(espia.vistos)
+        antes, consultas_antes = len(espia.vistos), len(espia.consultas)
         # `request` y no `c.delete`/`c.get`: esos atajos no aceptan `json`.
         r = c.request(verbo.upper(), url, **kw)
         ruta = f"{verbo.upper()} {path}"
         assert r.status_code != 429, f"{ruta}: la cortó el límite de pedidos, no se probó nada"
         vistos = set(espia.vistos[antes:])
         assert vistos <= {a.cliente_id, None}, f"{ruta}: la capa de datos operó con otra cuenta: {vistos}"
+        for sql, parametros in espia.consultas[consultas_antes:]:
+            directas.add(ruta)
+            valores = parametros.values() if isinstance(parametros, dict) else (parametros or ())
+            assert a.cliente_id in map(str, valores), (
+                f"{ruta}: la consulta no recibió la cuenta de la sesión: {' '.join(sql.split())}")
         if len(espia.vistos) == antes:
             no_llegaron.add((verbo.upper(), path))
         declarar_tenant(None)
     print(f"\nPROFUNDO: {total} rutas, {total - len(no_llegaron)} llegaron a la capa de datos, "
           f"{len(no_llegaron)} no")
     _comparar_alcance(no_llegaron, set(_NO_LLEGAN))
+    assert len(directas) >= 9, f"sólo {len(directas)} rutas con consulta directa: el espía está ciego"
     assert total >= 100, f"solo {total} rutas recorridas: el generador está ciego"
 
 
