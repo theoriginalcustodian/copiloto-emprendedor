@@ -164,15 +164,17 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
         # comprobante real"). Se aceptan ambos.
         cae = str(info.get("CodAutorizacion") or info.get("CAE") or "")
         if cae:
+            cae_vto = _fecha(info.get("FchVto") or info.get("CAEFchVto"))
             comprobante_id, hubo_alerta = _registrar_con_defensa_idem(
                 store, idem_key=idem_key, workflow_id=workflow_id,
                 cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=siguiente, cae=cae,
-                cae_vto=_fecha(info.get("FchVto") or info.get("CAEFchVto")),
+                cae_vto=cae_vto,
                 fecha_emision=_fecha(info.get("CbteFch")),
                 doc_tipo=payload.get("DocTipo"), doc_nro=str(payload.get("DocNro") or ""),
                 receptor_nombre=receptor_nombre or None, cbte_asoc_nro=cbte_asoc_nro,
                 total=payload.get("ImpTotal"))
             return {"ok": True, "duplicado": True, "id": comprobante_id, "cae": cae, "nro": siguiente,
+                    "cae_vto": cae_vto.isoformat() if cae_vto else None,
                     "tipo_cbte": tipo_cbte, "punto_venta": punto_venta,
                     "alerta_doble_emision": hubo_alerta}
 

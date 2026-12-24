@@ -551,6 +551,11 @@ def validar_receptor(
     if (receptor.nro_doc or "").strip() and not receptor.nro_doc.strip().isdecimal():
         return [ErrorValidacion("documento_no_numerico", "receptor.nro_doc",
                                 "El documento del cliente va sólo con números, sin puntos ni letras.")]
+    try:
+        int(receptor.nro_doc or 0)
+    except ValueError:      # Python no convierte textos de más de 4.300 cifras
+        return [ErrorValidacion("documento_no_numerico", "receptor.nro_doc",
+                                "El documento del cliente no es un número válido.")]
 
     if receptor.tipo_doc is TipoDoc.CONSUMIDOR_FINAL:
         if total > tope_sin_identificar:

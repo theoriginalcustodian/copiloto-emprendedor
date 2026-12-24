@@ -142,6 +142,8 @@ class FacturaWorkflow:
 
     @workflow.signal
     def cargar_datos_venta(self, payload: dict) -> None:
+        if self._confirmado:        # lo confirmado ya no cambia
+            return
         try:
             self._borrador.datos_venta = DatosVenta(
                 fecha=self._fecha(payload["fecha"]),
@@ -158,6 +160,8 @@ class FacturaWorkflow:
 
     @workflow.signal
     def agregar_item(self, payload: dict) -> None:
+        if self._confirmado:        # lo confirmado ya no cambia
+            return
         try:
             self._borrador.items.append(Item(
                 descripcion=str(payload.get("descripcion", "")),
@@ -173,12 +177,16 @@ class FacturaWorkflow:
 
     @workflow.signal
     def quitar_item(self, indice: int) -> None:
+        if self._confirmado:        # lo confirmado ya no cambia
+            return
         if 0 <= indice < len(self._borrador.items):
             self._borrador.items.pop(indice)
         self._recalcular()
 
     @workflow.signal
     def cargar_cliente(self, payload: dict) -> None:
+        if self._confirmado:        # lo confirmado ya no cambia
+            return
         try:
             # La normalización de los campos vacíos es una REGLA y vive en `afip_rules` — el
             # workflow orquesta, no interpreta formularios. Ver `receptor_desde_payload`.
@@ -209,7 +217,8 @@ class FacturaWorkflow:
         if self._contexto_cargado:
             self._recalcular()
         if not puede_emitir(self._estado):
-            self._motivo = "todavía faltan datos para emitir"
+            self._motivo = (self._errores[0]["mensaje"] if self._errores
+                            else "todavía faltan datos para emitir")
             self._motivo_codigo = "faltan_datos"
             return
         if token != self._token():
@@ -217,6 +226,7 @@ class FacturaWorkflow:
             self._motivo_codigo = "token_desactualizado"
             return
         self._confirmado = True
+        self._motivo = self._motivo_codigo = None        # un rechazo anterior ya no vale
 
     @workflow.update(name="confirmar")
     async def confirmar_ahora(self, token: str) -> dict:
