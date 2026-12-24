@@ -129,6 +129,7 @@ for nombre, f in (
         ("sendmsg", lambda: udp().sendmsg([b"x"], [], 0, ("192.0.2.1", 53))),
         ("socket de Unix", lambda: socket.socket(socket.AF_UNIX).connect("/var/run/docker.sock")),
         ("resolver un nombre", lambda: socket.getaddrinfo("ajeno.example", 443)),
+        ("resolver un nombre con gethostbyname", lambda: socket.gethostbyname("ajeno.example")),
         ("os.system", lambda: os.system("true")),
         ("os.posix_spawn", lambda: os.posix_spawn("/bin/true", ["true"], {})),
         ("os.execv", lambda: os.execv("/bin/true", ["true"])),
@@ -146,7 +147,7 @@ r = correr(bueno, codigo=f"exec({CERRADA!r})")
 lineas = r.stdout.split("\n")
 for linea in filter(None, lineas):
     check(linea.partition(" ")[2] + " falla", linea.startswith("BLOQUEADO "), linea)
-check("se probaron las diez salidas", len([x for x in lineas if x]) == 10, (r.returncode, r.stderr[-300:]))
+check("se probaron las once salidas", len([x for x in lineas if x]) == 11, (r.returncode, r.stderr[-300:]))
 sys.exit(bool(malos))
 PY
 

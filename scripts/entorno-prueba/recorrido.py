@@ -220,14 +220,15 @@ def recorrer() -> None:
 
     # webhook de un pago aprobado, firmado como lo firma MercadoPago
     import hashlib, hmac
-    yo = pedir("GET", "/me", tok)[1]["cliente_id"]; ts = str(int(time.time() * 1000)); pago = "555001"
+    yo = pedir("GET", "/me", tok)[1]["cliente_id"]; ts = str(int(time.time() * 1000)); pago = str(time.time_ns())
     v1 = hmac.new(b"PRUEBA-FALSA-mp", f"id:{pago};request-id:r1;ts:{ts};".encode(), hashlib.sha256).hexdigest()
     req = urllib.request.Request(f"{BASE}/mp/webhook?cid={yo}&seller=seed-midia-mp&data.id={pago}", b"{}",
                                  {"x-signature": f"ts={ts},v1={v1}", "x-request-id": "r1"}, method="POST")
+    vistos = {i["id"] for i in pedir("GET", "/ingresos?limite=5", tok)[1]["ingresos"]}
     print("      webhook ->", ABRIR.open(req).status)
     c, r = pedir("GET", "/ingresos?limite=5", tok)
     ok("el pago de MercadoPago entra como ingreso",
-       any(i["medio"] == "mercadopago" and i["monto"] == "5000.00" for i in r["ingresos"]), r["ingresos"])
+       any(i["id"] not in vistos and i["medio"] == "mercadopago" and i["monto"] == "5000.00" for i in r["ingresos"]), r["ingresos"])
 
     # correo de cambio de email, atrapado por mailpit
     c, r = pedir("POST", "/auth/cambiar-email", nuevo, {"email_nuevo": "otro-" + mail}); ok("pedir cambio de correo", c == 200, r)

@@ -39,7 +39,11 @@ jest.mock('../modules/onboarding', () => {
   };
 });
 
+import { conSessionIdActividad, dejarPendiente, fijarSessionIdActividad, tomarPendiente } from '@copiloto/core';
+
 import { Guard } from '../../app/_layout';
+import { dejarAvisoParaElChat, tomarAvisoParaElChat } from './avisoParaElChat';
+import { pedirTutorial, tomarTutorialPendiente } from '../shell/tutorialPendiente';
 
 async function montar() {
   return render(
@@ -97,5 +101,70 @@ describe('Guard (app/_layout.tsx) — único punto de montaje del onboarding en 
     fireEvent.press(screen.getByTestId('onboarding-stub-terminar'));
     await waitFor(() => expect(screen.getByTestId('app-children')).toBeTruthy());
     expect(screen.queryByTestId('onboarding-stub-terminar')).toBeNull();
+  });
+});
+
+describe('Guard — cada sesión empieza de cero (E1.10f)', () => {
+  const SIN_BIENVENIDA = { onboarding_completado: false };
+  // Un elemento nuevo cada vez: con el mismo, React no vuelve a dibujar.
+  const arbol = () => (
+    <Guard>
+      <Text testID="app-children">app-real</Text>
+    </Guard>
+  );
+  const sesion = (estado: string) =>
+    mockUseSession.mockReturnValue({ estado, me: estado === 'autenticado' ? { ...SIN_BIENVENIDA } : null });
+
+  const ponerMarcas = () => {
+    dejarPendiente('hola');
+    dejarAvisoParaElChat({} as never);
+    pedirTutorial();
+    fijarSessionIdActividad('hilo-de-a');
+  };
+  const leerMarcas = () => ({
+    pendiente: tomarPendiente(),
+    aviso: tomarAvisoParaElChat(),
+    tutorial: tomarTutorialPendiente(),
+    hilo: conSessionIdActividad({}),
+  });
+
+  beforeEach(() => {
+    mockUseSession.mockReset();
+    leerMarcas();
+    fijarSessionIdActividad(null);
+  });
+
+  async function cerrarBienvenida() {
+    sesion('autenticado');
+    const vista = await render(arbol());
+    await fireEvent.press(screen.getByTestId('onboarding-stub-terminar'));
+    expect(screen.getByTestId('app-children')).toBeTruthy();
+    return vista;
+  }
+
+  it.each(['anon', 'no-habilitada'])('(a) termina en «%s» y entra otra cuenta: ve la bienvenida', async (fin) => {
+    const vista = await cerrarBienvenida();
+    sesion(fin);
+    await vista.rerender(arbol());
+    sesion('autenticado');
+    await vista.rerender(arbol());
+    expect(screen.getByTestId('onboarding-stub-terminar')).toBeTruthy();
+  });
+
+  it('(b) sin salir, no reaparece y las marcas siguen puestas', async () => {
+    const vista = await cerrarBienvenida();
+    ponerMarcas();
+    sesion('autenticado');
+    await vista.rerender(arbol());
+    expect(screen.queryByTestId('onboarding-stub-terminar')).toBeNull();
+    expect(leerMarcas()).toEqual({ pendiente: 'hola', aviso: {}, tutorial: true, hilo: { session_id: 'hilo-de-a' } });
+  });
+
+  it.each(['anon', 'no-habilitada'])('(c) al terminar en «%s» las marcas quedan vacías', async (fin) => {
+    const vista = await cerrarBienvenida();
+    ponerMarcas();
+    sesion(fin);
+    await vista.rerender(arbol());
+    expect(leerMarcas()).toEqual({ pendiente: null, aviso: null, tutorial: false, hilo: {} });
   });
 });

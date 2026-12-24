@@ -13,7 +13,7 @@
 import { debeMostrarOnboarding } from '@copiloto/core';
 import { Inter_400Regular, Inter_500Medium, useFonts } from '@expo-google-fonts/inter';
 import { Stack, usePathname } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
@@ -24,6 +24,7 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 import '../src/adapters/plataforma';
 import { AvisoActualizacion } from '../src/modules/actualizacion/AvisoActualizacion';
 import { EntradaSesion, SessionProvider, useSession } from '../src/modules/auth';
+import { olvidarMemoriaDeSesion } from '../src/modules/auth/memoriaDeSesion';
 import { EnviadorDeFallas } from '../src/modules/fallas/EnviadorDeFallas';
 import {
   enviarPendientes,
@@ -109,6 +110,12 @@ export function Guard({ children }: { children: React.ReactNode }) {
   const ruta = usePathname();
   fijarRutaActual(ruta); // al dibujar y no en un efecto: si la pantalla falla, el efecto no corre
   const [onboardingCerrado, setOnboardingCerrado] = useState(false);
+  // Sin sesión, por el camino que sea, la próxima empieza de cero.
+  useEffect(() => {
+    if (estado === 'autenticado') return;
+    setOnboardingCerrado(false);
+    olvidarMemoriaDeSesion();
+  }, [estado]);
 
   if (RUTAS_LIBRES.includes(ruta)) return <>{children}</>;
   // BL-X10: arranques 2..n (token restaurado) -- el isotipo dibujándose cubre la latencia real de
