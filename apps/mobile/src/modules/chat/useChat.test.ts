@@ -931,6 +931,8 @@ describe('useChat — la conversación activa la publica sólo el chat montado (
 
     const { result, unmount } = await renderHook(() => useChat('cli-test'));
     await waitFor(() => expect(result.current.estado).not.toBeNull());
+    // Hoy el envío que termina tarde deja un intervalo de consulta andando: con reloj falso no sobrevive al test.
+    jest.useFakeTimers();
     expect(conSessionIdActividad({})).not.toEqual({});
     await act(async () => {
       void result.current.send('hola copiloto');
@@ -941,5 +943,6 @@ describe('useChat — la conversación activa la publica sólo el chat montado (
     await act(async () => contestar({ wf_id: 'wf-1', accepted: true }));
 
     expect(conSessionIdActividad({})).toEqual({});
+    jest.useRealTimers();
   });
 });
