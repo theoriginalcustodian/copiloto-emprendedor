@@ -33,6 +33,7 @@ from typing import Callable
 from afip_rules import NOTAS_CREDITO, facturado_filtro_sql
 from evento_store import registrar_evento
 from gasto_store import dos_decimales, hoy_del_negocio
+from paginado import cursor_siguiente
 
 _SCHEMA = "uc_factory"
 _TABLE = f"{_SCHEMA}.copiloto_cobros"
@@ -360,14 +361,23 @@ class CobroStore:
                 # «todavía no sé». La diferencia importa porque de acá sale una oferta.
                 "porcentaje": round(100 * completos / medido) if medido else None}
 
-    def listar_ingresos(self, *, limite: int = 100) -> dict:
+    def listar_ingresos(self, *, limite: int = 100,
+                        desde: tuple[datetime.date, int] | None = None) -> dict:
         """**Todos** los ingresos: los de facturas cobradas, los de MercadoPago y los dictados.
 
         Conviven en una lista pero **se distinguen por `origen`**, y no es cosmética: un cobro que el
         sistema **vio** no es la misma evidencia que uno que alguien **tipeó**. Si se mezclaran sin
         marca, en tres meses nadie sabría qué dato es duro y cuál es de memoria — y el día que la caja
         no cuadre con el banco no habría por dónde empezar a mirar.
+
+        Devuelve además `cursor`: con él como `desde` sigue la página que va después (más vieja).
+        `total` es la suma de la página.
         """
+        limite = max(1, min(int(limite), 500))
+        filtro, params = "", [self._cliente_id]
+        if desde is not None:
+            filtro = "AND (k.fecha, k.id) < (%s, %s)"
+            params.extend(desde)
         with self._conn_factory() as conn, conn.cursor() as cur:
             cur.execute(f"""
                 SELECT k.id, k.monto, k.medio, k.fecha, k.origen, k.cliente_nombre, k.concepto,
@@ -375,13 +385,14 @@ class CobroStore:
                   FROM {_TABLE} k
                   LEFT JOIN {_COMPROBANTES} c
                          ON c.cliente_id = k.cliente_id AND c.id = k.comprobante_id
-                 WHERE k.cliente_id = %s
+                 WHERE k.cliente_id = %s {filtro}
                  ORDER BY k.fecha DESC, k.id DESC LIMIT %s
-            """, (self._cliente_id, max(1, min(int(limite), 500))))
-            filas, total = [], Decimal(0)
+            """, (*params, limite))
+            filas, claves, total = [], [], Decimal(0)
             for (kid, monto, medio, fecha, origen, nombre, concepto,
                  comprobante, presupuesto, nro) in cur.fetchall():
                 total += Decimal(str(monto or 0))
+                claves.append((fecha, kid))
                 filas.append({
                     "id": kid, "monto": dos_decimales(monto), "medio": medio or "",
                     "fecha": fecha.isoformat() if fecha else None,
@@ -393,7 +404,8 @@ class CobroStore:
                     # que no pasó.
                     "borrable": (origen or "manual") == "manual",
                 })
-            return {"ingresos": filas, "total": dos_decimales(total)}
+            return {"ingresos": filas, "total": dos_decimales(total),
+                    "cursor": cursor_siguiente(claves, limite)}
 
     def total_periodo(self, periodo: str | None = None) -> dict:
         """Total de TODOS los ingresos del período (contrato hito-C §1: `caja.entro` suma los tres

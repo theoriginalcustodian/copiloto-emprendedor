@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: solo la red. Mismo arnes que `TarjetaGastoPropuesto.test.tsx`: lo demas, REAL. */
@@ -7,10 +7,18 @@ vi.mock('@copiloto/core', async (importOriginal) => {
   return {
     ...original,
     crearGasto: vi.fn(),
+    corregirGasto: vi.fn(),
   };
 });
 
-import { crearGasto, ETIQUETA_ORIGEN_GASTO, type Gasto, type OrigenGasto } from '@copiloto/core';
+import {
+  ApiError,
+  corregirGasto,
+  crearGasto,
+  ETIQUETA_ORIGEN_GASTO,
+  type Gasto,
+  type OrigenGasto,
+} from '@copiloto/core';
 
 import '../../design-system/themes.css';
 import { FormularioGasto } from './FormularioGasto';
@@ -106,5 +114,128 @@ describe('FormularioGasto — rótulo del botón', () => {
   it('el alta dice «Guardar el gasto» (nombra el objeto), no «Guardar» suelto', () => {
     render(<FormularioGasto origen="manual" onCreado={vi.fn()} onCancelar={vi.fn()} />);
     expect(screen.getByTestId('gasto-guardar')).toHaveTextContent('Guardar el gasto');
+  });
+});
+
+describe('FormularioGasto — corregir (E1.11)', () => {
+  const mockCorregir = vi.mocked(corregirGasto);
+  const ORIGINAL: Gasto = {
+    id: 7,
+    monto: '1500.00',
+    montoSugerido: null,
+    fecha: '2026-10-14',
+    categoria: 'transporte',
+    proveedor: 'Estación de prueba',
+    medioPago: 'efectivo',
+    descripcion: 'nafta',
+    origen: 'manual',
+    creadoEn: '2026-10-14T01:00:00+00:00',
+    imputacion: null,
+  };
+
+  beforeEach(() => {
+    mockCrear.mockReset();
+    mockCorregir.mockReset();
+  });
+
+  function montar() {
+    const props = { onCreado: vi.fn(), onCancelar: vi.fn(), onNoEncontrado: vi.fn(), onReleer: vi.fn() };
+    render(<FormularioGasto origen="manual" corrige={ORIGINAL} {...props} />);
+    return props;
+  }
+
+  const boton = () => screen.getByTestId('gasto-guardar') as HTMLButtonElement;
+  const cambiarMonto = (valor: string) =>
+    fireEvent.change(screen.getByTestId('gasto-monto'), { target: { value: valor } });
+  const guardar = async () => {
+    await act(async () => { fireEvent.click(boton()); });
+  };
+
+  it('(e) los campos salen llenos, con la fecha, y guardar sin tocar nada no pide nada', async () => {
+    const props = montar();
+    expect(screen.getByText('Corregir el gasto')).toBeInTheDocument();
+    expect(screen.getByTestId('gasto-monto')).toHaveValue('1500.00');
+    expect(screen.getByTestId('gasto-fecha')).toHaveValue('2026-10-14');
+    expect(screen.getByTestId('gasto-categoria')).toHaveValue('transporte');
+    expect(screen.getByTestId('gasto-proveedor')).toHaveValue('Estación de prueba');
+    expect(screen.getByTestId('gasto-medio-pago')).toHaveValue('efectivo');
+    expect(screen.getByTestId('gasto-descripcion')).toHaveValue('nafta');
+    expect(boton()).toHaveTextContent('Guardar los cambios');
+
+    await guardar();
+
+    expect(mockCorregir).not.toHaveBeenCalled();
+    expect(props.onCreado).toHaveBeenCalledWith(ORIGINAL);
+  });
+
+  it('(f) dos toques en el mismo turno mandan una sola corrección', () => {
+    mockCorregir.mockReturnValue(new Promise(() => {}));
+    montar();
+    cambiarMonto('1600');
+    const b = boton();
+    act(() => { b.click(); b.click(); });
+    expect(mockCorregir).toHaveBeenCalledTimes(1);
+  });
+
+  it('(f) dos toques en el mismo turno mandan una sola alta', () => {
+    mockCrear.mockReturnValue(new Promise(() => {}));
+    render(<FormularioGasto origen="manual" onCreado={vi.fn()} onCancelar={vi.fn()} />);
+    cambiarMonto('1600');
+    const b = boton();
+    act(() => { b.click(); b.click(); });
+    expect(mockCrear).toHaveBeenCalledTimes(1);
+  });
+
+  it('(g) red caída: no afirma que no se guardó, conserva lo escrito y deja reintentar', async () => {
+    mockCorregir.mockRejectedValue(new TypeError('Failed to fetch'));
+    montar();
+    cambiarMonto('1600');
+    await guardar();
+
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent(
+      'No pudimos confirmar si se guardó. Probá de nuevo.',
+    );
+    expect(screen.getByTestId('gasto-monto')).toHaveValue('1600');
+    await guardar();
+    expect(mockCorregir).toHaveBeenCalledTimes(2);
+  });
+
+  it('(g) cancelar después de un resultado incierto relee y cancela', async () => {
+    mockCorregir.mockRejectedValue(new TypeError('Failed to fetch'));
+    const props = montar();
+    cambiarMonto('1600');
+    await guardar();
+    fireEvent.click(screen.getByTestId('gasto-cancelar'));
+    expect(props.onReleer).toHaveBeenCalledTimes(1);
+    expect(props.onCancelar).toHaveBeenCalledTimes(1);
+  });
+
+  it('(h) 400 con `detail` muestra ese texto y no relee al cancelar', async () => {
+    mockCorregir.mockRejectedValue(new ApiError(400, 'monto inválido', 'monto inválido'));
+    const props = montar();
+    cambiarMonto('1600');
+    await guardar();
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('monto inválido');
+    fireEvent.click(screen.getByTestId('gasto-cancelar'));
+    expect(props.onReleer).not.toHaveBeenCalled();
+  });
+
+  it('404 avisa al padre; sin desplegar lo dice', async () => {
+    mockCorregir.mockResolvedValueOnce({ status: 'no_disponible' });
+    mockCorregir.mockResolvedValueOnce({ status: 'no_encontrado' });
+    const props = montar();
+    cambiarMonto('1600');
+    await guardar();
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent(
+      'Todavía no se puede corregir gastos en tu copiloto.',
+    );
+    await guardar();
+    expect(props.onNoEncontrado).toHaveBeenCalledTimes(1);
+  });
+
+  it('(i) con la fecha vacía no se puede guardar', () => {
+    montar();
+    fireEvent.change(screen.getByTestId('gasto-fecha'), { target: { value: '' } });
+    expect(boton()).toBeDisabled();
   });
 });

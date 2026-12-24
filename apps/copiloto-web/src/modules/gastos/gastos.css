@@ -468,3 +468,42 @@
   display: flex;
   gap: 8px;
 }
+
+/* E1.11: corregir y borrar. */
+.formulario-gasto__titulo {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--heading);
+  margin: 0;
+}
+
+.detalle-gasto__confirmar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.detalle-gasto__confirmar-acciones {
+  display: flex;
+  gap: 8px;
+}
+
+.gastos-screen__aviso,
+.gastos-screen__totales-error {
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--label);
+  margin: 0;
+}
+
+.gastos-screen__totales-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gastos-screen__totales-error p {
+  margin: 0;
+}

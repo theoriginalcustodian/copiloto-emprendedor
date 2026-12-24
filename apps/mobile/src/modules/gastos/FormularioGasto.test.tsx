@@ -1,11 +1,11 @@
 jest.mock('@copiloto/core', () => {
   const actual = jest.requireActual('@copiloto/core');
-  return { ...actual, crearGasto: jest.fn() };
+  return { ...actual, crearGasto: jest.fn(), corregirGasto: jest.fn() };
 });
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { crearGasto, ETIQUETA_ORIGEN_GASTO, type Gasto, type OrigenGasto } from '@copiloto/core';
+import { ApiError, corregirGasto, crearGasto, ETIQUETA_ORIGEN_GASTO, type Gasto, type OrigenGasto } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { FormularioGasto } from './FormularioGasto';
@@ -101,5 +101,147 @@ describe('FormularioGasto — rótulo del botón', () => {
       </ThemeProvider>,
     );
     expect(screen.getByTestId('gasto-guardar')).toHaveTextContent('Guardar el gasto');
+  });
+});
+
+describe('FormularioGasto — corregir (E1.11)', () => {
+  const corregirMock = corregirGasto as jest.MockedFunction<typeof corregirGasto>;
+  const original: Gasto = {
+    id: 7,
+    monto: '1500.00',
+    montoSugerido: null,
+    fecha: '2026-10-14',
+    categoria: 'transporte',
+    proveedor: 'YPF',
+    medioPago: 'efectivo',
+    descripcion: 'nafta',
+    origen: 'manual',
+    creadoEn: '2026-10-14T01:00:00+00:00',
+    imputacion: null,
+  };
+  const onCreado = jest.fn();
+  const onCancelar = jest.fn();
+  const onReleer = jest.fn();
+  const onNoEncontrado = jest.fn();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    corregirMock.mockResolvedValue({ status: 'ok', gasto: original });
+  });
+
+  async function montar(corrige?: Gasto) {
+    await render(
+      <ThemeProvider>
+        <FormularioGasto
+          origen="manual"
+          corrige={corrige}
+          onCreado={onCreado}
+          onCancelar={onCancelar}
+          onReleer={onReleer}
+          onNoEncontrado={onNoEncontrado}
+        />
+      </ThemeProvider>,
+    );
+  }
+  const valor = (testID: string) => screen.getByTestId(testID).props.value as string;
+  const escribir = async (testID: string, texto: string) => {
+    await act(async () => { fireEvent.changeText(screen.getByTestId(testID), texto); });
+  };
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+
+  it('(e) los campos salen llenos con la fecha, y guardar sin tocar nada no pide nada', async () => {
+    await montar(original);
+    expect(screen.getByText('Corregir el gasto')).toBeTruthy();
+    expect(screen.getByText('Guardar los cambios')).toBeTruthy();
+    expect(valor('gasto-monto-input')).toBe('1500.00');
+    expect(valor('gasto-fecha-dia')).toBe('14');
+    expect(valor('gasto-fecha-mes')).toBe('10');
+    expect(valor('gasto-fecha-anio')).toBe('2026');
+    await tocar('gasto-guardar');
+    expect(corregirMock).not.toHaveBeenCalled();
+    expect(onCreado).toHaveBeenCalledWith(original);
+  });
+
+  it('manda sólo lo que cambió, con la fecha de otro mes', async () => {
+    await montar(original);
+    await escribir('gasto-fecha-mes', '09');
+    await tocar('gasto-guardar');
+    expect(corregirMock).toHaveBeenCalledWith(7, { fecha: '2026-09-14' });
+  });
+
+  it('(f) dos toques en guardar en el mismo turno → una corrección', async () => {
+    corregirMock.mockReturnValue(new Promise(() => {}));
+    await montar(original);
+    await escribir('gasto-monto-input', '15000');
+    const boton = screen.getByTestId('gasto-guardar');
+    await act(async () => { fireEvent.press(boton); fireEvent.press(boton); });
+    expect(corregirMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('(f) lo mismo en el alta', async () => {
+    crearMock.mockReturnValue(new Promise(() => {}));
+    await montar();
+    await escribir('gasto-monto-input', '15000');
+    const boton = screen.getByTestId('gasto-guardar');
+    await act(async () => { fireEvent.press(boton); fireEvent.press(boton); });
+    expect(crearMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('(g) red caída: no afirma nada, deja lo escrito y el segundo intento sale', async () => {
+    corregirMock.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await montar(original);
+    await escribir('gasto-monto-input', '15000');
+    await tocar('gasto-guardar');
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('No pudimos confirmar si se guardó. Probá de nuevo.');
+    expect(valor('gasto-monto-input')).toBe('15000');
+    await tocar('gasto-guardar');
+    expect(corregirMock).toHaveBeenCalledTimes(2);
+    expect(onCreado).toHaveBeenCalledTimes(1);
+  });
+
+  it('(g) si tras el incierto se cancela, se relee', async () => {
+    corregirMock.mockRejectedValue(new ApiError(503, 'x'));
+    await montar(original);
+    await escribir('gasto-monto-input', '15000');
+    await tocar('gasto-guardar');
+    await tocar('gasto-cancelar');
+    expect(onReleer).toHaveBeenCalledTimes(1);
+    expect(onCancelar).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [new ApiError(400, 'x', 'monto inválido'), 'monto inválido'],
+    [new ApiError(409, 'x'), 'No pudimos guardar el gasto.'],
+  ])('(h) un error que se sabe dice su detalle y no obliga a releer (%#)', async (error, texto) => {
+    corregirMock.mockRejectedValue(error);
+    await montar(original);
+    await escribir('gasto-monto-input', '15000');
+    await tocar('gasto-guardar');
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent(texto);
+    await tocar('gasto-cancelar');
+    expect(onReleer).not.toHaveBeenCalled();
+  });
+
+  it('no disponible lo dice; no encontrado avisa al padre', async () => {
+    corregirMock.mockResolvedValueOnce({ status: 'no_disponible' });
+    corregirMock.mockResolvedValueOnce({ status: 'no_encontrado' });
+    await montar(original);
+    await escribir('gasto-monto-input', '15000');
+    await tocar('gasto-guardar');
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('Todavía no se puede corregir gastos en tu copiloto.');
+    await tocar('gasto-guardar');
+    expect(onNoEncontrado).toHaveBeenCalledTimes(1);
+    expect(onCreado).not.toHaveBeenCalled();
+  });
+
+  it('(i) con la fecha vacía no se puede guardar', async () => {
+    await montar(original);
+    await escribir('gasto-monto-input', '15000');
+    await escribir('gasto-fecha-dia', '');
+    await tocar('gasto-guardar');
+    expect(corregirMock).not.toHaveBeenCalled();
+    expect(onCreado).not.toHaveBeenCalled();
   });
 });

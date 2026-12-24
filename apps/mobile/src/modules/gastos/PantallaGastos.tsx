@@ -21,7 +21,7 @@ import { ResumenMes } from './ResumenMes';
 import { TarjetaGasto } from './TarjetaGasto';
 import { BuscadorActividad } from '../actividad/BuscadorActividad';
 import { AvisoDictado, DockFuncion, inicialesDeGasto, useDictadoPorFuncion, type ViaTexto } from '../voz';
-import { ScrollFormulario } from '../../theme/glass/campos';
+import { FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
 import { elevacion } from '../../theme/BloqueCifra';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
 import { MarcoGlass } from '../../theme/glass/MarcoGlass';
@@ -85,6 +85,12 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
   const [origenAlta, setOrigenAlta] = useState<OrigenGasto>('manual');
   const dictado = useDictadoPorFuncion('gasto');
   const [errorFoto, setErrorFoto] = useState<string | null>(null);
+  // Gasto que se está corrigiendo. Sólo manda con el formulario a la vista (`correccion`).
+  const [corrigiendo, setCorrigiendo] = useState<Gasto | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [totalesViejos, setTotalesViejos] = useState(false);
+  // Número de la última carga: la respuesta de una anterior se descarta.
+  const cargaActual = useRef(0);
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
 
@@ -93,12 +99,26 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
    * mirando: mandarla al spinner la haría desaparecer y volver, un parpadeo que sugiere que algo se
    * perdió. La carga inicial sí lo pasa, porque ahí no hay nada que preservar.
    */
-  const cargar = useCallback((silencioso = false): Promise<void> => {
+  // `conservar` = relectura después de corregir o borrar: si falla, la lista queda como está (con el
+  // cambio aplicado) y el resumen, que ya se sabe viejo, se oculta.
+  const cargar = useCallback((silencioso = false, { conservar = false } = {}): Promise<void> => {
     if (!silencioso) setEstado('cargando');
+    const carga = ++cargaActual.current;
+    const vigente = () => vivo.current && carga === cargaActual.current;
+    const fallaRelectura = () => {
+      setResumen(null);
+      setTotalesViejos(true);
+      // Sin lista previa no hay qué conservar, y la primera carga ya quedó descartada.
+      setEstado((e) => (e === 'cargando' ? 'error' : e));
+    };
     // Los dos en paralelo: son independientes y encadenarlos duplicaría la espera en un teléfono.
     return Promise.all([listarGastos(), obtenerResumenGastos()])
       .then(([lista, res]) => {
-        if (!vivo.current) return;
+        if (!vigente()) return;
+        if (conservar && (lista.status !== 'ok' || res.status !== 'ok')) {
+          fallaRelectura();
+          return;
+        }
         if (lista.status === 'no_disponible') {
           setEstado('no_disponible');
           setGastos([]);
@@ -109,10 +129,13 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
         setTotal(lista.total);
         // Un resumen caído NO tumba el listado. `null` = no se muestra la tarjeta, nada más.
         setResumen(res.status === 'ok' ? res.resumen : null);
+        if (res.status === 'ok') setTotalesViejos(false);
         setEstado('ok');
       })
       .catch(() => {
-        if (vivo.current) setEstado('error');
+        if (!vigente()) return;
+        if (conservar) fallaRelectura();
+        else setEstado('error');
       });
   }, []);
 
@@ -132,7 +155,10 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
     let cancelado = false;
     void obtenerGasto(gastoIdInicial).then((res) => {
       if (cancelado || !vivo.current) return;
-      if (res.status === 'ok') setDetalle(res.gasto);
+      if (res.status === 'ok') {
+        setAviso(null);
+        setDetalle(res.gasto);
+      }
     });
     return () => { cancelado = true; };
   }, [gastoIdInicial]);
@@ -153,7 +179,63 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
     void cargar(true);
   }
 
+  const releer = () => { void cargar(true, { conservar: true }); };
+
+  function abrirDetalle(gasto: Gasto) {
+    setAviso(null);
+    setDetalle(gasto);
+  }
+
+  /** Abrir un alta (en blanco, por foto o por dictado): nunca sale como corrección. */
+  function descartarCorreccion() {
+    setCorrigiendo(null);
+    setAviso(null);
+  }
+
+  function abrirCorreccion(gasto: Gasto) {
+    setDetalle(null);
+    setAviso(null);
+    setInicialesDictado(undefined);
+    setOrigenAlta('manual');
+    setErrorFoto(null);
+    setCorrigiendo(gasto);
+    setVista('formulario');
+  }
+
+  function alCorregido(gasto: Gasto) {
+    setGastos((lista) => lista.map((g) => (g.id === gasto.id ? gasto : g)));
+    setCorrigiendo(null);
+    setVista('listado');
+    abrirDetalle(gasto);
+    releer();
+  }
+
+  function alBorrado(id: number) {
+    setGastos((lista) => lista.filter((g) => g.id !== id));
+    setTotal((t) => Math.max(0, t - 1));
+    // Sólo se cierra el detalle de ese gasto: la respuesta puede llegar con otro abierto.
+    setDetalle((d) => (d?.id === id ? null : d));
+    releer();
+  }
+
+  function alNoEncontrado(id: number) {
+    setCorrigiendo(null);
+    setVista('listado');
+    alBorrado(id);
+    setAviso('Ese gasto ya no existe.');
+  }
+
+  function cancelarFormulario() {
+    setVista('listado');
+    setInicialesDictado(undefined);
+    setOrigenAlta('manual');
+    setErrorFoto(null);
+    // Cancelar una corrección vuelve al detalle. `corrigiendo` lo limpia quien abre un alta.
+    if (correccion != null) abrirDetalle(correccion);
+  }
+
   function abrirFormularioEnBlanco() {
+    descartarCorreccion();
     setInicialesDictado(undefined);
     setOrigenAlta('manual');
     setErrorFoto(null);
@@ -169,6 +251,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
     setErrorMic(null);
     const propuesta = await dictado.dictar(texto);
     if (!vivo.current) return;
+    descartarCorreccion();
     setInicialesDictado(propuesta !== null ? inicialesDeGasto(propuesta) : { descripcion: texto });
     setOrigenAlta(propuesta !== null && via === 'dictado' ? propuesta.origen : 'manual');
     setErrorFoto(null);
@@ -177,6 +260,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
 
   // BL-J7 3er ítem del DoD: 200 → abre el alta con la propuesta del OCR, `origen: 'foto'`.
   function alLeerFoto(iniciales: ValoresInicialesGasto) {
+    descartarCorreccion();
     setErrorFoto(null);
     setInicialesDictado(iniciales);
     setOrigenAlta('foto');
@@ -186,6 +270,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
   // Cualquier error (413/415/422/502/503/401) NUNCA bloquea la carga manual (contrato §3): se
   // muestra el aviso y el alta se abre igual, en blanco, para que el emprendedor tipee a mano.
   function alErrorFoto(mensaje: string) {
+    descartarCorreccion();
     setErrorFoto(mensaje);
     setInicialesDictado(undefined);
     setOrigenAlta('manual');
@@ -193,6 +278,9 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
   }
 
   const hayGastos = gastos.length > 0;
+  const correccion = vista === 'formulario' ? corrigiendo : null;
+  // Corrigiendo, el formulario se muestra aunque la lista esté cargando o en error.
+  const estadoVisible: EstadoLista = correccion != null ? 'ok' : estado;
 
   // Las dos vías de alta que no son la voz, PAREJAS (ver `BotonAcceso`). Dictar y escribir viven en el dock del
   // pie; leer una foto abre el formulario con la propuesta del OCR prellenada.
@@ -213,13 +301,22 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
 
   return (
     <MarcoGlass titulo="Gastos" icono="gastos" sinIcono testID="pantalla-gastos">
-      {estado === 'cargando' && (
+      {aviso != null && (
+        <Text
+          testID="gastos-aviso"
+          style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, paddingHorizontal: tema.espacio.md }}
+        >
+          {aviso}
+        </Text>
+      )}
+
+      {estadoVisible === 'cargando' && (
         <View style={styles.centro}>
           <ActivityIndicator testID="gastos-cargando" color={tema.color.acento} />
         </View>
       )}
 
-      {estado === 'error' && (
+      {estadoVisible === 'error' && (
         <View style={styles.centro}>
           <Text testID="gastos-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
             No pudimos cargar tus gastos. Tirá hacia abajo para reintentar.
@@ -227,7 +324,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
         </View>
       )}
 
-      {estado === 'no_disponible' && (
+      {estadoVisible === 'no_disponible' && (
         <View style={styles.centro}>
           <Text
             testID="gastos-no-disponible"
@@ -238,7 +335,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
         </View>
       )}
 
-      {estado === 'ok' && (
+      {estadoVisible === 'ok' && (
         <ScrollFormulario
           testID="gastos-lista"
           // 20 entre bloques: la cifra, las vías de alta, el desglose y la lista se leen cada uno por separado.
@@ -273,16 +370,33 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
 
           {vista === 'formulario' ? (
             <FormularioGasto
-              origen={origenAlta}
+              // La `key` evita que queden los campos de otro gasto.
+              key={correccion != null ? `corrige-${correccion.id}` : 'alta'}
+              origen={correccion?.origen ?? origenAlta}
               iniciales={inicialesDictado}
-              onCreado={alCrear}
-              onCancelar={() => { setVista('listado'); setInicialesDictado(undefined); setOrigenAlta('manual'); setErrorFoto(null); }}
+              corrige={correccion ?? undefined}
+              onCreado={correccion != null ? alCorregido : alCrear}
+              onNoEncontrado={correccion != null ? () => alNoEncontrado(correccion.id) : undefined}
+              onReleer={releer}
+              onCancelar={cancelarFormulario}
             />
           ) : (
             <>
               {/* Las vías de alta van pegadas a la cifra y ANTES del desglose: son lo que se viene a hacer. Con el
                   resumen sin cargar igual se muestran. */}
               {resumen != null ? <ResumenMes resumen={resumen} entre={viasDeAlta} /> : viasDeAlta}
+
+              {totalesViejos && (
+                <View style={{ gap: tema.espacio.sm }}>
+                  <Text testID="gastos-totales-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
+                    No pudimos actualizar los totales.
+                  </Text>
+                  <FilaBotones
+                    compacto
+                    botones={[{ etiqueta: 'Reintentar', onPress: releer, testID: 'gastos-totales-reintentar' }]}
+                  />
+                </View>
+              )}
 
               {errorMic != null && (
                 <Text testID="gastos-mic-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
@@ -310,7 +424,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
                 {/* Una sola tarjeta blanca con una fila por gasto (ver `TarjetaGasto`). */}
                 <View style={[styles.tarjetaLista, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}>
                   {gastos.map((g, i) => (
-                    <TarjetaGasto key={g.id} gasto={g} onPress={setDetalle} conDivisor={i > 0} />
+                    <TarjetaGasto key={g.id} gasto={g} onPress={abrirDetalle} conDivisor={i > 0} />
                   ))}
                 </View>
 
@@ -343,7 +457,16 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
       {/* 🔴 Fuera del scroll, como el detalle de presupuestos y la ficha de clientes: un overlay
           montado DENTRO del área scrolleable se posiciona contra el contenido del scroll y queda
           fuera de cuadro. Ver el docstring de `DetalleGasto`. */}
-      {detalle != null && <DetalleGasto gasto={detalle} onCerrar={() => setDetalle(null)} />}
+      {detalle != null && (
+        <DetalleGasto
+          key={detalle.id}
+          gasto={detalle}
+          onCerrar={() => setDetalle(null)}
+          onCorregir={abrirCorreccion}
+          onBorrado={alBorrado}
+          onReleer={releer}
+        />
+      )}
     </MarcoGlass>
   );
 }
