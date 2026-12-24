@@ -41,7 +41,7 @@ REPETICIONES = 2
 CONFIGURACIONES = {
     "por_defecto": {},
     "tope_subido": {"COPILOTO_LLM_A_LA_VEZ": "400", "COPILOTO_ACTIVIDADES_MAX": "800"},
-    "pool_en_diez": {"COPILOTO_DB_POOL_MIN": "10"},
+    "pool_en_uno": {"COPILOTO_DB_POOL_MIN": "1"},
 }
 _APP = _AQUI.parents[1]
 _TRAMO_MODELO = "turno del modelo"

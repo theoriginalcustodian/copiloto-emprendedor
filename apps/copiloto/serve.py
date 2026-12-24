@@ -105,7 +105,7 @@ def _conn_factory_from_env():
     directo por llamada. Lazy a propósito -- `DATABASE_URL` recién se lee cuando el proceso real
     arranca `_serve()`, nunca al importar el módulo (import-safety, ver docstring)."""
     db_url = os.environ["DATABASE_URL"]
-    minconn = int(os.environ.get("COPILOTO_DB_POOL_MIN", "1"))
+    minconn = int(os.environ.get("COPILOTO_DB_POOL_MIN", "10"))
     maxconn = int(os.environ.get("COPILOTO_DB_POOL_MAX", "10"))
     conn_factory = pool_de_conexiones(db_url, minconn=minconn, maxconn=maxconn)
 
