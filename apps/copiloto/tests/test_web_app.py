@@ -561,7 +561,19 @@ def test_signup_idempotent_same_email_returns_same_cliente_id(alta_habilitada):
     cuerpo = {"email": "b@test.com", "password": "pw", "invite_token": alta_habilitada}
     r1 = client.post("/auth/signup", json=cuerpo)
     r2 = client.post("/auth/signup", json=cuerpo)
+    assert (r1.status_code, r2.status_code) == (200, 200)
     assert r1.json()["cliente_id"] == r2.json()["cliente_id"]
+    assert (r1.json()["cuenta_nueva"], r2.json()["cuenta_nueva"]) == (True, False)
+    assert len(db.tenants) == 1
+
+
+def test_signup_suma_cuenta_nueva_y_no_cambia_los_tres_campos_de_siempre(alta_habilitada):
+    app, db = _build_app(require_tenant=_require_tenant_401(),
+                         gotrue=_FakeGoTrue({"a@test.com": "auth-user-A"}))
+    body = TestClient(app).post("/auth/signup", json={"email": "a@test.com", "password": "pw"}).json()
+    assert body == {"cliente_id": db.tenants["auth-user-A"]["cliente_id"],
+                    "auth_user_id": "auth-user-A", "email": "a@test.com", "cuenta_nueva": True}
+    assert body["cuenta_nueva"] is True
 
 
 # --- C4.1 · tests ADVERSARIALES del alta -------------------------------------------
@@ -965,7 +977,9 @@ def test_oauth_ensure_tenant_idempotent(alta_habilitada):
                         require_claims=_require_claims_fixed(claims))
     client = TestClient(app)
     cid1 = client.post("/auth/oauth/ensure-tenant").json()["cliente_id"]
-    cid2 = client.post("/auth/oauth/ensure-tenant").json()["cliente_id"]
+    segunda = client.post("/auth/oauth/ensure-tenant").json()
+    assert set(segunda) == {"cliente_id"}       # el alta con Google no informa `cuenta_nueva`
+    cid2 = segunda["cliente_id"]
     assert cid1 == cid2
     assert len(db.tenants) == 1
 
