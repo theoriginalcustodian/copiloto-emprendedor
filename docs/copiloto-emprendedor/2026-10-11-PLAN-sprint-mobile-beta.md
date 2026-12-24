@@ -1,5 +1,7 @@
 # Plan de implementación — Sprint MOBILE: la app lista para usuarios reales
 
+> ⚠️ **SUPERADO (2026-12-23).** Sus 8 criterios quedaron dentro de la definición nueva. Vale [`2026-12-24-MVP-definicion-y-orden-de-sprints.md`](2026-12-24-MVP-definicion-y-orden-de-sprints.md).
+
 > **Fecha:** 2026-10-11 · **Baja:** planificación · **Estado:** listo para tomar.
 > **Objetivo del operador, textual:** *«el sprint es para la app lista para funcionar con usuarios
 > reales… hasta ahora solo fueron usuarios de prueba… este sprint mobile debe implementar todo lo que

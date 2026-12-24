@@ -106,7 +106,12 @@ async def test_cancelar_por_signal_y_confirmar_en_la_misma_tanda_gana_la_cancela
             handle = await _borrador_listo(env)
             token = (await handle.query("estado"))["token_confirmacion"]
             await handle.signal("cancelar")
-            await handle.signal("confirmar", token)
+            # La cancelación puede cerrar la ejecución antes de que llegue este `signal`; el servidor
+            # contesta entonces "Completed workflow" (RPCError). No emite, que es lo que se comprueba.
+            try:
+                await handle.signal("confirmar", token)
+            except RPCError:
+                pass
             resultado = await handle.result()
 
     assert resultado["estado"] == "cancelada"

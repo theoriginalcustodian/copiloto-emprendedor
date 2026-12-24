@@ -28,6 +28,7 @@ import pytest
 from fastapi import HTTPException, Request  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
+from datetime import date  # noqa: E402
 from decimal import Decimal  # noqa: E402
 
 import web as web_module  # noqa: E402
@@ -1281,6 +1282,73 @@ def test_adversarial_http_clientes_a_no_ve_ni_edita_el_de_b_y_su_documento_no_da
         assert client.get("/clientes", headers=h_b).json()["total"] == 1
     finally:
         _limpiar_negocio(conn_de_tenant, a.cliente_id, b.cliente_id)
+
+
+def test_adversarial_http_clientes_a_no_archiva_el_de_b(two_tenants, conn_de_tenant):
+    """E1.16: A hace `PUT` sobre el cliente de B; B lo sigue viendo. Control: B sí lo archiva."""
+    a, b = two_tenants
+    try:
+        cliente_b = ClienteStore(conn_de_tenant(b.cliente_id), b.cliente_id).crear(nombre="De B")["id"]
+        client = TestClient(_build_negocio_http_app(two_tenants))
+        h_a, h_b = {"Authorization": f"Bearer {a.token}"}, {"Authorization": f"Bearer {b.token}"}
+
+        r_cross = client.put(f"/clientes/{cliente_b}/archivado", json={"archivado": True}, headers=h_a)
+        r_inex = client.put("/clientes/999999999/archivado", json={"archivado": True}, headers=h_a)
+        assert r_cross.status_code == r_inex.status_code == 404
+        assert r_cross.json() == r_inex.json()
+        assert [c["id"] for c in client.get("/clientes", headers=h_b).json()["clientes"]] == [cliente_b]
+
+        r_b = client.put(f"/clientes/{cliente_b}/archivado", json={"archivado": True}, headers=h_b)
+        assert r_b.status_code == 200
+        assert client.get("/clientes", headers=h_b).json()["clientes"] == []
+    finally:
+        _limpiar_negocio(conn_de_tenant, a.cliente_id, b.cliente_id)
+
+
+def test_http_la_ficha_con_el_store_real_trae_su_historial_archivada_o_no(two_tenants, conn_de_tenant):
+    """La ruta unida al store de verdad (observación de la auditoría de E1.15), y E1.16: archivar no
+    cambia la ficha salvo `archivado_en`."""
+    a, _ = two_tenants
+    cid = a.cliente_id
+    try:
+        cli = ClienteStore(conn_de_tenant(cid), cid).crear(
+            nombre="Con documento", doc_tipo=80, doc_nro="20111111112")["id"]
+        conn = conn_de_tenant(cid)()
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO uc_factory.copiloto_presupuestos (cliente_id, numero, concepto, total, "
+                        "cliente_ref) VALUES (%s, 1, 'Trabajo', 500, %s)", (cid, cli))
+        conn.commit()
+        conn.close()
+        AfipComprobanteStore(conn_de_tenant(cid), cid).registrar(
+            cuit="20111111112", tipo_cbte=11, punto_venta=1, nro=1, cae="CAE-FICTICIO", cae_vto=None,
+            fecha_emision=date(2026, 1, 5), doc_tipo=80, doc_nro="20111111112", total=1000)
+        conn = conn_de_tenant(cid)()
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM uc_factory.afip_comprobantes WHERE cliente_id = %s", (cid,))
+            factura = cur.fetchone()[0]
+        conn.close()
+        cobros = CobroStore(conn_de_tenant(cid), cid)
+        cobros.registrar(factura, monto="400")
+
+        client = TestClient(_build_negocio_http_app(two_tenants))
+        h = {"Authorization": f"Bearer {a.token}"}
+        r = client.get(f"/clientes/{cli}", headers=h)
+        assert r.status_code == 200, r.text
+        antes = r.json()
+        assert [len(antes[k]) for k in ("presupuestos", "facturas", "cobros")] == [1, 1, 1]
+        assert Decimal(antes["deuda"]) == Decimal(str(cobros.impagos()["total_adeudado"])) == Decimal("600")
+
+        client.put(f"/clientes/{cli}/archivado", json={"archivado": True}, headers=h)
+        despues = client.get(f"/clientes/{cli}", headers=h).json()
+        assert despues["cliente"].pop("archivado_en") and antes["cliente"].pop("archivado_en") is None
+        assert despues == antes
+    finally:
+        conn = conn_de_tenant(cid)()
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM uc_factory.afip_comprobantes WHERE cliente_id = %s", (cid,))
+        conn.commit()
+        conn.close()
+        _limpiar_negocio(conn_de_tenant, cid)
 
 
 def test_adversarial_http_contabilidad_y_actividad_a_no_ven_la_plata_ni_los_movimientos_de_b(

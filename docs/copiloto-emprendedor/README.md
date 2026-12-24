@@ -2,7 +2,18 @@
 
 > **Qué es esto:** mapa único de TODA la documentación del Copiloto del Emprendedor, esté donde esté en el repo (y en repos vecinos). Punto de entrada para cualquier agente/persona que retome el proyecto.
 > **Regla:** los docs narrativos de producto viven **en esta carpeta** (`docs/copiloto-emprendedor/`); los specs/plans técnicos viven en su carpeta canónica `docs/superpowers/{specs,plans}/` (convención del proyecto, NO se mueven); los cross-cutting (Graphity, RAG) viven donde su tema pertenece. Este índice los ata a todos.
-> **Fecha:** 2026-07-01.
+> **Fecha:** 2026-07-01; puesto al día el 2026-12-24.
+
+## Empezá por acá
+
+| Doc | Qué contiene |
+|---|---|
+| [2026-12-24-MVP-definicion-y-orden-de-sprints.md](./2026-12-24-MVP-definicion-y-orden-de-sprints.md) | **Qué se construye ahora**, en qué orden y qué planes quedaron superados |
+| [COORDINACION-README.md](./COORDINACION-README.md) | Cómo se trabaja con varias sesiones |
+| [adr/](./adr/) | Decisiones técnicas |
+| [Auditorias/](./Auditorias/) | Auditorías y su estado |
+
+Lo que sigue es el índice del 2026-07-01: sirve para ubicar documentos, no como estado.
 
 ---
 
@@ -10,7 +21,7 @@
 
 | Doc | Qué contiene |
 |---|---|
-| [2026-06-29-copiloto-emprendedor-roadmap.md](./2026-06-29-copiloto-emprendedor-roadmap.md) | **Roadmap / fuente de verdad del "¿qué sigue?"**: fases, decisión MAYOR (fábrica arma B), gaps A/B/C, servicios Composio decididos, decisiones tomadas/abiertas. |
+| [2026-06-29-copiloto-emprendedor-roadmap.md](./2026-06-29-copiloto-emprendedor-roadmap.md) | **Superado como plan (2026-12-23).** Roadmap original: fases, decisión MAYOR (fábrica arma B), gaps A/B/C, servicios Composio decididos, decisiones tomadas/abiertas. |
 | [2026-07-01-copiloto-vision-producto-diferencial-pricing.md](./2026-07-01-copiloto-vision-producto-diferencial-pricing.md) | **Visión de producto**: diferencial (correlación cross-servicio), posicionamiento, arquitectura macro (soberana, Graphity + RAG), pricing PLG, panorama competitivo, capa RAG. |
 | [2026-07-01-copiloto-economia-cogs-composio-llm.md](./2026-07-01-copiloto-economia-cogs-composio-llm.md) | **Economía / COGS**: pricing Composio + LLM verificado, modelo de tokens, COGS por tier, soporte agéntico, pendientes de validación (spike #97). |
 

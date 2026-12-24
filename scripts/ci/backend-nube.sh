@@ -63,6 +63,7 @@ export COPILOTO_CONSOLA_DSN="postgresql://copiloto_consola:copiloto@localhost:$P
 export UC_PG_ADMIN_URL="postgresql://copiloto:copiloto@localhost:$PUERTO/copiloto_test"
 export PATH="$VENV/bin:$PATH"   # como `setup-python` en el CI: `python` es el del job
 export PYTHON_BIN="$VENV/bin/python"
+export UC_NUBE_SIN_RAG=1         # la red de la nube no llega al servicio de consulta; en el CI ese test corre
 
 "$PG_BIN/createdb" -h 127.0.0.1 -p "$PUERTO" -U copiloto copiloto_test
 bash scripts/ci/backend-preparar-base.sh

@@ -1,5 +1,7 @@
 # 🚀 Tienda Nube Overdrive (Proyecto Copiloto Emprendedor)
 
+> ⚠️ **SUPERADO (2026-12-23).** Es otro producto, sin código; el «MVP» que nombra no es el de esta app. Vale [`2026-12-24-MVP-definicion-y-orden-de-sprints.md`](2026-12-24-MVP-definicion-y-orden-de-sprints.md).
+
 ## 📌 El Problema (El Dolor del Mercado)
 Tienda Nube domina el e-commerce para PyMEs, pero tiene un modelo restrictivo. Funcionalidades operativas básicas (como elegir día y horario de envío) están bloqueadas tras planes premium muy costosos o requieren múltiples suscripciones mensuales a "complementos" de terceros. Las PyMEs terminan pagando una fortuna por un ecosistema fragmentado.
 
