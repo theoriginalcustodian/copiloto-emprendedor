@@ -5,9 +5,7 @@
 > **Owner:** Agencia HyC.
 > ⚠️ **Todo lo que se sube queda a la vista:** código, PR, issues, comentarios y commits. «Cero secretos en repo» (§3.1)
 > sigue igual, y lo que estuvo en la historia **pudo copiarse**: se trata como expuesto.
-> - **Un token real entró el 2026-08-19** (PR#464, el de **60fps.design**) y se sacó de HEAD el 2026-09-08
->   (#505). Sigue en la historia. El operador aceptó ese riesgo
->   (`SEC-D5`, `Auditorias/Seguridad/DECISIONES-OPERADOR.md`): no se vuelve a preguntar.
+> - **Las demás decisiones sobre la historia de git** están en el registro interno: no se vuelven a preguntar.
 > - **La auditoría de secretos del 2026-08-06 dio 0 y vale para esa fecha**, no como estado vigente.
 > - **10 cortes de la fuente comercial Neue Einstellung** siguen en la historia. El operador decidió
 >   dejarlos: `docs/copiloto-emprendedor/Auditorias/2026-10-12-fonts-comerciales-en-la-historia-publica-decision-A-dejarlo.md`.

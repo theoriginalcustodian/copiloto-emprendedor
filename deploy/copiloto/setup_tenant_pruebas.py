@@ -8,7 +8,7 @@ lado: ni en la base, ni en el event history, ni en su salida.
 haga falta sin emitir un comprobante real. `--ambiente prod` está deliberadamente ausente.
 
 Corre EN EL VPS:
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/setup_tenant_pruebas.py
+    AFIP_CLAVE_FILE=<ruta> /opt/uc-copiloto-venv/bin/python deploy/copiloto/setup_tenant_pruebas.py
 
 IDEMPOTENTE: si el usuario ya existe lo reusa, y si ya tiene certificado no vuelve a pedir el alta.
 La password se genera una sola vez y queda en `/root/.secrets/` con permisos 600 — nunca en el repo,
@@ -29,7 +29,7 @@ from pathlib import Path
 BASE = os.environ.get("COPILOTO_SMOKE_BASE", "http://127.0.0.1:8099")
 UNIT = "uc-copiloto-web.service"
 EMAIL = os.environ.get("COPILOTO_TENANT_PRUEBAS_EMAIL", "pruebas-facturacion@copiloto.test")
-ARCHIVO_CLAVE_FISCAL = Path(os.environ.get("AFIP_CLAVE_FILE", "/root/.secrets/afip-david.txt"))
+ARCHIVO_CLAVE_FISCAL = Path(os.environ.get("AFIP_CLAVE_FILE", "/root/.secrets/afip-pruebas.txt"))
 ARCHIVO_PASSWORD = Path("/root/.secrets/tenant-pruebas-facturacion.txt")
 AMBIENTE = "dev"   # homologación. No parametrizable a propósito.
 
@@ -68,7 +68,7 @@ from onboarding import GoTrueAdmin, signup_and_provision  # noqa: E402
 def _leer_credenciales_afip() -> tuple[str, str]:
     """`Usuario:` y `Clave:` del archivo del VPS. Se devuelven para usarlas UNA vez."""
     if not ARCHIVO_CLAVE_FISCAL.exists():
-        sys.exit(f"falta {ARCHIVO_CLAVE_FISCAL}")
+        sys.exit(f"falta {ARCHIVO_CLAVE_FISCAL}: indicá dónde está con AFIP_CLAVE_FILE")
     datos = {}
     for linea in ARCHIVO_CLAVE_FISCAL.read_text(encoding="utf-8", errors="replace").splitlines():
         if ":" in linea:
