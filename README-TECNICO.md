@@ -37,8 +37,8 @@ Graduado de `unreal-copilot` el 2026-07-06 vía `git filter-repo` (historia y bl
 
 ## Las cuatro reglas que más muerden
 
-1. **Los tests corren en el VPS, no en la PC** — la PC no tiene `temporalio`/`psycopg2`. Editar
-   local → sync al VPS → `pytest` en el venv del VPS. **No declarar verde sin correrlo ahí.**
+1. **No se declara verde sin haberlo corrido.** El backend se prueba en la nube con
+   `bash scripts/ci/backend-nube.sh` o en el VPS; la PC no tiene `temporalio`/`psycopg2`.
 2. **Temporal es la columna.** Antes de tocar cualquier workflow/activity/worker, invocar la skill
    `temporal-developer`. Los workflows no pueden tener side effects ni no-determinismo.
 3. **El motor está en fork duro** desde 2026-07-07: `scripts/sync-motor.sh` quedó retirado
@@ -54,8 +54,8 @@ pinneadas, PR + rama sin push directo a `main`, Conventional Commits en minúscu
 ## Correr las cosas
 
 ```bash
-# Backend (en el venv del VPS)
-cd apps/copiloto && python -m pytest tests
+# Backend (en la nube; en el VPS: deploy/copiloto/sync-test-backend.sh)
+bash scripts/ci/backend-nube.sh
 
 # Web
 cd apps/copiloto-web && npm install && npm run build
