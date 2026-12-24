@@ -51,9 +51,9 @@ def _aplicar(env: dict) -> dict:
 def test_i_sin_variables_valen_los_cuatro_por_defecto(monkeypatch, capsys):
     visto = _espiar(monkeypatch)
     assert _aplicar({}) == {"max_concurrent_activities": 200}
-    assert visto == {"total": 40, "por_cuenta": 3, "hilos": 16}
+    assert visto == {"total": 40, "por_cuenta": 3, "hilos": 8}
     linea = capsys.readouterr().out
-    assert all(f"{n}={v}" in linea for n, v in zip(_NOMBRES, (40, 3, 16, 200)))
+    assert all(f"{n}={v}" in linea for n, v in zip(_NOMBRES, (40, 3, 8, 200)))
 
 
 def test_las_variables_mandan_y_los_hilos_comunes_quedan_configurados(monkeypatch):
