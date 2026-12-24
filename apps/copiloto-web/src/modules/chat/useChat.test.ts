@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../lib/api', async (importOriginal) => {
@@ -689,5 +690,340 @@ describe('useChat', () => {
       expect(result.current.sendStatus).toBe('idle');
       expect(result.current.messages).toHaveLength(0);
     });
+  });
+});
+
+describe('useChat — espera cada respuesta que falta, también al volver (E1.51)', () => {
+  type Reply = { id: number; text: string; card?: { kind: string }; choices?: { label: string; value: string }[] };
+  type Envio = { ok: () => void; falla: () => void };
+  let respuestas: Reply[] = [];
+  let envios: Envio[] = [];
+  /** El envío queda en el aire hasta que el test lo resuelve. */
+  let enMano = false;
+
+  const servidor = async (_s: string, despues: number) => {
+    const replies = respuestas.filter((r) => r.id > despues);
+    return { replies, next_id: replies.length ? replies[replies.length - 1].id : despues };
+  };
+  const llega = (text: string, extra: Partial<Reply> = {}) =>
+    respuestas.push({ id: respuestas.length + 1, text, ...extra });
+  const pasa = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const consultas = () => vi.mocked(api.getReply).mock.calls.length;
+  const olvidarConsultas = () => vi.mocked(api.getReply).mockClear();
+  const sinMasConsultas = async () => {
+    olvidarConsultas();
+    await pasa(120_000);
+    expect(consultas()).toBe(0);
+  };
+  const guardados = () =>
+    JSON.parse(
+      window.localStorage.getItem(`copiloto-chat-msgs:${window.localStorage.getItem('copiloto-chat-session-id')}`) ?? '[]',
+    ) as { text: string; noEnviado?: true }[];
+
+  async function abrir(opciones?: { wrapper: typeof StrictMode }) {
+    const vista = renderHook(() => useChat(), opciones);
+    await pasa(0);
+    return vista;
+  }
+  type Vista = Awaited<ReturnType<typeof abrir>>;
+  const textos = (v: Vista) => v.result.current.messages.map((m) => m.text);
+  const manda = async (v: Vista, texto: string, opts?: { kind?: 'callback'; hitlMessageId?: string }) => {
+    await act(async () => void v.result.current.send(texto, opts));
+    await pasa(0);
+  };
+  const resolver = async (i: number, como: keyof Envio) => {
+    await act(async () => envios[i][como]());
+    await pasa(0);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    window.localStorage.clear();
+    respuestas = [];
+    envios = [];
+    enMano = false;
+    vi.mocked(api.warm).mockReset().mockResolvedValue({ warmed: true });
+    vi.mocked(api.getReply).mockReset().mockImplementation(servidor as never);
+    vi.mocked(api.sendAudio).mockReset();
+    vi.mocked(api.sendChat).mockReset().mockImplementation(
+      () =>
+        new Promise((res, rej) => {
+          const envio = { ok: () => res({ wf_id: 'wf', accepted: true }), falla: () => rej(new Error('red')) };
+          envios.push(envio);
+          if (!enMano) envio.ok();
+        }),
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['(h) antes del minuto', 3_000],
+    ['(i) pasado el minuto', 90_000],
+  ])('%s: la respuesta aparece sola al volver', async (_n, demora) => {
+    const primero = await abrir();
+    await manda(primero, 'hola');
+    primero.unmount();
+    const v = await abrir();
+    expect(v.result.current.sendStatus).toBe('waiting');
+    await pasa(demora);
+    llega('acá está');
+    await pasa(15_000);
+    expect(textos(v)).toContain('acá está');
+    expect(v.result.current.sendStatus).toBe('idle');
+    await sinMasConsultas();
+  });
+
+  it('(j) sin nada pendiente: idle y una sola consulta', async () => {
+    const primero = await abrir();
+    await manda(primero, 'hola');
+    llega('sí');
+    await pasa(3_000);
+    primero.unmount();
+    olvidarConsultas();
+    vi.mocked(api.getReply).mockImplementationOnce(() => new Promise(() => {})); // la primera queda en camino
+    const v = await abrir();
+    expect(v.result.current.sendStatus).toBe('idle');
+    await pasa(120_000);
+    expect(consultas()).toBe(1);
+  });
+
+  it.each(['texto', 'respuesta a una card'])('(k) un envío que falló (%s) no se espera al volver', async (tipo) => {
+    const primero = await abrir();
+    if (tipo === 'respuesta a una card') {
+      await manda(primero, 'cobrale');
+      llega('¿Confirmás?', {
+        choices: [
+          { label: 'Confirmar', value: 'confirm:1:0' },
+          { label: 'Cancelar', value: 'cancel:1:0' },
+        ],
+      });
+      await pasa(3_000);
+    }
+    enMano = true;
+    await manda(primero, 'x', tipo === 'texto' ? undefined : { kind: 'callback', hitlMessageId: 'assistant-1' });
+    await resolver(envios.length - 1, 'falla');
+    primero.unmount();
+    olvidarConsultas();
+    const v = await abrir();
+    await pasa(120_000);
+    expect(consultas()).toBe(1);
+    expect(v.result.current.sendStatus).toBe('idle');
+  });
+
+  it('(l) falla con el chat cerrado y reabierto: se marca sólo el primero y se espera el segundo', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    primero.unmount();
+    const v = await abrir();
+    await manda(v, 'dos');
+    await resolver(1, 'ok');
+    await resolver(0, 'falla');
+    const marcas = () => guardados().map((m) => [m.text, m.noEnviado === true]);
+    expect(marcas()).toEqual([['uno', true], ['dos', false]]);
+    await pasa(20_000);
+    expect(marcas()).toEqual([['uno', true], ['dos', false]]);
+    expect(v.result.current.sendStatus).toBe('error');
+    olvidarConsultas();
+    await pasa(10_000);
+    expect(consultas()).toBeGreaterThan(0);
+    llega('la de dos');
+    await pasa(15_000);
+    expect(textos(v)).toContain('la de dos');
+    await sinMasConsultas();
+  });
+
+  it('(l2) falla con el chat reabierto: queda en error y al reabrir consulta una vez', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    primero.unmount();
+    const v = await abrir();
+    await resolver(0, 'falla');
+    await pasa(20_000);
+    expect(v.result.current.sendStatus).toBe('error');
+    await sinMasConsultas();
+    v.unmount();
+    await abrir();
+    await pasa(120_000);
+    expect(consultas()).toBe(1);
+  });
+
+  it('(l3) falla con el chat reabierto y enseguida se manda otro: llega y no se consulta más', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    primero.unmount();
+    const v = await abrir();
+    await resolver(0, 'falla');
+    await manda(v, 'dos');
+    await resolver(1, 'ok');
+    llega('la de dos');
+    await pasa(3_000);
+    expect(textos(v)).toContain('la de dos');
+    await sinMasConsultas();
+    expect(guardados()[0]).toMatchObject({ text: 'uno', noEnviado: true });
+  });
+
+  it('(m) abrir esperando y cerrar: ninguna consulta más', async () => {
+    const primero = await abrir();
+    await manda(primero, 'hola');
+    primero.unmount();
+    const v = await abrir();
+    v.unmount();
+    await sinMasConsultas();
+  });
+
+  it.each([
+    ['normal', undefined],
+    ['StrictMode', { wrapper: StrictMode }],
+  ])('(n) %s: abrir esperando y mandar otro deja una sola espera', async (_n, opciones) => {
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    primero.unmount();
+    const v = await abrir(opciones);
+    expect(v.result.current.sendStatus).toBe('waiting');
+    await manda(v, 'dos');
+    olvidarConsultas();
+    await pasa(15_000);
+    expect(consultas()).toBe(10);
+  });
+
+  it('(n2) dos envíos solapados que terminan y se cierra: ninguna consulta más', async () => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    await manda(v, 'dos');
+    await resolver(0, 'ok');
+    await resolver(1, 'ok');
+    v.unmount();
+    await sinMasConsultas();
+  });
+
+  it('(o) un envío que termina con el chat cerrado no deja consultas andando', async () => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    v.unmount();
+    olvidarConsultas();
+    await resolver(0, 'ok');
+    await pasa(120_000);
+    expect(consultas()).toBe(0);
+  });
+
+  it.each([
+    ['(r) uno detrás del otro', false],
+    ['(r2) solapados', true],
+  ])('%s: sigue hasta que llegan las dos', async (_n, solapados) => {
+    enMano = solapados;
+    const v = await abrir();
+    await manda(v, 'uno');
+    await manda(v, 'dos');
+    if (solapados) {
+      await resolver(0, 'ok');
+      await resolver(1, 'ok');
+    }
+    olvidarConsultas();
+    await pasa(15_000);
+    expect(consultas()).toBe(10);
+    llega('primera');
+    await pasa(3_000);
+    expect(v.result.current.sendStatus).toBe('waiting');
+    olvidarConsultas();
+    await pasa(3_000);
+    expect(consultas()).toBeGreaterThan(0);
+    llega('segunda');
+    await pasa(3_000);
+    expect(v.result.current.sendStatus).toBe('idle');
+    await sinMasConsultas();
+  });
+
+  it('(r3) las dos en la misma consulta: idle y se corta', async () => {
+    const v = await abrir();
+    await manda(v, 'uno');
+    await manda(v, 'dos');
+    llega('primera');
+    llega('segunda');
+    await pasa(3_000);
+    expect(v.result.current.sendStatus).toBe('idle');
+    await sinMasConsultas();
+  });
+
+  it('(r4) con una de dos recibida, al volver espera la otra', async () => {
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await manda(primero, 'dos');
+    llega('primera');
+    await pasa(3_000);
+    primero.unmount();
+    const v = await abrir();
+    expect(v.result.current.sendStatus).toBe('waiting');
+    llega('segunda');
+    await pasa(3_000);
+    expect(textos(v)).toContain('segunda');
+    await sinMasConsultas();
+  });
+
+  it.each(['texto', 'audio'])('(r5) falla el segundo (%s): error, y la primera respuesta llega igual', async (tipo) => {
+    const v = await abrir();
+    await manda(v, 'uno');
+    if (tipo === 'texto') {
+      enMano = true;
+      await manda(v, 'dos');
+      await resolver(1, 'falla');
+    } else {
+      vi.mocked(api.sendAudio).mockRejectedValue(new Error('red'));
+      await act(async () => void (await v.result.current.sendAudio(new Blob(), 3)));
+    }
+    expect(v.result.current.sendStatus).toBe('error');
+    olvidarConsultas();
+    await pasa(3_000);
+    expect(consultas()).toBeGreaterThan(0);
+    llega('primera');
+    await pasa(3_000);
+    expect(textos(v)).toContain('primera');
+    expect(v.result.current.sendStatus).toBe('error');
+    await sinMasConsultas();
+  });
+
+  it('(r6) un turno `actividad_registrada` no corta la espera', async () => {
+    const v = await abrir();
+    await manda(v, 'uno');
+    llega('Gasto guardado', { card: { kind: 'actividad_registrada' } });
+    await pasa(3_000);
+    expect(v.result.current.sendStatus).toBe('waiting');
+    llega('la respuesta');
+    await pasa(3_000);
+    expect(v.result.current.sendStatus).toBe('idle');
+  });
+
+  it('(r7) si no llega nunca, a los 30 minutos se corta', async () => {
+    const v = await abrir();
+    await manda(v, 'uno');
+    await pasa(31 * 60_000);
+    expect(v.result.current.sendStatus).toBe('idle');
+    olvidarConsultas();
+    await pasa(10 * 60_000);
+    expect(consultas()).toBe(0);
+  });
+
+  it('(r8) llega la primera mientras se envía el segundo: sigue `sending` y después espera la otra', async () => {
+    const v = await abrir();
+    let volver!: (r: unknown) => void;
+    vi.mocked(api.getReply).mockImplementationOnce(() => new Promise((r) => (volver = r as never)));
+    await manda(v, 'uno');
+    enMano = true;
+    await manda(v, 'dos');
+    llega('primera');
+    await act(async () => volver({ replies: [...respuestas], next_id: 1 }));
+    expect(v.result.current.sendStatus).toBe('sending');
+    await resolver(1, 'ok');
+    expect(v.result.current.sendStatus).toBe('waiting');
+    llega('segunda');
+    await pasa(3_000);
+    expect(v.result.current.sendStatus).toBe('idle');
   });
 });
