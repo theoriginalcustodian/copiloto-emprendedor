@@ -39,7 +39,6 @@ apps.copiloto.tests.test_gmail::test_send_real_y_readback
 apps.copiloto.tests.test_orquestador_rag_client_real::test_ANSWERED_real_una_pregunta_del_corpus_trae_contenido
 apps.copiloto.tests.test_orquestador_rag_client_real::test_REFUSED_real_una_pregunta_fuera_de_dominio_no_la_contesta
 apps.copiloto.tests.test_orquestador_rag_client_real::test_UNAVAILABLE_real_token_invalido_degrada_sin_lanzar
-apps.copiloto.tests.test_orquestador_rag_client_real::test_healthz_real_sin_token_es_true
 apps.copiloto.tests.test_sheets::test_append_no_pisa_y_update_puntual_real
 
 ## ENTORNO · dueño manejo-de-errores · kb-usuario no viaja al stage del VPS; lo corre GitHub
@@ -65,3 +64,6 @@ apps.copiloto.tests.test_cambiar_cuenta_gotrue_real::test_contrasena_nueva_debil
 ## ENTORNO-GITHUB · dueño manejo-de-errores · Temporal no corre en GitHub (127.0.0.1:7233); lo corre el gate del VPS
 apps.copiloto.tests.test_afip_onboarding::test_el_history_del_workflow_no_contiene_la_clave_fiscal
 apps.copiloto.tests.test_afip_onboarding::test_el_workflow_termina_en_fallido_si_el_alta_falla
+
+## ENTORNO-NUBE · dueño backend · la red de la sesión en la nube no llega al servicio; en el CI de GitHub CORRE
+apps.copiloto.tests.test_orquestador_rag_client_real::test_healthz_real_sin_token_es_true

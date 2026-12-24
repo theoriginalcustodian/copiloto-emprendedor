@@ -14,6 +14,8 @@ from orquestador_rag_client import OrquestadorRagClient
 
 necesita_rag = pytest.mark.skipif(not os.environ.get("RAG_ORQUESTADOR_TOKEN"),
                                   reason="requiere RAG_ORQUESTADOR_TOKEN real (canal de secretos, no repo)")
+en_la_nube_no_llega = pytest.mark.skipif(os.environ.get("UC_NUBE_SIN_RAG") == "1",
+                                         reason="la red de la nube no llega al servicio de consulta; lo corre el CI")
 
 
 @pytest.fixture
@@ -22,12 +24,12 @@ def cliente() -> OrquestadorRagClient:
                                                                    "copiloto-howto"))
 
 
-@necesita_rag
+@en_la_nube_no_llega
 def test_healthz_real_sin_token_es_true():
     """El contrato SOP4 lo declara explícito: healthz NO requiere token.
 
-    Corrida optativa porque sale a internet. En cada prueba posterior a publicar la hace
-    `deploy/copiloto/smoke_beta_e2e.py` (E0.4)."""
+    Se saltea sólo en la nube (`UC_NUBE_SIN_RAG=1`); en el CI corre. La prueba posterior a publicar
+    (`deploy/copiloto/smoke_beta_e2e.py`) suma la misma comprobación (E0.4)."""
     c = OrquestadorRagClient(base_url="https://rag-copiloto.89-167-20-226.sslip.io",
                              token="no-hace-falta-para-healthz", namespace="copiloto-howto")
     assert c.healthz() is True
