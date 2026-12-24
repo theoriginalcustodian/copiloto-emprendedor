@@ -219,6 +219,8 @@ async def test_borrar_una_tarea_ya_borrada_no_es_una_falla_ni_toca_a_otra_cuenta
         entorno = ActivityEnvironment(client=cliente)
         for _ in range(2):
             await entorno.run(tenant_erasure_temporal, a, propio)
+            # La lista se atrasa: sin esperar, la segunda pasada querría cortar otra vez la misma corrida.
+            await _hasta(corriendo, lambda ids: ids == corridas - {f"copiloto-{a}"})
 
         # Lo de B sigue entero, preguntado de a uno: la lista se actualiza con demora.
         for id_ in tareas:
