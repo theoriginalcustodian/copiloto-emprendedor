@@ -184,7 +184,7 @@ describe('TarjetaGastoPropuesto', () => {
 
       await act(async () => { fireEvent.press(screen.getByTestId('gasto-monto-sugerido')); });
 
-      expect(screen.getByTestId('gasto-monto-input').props.value).toBe('1076.21');
+      expect(screen.getByTestId('gasto-monto-input').props.value).toBe('1076,21');
       await act(async () => { fireEvent.press(screen.getByTestId('gasto-guardar')); });
       expect(mockCrear).toHaveBeenCalledWith(
         expect.objectContaining({ monto: '1076.21', origen: 'foto', montoSugerido: '1076.21' }),

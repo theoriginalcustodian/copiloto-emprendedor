@@ -58,7 +58,7 @@ describe('FormularioPresupuesto — el catálogo', () => {
     await waitFor(() =>
       expect(screen.getByTestId('formulario-presupuesto-item-0-descripcion-input').props.value).toBe('Corte de pelo'),
     );
-    expect(screen.getByTestId('formulario-presupuesto-item-0-precio-input').props.value).toBe('8000.00');
+    expect(screen.getByTestId('formulario-presupuesto-item-0-precio-input').props.value).toBe('8000,00');
   });
 
   it('🔴 el precio queda EDITABLE — es de referencia, no una tarifa cerrada', async () => {
@@ -68,7 +68,7 @@ describe('FormularioPresupuesto — el catálogo', () => {
     await waitFor(() => expect(screen.getByTestId('formulario-presupuesto-catalogo-1')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('formulario-presupuesto-catalogo-1'));
     await waitFor(() =>
-      expect(screen.getByTestId('formulario-presupuesto-item-0-precio-input').props.value).toBe('8000.00'),
+      expect(screen.getByTestId('formulario-presupuesto-item-0-precio-input').props.value).toBe('8000,00'),
     );
 
     await fireEvent.changeText(screen.getByTestId('formulario-presupuesto-item-0-precio-input'), '9500');
@@ -238,5 +238,56 @@ describe('FormularioPresupuesto — total aproximado', () => {
   it('con centavos reales los conserva', async () => {
     const total = await totalCon('1500.50');
     expect(total).toHaveTextContent(/Total aproximado: \$1\.500,50 —/);
+  });
+});
+
+describe('FormularioPresupuesto — importes con punto de miles (E1.45)', () => {
+  const campo = (c: string) => screen.getByTestId(`formulario-presupuesto-item-0-${c}-input`);
+
+  async function completar(precio: string, cantidad = '1') {
+    await montar();
+    await fireEvent.changeText(screen.getByTestId('formulario-presupuesto-concepto-input'), 'Instalación');
+    await fireEvent.changeText(screen.getByTestId('formulario-presupuesto-nombre-input'), 'Juan Pérez');
+    await fireEvent.changeText(campo('descripcion'), 'Mano de obra');
+    await fireEvent.changeText(campo('cantidad'), cantidad);
+    await fireEvent.changeText(campo('precio'), precio);
+    await fireEvent.press(screen.getByTestId('formulario-presupuesto-guardar'));
+  }
+
+  beforeEach(() => {
+    crearMock.mockResolvedValue({ status: 'ok', presupuesto: { id: 1 } as unknown as Presupuesto, sugerencias: null });
+  });
+
+  it('«12.000» son doce mil', async () => {
+    await completar('12.000');
+    await waitFor(() => expect(crearMock).toHaveBeenCalled());
+    expect(crearMock.mock.calls[0]?.[0]?.items[0]?.precioUnitario).toBe('12000');
+  });
+
+  it.each([
+    ['12.34.5', '1', 'Revisá el precio de «Mano de obra»: escribilo como 1.500,50.'],
+    ['100', '12.34.5', 'Revisá la cantidad de «Mano de obra»: escribila como 1.500,50.'],
+  ])('precio «%s» y cantidad «%s»: no manda nada y lo dice', async (precio, cantidad, aviso) => {
+    await completar(precio, cantidad);
+    expect(screen.getByTestId('formulario-presupuesto-error')).toHaveTextContent(aviso);
+    expect(crearMock).not.toHaveBeenCalled();
+  });
+
+  const delServidor = [{ descripcion: 'Cable', cantidad: '1.500', precioUnitario: '2500.00' }];
+
+  it.each([
+    ['corregido', { corrige: { id: 3, numero: 3, concepto: 'Obra', receptor: { nombre: 'Juan', docTipo: 99, docNro: '', contacto: '' }, items: delServidor } as unknown as Presupuesto }],
+    ['dictado', { iniciales: { concepto: 'Obra', receptor: { nombre: 'Juan' }, items: delServidor } }],
+  ])('%s: lo del servidor aparece con coma y se guarda el mismo número', async (_caso, props) => {
+    await render(
+      <ThemeProvider>
+        <FormularioPresupuesto onCreado={() => {}} onCancelar={() => {}} {...props} />
+      </ThemeProvider>,
+    );
+    expect(campo('cantidad').props.value).toBe('1,500');
+    expect(campo('precio').props.value).toBe('2500,00');
+    await fireEvent.press(screen.getByTestId('formulario-presupuesto-guardar'));
+    await waitFor(() => expect(crearMock).toHaveBeenCalled());
+    expect(crearMock.mock.calls[0]?.[0]?.items).toEqual(delServidor);
   });
 });

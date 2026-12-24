@@ -115,7 +115,14 @@ describe('CampoNumero -- valor string de punta a punta', () => {
     await envolver(<CampoNumero etiqueta="Precio unitario" valor="" onChange={onChange} testID="cn" />);
     await fireEvent.changeText(screen.getByTestId('cn-input'), '12ab.34,56xy');
     // Un solo separador decimal sobrevive (el primero); letras y separadores extra se descartan.
-    expect(onChange).toHaveBeenCalledWith('12.3456');
+    expect(onChange).toHaveBeenCalledWith('12.34,56');
+  });
+
+  it.each(['1.500,50', '1,234,567'])('conserva entero «%s»: descartar un separador cambiaría el número', async (texto) => {
+    const onChange = jest.fn();
+    await envolver(<CampoNumero etiqueta="Precio unitario" valor="" onChange={onChange} testID="cn" />);
+    await fireEvent.changeText(screen.getByTestId('cn-input'), texto);
+    expect(onChange).toHaveBeenCalledWith(texto);
   });
 
   it('usa teclado decimal-pad', async () => {

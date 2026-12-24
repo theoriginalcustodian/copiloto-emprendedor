@@ -8,6 +8,8 @@ import {
   crearGasto,
   ETIQUETA_CATEGORIA,
   ETIQUETA_ORIGEN_GASTO,
+  decimalParaEditar,
+  esDecimal,
   esDecimalPositivo,
   esResultadoIncierto,
   normalizarDecimal,
@@ -72,6 +74,9 @@ export interface FormularioGastoProps {
   enDuda?: Map<number, Set<keyof CambiosGasto>>;
 }
 
+/** Se dice al salir del campo: el botón queda deshabilitado y sin esto no se sabría por qué. */
+const AVISO_MONTO = 'Revisá el monto: escribilo como 1.500,50.';
+
 export function FormularioGasto({
   origen,
   iniciales,
@@ -84,7 +89,7 @@ export function FormularioGasto({
   enDuda,
 }: FormularioGastoProps) {
   const foco = useFocoAlMontar<HTMLFormElement>();
-  const [monto, setMonto] = useState(corrige?.monto ?? iniciales?.monto ?? '');
+  const [monto, setMonto] = useState(decimalParaEditar(corrige?.monto ?? iniciales?.monto ?? ''));
   const [categoria, setCategoria] = useState<CategoriaGasto>(corrige?.categoria ?? iniciales?.categoria ?? 'otros');
   const [proveedor, setProveedor] = useState(corrige?.proveedor ?? iniciales?.proveedor ?? '');
   const [medioPago, setMedioPago] = useState(corrige?.medioPago ?? iniciales?.medioPago ?? '');
@@ -114,6 +119,11 @@ export function FormularioGasto({
     candado.current = false;
     setGuardando(false);
     setError(mensaje);
+  }
+
+  function salirDelMonto() {
+    if (normalizarDecimal(monto) !== '' && !esDecimal(monto)) setError(AVISO_MONTO);
+    else setError((actual) => (actual === AVISO_MONTO ? null : actual));
   }
 
   function cancelar() {
@@ -254,6 +264,7 @@ export function FormularioGasto({
           inputMode="decimal"
           value={monto}
           onChange={(e) => setMonto(e.target.value)}
+          onBlur={salirDelMonto}
           placeholder="15000,50"
           disabled={guardando}
         />
@@ -267,7 +278,7 @@ export function FormularioGasto({
           type="button"
           className="formulario-gasto__sugerido"
           data-testid="gasto-monto-sugerido"
-          onClick={() => setMonto(iniciales.montoSugerido as string)}
+          onClick={() => setMonto(decimalParaEditar(iniciales.montoSugerido as string))}
           disabled={guardando}
         >
           Del ticket leímos: {iniciales.montoSugerido} — tocá para usarlo

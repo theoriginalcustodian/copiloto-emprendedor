@@ -155,7 +155,7 @@ describe('FormularioGasto — corregir (E1.11)', () => {
     await montar(original);
     expect(screen.getByText('Corregir el gasto')).toBeTruthy();
     expect(screen.getByText('Guardar los cambios')).toBeTruthy();
-    expect(valor('gasto-monto-input')).toBe('1500.00');
+    expect(valor('gasto-monto-input')).toBe('1500,00');
     expect(valor('gasto-fecha-dia')).toBe('14');
     expect(valor('gasto-fecha-mes')).toBe('10');
     expect(valor('gasto-fecha-anio')).toBe('2026');
@@ -417,5 +417,41 @@ describe('FormularioGasto — cortes y respuestas tardías (E1.11b)', () => {
     await act(async () => { contestar(); });
     expect(corregirMock).not.toHaveBeenCalled();
     expect(props.onCreado).toHaveBeenCalledWith(base, false);
+  });
+});
+
+describe('FormularioGasto — importes con punto de miles (E1.45)', () => {
+  const AVISO = 'Revisá el monto: escribilo como 1.500,50.';
+  const gasto = { id: 7, monto: '1500.00', fecha: '2026-10-14', categoria: 'otros', proveedor: null, medioPago: null, descripcion: null } as unknown as Gasto;
+  const corregirMock = corregirGasto as jest.MockedFunction<typeof corregirGasto>;
+
+  beforeEach(() => jest.clearAllMocks());
+
+  async function montar(props: { corrige?: Gasto; resumido?: boolean; iniciales?: { monto: string } } = {}) {
+    await render(
+      <ThemeProvider>
+        <FormularioGasto origen="manual" onCreado={jest.fn()} onCancelar={jest.fn()} {...props} />
+      </ThemeProvider>,
+    );
+  }
+  const campo = () => screen.getByTestId('gasto-monto-input');
+  const escribir = async (texto: string) => { await act(async () => { fireEvent.changeText(campo(), texto); }); };
+  const salir = async () => { await act(async () => { fireEvent(campo(), 'blur'); }); };
+
+  it('corregir un gasto de 1500.00 escribiendo «1.500» no lo cambia', async () => {
+    await montar({ corrige: gasto });
+    await escribir('1.500');
+    await act(async () => { fireEvent.press(screen.getByTestId('gasto-guardar')); });
+    expect(corregirMock).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('al salir del campo con «12.34.5» avisa, y con un número bueno se va (resumido=%s)', async (resumido) => {
+    await montar({ resumido });
+    await escribir('12.34.5');
+    await salir();
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent(AVISO);
+    await escribir('1.500,50');
+    await salir();
+    expect(screen.queryByTestId('gasto-error')).toBeNull();
   });
 });

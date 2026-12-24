@@ -12,7 +12,6 @@ import {
   etiquetaCondicionIva,
   firmaDeEstado,
   formatearImporteSinCentavosCero,
-  normalizarDecimal,
   quitarItem,
   setCliente,
   setDatosVenta,
@@ -333,13 +332,29 @@ export function TarjetaFacturaPropuesta({
   }
 
   /**
+   * Como `guardar`, pero el fallo sube: el aviso lo pone `PasoItems`, que además conserva lo tipeado.
+   */
+  async function agregarYEsperar(item: NuevoItem): Promise<EstadoFacturaResp> {
+    setMotivo(null);
+    try {
+      await agregarItem(facturaId, item);
+      const { estado: nueva } = await esperarEcoDelSignal(facturaId, lectura);
+      aplicar(nueva);
+      return nueva;
+    } catch (error) {
+      await releer();
+      throw error;
+    }
+  }
+
+  /**
    * No hay señal de editar un ítem: se agrega el nuevo y se quita el viejo, en ese orden, para que el
    * borrador nunca quede sin ítems. Si lo segundo falla quedan los dos a la vista, nunca ninguno. El
    * nuevo se agrega al final, así que `indice` sigue siendo el del viejo.
    */
   async function reemplazarItem(indice: number, item: NuevoItem) {
-    const conLosDos = await guardar(() => agregarItem(facturaId, item));
-    if (conLosDos != null) await guardar(() => quitarItem(facturaId, indice), conLosDos);
+    const conLosDos = await agregarYEsperar(item);
+    await guardar(() => quitarItem(facturaId, indice), conLosDos);
   }
 
   const textoMotivo = motivo != null && (
@@ -367,7 +382,7 @@ export function TarjetaFacturaPropuesta({
             <PasoItems
               estado={lectura}
               onAgregar={async (item) => {
-                await guardar(() => agregarItem(facturaId, item));
+                await agregarYEsperar(item);
               }}
               onQuitar={async (indice) => {
                 await guardar(() => quitarItem(facturaId, indice));
@@ -417,9 +432,9 @@ export function TarjetaFacturaPropuesta({
   const delRegistro =
     propuesta.cliente?.delRegistro === true && (receptor == null || documento === propuesta.cliente.cuit);
 
-  // Los importes llegan como número en texto («50000»): se muestran como plata. Si algún día llegara otra
-  // cosa, se muestra tal cual antes que un «$NaN».
-  const plata = (v: string) => (/^-?\d+([.,]\d+)?$/.test(v.trim()) ? formatearImporteSinCentavosCero(normalizarDecimal(v)) : v);
+  // Los importes llegan como número del servidor («50000»): se muestran como plata. Lo que no sea un número,
+  // `formatearImporte` lo devuelve tal cual.
+  const plata = (v: string) => formatearImporteSinCentavosCero(v);
 
   return (
     // Martin 14/11: el mismo lenguaje que las otras cards (`theme/ResumenTarjeta`) —título que nombra, total

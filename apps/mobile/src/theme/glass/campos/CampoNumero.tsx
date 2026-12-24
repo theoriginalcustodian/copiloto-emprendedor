@@ -17,14 +17,12 @@ export type CampoNumeroProps = Omit<
   'keyboardType' | 'multiline' | 'autoCapitalize' | 'secureTextEntry' | 'autoCorrect' | 'textContentType'
 >;
 
-/** Conserva dígitos y, como mucho, UN separador decimal (`.` o `,`) -- el resto de los separadores que
- *  se tipeen después se descartan sin tocar los dígitos que ya estaban. Nunca produce/consume `number`. */
+/**
+ * Deja dígitos, puntos y comas, todos: descartar el segundo separador convertiría un `1,234,567` pegado
+ * en `1,234`. Qué número es lo decide `normalizarDecimal` al guardar. Nunca produce ni consume `number`.
+ */
 function filtrarNumerico(texto: string): string {
-  const limpio = texto.replace(/[^0-9.,]/g, '');
-  const indiceSeparador = limpio.search(/[.,]/);
-  if (indiceSeparador === -1) return limpio;
-  const conUnSeparador = limpio.slice(0, indiceSeparador + 1) + limpio.slice(indiceSeparador + 1).replace(/[.,]/g, '');
-  return conUnSeparador;
+  return texto.replace(/[^0-9.,]/g, '');
 }
 
 export function CampoNumero({ onChange, testID = 'campo-numero', ...resto }: CampoNumeroProps) {
