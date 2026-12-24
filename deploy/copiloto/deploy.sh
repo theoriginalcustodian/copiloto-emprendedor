@@ -85,6 +85,12 @@ WEB_UNIT="uc-copiloto-web.service"
 WORKER_UNIT="uc-copiloto-worker.service"
 WORKER_SOPORTE_UNIT="uc-copiloto-worker-soporte.service"   # SOP4 -- task_queue propio (agent-soporte)
 
+# Antes de tocar nada: que las versiones de requirements.txt se puedan instalar. El programa y la lista
+# viajan a una carpeta temporal porque pueden no estar todavía en el servidor.
+echo "==> [0/7] dependencias: comprobar (no cambia nada)"
+tar -C "$LOCAL" -czf - deploy/copiloto/dependencias.sh requirements.txt \
+  | ssh "$HOST" "d=\$(mktemp -d) && trap 'rm -rf \"\$d\"' EXIT && tar -C \"\$d\" -xzf - && bash \"\$d/deploy/copiloto/dependencias.sh\" comprobar '$VENV' \"\$d/requirements.txt\""
+
 # Vuelta atrás (E1.6): copia de lo que corre ANTES de tocar el VPS. Si la copia falla, `set -e` corta acá.
 UC_CANDADO_TOMADO=1 bash "$LOCAL/deploy/copiloto/volver-atras.sh" guardar --empieza --motivo "antes de deploy.sh"
 
@@ -98,7 +104,7 @@ echo "==> [1/7] sync worktree -> ${HOST}:${REMOTE} (clean; preserva apps/copilot
 tar -C "$LOCAL" \
     --exclude='apps/copiloto-web/node_modules' --exclude='apps/copiloto-web/dist' --exclude='apps/copiloto-web/.vite' \
     --exclude='packages/core/node_modules' \
-    -czf - apps/copiloto apps/copiloto-web packages/core "$MOTOR" "$WORKER" deploy/copiloto \
+    -czf - apps/copiloto apps/copiloto-web packages/core "$MOTOR" "$WORKER" deploy/copiloto requirements.txt \
   | ssh "$HOST" "mkdir -p '$REMOTE' '$REMOTE/packages' && rm -rf '$REMOTE'/apps/copiloto '$REMOTE'/deploy '$REMOTE'/motor '$REMOTE'/packages/core && { [ -d '$REMOTE/apps/copiloto-web' ] && find '$REMOTE/apps/copiloto-web' -mindepth 1 -maxdepth 1 ! -name node_modules ! -name 'dist*' -exec rm -rf {} + || true; } && mkdir -p '$REMOTE' && tar -C '$REMOTE' -xzf -"
 
 # ---------------------------------------------------------------------------------------------
@@ -213,10 +219,8 @@ else
 fi
 REMOTE_AUTH
 
-echo "==> [3/7] pin de deps (idempotente: pip no reinstala si ya satisface el rango)"
-# python-multipart: dep de FastAPI para Form(...)/File(...) (/chat/audio, voz-backend) -- sin ella
-# FastAPI levanta RuntimeError al arrancar ("Form data requires python-multipart to be installed").
-ssh "$HOST" "'$VENV/bin/pip' install -q 'PyJWT>=2.8.0' 'fastapi>=0.110' 'uvicorn>=0.29' 'httpx>=0.27' 'pydantic>=2' 'python-multipart>=0.0.9'"
+echo "==> [3/7] dependencias: instalar las versiones exactas de requirements.txt y comprobarlas"
+ssh "$HOST" "bash '$REMOTE/deploy/copiloto/dependencias.sh' aplicar '$VENV' '$REMOTE/requirements.txt'"
 
 echo "==> [3.5/7] GROQ_API_KEY server-side (clinic-agent.env -> copiloto.env), idempotente, sin imprimir el valor"
 # La voz de /chat/audio (voz-backend) reusa la MISMA key que ya usa el agente de agenda (clinic-

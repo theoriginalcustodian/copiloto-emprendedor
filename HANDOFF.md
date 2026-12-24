@@ -208,7 +208,12 @@ bash deploy/copiloto/volver-atras.sh listar                       # copias: ID, 
 bash deploy/copiloto/volver-atras.sh volver <ID>                  # repone esa copia y guarda antes lo actual (imprime su ID)
 bash deploy/copiloto/volver-atras.sh guardar --motivo "texto"     # copia a mano
 ```
-Al empezar, `volver` avisa: «Esto repone el código, la web y los servicios. No vuelve atrás: los datos y las tablas de la base, las conversaciones que ya avanzaron, las tareas programadas, los paquetes de Python, la configuración (.env), Caddy, los términos que la gente ya aceptó ni la app instalada en los teléfonos.»
+Al empezar, `volver` avisa: «Esto repone el código, la web y los servicios. No vuelve atrás: los datos y las tablas de la base, las conversaciones que ya avanzaron, las tareas programadas, la configuración (.env), Caddy, los términos que la gente ya aceptó ni la app instalada en los teléfonos.»
+
+`deploy.sh` instala en el servidor las versiones exactas de `requirements.txt` (`deploy/copiloto/dependencias.sh`): antes de
+tocar nada comprueba que se puedan instalar, y después comprueba que hayan quedado así. No desinstala paquetes. Cada copia
+guarda la lista de paquetes y `volver` la repone; en una copia sin lista, los paquetes quedan como están y lo avisa. Para
+mirar qué cambiaría, sin cambiar nada: `dependencias.sh comprobar <venv> requirements.txt`, en el servidor.
 
 Se frena (salida 4) sin cambiar nada si la copia tiene otra versión de los archivos de la base (`--aceptar base`) o de los
 workflows y lo que importan (`--aceptar workflows`). Aceptar workflows puede dejar conversaciones sin responder, reintentando

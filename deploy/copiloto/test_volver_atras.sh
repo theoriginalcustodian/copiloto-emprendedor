@@ -20,6 +20,30 @@ contiene() { grep -qF -- "$2" <<<"$1"; }
 
 sha_de() { printf '%s' "$1" | sha1sum | cut -c1-40; }
 
+# --- paquetes chicos de una carpeta local, y un entorno de Python de verdad para copiar -------------
+export PIP_NO_INDEX=1 PIP_FIND_LINKS="$RAIZ/paquetes" PIP_DISABLE_PIP_VERSION_CHECK=1
+mkdir -p "$PIP_FIND_LINKS"
+python3 - "$PIP_FIND_LINKS" <<'PY'
+import sys, zipfile
+for nombre, version, requiere in [("uc-test-a", "1.0", []), ("uc-test-a", "2.0", []), ("uc_test_b", "1.0", []),
+                                  ("uc_test_b", "2.0", []), ("uc-test-c", "1.0", ["uc-test-a<2"]),
+                                  ("uc-test-d", "1.0", ["uc-test-no-esta"])]:
+    archivo = nombre.replace("-", "_")
+    info = f"{archivo}-{version}.dist-info"
+    entradas = {
+        f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {nombre}\nVersion: {version}\n"
+                            + "".join(f"Requires-Dist: {r}\n" for r in requiere),
+        f"{info}/WHEEL": "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    entradas[f"{info}/RECORD"] = "".join(f"{n},,\n" for n in [*entradas, f"{info}/RECORD"])
+    with zipfile.ZipFile(f"{sys.argv[1]}/{archivo}-{version}-py3-none-any.whl", "w") as z:
+        for n, texto in entradas.items():
+            z.writestr(n, texto)
+PY
+BASE_VENV="$RAIZ/venv-base"
+python3 -m venv "$BASE_VENV"
+"$BASE_VENV/bin/python" -m pip install -q uc-test-a==1.0 uc_test_b==1.0
+
 # --- el mundo simulado -----------------------------------------------------------------------------
 nuevo_mundo() {  # $1 = carpeta del servidor (default: con espacio)
   S="$(mktemp -d "$RAIZ/mundo-XXXXXX")"
@@ -29,8 +53,10 @@ nuevo_mundo() {  # $1 = carpeta del servidor (default: con espacio)
   mkdir -p "$S/bin" "$S/etc" "$S/units" "$S/venv/bin" "$S/estado" "$(dirname "$R")" \
     "$L/deploy/copiloto" "$L/deploy/worker" "$L/apps/copiloto" "$L/apps/copiloto-web" "$L/packages/core" "$L/motor" \
     "$L/Prototipo frontend/odobi-ui/assets/fonts"
+  cp -a "$BASE_VENV" "$S/venv-real"
+  printf 'uc-test-a==1.0\nuc_test_b==1.0\n' > "$L/requirements.txt"
   local f
-  for f in volver-atras.sh volver_atras_remoto.sh guard-deploy.sh deploy.sh sync-web.sh durabilidad-gate.sh verifica-build-sha.sh; do
+  for f in dependencias.sh volver-atras.sh volver_atras_remoto.sh guard-deploy.sh deploy.sh sync-web.sh durabilidad-gate.sh verifica-build-sha.sh; do
     cp "$HERE/$f" "$L/deploy/copiloto/$f"
   done
   echo 'true' > "$L/deploy/copiloto/fetch-fonts.sh"
@@ -101,7 +127,25 @@ STUB
 case "${1:-}" in
   */worker_pollers_check.py) exit "$(cat "$MUNDO/estado/poller_rc" 2>/dev/null || echo 0)" ;;
 esac
-exec python3 "$@"
+# `pip install` de verdad, con dos fallas a pedido: no instalar nada, o cortarse a mitad (una vez o siempre).
+if [ "${3:-} ${4:-}" = "-m pip" ] || [ "${2:-} ${3:-}" = "-m pip" ]; then
+  if [[ " $* " == *" install "* && " $* " != *" --dry-run "* ]]; then
+    [ "${UC_TEST_PIP:-}" != nada ] || exit 0
+    if [ "${UC_TEST_PIP:-}" = siempre ]; then exit 1; fi
+    if [ -n "${UC_TEST_PIP:-}" ] && [ ! -e "$MUNDO/estado/pip_cortado" ]; then
+      : > "$MUNDO/estado/pip_cortado"
+      "$MUNDO/venv-real/bin/python" -I -m pip install -q uc-test-a==1.0 >/dev/null 2>&1 || true
+      [ "$UC_TEST_PIP" = falla ] && { "$MUNDO/venv-real/bin/python" -I -m pip install -q uc-test-a==2.0; exit 1; }
+      "$MUNDO/venv-real/bin/python" "$@"; kill -TERM "$PPID"; exit 0
+    fi
+  fi
+fi
+exec "$MUNDO/venv-real/bin/python" "$@"
+STUB
+  cat > "$S/bin/npx" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1 $2" = "vite build" ]; then mkdir -p "$4"; echo "<html data-build-sha=\"$VITE_BUILD_SHA\">web nueva</html>" > "$4/index.html"; fi
+exit 0
 STUB
   chmod +x "$S/bin/"* "$S/venv/bin/python"
   echo 'OTRA=1' > "$S/etc/copiloto.env"
@@ -114,7 +158,7 @@ correr() {
   # `--default-signal`: el runner del CI ignora SIGPIPE y una shell no puede atrapar lo que heredó ignorado;
   # en el servidor, sshd entrega las señales por defecto.
   SALIDA="$(env --default-signal=PIPE PATH="$S/bin:$PATH" MUNDO="$S" UC_DEPLOY_HOST=h UC_DEPLOY_PATH="$R" UC_ENV_DIR="$S/etc" \
-    UC_VENV="$S/venv" UC_UNIT_DIR="$S/units" UC_AUTH_URL="" UC_TEST_CORTAR="${CORTAR:-}" UC_TEST_CORTE="${CORTE:-}" UC_TEST_SIN_ESPACIO="${SIN_ESPACIO:-}" \
+    UC_VENV="$S/venv" UC_UNIT_DIR="$S/units" UC_AUTH_URL="" UC_TEST_CORTAR="${CORTAR:-}" UC_TEST_CORTE="${CORTE:-}" UC_TEST_SIN_ESPACIO="${SIN_ESPACIO:-}" UC_TEST_PIP="${PIP:-}" \
     UC_DEPLOY_FUERA_DE_MAIN="${FUERA:-}" UC_SKIP_DRIFT_CHECK="${FUERA:-}" \
     bash "$L/deploy/copiloto/$guion" "$@" 2>&1)"
   RC=$?
@@ -167,6 +211,12 @@ foto() {
   (cd "$R" && find apps/copiloto motor deploy -type f ! -name '.env*' ! -path '*__pycache__*' -print0 | sort -z | xargs -0 sha1sum
    cat apps/copiloto-web/dist/index.html; grep '^UC_BUILD_SHA=' "$S/etc/copiloto.env")
 }
+
+paquetes() { "$S/venv-real/bin/python" -I -m pip freeze 2>/dev/null | tr '\n' ' '; }
+instalar_paquetes() { "$S/venv-real/bin/python" -I -m pip install -q "$@"; }
+pedir() { printf 'uc-test-a==%s\nuc_test_b==%s\n' "$1" "$2" > "$L/requirements.txt"; }
+V1="uc-test-a==1.0 uc_test_b==1.0 "
+V2="uc-test-a==2.0 uc_test_b==2.0 "
 
 # --- (j) servidor vacío -----------------------------------------------------------------------------
 nuevo_mundo
@@ -334,6 +384,82 @@ instalar v8
 va volver "${ids[1]}"
 verificar "(m) nunca se borra la que se está reponiendo" \
   test "$RC" = 0 -a "$(copias)" = 6 -a -e "$C/${ids[1]}.tar.gz" -a ! -e "$C/${ids[2]}.tar.gz"
+
+# --- dependencias: publicar -------------------------------------------------------------------------
+publicar() { FUERA=1 correr deploy.sh; }  # sigue más allá de las dependencias; acá se mira sólo eso
+deps() { correr dependencias.sh "$1" "$S/venv" "$L/requirements.txt"; }
+
+nuevo_mundo srv; instalar A; pedir 2.0 2.0
+deps comprobar
+verificar "(dep b) comprobar dice qué cambiaría y no cambia nada" \
+  test "$RC" = 0 -a "$(paquetes)" = "$V1" -a -n "$(grep '^Would install' <<<"$SALIDA")"
+publicar
+verificar "(dep a) publicar deja las versiones exactas" \
+  test "$(paquetes)" = "$V2" -a -n "$(grep 'Dependencias comprobadas: 2' <<<"$SALIDA")"
+antes="$(paquetes)"; publicar
+verificar "(dep c) publicar otra vez no cambia nada" test "$(paquetes)" = "$antes" -a -z "$(grep 'Would install' <<<"$SALIDA")"
+
+nuevo_mundo srv; instalar A; pedir 2.0 2.0; PIP=nada deps aplicar
+verificar "(dep a) si el instalador no instala, aplicar falla" test "$RC" != 0 -a -n "$(grep 'pedido 2.0, instalado 1.0' <<<"$SALIDA")"
+
+nuevo_mundo srv; instalar A; instalar_paquetes --no-deps uc-test-d==1.0
+deps aplicar
+verificar "(dep pip check) un paquete ajeno roto se avisa y sigue" test "$RC" = 0 -a -n "$(grep 'AVISO pip check' <<<"$SALIDA")"
+"$S/venv-real/bin/python" -I -m pip install -q --no-deps uc-test-c==1.0; pedir 2.0 1.0; deps aplicar
+verificar "(dep pip check) si nombra un paquete pedido, corta" test "$RC" != 0
+
+nuevo_mundo srv; instalar A; pedir 9.9 1.0; antes="$(foto)$(cat "$R/DEPLOY-MANIFEST.json")"
+publicar
+verificar "(dep b, g) una versión que no existe corta sin tocar código, paquetes, servicios ni manifiesto" \
+  test "$RC" != 0 -a "$(foto)$(cat "$R/DEPLOY-MANIFEST.json")" = "$antes" -a "$(paquetes)" = "$V1" \
+    -a ! -e "$S/estado/systemctl.log" -a "$(copias)" = 0
+pedir 1.0 1.0; va guardar
+verificar "(dep g) después se hace la copia" test "$RC" = 0 -a "$(copias)" = 1
+
+nuevo_mundo srv; instalar A; pedir 2.0 2.0; PIP=falla publicar
+verificar "(dep f) un corte a mitad de la instalación falla" test "$RC" != 0 -a "$(paquetes)" != "$V2"
+id_A="$(grep -oE 'guardada: [0-9TZ]+-[0-9a-f]{8}' <<<"$SALIDA" | cut -d' ' -f2 || true)"
+publicar
+verificar "(dep f) publicar otra vez lo repara" test "$(paquetes)" = "$V2"
+va volver "${id_A:-20200101T000000Z-deadbeef}" --aceptar base --aceptar workflows
+verificar "(dep f) volver atrás también" test "$RC" = 0 -a "$(paquetes)" = "$V1"
+
+# --- dependencias: volver atrás ---------------------------------------------------------------------
+nuevo_mundo; instalar A; va guardar; id_A="$(ultimo_id)"; instalar_paquetes uc-test-a==2.0 uc_test_b==2.0; instalar B
+va volver "$id_A"
+id_B="$(ultimo_id)"
+verificar "(dep d) volver repone las versiones de la copia" test "$RC" = 0 -a "$(paquetes)" = "$V1"
+va volver "$id_B"
+verificar "(dep d, i) con el ID que imprimió vuelven las que había" test "$RC" = 0 -a "$(paquetes)" = "$V2"
+
+rm "$C/$id_A.pip"
+va volver "$id_A"
+verificar "(dep e) una copia sin lista vuelve igual, sin tocar paquetes, y lo avisa" \
+  test "$RC" = 0 -a "$(paquetes)" = "$V2" -a -n "$(grep 'no tiene la lista de paquetes' <<<"$SALIDA")"
+
+nuevo_mundo; instalar A; va guardar; id_A="$(ultimo_id)"
+instalar_paquetes uc-test-a==2.0; va guardar
+verificar "(dep h) con otros paquetes se hace otra copia" test "$(copias)" = 2 -a "$(ultimo_id)" != "$id_A"
+id_2="$(ultimo_id)"; rm "$C/$id_2.pip"; va guardar
+verificar "(dep h) si la copia no tiene lista se hace otra" test "$(copias)" = 3 -a "$(ultimo_id)" != "$id_2"
+
+nuevo_mundo; instalar A; echo 'import no_existe_este_modulo' >> "$R/apps/copiloto/worker_b.py"
+va guardar; id_A="$(ultimo_id)"; instalar_paquetes uc-test-a==2.0 uc_test_b==2.0; instalar B
+va volver "$id_A"
+verificar "(dep i) si no importa, los paquetes quedan como estaban" test "$RC" = 5 -a "$(paquetes)" = "$V2"
+
+for modo in falla TERM; do
+  nuevo_mundo; instalar A; va guardar; id_A="$(ultimo_id)"; instalar_paquetes uc-test-a==2.0 uc_test_b==2.0; instalar B
+  antes="$(foto)"
+  PIP="$modo" va volver "$id_A"
+  verificar "(dep i, corte $modo) al reponer: sale con error, con el código y los paquetes como estaban" \
+    test "$RC" != 0 -a "$(foto)" = "$antes" -a "$(paquetes)" = "$V2"
+done
+
+nuevo_mundo; instalar A; va guardar; id_A="$(ultimo_id)"; instalar_paquetes uc-test-a==2.0; instalar B
+PIP=siempre va volver "$id_A"
+lista="$(sed -n 's/.*La lista de lo que había está en //p' <<<"$SALIDA")"
+verificar "(dep i) si tampoco puede reponer, lo dice y conserva la lista" test "$RC" != 0 -a -n "$lista" -a -s "${lista:-/no}"
 
 # --- candado: dos a la vez ----------------------------------------------------------------------------
 mkdir "$L/.git/uc-deploy.lock"

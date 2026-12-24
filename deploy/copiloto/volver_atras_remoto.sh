@@ -15,6 +15,7 @@ CAMBIADO=0          # 1 desde que se tocan las carpetas que corren
 EXITO=0             # 1 sólo cuando `volver` terminó entero
 CODIGO=1            # código de salida de la falla en curso
 ID_PREVIO=""        # copia de lo que había antes de `volver`
+PAQUETES=0          # 1 desde que `volver` empieza a reponer los paquetes de Python
 
 morir() { CODIGO="$1"; shift; echo "ERROR: $*" >&2; exit "$CODIGO"; }
 
@@ -35,6 +36,15 @@ al_salir() {
       echo "Para volver a lo que había: bash deploy/copiloto/volver-atras.sh volver ${ID_PREVIO} --aceptar base --aceptar workflows" >&2
     fi
     exit 1
+  fi
+  # Sin las carpetas cambiadas, corre la versión de antes: sus paquetes vuelven a ser los de antes.
+  if [ "$PAQUETES" = 1 ] && [ "$CAMBIADO" = 0 ] && [ "$EXITO" != 1 ]; then
+    if deps_pip "$VENV" install -q -r "$CORRIDA/paquetes-antes.txt" < /dev/null; then
+      echo "Los paquetes de Python quedaron como estaban." >&2
+    else
+      echo "No se pudieron reponer los paquetes de Python. La lista de lo que había está en $CORRIDA/paquetes-antes.txt" >&2
+      CORRIDA=""
+    fi
   fi
   [ -z "$CORRIDA" ] || rm -rf "$CORRIDA"
   [ "$rc" -eq 0 ] && exit 0
@@ -80,7 +90,7 @@ podar() {
   for id in "${ids[@]}"; do
     [ "$sobran" -gt 0 ] || break
     case " $* " in *" $id "*) continue ;; esac
-    rm -f "$COPIAS_DIR/$id.json" "$COPIAS_DIR/$id.sha256" "$COPIAS_DIR/$id.tar.gz"
+    rm -f "$COPIAS_DIR/$id.json" "$COPIAS_DIR/$id.sha256" "$COPIAS_DIR/$id.tar.gz" "$COPIAS_DIR/$id.pip"
     sobran=$((sobran - 1))
     echo "Copia vieja borrada: $id"
   done
@@ -141,12 +151,16 @@ guardar_copia() {
     medias) echo "AVISO: el árbol está a medias ($MOTIVO_MEDIAS): no se copia. Las copias anteriores quedan como estaban."; return 0 ;;
   esac
   abrir_copias
-  local id
+  local id paquetes
+  paquetes="$(mktemp "$COPIAS_DIR/.paquetes-XXXXXXXX")"
+  deps_foto "$VENV" > "$paquetes" < /dev/null || { rm -f "$paquetes"; morir 1 "no se pudo leer la lista de paquetes de Python"; }
   while read -r id; do
     [ -n "$id" ] || continue
     if [ "$(campo_json "$COPIAS_DIR/$id.json" sha_backend)" = "$SHA_BACKEND" ] \
-      && [ "$(campo_json "$COPIAS_DIR/$id.json" sha_web)" = "$SHA_WEB" ] && copia_sana "$id"; then
+      && [ "$(campo_json "$COPIAS_DIR/$id.json" sha_web)" = "$SHA_WEB" ] && copia_sana "$id" \
+      && cmp -s "$paquetes" "$COPIAS_DIR/$id.pip"; then
       ID_COPIA="$id"
+      rm -f "$paquetes"
       echo "Ya había una copia de lo que corre: $ID_COPIA"
       return 0
     fi
@@ -170,8 +184,9 @@ print(json.dumps({"creado": datetime.datetime.now(datetime.timezone.utc).strftim
          "$SHA_BACKEND" "$SHA_WEB" "$motivo" > "$tmp/copia.json" \
     && mv "$tmp/copia.tar.gz" "$COPIAS_DIR/$nuevo.tar.gz" \
     && mv "$tmp/copia.sha256" "$COPIAS_DIR/$nuevo.sha256" \
+    && mv "$paquetes" "$COPIAS_DIR/$nuevo.pip" \
     && mv "$tmp/copia.json" "$COPIAS_DIR/$nuevo.json"; }; then
-    rm -rf "$tmp" "$COPIAS_DIR/$nuevo.tar.gz" "$COPIAS_DIR/$nuevo.sha256"
+    rm -rf "$tmp" "$paquetes" "$COPIAS_DIR/$nuevo.tar.gz" "$COPIAS_DIR/$nuevo.sha256" "$COPIAS_DIR/$nuevo.pip"
     morir 1 "no se pudo guardar la copia en $COPIAS_DIR"
   fi
   rm -rf "$tmp"
@@ -405,9 +420,16 @@ volver() {
   done
 
   frenar_si_no_es_compatible "$x"
-  probar_importacion "$x"
   guardar_copia "antes de volver a $ID" "$ID"
   ID_PREVIO="$ID_COPIA"
+  deps_foto "$VENV" > "$CORRIDA/paquetes-antes.txt" < /dev/null || morir 1 "no se pudo leer la lista de paquetes; no se cambió nada"
+  if [ -f "$COPIAS_DIR/$ID.pip" ]; then
+    PAQUETES=1
+    deps_pip "$VENV" install -q -r "$COPIAS_DIR/$ID.pip" < /dev/null || morir 1 "no se pudieron reponer los paquetes de la copia $ID"
+  else
+    echo "AVISO: la copia $ID no tiene la lista de paquetes de Python: quedan como están."
+  fi
+  probar_importacion "$x"
   conservar_env "$x"
   marcar_empezada
   cambiar_carpetas "$x"
