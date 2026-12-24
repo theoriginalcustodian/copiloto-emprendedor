@@ -11,7 +11,7 @@ import asyncio
 from typing import Callable
 
 from temporalio import activity
-from temporalio.service import RPCError
+from temporalio.service import RPCError, RPCStatusCode
 
 import tenant_erasure_store as store
 from admin_tenants import cambiar_estado
@@ -54,14 +54,20 @@ async def tenant_erasure_temporal(cliente_id: str, propio_workflow_id: str) -> d
             await client.get_schedule_handle(f"{prefijo}{cliente_id}").delete()
             schedules += 1
         except RPCError as exc:
-            if "not found" not in str(exc).lower():
+            # Por estado y no por texto: borrar una tarea ya borrada contesta NOT_FOUND con el
+            # mensaje «workflow execution already completed».
+            if exc.status != RPCStatusCode.NOT_FOUND:
                 raise
     # 2) red de seguridad: CUALQUIER schedule cuyo id termine en `-{cliente_id}` (un schedule por tenant
     #    nuevo que no esté en PREFIJOS_SCHEDULE no puede sobrevivir al borrado en silencio).
     async for s in await client.list_schedules():
         if s.id.endswith(f"-{cliente_id}"):
-            await client.get_schedule_handle(s.id).delete()
-            schedules += 1
+            try:
+                await client.get_schedule_handle(s.id).delete()
+                schedules += 1
+            except RPCError as exc:    # la lista se actualiza con demora: puede traer una ya borrada
+                if exc.status != RPCStatusCode.NOT_FOUND:
+                    raise
     terminados = 0
     async for wf in client.list_workflows('ExecutionStatus="Running"'):
         if cliente_id in wf.id and wf.id != propio_workflow_id:
