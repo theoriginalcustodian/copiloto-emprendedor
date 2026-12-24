@@ -87,6 +87,35 @@ for variable in ("UC_ENTORNO_PUERTOS", "UC_ENTORNO_ID", "TEMPORAL_TARGET", "SUPA
 r = correr(bueno, ruta=tmp)
 check("si existe la carpeta del servidor real, no arranca", r.returncode == 78, (r.returncode, r.stderr[-200:]))
 
+print("-- la base (con un doble de psycopg2: acá no hay paquetes)")
+BASE_FALSA = """
+import types
+class Error(Exception): pass
+class Cur:
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+    def execute(self, sql, *a): self.fila = FILAS["marca" if "shobj_description" in sql else "check"]
+    def fetchone(self): return self.fila
+class Con:
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+    def cursor(self): return Cur()
+    def close(self): pass
+def connect(dsn):
+    if FILAS is None: raise Error(dsn)
+    return Con()
+sys.modules["psycopg2"] = types.SimpleNamespace(connect=connect, Error=Error)
+candado.revisar_base()
+"""
+marca, hay = ("entorno-prueba:abc123",), (1,)
+for nombre, filas, codigo, dice in (
+        ("con la marca y el CHECK pasa", {"marca": marca, "check": hay}, 0, ""),
+        ("base sin la marca de este entorno", {"marca": ("entorno-prueba:otra",), "check": hay}, 78, "marca"),
+        ("base sin el CHECK de ARCA", {"marca": marca, "check": None}, 78, "CHECK"),
+        ("base que no responde", None, 78, "DATABASE_URL")):
+    r = correr(bueno, codigo=f"FILAS = {filas!r}; exec({BASE_FALSA!r})")
+    check(nombre, r.returncode == codigo and dice in r.stderr and base not in r.stderr, (r.returncode, r.stderr[-300:]))
+
 print("-- la red cerrada")
 CERRADA = """
 import os, socket
@@ -125,8 +154,10 @@ echo "-- entorno.sh"
 bash "$AQUI/entorno.sh" >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "sin argumento sale con 2" || mal "sin argumento salió con $rc"
 mkdir -p "$T/ajeno"; echo "no tocar" > "$T/ajeno/importante.txt"
+# El entorno de Python es imposible de crear a propósito: si faltara el control del directorio, `subir` cortaría
+# ahí (con 1) en vez de levantar un entorno entero desde este test.
 for orden in bajar subir; do
-  UC_ENTORNO_DIR="$T/ajeno" UC_ENTORNO_VENV="$T/venv" bash "$AQUI/entorno.sh" $orden >/dev/null 2>&1; rc=$?
+  UC_ENTORNO_DIR="$T/ajeno" UC_ENTORNO_VENV=/dev/null/venv bash "$AQUI/entorno.sh" $orden >/dev/null 2>&1; rc=$?
   [ "$rc" = 2 ] && [ "$(cat "$T/ajeno/importante.txt")" = "no tocar" ] \
     && ok "$orden con un directorio ajeno sale con 2 y no borra" || mal "$orden con un directorio ajeno: rc=$rc"
 done
