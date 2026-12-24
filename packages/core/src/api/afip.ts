@@ -1,5 +1,5 @@
 import { conSessionIdActividad } from './actividadAlHilo';
-import { apiClient, enviarAutenticado, mapearError as mapearErrorGenerico, safeJson } from './client';
+import { apiClient, enviarAutenticado, mapearError as mapearErrorGenerico, safeJson, vigilarSesion } from './client';
 import { ApiError, codigoDeConflicto, mensajeDeConflicto } from './errors';
 
 /**
@@ -1283,11 +1283,13 @@ export async function esperarEstadoEstable(
   const { topeMs = 3000 } = opts;
   let transcurrido = 0;
   let intento = 0;
+  const vigilar = vigilarSesion(); // la sesión de toda la espera es la del comienzo
   let estado = await estadoFactura(facturaId);
 
   while (tienePerfilAusente(estado) && transcurrido < topeMs) {
     const espera = BACKOFF_MS[Math.min(intento, BACKOFF_MS.length - 1)]!;
     await dormir(espera);
+    vigilar();
     transcurrido += espera;
     intento += 1;
     estado = await estadoFactura(facturaId);
@@ -1354,12 +1356,14 @@ export async function esperarEcoDelSignal(
   const firmaPrevia = estadoPrevio ? firmaDeEstado(estadoPrevio) : null;
   let transcurrido = 0;
   let intento = 0;
+  const vigilar = vigilarSesion(); // la sesión de toda la espera es la del comienzo
   let estado = await estadoFactura(facturaId);
 
   // Sin estado previo no hay con qué comparar: la primera lectura ES el resultado.
   while (firmaPrevia !== null && firmaDeEstado(estado) === firmaPrevia && transcurrido < topeMs) {
     const espera = BACKOFF_MS[Math.min(intento, BACKOFF_MS.length - 1)]!;
     await dormir(espera);
+    vigilar();
     transcurrido += espera;
     intento += 1;
     estado = await estadoFactura(facturaId);
