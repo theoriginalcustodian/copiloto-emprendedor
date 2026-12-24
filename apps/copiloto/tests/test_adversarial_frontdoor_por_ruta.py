@@ -269,6 +269,17 @@ def test_adversarial_afip_perfil_post(frontdoor):
     _hostil(frontdoor, lambda c, **kw: c.post("/afip/perfil", **kw))
 
 
+def test_adversarial_app_fallas_post(frontdoor):
+    """POST /app/fallas: sin identidad -> 401; con el token de A y el cliente_id de B inyectado por
+    cuerpo, query y header -> el servidor sólo opera como A. El cuerpo es válido: sin él daría 422
+    antes de los datos y el caso no probaría nada."""
+    _, espia, a, b = frontdoor
+    cuerpo = {"plataforma": "android", "version": "1.0.0", "ruta": "/inicio", "tipo": "TypeError",
+              "origen": "render", "pila": [], "cliente_id": b.cliente_id}
+    _hostil(frontdoor, lambda c, **kw: c.post("/app/fallas", json=cuerpo, **kw))
+    assert a.cliente_id in espia.vistos, "el pedido no llegó a la capa de datos"
+
+
 def test_adversarial_auth_cambiar_contrasena_post(frontdoor):
     """POST /auth/cambiar-contrasena: sin identidad -> 401; con el token de A y el cliente_id/recurso de B
     inyectados por query y header -> el servidor sólo opera como A."""
