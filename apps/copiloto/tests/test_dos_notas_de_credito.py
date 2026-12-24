@@ -599,10 +599,8 @@ def test_q_la_nota_de_una_factura_con_fecha_adelantada_se_encuentra(mundo):
 
 def test_r_dos_ventas_iguales_con_la_respuesta_perdida_toman_cada_una_la_suya(mundo):
     arca, _, _ = mundo
-    for clave, reservado in (("A", 1), ("B", 2)):
-        arca.perder = 1
-        with pytest.raises(ErrorAfip):
-            act._emitir_sync("t", CUIT, factura(), clave, clave, "x", reservado)
+    for nro in (1, 2):          # salieron a la vez: ninguna alcanzó a ver la otra
+        arca.cargar(FACTURA, nro, CbteFch="20261220")
 
     a = act._emitir_sync("t", CUIT, factura(), "A", "A", "x", 1)
     b = act._emitir_sync("t", CUIT, factura(), "B", "B", "x", 2)
