@@ -10,7 +10,7 @@ import pytest
 
 import afip_factura_activities as act
 
-CUIT = "20269996065"
+CUIT = "20111111112"
 
 
 class StoreEspia:

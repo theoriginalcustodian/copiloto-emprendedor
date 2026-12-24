@@ -21,7 +21,7 @@ from temporalio.worker import Worker
 from afip_factura_workflow import FacturaWorkflow
 
 COLA = "ri-no-explota-test"
-CUIT = "20269996065"
+CUIT = "20111111112"
 
 
 def _actividades(condicion: str):

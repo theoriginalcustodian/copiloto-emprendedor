@@ -17,7 +17,7 @@ from temporalio.worker import Worker
 from afip_factura_workflow import FacturaWorkflow
 
 COLA = "estado-datos-venta-test"
-CUIT = "20269996065"
+CUIT = "20111111112"
 
 
 async def _arrancar(env) -> object:

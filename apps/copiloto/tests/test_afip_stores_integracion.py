@@ -439,7 +439,7 @@ def test_adversarial_N44_estado_sin_cuit_nunca_responde_con_el_cuit_de_otro_tena
     """ADVERSARIAL (BOLA / OWASP API1:2023): A y B tienen un CUIT cada uno, y un tercero (C) ninguno.
     `GET /afip/estado` SIN `cuit` devuelve a cada uno LO SUYO y a C «nada vinculado»: jamás el CUIT de otro.
     El control positivo (A y B ven el suyo) es lo que impide que «C no ve nada» sea un verde vacío."""
-    cuit_a, cuit_b, tenant_c = "20111111112", "20269996065", str(uuid.uuid4())
+    cuit_a, cuit_b, tenant_c = "20111111112", "20222222223", str(uuid.uuid4())
     for tenant, cuit in ((tenant_a, cuit_a), (tenant_b, cuit_b)):
         AfipCredentialStore(conn_de_tenant(tenant), tenant, CryptoFake()).save(cuit, cert=CERT_FALSO, key=KEY_FALSA)
         AfipPerfilStore(conn_de_tenant(tenant), tenant).save(

@@ -271,4 +271,18 @@ else
   mal "11 CONTRASTE roto: el valor desnudo dio rc=$rc_suelta reglas='$reglas_suelta' -- si el default tampoco lo caza, lo que falla es el escáner, no la forma"
 fi
 
+# CUIT que no es de prueba (E0.5). El número malo se arma por partes y su dígito verificador está mal,
+# así que no puede ser de nadie.
+_malo="20""98765432""9"
+_R=uc-cuit-no-de-prueba
+caza "un CUIT que no es de prueba" $_R "CUIT = \"$_malo\""
+caza "un CUIT con guiones" $_R "CUIT = \"${_malo:0:2}-${_malo:2:8}-${_malo:10}\""
+caza "un CUIT adentro de base64" $_R \
+  "\"data\": \"$(printf '{"perfil":{"cuit":"%s","punto_venta":1}}' "$_malo" | base64 -w0)\""
+caza "un CUIT pegado a otro de prueba" $_R "20111111112,$_malo"
+caza "un CUIT seguido de guion bajo (nombre de archivo)" $_R "${_malo}_011_00001.pdf"
+caza "un CUIT después de un salto de línea escrito" $_R "\"CUIT\\n$_malo\""
+no_caza "los CUIT de prueba y los públicos" "20111111112 20-22222222-3 30712345678 20-40937847-2 33693450239"
+no_caza "números largos que no son CUIT" "ts=1766538475123 costo=13.20987654329 tel=5491155556666 id=a2098765432901"
+
 [ "$fallos" = 0 ] && { echo "OK"; exit 0; } || { echo "$fallos check(s) fallaron"; exit 1; }

@@ -33,7 +33,7 @@ from test_facturar_por_voz import CUIT_EMISOR, _CredFake, _PerfilStoreFake, _per
 
 COLA = "sm-p11-dictado-factura"
 CLIENTE = "tenant-dictado"
-CUIT_WF = "20269996065"
+CUIT_WF = "20111111112"
 PERFIL_WF = {"cuit": CUIT_WF, "razon_social": "Juan Pérez", "domicilio_comercial": "Calle 1",
              "condicion_iva": "monotributo", "ingresos_brutos": "exento",
              "inicio_actividades": date(2020, 1, 1).isoformat(), "punto_venta": 1}

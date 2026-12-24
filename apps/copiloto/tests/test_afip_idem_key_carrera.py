@@ -18,7 +18,7 @@ import psycopg2
 
 import afip_factura_activities as act
 
-CUIT = "20269996065"
+CUIT = "20111111112"
 PAYLOAD = {"PtoVta": 1, "CbteTipo": 11, "DocTipo": 96, "DocNro": "20111111112",
            "ImpTotal": 100.0, "CbteFch": "20260721"}
 

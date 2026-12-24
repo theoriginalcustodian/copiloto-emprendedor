@@ -34,7 +34,7 @@ from temporalio.worker import Replayer, UnsandboxedWorkflowRunner, Worker
 
 from afip_anulacion_workflow import AnulacionWorkflow
 
-CUIT = "20269996065"
+CUIT = "20111111112"
 COLA = "anulacion-test"
 
 ORIGINAL = {"cuit": CUIT, "tipo_cbte": 11, "punto_venta": 1, "nro": 6, "cae": "CAE-6",
