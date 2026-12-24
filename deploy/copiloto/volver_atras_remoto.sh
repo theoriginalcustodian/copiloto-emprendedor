@@ -12,26 +12,32 @@ PATRON_ID='^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$'
 
 CORRIDA=""          # carpeta temporal de esta corrida (dentro de COPIAS_DIR)
 CAMBIADO=0          # 1 desde que se tocan las carpetas que corren
+EXITO=0             # 1 sólo cuando `volver` terminó entero
 CODIGO=1            # código de salida de la falla en curso
 ID_PREVIO=""        # copia de lo que había antes de `volver`
 
 morir() { CODIGO="$1"; shift; echo "ERROR: $*" >&2; exit "$CODIGO"; }
 
+# El éxito de `volver` lo marca su final (EXITO=1), nunca `$?`: con una señal, `$?` es el del último
+# comando y suele ser 0. Sin EXITO, las carpetas reemplazadas no se borran.
 al_salir() {
-  local rc=$?
-  [ "$rc" -eq 0 ] && { [ -z "$CORRIDA" ] || rm -rf "$CORRIDA"; return 0; }
-  if [ "$CAMBIADO" = 1 ]; then
-    CODIGO=1
+  local rc=$? d
+  set +e
+  trap '' HUP INT TERM PIPE   # nada vuelve a cortar la limpieza (ni un `echo` a una conexión caída)
+  if [ "$CAMBIADO" = 1 ] && [ "$EXITO" != 1 ]; then
+    # Corte entre dos `mv`: la carpeta que salió y no tiene reemplazo vuelve como copia (con sus .env).
+    for d in "${CARPETAS[@]}"; do
+      if [ ! -e "$REMOTE/$d" ] && [ -d "$CORRIDA/anterior/$d" ]; then cp -a "$CORRIDA/anterior/$d" "$REMOTE/$d"; fi
+    done
     echo "La vuelta atrás quedó incompleta. Las carpetas reemplazadas están en $CORRIDA/anterior." >&2
+    # Las banderas van siempre: es volver a lo que corría, y comparar contra un árbol a medias frenaría.
     if [ -n "$ID_PREVIO" ]; then
-      local extra=""
-      [ "$ACEPTA_BASE" = 1 ] && extra="$extra --aceptar base"
-      [ "$ACEPTA_WORKFLOWS" = 1 ] && extra="$extra --aceptar workflows"
-      echo "Para volver a lo que había: bash deploy/copiloto/volver-atras.sh volver ${ID_PREVIO}${extra}" >&2
+      echo "Para volver a lo que había: bash deploy/copiloto/volver-atras.sh volver ${ID_PREVIO} --aceptar base --aceptar workflows" >&2
     fi
-  elif [ -n "$CORRIDA" ]; then
-    rm -rf "$CORRIDA"
+    exit 1
   fi
+  [ -z "$CORRIDA" ] || rm -rf "$CORRIDA"
+  [ "$rc" -eq 0 ] && exit 0
   exit "$CODIGO"
 }
 
@@ -329,20 +335,26 @@ publicar_web() {
   echo "web publicada: dist -> $destino"
 }
 
-cambiar_carpetas() {
+# Los .env no forman parte de la versión: los del árbol pasan a lo extraído ANTES de cambiar nada, así
+# cada carpeta llega con los suyos aunque el cambio se corte.
+conservar_env() {
   local x="$1" d f
-  CAMBIADO=1
+  for d in "${CARPETAS[@]}"; do
+    [ -d "$REMOTE/$d" ] || continue
+    while IFS= read -r -d '' f; do
+      mkdir -p "$(dirname "$x/$d/$f")"
+      cp -a "$REMOTE/$d/$f" "$x/$d/$f"
+    done < <(cd "$REMOTE/$d" && find . -name '.env*' ! -type d -print0)
+  done
+}
+
+cambiar_carpetas() {
+  local x="$1" d
   mkdir -p "$CORRIDA/anterior/apps" "$REMOTE/apps"
+  CAMBIADO=1
   for d in "${CARPETAS[@]}"; do
     [ ! -e "$REMOTE/$d" ] || mv "$REMOTE/$d" "$CORRIDA/anterior/$d"
     mv "$x/$d" "$REMOTE/$d"
-    # Los .env no forman parte de la versión: los que estaban en el árbol se quedan.
-    if [ -d "$CORRIDA/anterior/$d" ]; then
-      while IFS= read -r -d '' f; do
-        mkdir -p "$(dirname "$REMOTE/$d/$f")"
-        cp -a "$CORRIDA/anterior/$d/$f" "$REMOTE/$d/$f"
-      done < <(cd "$CORRIDA/anterior/$d" && find . -name '.env*' ! -type d -print0)
-    fi
   done
 }
 
@@ -396,6 +408,7 @@ volver() {
   probar_importacion "$x"
   guardar_copia "antes de volver a $ID" "$ID"
   ID_PREVIO="$ID_COPIA"
+  conservar_env "$x"
   marcar_empezada
   cambiar_carpetas "$x"
   local web_publicada=0
@@ -408,6 +421,7 @@ print(json.dumps(dict(zip(("evento","sha_desplegado","sha_web","copia","registra
     "$sha" "$SHA_COPIA_WEB" "$ID" "$(ahora)")"
   printf '%s\n' "$linea" >> "$REMOTE/DEPLOY-MANIFEST.json"
   [ "$(tail -n 1 "$REMOTE/DEPLOY-MANIFEST.json")" = "$linea" ] || morir 1 "la vuelta atrás no quedó anotada en el manifiesto"
+  EXITO=1
   echo "Vuelta atrás completa: corre la copia $ID (backend ${sha:0:8}, web ${SHA_COPIA_WEB:0:8})."
   [ -z "$ID_PREVIO" ] || echo "Lo que había quedó guardado como $ID_PREVIO."
 }
@@ -421,6 +435,8 @@ main() {
   COPIAS_DIR="${args[5]}"; COPIAS_MAX="${args[6]}"; UNIT_DIR="${args[7]}"
   ID="${args[10]}"; ACEPTA_BASE="${args[11]}"; ACEPTA_WORKFLOWS="${args[12]}"; POLLER_TIMEOUT="${args[13]}"
   trap al_salir EXIT
+  # Una señal (incluida la conexión caída) es una falla, no el `$?` del último comando.
+  trap 'exit 1' HUP INT TERM PIPE
   case "$modo" in
     guardar)
       guardar_copia "$motivo"

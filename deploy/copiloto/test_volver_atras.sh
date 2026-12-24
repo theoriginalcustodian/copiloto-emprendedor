@@ -68,6 +68,24 @@ sha="$(cat "$MUNDO/estado/corriendo" 2>/dev/null)"
 [ -f "$MUNDO/estado/healthz_roto" ] && sha=otra
 printf '{"sha":"%s"}\n' "$sha"
 STUB
+  cat > "$S/bin/mv" <<'STUB'
+#!/usr/bin/env bash
+# UC_TEST_CORTE=<falla|TERM|HUP|PIPE>:<N> corta `volver` en el N-ésimo movimiento del cambio de carpetas.
+if [ -n "${UC_TEST_CORTE:-}" ] && [[ "$*" == */.corrida-* ]]; then
+  n=$(( $(cat "$MUNDO/estado/movimientos" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$MUNDO/estado/movimientos"
+  if [ "$n" = "${UC_TEST_CORTE#*:}" ]; then
+    [ "${UC_TEST_CORTE%:*}" = falla ] && exit 1
+    /bin/mv "$@"; kill -"${UC_TEST_CORTE%:*}" "$PPID"; exit 0
+  fi
+fi
+exec /bin/mv "$@"
+STUB
+  cat > "$S/bin/cp" <<'STUB'
+#!/usr/bin/env bash
+# UC_TEST_SIN_ESPACIO: no se puede reponer una carpeta desde `anterior/`.
+[ -n "${UC_TEST_SIN_ESPACIO:-}" ] && [[ "$*" == *"/anterior/"* ]] && exit 1
+exec /bin/cp "$@"
+STUB
   cat > "$S/bin/sleep" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = 2 ] && exit 0
@@ -94,7 +112,7 @@ correr() {
   local guion="$1"; shift
   set +e
   SALIDA="$(env PATH="$S/bin:$PATH" MUNDO="$S" UC_DEPLOY_HOST=h UC_DEPLOY_PATH="$R" UC_ENV_DIR="$S/etc" \
-    UC_VENV="$S/venv" UC_UNIT_DIR="$S/units" UC_AUTH_URL="" UC_TEST_CORTAR="${CORTAR:-}" \
+    UC_VENV="$S/venv" UC_UNIT_DIR="$S/units" UC_AUTH_URL="" UC_TEST_CORTAR="${CORTAR:-}" UC_TEST_CORTE="${CORTE:-}" UC_TEST_SIN_ESPACIO="${SIN_ESPACIO:-}" \
     UC_DEPLOY_FUERA_DE_MAIN="${FUERA:-}" UC_SKIP_DRIFT_CHECK="${FUERA:-}" \
     bash "$L/deploy/copiloto/$guion" "$@" 2>&1)"
   RC=$?
@@ -247,6 +265,29 @@ echo 1 > "$S/estado/poller_rc"; va volver "$id_A"
 verificar "(g) un worker que no toma tareas: 1" test "$RC" = 1
 echo 2 > "$S/estado/poller_rc"; va volver "$id_A"
 verificar "(g) workers sin poder verificar: avisa y sigue" test "$RC" = 0 -a -n "$(grep 'NO VERIFICADOS' <<<"$SALIDA")"
+
+# --- `volver` cortado a la mitad del cambio de carpetas, por falla y por señal --------------------------
+envs() { cat "$R/deploy/copiloto/.env" "$R/apps/copiloto/.env" 2>/dev/null; }
+for corte in falla:{1,2,3,4,5,6} TERM:{1,2,3,4,5,6} HUP:4 PIPE:6 USR1:4; do
+  nuevo_mundo srv; instalar A; va guardar; id_A="$(ultimo_id)"; instalar B
+  echo 'UNO=1' > "$R/deploy/copiloto/.env"; echo 'DOS=2' > "$R/apps/copiloto/.env"; foto_B="$(foto)"
+  CORTE="$corte" va volver "$id_A"
+  anterior="$(find "$C" -maxdepth 2 -path '*/.corrida-*/anterior')"
+  verificar "(corte $corte) sale con error y conserva las carpetas reemplazadas" test "$RC" != 0 -a -n "$anterior"
+  verificar "(corte $corte) los .env del árbol siguen en su lugar" test "$(envs)" = "$(printf 'UNO=1\nDOS=2')"
+  orden="$(sed -n 's/^Para volver a lo que había: //p' <<<"$SALIDA")"
+  if [ -z "$orden" ]; then mal "(corte $corte) no imprimió el comando para volver"; continue; fi
+  # El comando impreso, tal cual, desde la raíz del repo.
+  va ${orden#bash deploy/copiloto/volver-atras.sh }
+  verificar "(corte $corte) el comando impreso sale 0 y repone lo que había" test "$RC" = 0 -a "$(foto)" = "$foto_B"
+  verificar "(corte $corte) los .env siguen después de volver" test "$(envs)" = "$(printf 'UNO=1\nDOS=2')"
+done
+
+nuevo_mundo; instalar A; va guardar; id_A="$(ultimo_id)"; instalar B; foto_B="$(foto)"
+CORTE=falla:4 SIN_ESPACIO=1 va volver "$id_A"
+orden="$(sed -n 's/^Para volver a lo que había: bash deploy\/copiloto\/volver-atras.sh //p' <<<"$SALIDA")"
+va ${orden:-volver sin-comando}
+verificar "(corte sin poder reponer la carpeta) el comando impreso sale 0 igual" test "$RC" = 0 -a "$(foto)" = "$foto_B"
 
 # --- (h) sync-web.sh después de deploy.sh -------------------------------------------------------------
 # Sin espacios: el build remoto de sync-web.sh (anterior a este cambio) no los admite.
