@@ -11,6 +11,10 @@ terminó NO se reporta como hecho):
   6. auth        — borra el usuario de GoTrue.
   7. recibo      — fila de auditoría (append-only) con SÓLO conteos.
 
+Los pasos se reintentan SIN límite (E1.32): una corrida que se abandona deja la cuenta suspendida y a
+medio borrar. Si tarda más de una hora, Salud de la consola la muestra (`admin_salud.borrados_demorados`).
+No se termina a mano un borrado que ya pasó el paso de la base: el usuario de ingreso quedaría.
+
 Determinismo: todo el I/O vive en `tenant_erasure_activities`; el workflow sólo orquesta.
 """
 from __future__ import annotations
@@ -21,12 +25,13 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 TIMEOUT = timedelta(seconds=120)
-REINTENTO = RetryPolicy(maximum_attempts=10, initial_interval=timedelta(seconds=5),
-                        backoff_coefficient=2.0, maximum_interval=timedelta(minutes=5))
+REINTENTO = RetryPolicy(initial_interval=timedelta(seconds=5), backoff_coefficient=2.0,
+                        maximum_interval=timedelta(minutes=5))
+PREFIJO_WORKFLOW = "borrado-tenant-"
 
 
 def workflow_id(cliente_id: str) -> str:
-    return f"borrado-tenant-{cliente_id}"
+    return f"{PREFIJO_WORKFLOW}{cliente_id}"
 
 
 @workflow.defn

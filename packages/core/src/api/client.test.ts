@@ -12,9 +12,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { apiClient, postMultipart } from './client';
+import { apiClient, postMultipart, vigilarSesion } from './client';
 import { configurarApi } from './config';
-import { ApiError } from './errors';
+import { ApiError, SesionCambiadaError } from './errors';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
 import { TIMEOUT_HTTP_MS } from './http';
 import type { AlmacenTokens } from './tokens';
@@ -160,5 +160,17 @@ describe('postMultipart — refresh-on-401 (EL QUE IMPORTA: sin esto, un dictado
         datos: 'file:///tmp/voz.m4a',
       }),
     ).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('vigilarSesion', () => {
+  it('no lanza con la misma marca y lanza con otra', () => {
+    let marca = 'a';
+    configurarApi({ http: httpFake, tokens: { ...tokensFake(), marca: () => marca } });
+    const vigilar = vigilarSesion();
+
+    expect(() => vigilar()).not.toThrow();
+    marca = 'b';
+    expect(() => vigilar()).toThrow(SesionCambiadaError);
   });
 });

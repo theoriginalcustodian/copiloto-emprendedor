@@ -536,6 +536,29 @@ export function AdminScreen() {
                 </div>
               </dl>
             </Surface>
+
+            {salud.borrados && (
+              <Surface variant="card" className="admin-card">
+                <div className="admin-card__head">
+                  <h3>Borrados de cuenta</h3>
+                  <Badge variant={salud.borrados.ok ? 'ok' : 'danger'}>
+                    {salud.borrados.ok ? 'al día' : 'sin terminar'}
+                  </Badge>
+                </div>
+                {salud.borrados.cuentas.length === 0 ? (
+                  <p className="admin-screen__vacio">Ninguno lleva más de una hora.</p>
+                ) : (
+                  <ul>
+                    {salud.borrados.cuentas.map((c) => (
+                      <li key={c.cliente_id}>
+                        {c.cliente_id}: paso {c.paso ?? 'sin dato'}, {c.intentos} intentos, desde{' '}
+                        {new Date(c.desde).toLocaleString('es-AR')}. Se sigue intentando solo.
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Surface>
+            )}
           </section>
 
           {/* ---- A3 Uso y costo ---- */}
