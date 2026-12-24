@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 from clients.agent.providers.crypto import FernetCrypto  # noqa: E402
 from mp_web import create_mp_app  # noqa: E402
 
+CUENTA = "3f0c9a52-6f0e-4d0a-9a57-1b2c3d4e5f60"
+
 
 class _FakeGateway:
     def exchange_code(self, code): return {"access_token": "AT", "refresh_token": "RT",
@@ -41,18 +43,18 @@ def ctx(monkeypatch):
 
 def test_callback_exchanges_saves_and_starts_refresh(ctx):
     client, crypto, cred, pay, started = ctx
-    state = crypto.encrypt("cliente-A")
+    state = crypto.encrypt(CUENTA)
     r = client.get(f"/mp/callback?code=abc&state={state}")
     assert r.status_code == 200
     assert "146" in cred.saved and cred.saved["146"]["access_token"] == "AT"   # guardó por seller user_id
-    assert started == [("cliente-A", "146")]                                   # arrancó el refresh
+    assert started == [(CUENTA, "146")]                                   # arrancó el refresh
 
 
 def test_callback_saves_expires_at_as_absolute_timestamp(ctx):
     """M1: expires_at debe persistirse como timestamp ABSOLUTO (now + expires_in), no la duración cruda —
     _FakeGateway.exchange_code devuelve expires_in=999."""
     client, crypto, cred, pay, started = ctx
-    state = crypto.encrypt("cliente-A")
+    state = crypto.encrypt(CUENTA)
     r = client.get(f"/mp/callback?code=abc&state={state}")
     assert r.status_code == 200
     assert cred.saved["146"]["expires_at"] >= int(time.time())   # NO es 999 (duración cruda)
@@ -67,7 +69,7 @@ def test_callback_rejects_tampered_state(ctx):
 def test_webhook_valid_signature_persists_payment(ctx):
     client, crypto, cred, pay, started = ctx
     ts = str(int(time.time() * 1000))
-    r = client.post(f"/mp/webhook?cid=cliente-A&seller=146&data.id=P1&type=payment",
+    r = client.post(f"/mp/webhook?cid={CUENTA}&seller=146&data.id=P1&type=payment",
                     headers={"x-signature": f"ts={ts},v1=abc", "x-request-id": "rid"})
     assert r.status_code == 200
     assert pay.upserts == [("P1", "146")]
@@ -75,7 +77,7 @@ def test_webhook_valid_signature_persists_payment(ctx):
 
 def test_webhook_bad_signature_does_not_persist(ctx):
     client, crypto, cred, pay, started = ctx
-    r = client.post(f"/mp/webhook?cid=cliente-A&seller=146&data.id=P1&type=payment",
+    r = client.post(f"/mp/webhook?cid={CUENTA}&seller=146&data.id=P1&type=payment",
                     headers={"x-signature": "ts=1,v1=000", "x-request-id": "rid"})
     assert r.status_code == 200 and pay.upserts == []   # firma inválida → NO persiste, pero 200 (no reintentos)
 
@@ -95,6 +97,6 @@ def test_webhook_valid_signature_without_creds_does_not_persist(ctx):
                         cred_store_factory=lambda cid: _NoCredStore(), payment_store_factory=lambda cid: pay)
     no_cred_client = TestClient(app)
     ts = str(int(time.time() * 1000))
-    r = no_cred_client.post(f"/mp/webhook?cid=cliente-A&seller=999&data.id=P1&type=payment",
+    r = no_cred_client.post(f"/mp/webhook?cid={CUENTA}&seller=999&data.id=P1&type=payment",
                             headers={"x-signature": f"ts={ts},v1=abc", "x-request-id": "rid"})
     assert r.status_code == 200 and pay.upserts == []

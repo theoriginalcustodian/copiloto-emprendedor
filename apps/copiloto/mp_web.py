@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import time
+import uuid
 from typing import Callable
 
 from fastapi import FastAPI, Request, Response
@@ -53,6 +54,9 @@ def create_mp_app(*, gateway, crypto, cred_store_factory: Callable, payment_stor
         if not (cid and seller and data_id):
             return Response("ok", status_code=200)      # SIEMPRE 200 (o MercadoPago reintenta)
         if await asyncio.to_thread(gateway.verify_webhook, x_sig, x_rid, data_id):
+            if not _es_cuenta(cid):
+                log_evento("mp_aviso_descartado", {"motivo": "cuenta_mal_formada"})
+                return Response("ok", status_code=200)
             declarar_tenant(cid)    # sólo con la firma verificada: un aviso sin firma no llega a la base
             creds = await asyncio.to_thread(cred_store_factory(cid).get, seller)
             if not creds:
@@ -74,6 +78,13 @@ def create_mp_app(*, gateway, crypto, cred_store_factory: Callable, payment_stor
         return Response("ok", status_code=200)
 
     return app
+
+
+def _es_cuenta(cid: str) -> bool:
+    try:
+        return str(uuid.UUID(cid)) == cid
+    except ValueError:      # no es un UUID: ésa es la respuesta, y quien llama la anota
+        return False
 
 
 def _dia_del_pago(instante: str | None) -> str | None:
