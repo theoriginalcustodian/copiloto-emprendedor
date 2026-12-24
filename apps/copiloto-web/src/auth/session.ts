@@ -70,6 +70,43 @@ export function marcaDeSesion(): string {
   return `${cambios}|${guardada ?? ''}`;
 }
 
+/**
+ * Aviso a las otras pestañas de que la sesión cambió. Se escribe al FINAL de cada cambio: el
+ * navegador entrega los eventos en orden, así que cuando llega ya se ve todo lo anterior.
+ */
+export const CLAVE_AVISO_SESION = 'copiloto-sesion-aviso';
+
+function leerAviso(): string | null {
+  try {
+    return window.localStorage.getItem(CLAVE_AVISO_SESION);
+  } catch {
+    return null;
+  }
+}
+
+/** Lo último que esta pestaña escribió o vio. */
+let avisoVisto = leerAviso();
+
+export function anunciarSesion(): void {
+  const valor = `${Date.now()}-${Math.random()}`;
+  try {
+    window.localStorage.setItem(CLAVE_AVISO_SESION, valor);
+    avisoVisto = valor; // sólo si quedó escrito
+  } catch {
+    // Sin almacenamiento no hay a quién avisar.
+  }
+}
+
+/** ¿Otra pestaña cambió la sesión? Sin aviso guardado, no: la cuenta borrada vacía todo. */
+export function sesionCambioAfuera(): boolean {
+  const guardado = leerAviso();
+  return guardado !== null && guardado !== avisoVisto;
+}
+
+export function verSesionDeAfuera(): void {
+  avisoVisto = leerAviso();
+}
+
 export function clearToken(): void {
   cambios += 1;
   if (typeof window === 'undefined') return;
@@ -85,6 +122,7 @@ export function clearToken(): void {
   } catch {
     // Persistencia best-effort.
   }
+  anunciarSesion();
 }
 
 /** Última identidad confirmada por `/me`, para abrir sin red (ver `identidadGuardada` en el core). */
@@ -122,6 +160,7 @@ const SE_QUEDAN = [
   STORAGE_KEY,
   REFRESH_STORAGE_KEY,
   SESION_STORAGE_KEY,
+  CLAVE_AVISO_SESION,
   CLAVE_IDENTIDAD,
   CLAVE_DIAS_CALMA,
   CLAVE_CUENTA,
