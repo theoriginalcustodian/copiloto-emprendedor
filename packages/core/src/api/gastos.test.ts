@@ -751,3 +751,34 @@ describe('cambiosDeGasto con `siempre` (E1.11b)', () => {
     expect(cambiosDeGasto(original, igual)).toEqual({});
   });
 });
+
+describe('listarGastos por páginas (E1.21a)', () => {
+  let pedidos: PeticionHttp[];
+  let cuerpo: Record<string, unknown>;
+
+  beforeEach(() => {
+    pedidos = [];
+    cuerpo = { gastos: [] };
+    configurarApi({
+      http: { async enviar(p) { pedidos.push(p); return respuesta(200, cuerpo); } },
+      tokens: crearTokensFake(),
+    });
+  });
+
+  it('(h) manda el cursor codificado y devuelve el que viene', async () => {
+    cuerpo = { gastos: [], cursor: 'sigue' };
+    const res = await listarGastos({ cursor: 'a b+c' });
+    expect(pedidos[0]!.path).toBe('/gastos?cursor=a+b%2Bc');
+    expect(res).toMatchObject({ status: 'ok', cursor: 'sigue' });
+  });
+
+  it.each([['null', { cursor: null }], ['vacío', { cursor: '' }], ['ausente', {}]])(
+    '(h) con cursor %s el resultado no lo trae, y sin parámetros el pedido es el de siempre',
+    async (_que, extra) => {
+      cuerpo = { gastos: [], ...extra };
+      const res = await listarGastos();
+      expect(res).not.toHaveProperty('cursor');
+      expect(pedidos[0]!.path).toBe('/gastos');
+    },
+  );
+});

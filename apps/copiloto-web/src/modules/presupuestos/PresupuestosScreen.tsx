@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   formatearImporte,
   LIMITE_LISTADO_PRESUPUESTOS,
-  listadoLlegoAlTope,
+  listadoTruncado,
   listarPresupuestos,
   obtenerPresupuesto,
   type Presupuesto,
@@ -11,6 +11,8 @@ import {
 } from '@copiloto/core';
 
 import { Button, Skeleton, Surface } from '../../design-system';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 import { DockDictadoFuncion, inicialesDePresupuesto, useDictadoFuncion } from '../voz';
 import { DetallePresupuesto } from './DetallePresupuesto';
 import { FormularioPresupuesto, type ValoresInicialesPresupuesto } from './FormularioPresupuesto';
@@ -94,6 +96,8 @@ export interface PresupuestosScreenProps {
 export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: PresupuestosScreenProps) {
   const [estado, setEstado] = useState<EstadoLista>('cargando');
   const [presupuestos, setPresupuestos] = useState<Presupuesto[]>([]);
+  // Cuántos hay en el servidor, según la primera página.
+  const [total, setTotal] = useState<number | undefined>(undefined);
   const [vista, setVista] = useState<Vista>('listado');
   const [corrigiendo, setCorrigiendo] = useState<Presupuesto | null>(null);
   const [detalle, setDetalle] = useState<Presupuesto | null>(null);
@@ -124,25 +128,39 @@ export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: Presupu
     return () => { vivo.current = false; };
   }, []);
 
+  // La primera página y las siguientes piden lo mismo.
+  const filtro = { limit: LIMITE_LISTADO_PRESUPUESTOS, ...(verHistorial ? { incluirReemplazados: true } : {}) };
+  const { cortar, empezar, cargarMas, hayMas, cargando, error } = usePaginas<Presupuesto>({
+    pedir: async (cursor) => {
+      const res = await listarPresupuestos({ ...filtro, cursor });
+      return res.status === 'ok' ? { status: 'ok', filas: res.presupuestos, cursor: res.cursor } : res;
+    },
+    alSumar: (filas) => setPresupuestos((prev) => [...prev, ...filas]),
+    alCursorRoto: () => void cargar(true),
+  });
+
   const cargar = useCallback(
     (silencioso = false): Promise<void> => {
       if (!silencioso) setEstado('cargando');
+      const vigente = cortar();
       return listarPresupuestos({ limit: LIMITE_LISTADO_PRESUPUESTOS, ...(verHistorial ? { incluirReemplazados: true } : {}) })
         .then((res) => {
-          if (!vivo.current) return;
+          if (!vigente()) return;
           if (res.status === 'no_disponible') {
             setEstado('no_disponible');
             setPresupuestos([]);
             return;
           }
           setPresupuestos(res.presupuestos);
+          setTotal(res.total);
+          empezar(res.cursor);
           setEstado('ok');
         })
         .catch(() => {
-          if (vivo.current) setEstado('error');
+          if (vigente()) setEstado('error');
         });
     },
-    [verHistorial],
+    [verHistorial, cortar, empezar],
   );
 
   useEffect(() => {
@@ -206,8 +224,8 @@ export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: Presupu
   const sinContestar = vigentes.filter((p) => p.estado === 'pendiente');
   const aceptados = vigentes.filter((p) => p.estado === 'aprobado');
   const esperandoRespuesta = sumarImportes(sinContestar.map((p) => p.total));
-  // SM-D2 (3): la cifra sale de la página pedida. Si llegó al tope puede haber más — se declara parcial.
-  const resumenParcial = listadoLlegoAlTope(presupuestos.length);
+  // SM-D2 (3): la cifra sale de lo cargado. Mientras falten presupuestos se declara parcial.
+  const resumenParcial = listadoTruncado(presupuestos.length, total);
   const comparacion = `${sinContestar.length} sin contestar · ${aceptados.length} aceptado${aceptados.length === 1 ? '' : 's'}`;
   const rotuloLista = verHistorial ? 'Historial' : 'Activos';
 
@@ -285,7 +303,7 @@ export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: Presupu
                 </span>
                 {resumenParcial && (
                   <span className="presupuestos-resumen__aviso" data-testid="presupuestos-resumen-aviso" role="status">
-                    Mostrando los últimos {LIMITE_LISTADO_PRESUPUESTOS} presupuestos: la cifra puede ser mayor.
+                    Mostrando los últimos {presupuestos.length} presupuestos: la cifra puede ser mayor.
                   </span>
                 )}
               </Surface>
@@ -323,6 +341,14 @@ export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: Presupu
                   <TarjetaPresupuesto key={p.id} presupuesto={p} onSelect={setDetalle} />
                 ))}
               </div>
+
+              <CargarMas
+                hayMas={hayMas}
+                cargando={cargando}
+                error={error}
+                onCargarMas={() => void cargarMas()}
+                data-testid="presupuestos-cargar-mas"
+              />
 
               {/* El historial existe porque corregir saca al anterior del listado vigente. */}
               <Button
