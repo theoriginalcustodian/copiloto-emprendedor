@@ -349,8 +349,9 @@ async def test_m_la_factura_sin_wsfe_termina_sin_reservar_numero(mundo):
     async with await WorkflowEnvironment.start_local() as env:
         async with Worker(env.client, task_queue="e136", workflows=[FacturaWorkflow],
                           activities=[act.cargar_contexto_factura, reservar]):
-            estado = await env.client.execute_workflow(
-                FacturaWorkflow.run, args=["t", CUIT, "i"], id=f"f-{uuid.uuid4()}", task_queue="e136")
+            # Con tope: si el control faltara, la factura quedaría abierta esperando confirmación.
+            estado = await asyncio.wait_for(env.client.execute_workflow(
+                FacturaWorkflow.run, args=["t", CUIT, "i"], id=f"f-{uuid.uuid4()}", task_queue="e136"), 30)
 
     assert estado["motivo_codigo"] == "sin_certificado_afip"
     assert estado["motivo"] == "Todavía no terminaste de vincular tu cuenta de ARCA."
