@@ -1,6 +1,6 @@
 import type { AlmacenTokens } from '@copiloto/core';
 
-import { clearToken, getRefreshToken, getToken, setRefreshToken, setToken } from '../auth/session';
+import { clearToken, getRefreshToken, getToken, marcaDeSesion, setRefreshToken, setToken } from '../auth/session';
 
 /**
  * `AlmacenTokens` de `@copiloto/core` (ADR-010) para `copiloto-web` — delega a `auth/session.ts`
@@ -10,7 +10,8 @@ import { clearToken, getRefreshToken, getToken, setRefreshToken, setToken } from
  * sesión leíble por las otras. `leerToken`/`guardarToken` son async por contrato del puerto (ver su
  * docstring), aunque acá resuelvan sobre `localStorage` síncrono.
  */
-export const almacenTokensWeb: AlmacenTokens = {
+export const almacenTokensWeb: Required<AlmacenTokens> = {
+  marca: marcaDeSesion,
   async leerToken() {
     return getToken();
   },

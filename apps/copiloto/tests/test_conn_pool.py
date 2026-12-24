@@ -69,27 +69,39 @@ def test_ADVERSARIAL_prestamos_concurrentes_sin_close_no_superan_maxconn_backend
     """El patrón real de los ~57 sitios: piden `self._conn_factory()` y jamás llaman `.close()`.
     Bajo carga concurrente (20 hilos, `maxconn=3`), sin el `__del__` del proxy devolviendo la
     conexión al pool cada préstamo abriría un backend nuevo en Postgres -- acá se mide el PID real de
-    backend que cada préstamo tocó, no que el código "compile"."""
+    backend de cada préstamo, no que el código "compile".
+
+    Se cuentan los backends en uso A LA VEZ, que es lo que `maxconn` limita. Contar los distintos a lo
+    largo de la corrida daba rojos falsos: el pool cierra lo que sobra de `minconn` al devolverlo y el
+    préstamo siguiente abre otro, así que veía más de 3 sin que nunca hubiera más de 3 abiertos."""
     db_url = os.environ["DATABASE_URL"]
     maxconn = 3
     factory_cruda = pool_de_conexiones(db_url, minconn=1, maxconn=maxconn)
     tenant_id = str(uuid.uuid4())
     conn_factory = conexion_con_tenant(factory_cruda)
 
-    pids_vistos: set[int] = set()
+    en_uso: set[int] = set()
+    maximo_a_la_vez = 0
+    compartidos: list[int] = []
     lock = threading.Lock()
     errores: list[Exception] = []
 
     def prestamo() -> None:
+        nonlocal maximo_a_la_vez
         try:
             with tenant(tenant_id):
                 conn = conn_factory()
                 with conn.cursor() as cur:
                     cur.execute("SELECT pg_backend_pid()")
                     pid = cur.fetchone()[0]
+                with lock:
+                    if pid in en_uso:
+                        compartidos.append(pid)
+                    en_uso.add(pid)
+                    maximo_a_la_vez = max(maximo_a_la_vez, len(en_uso))
                 time.sleep(0.02)  # solapa préstamos de verdad entre hilos, no una carrera de un tick
                 with lock:
-                    pids_vistos.add(pid)
+                    en_uso.discard(pid)  # antes de devolverla: después ya puede ser de otro
                 # sin conn.close(): el mismo patrón que los ~57 sitios reales, el GC hace el resto
         except Exception as exc:  # noqa: BLE001
             with lock:
@@ -102,9 +114,10 @@ def test_ADVERSARIAL_prestamos_concurrentes_sin_close_no_superan_maxconn_backend
         h.join(timeout=15)
 
     assert not errores, f"préstamos fallaron bajo carga: {errores!r}"
-    assert len(pids_vistos) <= maxconn, (
-        f"se vieron {len(pids_vistos)} backends distintos de Postgres con maxconn={maxconn} -- "
-        "el pool no está acotando conexiones reales bajo carga concurrente")
+    assert not compartidos, f"dos préstamos usaron el mismo backend a la vez: {compartidos}"
+    assert 2 <= maximo_a_la_vez <= maxconn, (
+        f"hubo {maximo_a_la_vez} backends de Postgres en uso a la vez con maxconn={maxconn} -- "
+        "más: el pool no está acotando; menos de 2: los préstamos no se solaparon y el test no mide nada")
 
 
 @necesita_pg
