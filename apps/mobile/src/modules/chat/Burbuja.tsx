@@ -62,6 +62,7 @@ export function Burbuja({ role, text, porVoz, recibido = false, hora = null }: B
   // dicen quién habla, y el círculo negro con el isotipo adentro se repetía en cada mensaje sin informar nada.
   const cuerpo = (
     <View
+      testID={esUsuario ? 'chat-burbuja-persona' : 'chat-burbuja-odobi'}
       style={[
         styles.burbuja,
         // Los colores siguen saliendo de los tokens de burbuja de cada piel (SM-N43): en claro, arena-30 la
