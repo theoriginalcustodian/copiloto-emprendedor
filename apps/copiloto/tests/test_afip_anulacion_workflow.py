@@ -262,7 +262,7 @@ def test_la_nota_de_credito_registra_a_QUIEN_anula(monkeypatch):
     registros: list[dict] = []
 
     class Store:
-        def por_idem_key(self, k):
+        def por_idem_key(self, k, *, ambiente=None):
             return None
 
         def registrar(self, **kw):
@@ -286,8 +286,7 @@ def test_la_nota_de_credito_registra_a_QUIEN_anula(monkeypatch):
 
     monkeypatch.setattr(act, "_comprobante_store_factory", lambda cid: Store())
     monkeypatch.setattr(act, "_cred_store_factory",
-                        lambda cid: type("C", (), {"get": lambda self, c: {"cert": "x", "key": "y"},
-                                                   "ambientes_vinculados": lambda self, c: ["prod"]})())
+                        lambda cid: type("C", (), {"get": lambda self, c: {"cert": "x", "key": "y"}})())
     monkeypatch.setattr(act, "_gateway_factory", lambda *a, **k: Gateway())
 
     payload_nc = {"PtoVta": 1, "CbteTipo": 13, "DocTipo": 96, "DocNro": 20111111112,
@@ -306,7 +305,7 @@ def test_control_una_factura_comun_no_queda_asociada_a_nada(monkeypatch):
     registros: list[dict] = []
 
     class Store:
-        def por_idem_key(self, k):
+        def por_idem_key(self, k, *, ambiente=None):
             return None
 
         def registrar(self, **kw):
@@ -353,6 +352,8 @@ def test_buscar_comprobante_viaja_con_la_respuesta_sobre_su_nota_de_credito(monk
             return 7
 
     monkeypatch.setattr(act, "_comprobante_store_factory", lambda cid: Store())
+    monkeypatch.setattr(act, "_cred_store_factory",
+                        lambda cid: type("C", (), {"get": lambda self, c: None})())
 
     assert act._buscar_comprobante_sync("t1", CUIT, 11, 1, 6)["nota_credito_nro"] == 7
 
@@ -370,6 +371,8 @@ def test_buscar_comprobante_inexistente_sigue_siendo_None(monkeypatch):
             raise AssertionError("no hay que consultar la NC de un comprobante que no existe")
 
     monkeypatch.setattr(act, "_comprobante_store_factory", lambda cid: Store())
+    monkeypatch.setattr(act, "_cred_store_factory",
+                        lambda cid: type("C", (), {"get": lambda self, c: None})())
 
     assert act._buscar_comprobante_sync("t1", CUIT, 11, 1, 999) is None
 
@@ -429,12 +432,13 @@ async def _buscar(cliente_id: str = "t1") -> dict | None:
 @pytest.mark.asyncio
 async def test_buscar_comprobante_trae_los_datos_fiscales_de_arca(monkeypatch):
     consultas = _preparar_activity(monkeypatch, filas={"t1": FILA}, info={
+        "CodAutorizacion": FILA["cae"],
         "Concepto": 2, "CondicionIVAReceptorId": 6, "FchServDesde": "20260701",
         "FchServHasta": "20260731", "FchVtoPago": "20260910"})
 
     encontrado = await _buscar()
 
-    assert encontrado["fiscal"] == {
+    assert encontrado["fiscal"] == {"ambiente": "dev",
         "concepto": 2, "condicion_iva_receptor": 6, "fch_serv_desde": "2026-07-01",
         "fch_serv_hasta": "2026-07-31", "fch_vto_pago": "2026-09-10"}
     assert consultas == [("t1", 6, 1, 11)], "se consulta con el certificado de la propia cuenta"

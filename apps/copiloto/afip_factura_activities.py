@@ -58,12 +58,23 @@ def _gateway_con_certificado(cliente_id: str, cuit: str):
     contra el endpoint de producción. Antes se construía siempre en homologación, así que un tenant
     con credencial de producción emitía —o intentaba emitir— contra el ambiente equivocado.
     """
-    creds = _cred_store_factory(cliente_id).get(cuit)
+    return _conexion(cliente_id, cuit)[0]
+
+
+def _conexion(cliente_id: str, cuit: str, *elegido: str) -> tuple:
+    """El gateway y su ambiente, de la misma lectura: si el usuario cambia de ambiente en el medio, el
+    libro no puede guardar uno distinto del que se usó para emitir. Sin `elegido`, el ambiente activo."""
+    creds = _cred_store_factory(cliente_id).get(cuit, *elegido)
     if not creds:
         raise ApplicationError(
             f"el tenant no tiene certificado ARCA para el CUIT {cuit}",
             type="SinCertificado", non_retryable=True)
-    return _gateway_factory(cuit, creds["cert"], creds["key"], creds.get("ambiente", "dev"))
+    ambiente = creds.get("ambiente", "dev")
+    return _gateway_factory(cuit, creds["cert"], creds["key"], ambiente), ambiente
+
+
+def _ambiente_activo(cliente_id: str, cuit: str) -> str | None:
+    return (_cred_store_factory(cliente_id).get(cuit) or {}).get("ambiente")
 
 
 def _cargar_contexto_sync(cliente_id: str, cuit: str) -> dict:
@@ -80,7 +91,8 @@ async def cargar_contexto_factura(cliente_id: str, cuit: str) -> dict:
     return await asyncio.to_thread(_cargar_contexto_sync, cliente_id, cuit)
 
 
-def _registrar_con_defensa_idem(store, *, idem_key: str, workflow_id: str, **campos) -> tuple[int, bool]:
+def _registrar_con_defensa_idem(store, *, idem_key: str, workflow_id: str, adoptada: bool = False,
+                                **campos) -> tuple[int, bool]:
     """`store.registrar()` protegido contra la carrera de `idem_key` bajo concurrencia REAL.
 
     Entre el `por_idem_key` de arriba y este registro no hay lock: dos ejecuciones con la MISMA
@@ -100,10 +112,15 @@ def _registrar_con_defensa_idem(store, *, idem_key: str, workflow_id: str, **cam
     como alerta operativa porque esto es evidencia de una doble emisión fiscal real, no un duplicado
     limpio que el sistema pueda resolver solo — alguien tiene que decidir si corresponde una nota de
     crédito.
+
+    Una factura `adoptada` no la emitió este pedido: si él ya tiene la suya, ésta es de otra venta que
+    todavía no la registró. No se anota; el reintento contesta con la que este pedido ya tenía.
     """
     try:
         return store.registrar(idem_key=idem_key, workflow_id=workflow_id, **campos), False
     except psycopg2.errors.UniqueViolation:
+        if adoptada:
+            raise
         activity.logger.error(
             "ALERTA doble emisión real bajo la MISMA idem_key=%s (workflow=%s, nro=%s, cae=%s): "
             "otra ejecución ya registró con esta clave -- se registra igual, sin idem_key, para no "
@@ -140,15 +157,14 @@ def _mismos_datos(info: dict, payload: dict, campos: tuple[str, ...]) -> bool:
 
 
 def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int,
-                        desde: int, libro_confiable: bool) -> tuple[int, dict] | None:
+                        desde: int, ambiente: str) -> tuple[int, dict] | None:
     """El comprobante de este mismo pedido que ARCA autorizó y Odobi no registró, o `None`.
 
     Una factura se busca desde el número que reservó el workflow. Una nota de crédito, desde la fecha
     de la factura que anula: la que quedó sin registrar puede ser de una anulación anterior.
 
-    ⚠️ El libro no dice en qué ambiente se emitió, y cada ambiente numera desde 1: que un número figure
-    ahí no prueba que sea éste. Desde el reservado se pregunta siempre en ARCA. Más atrás, el libro
-    ahorra consultas sólo si la cuenta tuvo un solo ambiente.
+    Desde el reservado se pregunta siempre en ARCA. Más atrás ahorran consultas sólo las filas de este
+    ambiente: de las que no dicen el suyo no se sabe si son estos números o los del otro.
     """
     if ultimo < desde - 1:
         raise RuntimeError(f"ARCA iba por el {desde - 1} al reservar y ahora va por el {ultimo}")
@@ -157,18 +173,19 @@ def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int
     limite = None
     if asoc:
         tipo_o, pv_o, nro_o = asoc[0]
-        original = store.get(cuit=cuit, tipo_cbte=tipo_o, punto_venta=pv_o, nro=nro_o) or {}
+        original = store.get(cuit=cuit, tipo_cbte=tipo_o, punto_venta=pv_o, nro=nro_o,
+                             ambiente=ambiente) or {}
         limite = _fecha(original.get("fecha_emision"))
         limite = limite - MARGEN_FECHA if limite else None
     tope = MAX_SIN_REGISTRAR + 1
     if asoc:
-        mirar = list(range(ultimo, desde - 1 if libro_confiable else 0, -1)[:tope])
+        mirar = list(range(ultimo, desde - 1, -1)[:tope])
+        mirar += store.nros_sin_registrar(cuit=cuit, tipo_cbte=tipo, punto_venta=pv, desde=1,
+                                          hasta=desde - 1, despues_de=limite, tope=tope - len(mirar),
+                                          ambiente=ambiente)
     else:
         # De menor a mayor: si dos ventas iguales quedaron sin registrar, cada una toma la suya.
         mirar = list(range(desde, ultimo + 1)[:tope])
-    if asoc and libro_confiable:
-        mirar += store.nros_sin_registrar(cuit=cuit, tipo_cbte=tipo, punto_venta=pv, desde=1,
-                                          hasta=desde - 1, despues_de=limite, tope=tope - len(mirar))
     for vistos, nro in enumerate(mirar):
         if vistos == MAX_SIN_REGISTRAR:
             raise _por_revisar(f"hay más de {MAX_SIN_REGISTRAR} comprobantes para comparar")
@@ -184,7 +201,7 @@ def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int
                 if not _mismos_datos(info, payload, ("ImpTotal",)):
                     raise _por_revisar(f"la nota de crédito {nro} es de esta factura por otro importe")
                 return nro, info
-        fila = store.get(cuit=cuit, tipo_cbte=tipo, punto_venta=pv, nro=nro) or {}
+        fila = store.get(cuit=cuit, tipo_cbte=tipo, punto_venta=pv, nro=nro, ambiente=ambiente) or {}
         if _cae(info) == fila.get("cae"):
             if asoc and not de_quien and fila.get("cbte_asoc_nro") == asoc[0][2]:
                 return nro, info
@@ -201,9 +218,29 @@ def _por_revisar(detalle: str) -> ApplicationError:
     return ApplicationError(detalle, type="ComprobantePorRevisar", non_retryable=True)
 
 
+def _ya_registrado(gateway, store, cuit: str, idem_key: str, ambiente: str) -> dict | None:
+    """El comprobante que esta operación ya emitió en este ambiente.
+
+    De una fila vieja no se sabe el ambiente: se pregunta en ARCA si ese número tiene ese CAE. Si ARCA
+    no contesta o contesta sin CAE, levanta y no se emite.
+    """
+    ya = store.por_idem_key(idem_key, ambiente=ambiente)
+    if not ya or ya.get("ambiente"):
+        return ya
+    if ya["cuit"] != cuit:
+        raise _por_revisar("este pedido ya figura con otro CUIT")
+    numero = {"punto_venta": int(ya["punto_venta"]), "tipo_cbte": int(ya["tipo_cbte"])}
+    if int(ya["nro"]) > gateway.ultimo_comprobante(**numero):
+        return None
+    info = gateway.info_comprobante(numero=int(ya["nro"]), **numero)
+    if not _cae(info):
+        raise RuntimeError(f"ARCA no devolvió el comprobante {ya['punto_venta']}-{ya['nro']}")
+    return ya if _cae(info) == ya["cae"] else None
+
+
 def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                  workflow_id: str, receptor_nombre: str = "",
-                 nro_reservado: int | None = None) -> dict:
+                 nro_reservado: dict | int | None = None) -> dict:
     """Emite en AFIP y registra el comprobante. Idempotente en dos capas.
 
     Capa 1 — la base: si `idem_key` ya tiene un comprobante registrado, se devuelve ese sin volver a
@@ -215,15 +252,22 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
     pedido que llega tarde y su reintento no pueden salir los dos.
 
     `nro_reservado` lo decide el workflow y es desde dónde se busca una factura; no se recalcula en un
-    reintento. Default `None` para no romper el replay de las ejecuciones que arrancaron con 6
-    argumentos (mismo criterio que `receptor_nombre`).
+    reintento. Trae el ambiente donde se reservó, que es donde se emite. Un número suelto es de una
+    historia anterior a E1.56. Default `None` para no romper el replay de las ejecuciones que
+    arrancaron con 6 argumentos (mismo criterio que `receptor_nombre`).
     """
     store = _comprobante_store_factory(cliente_id)
-    ya = store.por_idem_key(idem_key)
+    # Se emite donde se reservó: si el usuario cambia de ambiente, el reintento sigue siendo el mismo.
+    reserva = nro_reservado if isinstance(nro_reservado, dict) else {"nro": nro_reservado}
+    nro_reservado = reserva["nro"]
+    gateway, ambiente = _conexion(cliente_id, cuit, *([reserva["ambiente"]] if "ambiente" in reserva else []))
+    payload = dict(payload)                              # `ambiente` es nuestro: no viaja a ARCA
+    if payload.pop("ambiente", ambiente) != ambiente:
+        raise _por_revisar("la factura que se anula es del otro ambiente de ARCA")
+    ya = _ya_registrado(gateway, store, cuit, idem_key, ambiente)
     if ya:
         return {"ok": True, "duplicado": True, **ya}
 
-    gateway = _gateway_con_certificado(cliente_id, cuit)
     punto_venta = int(payload["PtoVta"])
     tipo_cbte = int(payload["CbteTipo"])
 
@@ -235,23 +279,24 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
     cbte_asoc_nro = (int(_asoc["Nro"])
                      if isinstance(_asoc, dict) and _asoc.get("Nro") is not None else None)
 
-    libro_confiable = bool(_asoc) and len(
-        _cred_store_factory(cliente_id).ambientes_vinculados(cuit)) == 1
     ultimo = gateway.ultimo_comprobante(punto_venta=punto_venta, tipo_cbte=tipo_cbte)
     previo = _ya_emitido_en_arca(gateway, store, cuit, payload, ultimo=ultimo,
                                  desde=nro_reservado if nro_reservado is not None else ultimo + 1,
-                                 libro_confiable=libro_confiable)
+                                 ambiente=ambiente)
     if previo is not None:
         nro, info = previo
         activity.logger.warning("el comprobante %s-%s ya estaba autorizado en ARCA: se adopta en vez "
                                 "de reemitir", punto_venta, nro)
         cae_vto = _fecha(info.get("FchVto") or info.get("CAEFchVto"))
         cae, resultado, fecha = _cae(info), "A", _fecha(info.get("CbteFch"))
+        fila = store.get(cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro, ambiente=ambiente)
+        if fila and fila["cae"] == cae:
+            ambiente = fila.get("ambiente")     # ya estaba, quizá sin ambiente: es ésa y no otra más
     else:
         from afip_gateway import RechazoAfip
 
         # El intento anterior de este pedido puede seguir vivo y haber registrado mientras mirábamos.
-        ya = store.por_idem_key(idem_key)
+        ya = _ya_registrado(gateway, store, cuit, idem_key, ambiente)
         if ya:
             return {"ok": True, "duplicado": True, **ya}
         try:
@@ -265,11 +310,12 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
 
     comprobante_id, hubo_alerta = _registrar_con_defensa_idem(
         store, idem_key=idem_key, workflow_id=workflow_id,
+        adoptada=previo is not None and not _asoc,
         cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro, cae=cae,
         cae_vto=cae_vto, fecha_emision=fecha,
         doc_tipo=payload.get("DocTipo"), doc_nro=str(payload.get("DocNro") or ""),
         receptor_nombre=receptor_nombre or None, cbte_asoc_nro=cbte_asoc_nro,
-        total=payload.get("ImpTotal"))
+        total=payload.get("ImpTotal"), ambiente=ambiente)
     return {"ok": True, "duplicado": previo is not None, "id": comprobante_id, "cae": cae,
             "cae_vto": cae_vto.isoformat() if cae_vto else None,
             "nro": nro, "tipo_cbte": tipo_cbte, "punto_venta": punto_venta,
@@ -278,8 +324,9 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
 
 @activity.defn
 async def reservar_numero_comprobante(cliente_id: str, cuit: str, punto_venta: int,
-                                      tipo_cbte: int) -> int:
-    """Devuelve el número que se va a emitir (`último autorizado + 1`). **Read-only: no escribe nada.**
+                                      tipo_cbte: int) -> dict:
+    """Devuelve el número que se va a emitir (`último autorizado + 1`) y de qué ambiente es.
+    **Read-only: no escribe nada.** El workflow se lo pasa a `emitir_comprobante` sin mirarlo.
 
     Existe para que el número lo decida el WORKFLOW y no la activity de emisión. Temporal guarda el
     resultado en el event history, así que un reintento de la emisión reusa el MISMO número en vez de
@@ -290,15 +337,16 @@ async def reservar_numero_comprobante(cliente_id: str, cuit: str, punto_venta: i
     return await asyncio.to_thread(_reservar_numero_sync, cliente_id, cuit, punto_venta, tipo_cbte)
 
 
-def _reservar_numero_sync(cliente_id: str, cuit: str, punto_venta: int, tipo_cbte: int) -> int:
-    gateway = _gateway_con_certificado(cliente_id, cuit)
-    return gateway.ultimo_comprobante(punto_venta=punto_venta, tipo_cbte=tipo_cbte) + 1
+def _reservar_numero_sync(cliente_id: str, cuit: str, punto_venta: int, tipo_cbte: int) -> dict:
+    gateway, ambiente = _conexion(cliente_id, cuit)
+    return {"nro": gateway.ultimo_comprobante(punto_venta=punto_venta, tipo_cbte=tipo_cbte) + 1,
+            "ambiente": ambiente}
 
 
 @activity.defn
 async def emitir_comprobante(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                              workflow_id: str, receptor_nombre: str = "",
-                             nro_reservado: int | None = None) -> dict:
+                             nro_reservado: dict | int | None = None) -> dict:
     """`receptor_nombre` y `nro_reservado` con default para no romper el replay de las ejecuciones que
     arrancaron con 5 y 6 argumentos. `receptor_nombre` va aparte del payload porque el WSFE no lo pide:
     AFIP identifica al receptor por tipo y número de documento, así que el nombre no viaja en el
@@ -314,7 +362,7 @@ async def emitir_comprobante(cliente_id: str, cuit: str, payload: dict, idem_key
 
 def _generar_pdf_sync(cliente_id: str, cuit: str, template: str, params: dict,
                       nro: int, tipo_cbte: int, punto_venta: int) -> dict:
-    gateway = _gateway_con_certificado(cliente_id, cuit)
+    gateway, ambiente = _conexion(cliente_id, cuit)
     nombre = f"{cuit}_{tipo_cbte:03d}_{punto_venta:05d}_{nro:08d}"
     pdf = gateway.generar_pdf(template=template, params=params, nombre_archivo=nombre)
 
@@ -324,7 +372,7 @@ def _generar_pdf_sync(cliente_id: str, cuit: str, template: str, params: dict,
     # "emitida" al terminar su PDF.
     _comprobante_store_factory(cliente_id).adjuntar_pdf(
         cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro,
-        pdf_url=pdf.url, pdf_expira_at=pdf.expira_at, params_pdf=params)
+        pdf_url=pdf.url, pdf_expira_at=pdf.expira_at, params_pdf=params, ambiente=ambiente)
     return {"url": pdf.url, "nombre": pdf.nombre,
             "expira_at": pdf.expira_at.isoformat() if pdf.expira_at else None}
 
@@ -354,6 +402,7 @@ def _archivar_en_drive_sync(cliente_id: str, cuit: str, tipo_cbte: int, punto_ve
     if _composio_gateway is None:
         return {"guardado": False, "motivo": "composio_no_disponible"}
 
+    ambiente = _ambiente_activo(cliente_id, cuit)     # antes de subir: si falla, no queda una copia suelta
     nombre = nombre_de_archivo(cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro)
     # `composio_user_id == cliente_id` es la convención del proyecto (ver `context_factory`): un solo
     # identificador de tenant en todo el sistema.
@@ -363,7 +412,8 @@ def _archivar_en_drive_sync(cliente_id: str, cuit: str, tipo_cbte: int, punto_ve
     if resultado.guardado:
         _comprobante_store_factory(cliente_id).adjuntar_drive(
             cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro,
-            drive_file_id=resultado.file_id, drive_link=resultado.link)
+            drive_file_id=resultado.file_id, drive_link=resultado.link,
+            ambiente=ambiente)
     return resultado.como_dict()
 
 
@@ -388,7 +438,8 @@ async def archivar_factura_en_drive(cliente_id: str, cuit: str, tipo_cbte: int, 
 def _marcar_anulada_sync(cliente_id: str, cuit: str, tipo_cbte: int, punto_venta: int,
                          nro: int, nro_nc: int) -> dict:
     _comprobante_store_factory(cliente_id).marcar_anulada(
-        cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro, nro_nota_credito=nro_nc)
+        cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro, nro_nota_credito=nro_nc,
+        ambiente=_ambiente_activo(cliente_id, cuit))
     return {"ok": True}
 
 
@@ -402,7 +453,8 @@ async def marcar_comprobante_anulado(cliente_id: str, cuit: str, tipo_cbte: int,
 def _buscar_comprobante_sync(cliente_id: str, cuit: str, tipo_cbte: int, punto_venta: int,
                              nro: int) -> dict | None:
     store = _comprobante_store_factory(cliente_id)
-    comprobante = store.get(cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro)
+    comprobante = store.get(cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro,
+                            ambiente=_ambiente_activo(cliente_id, cuit))
     if comprobante is None:
         return None
     # El comprobante viaja con la respuesta a "¿ya hay una NC que te anule?". Va acá y no en una
@@ -411,14 +463,20 @@ def _buscar_comprobante_sync(cliente_id: str, cuit: str, tipo_cbte: int, punto_v
     # resultado de una activity que ya existía no toca la secuencia — y las ejecuciones que replayan
     # un history viejo simplemente no la traen, que es el comportamiento de hoy.
     return {**comprobante,
-            "nota_credito_nro": store.nota_credito_de(cuit=cuit, punto_venta=punto_venta, nro=nro)}
+            "nota_credito_nro": store.nota_credito_de(cuit=cuit, punto_venta=punto_venta, nro=nro,
+                                                      ambiente=comprobante.get("ambiente"))}
 
 
 def _datos_fiscales_sync(cliente_id: str, cuit: str, comprobante: dict) -> dict | None:
-    info = _gateway_con_certificado(cliente_id, cuit).info_comprobante(
+    gateway, ambiente = _conexion(cliente_id, cuit)
+    info = gateway.info_comprobante(
         numero=int(comprobante["nro"]), punto_venta=int(comprobante["punto_venta"]),
         tipo_cbte=int(comprobante["tipo_cbte"]))
-    return datos_fiscales_original(info, comprobante)
+    # Otro CAE = ese número es de otro ambiente: la nota anularía una factura distinta.
+    if _cae(info) != comprobante["cae"]:
+        return None
+    fiscal = datos_fiscales_original(info, comprobante)
+    return fiscal and {**fiscal, "ambiente": ambiente}
 
 
 @activity.defn

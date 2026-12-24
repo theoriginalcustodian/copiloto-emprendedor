@@ -27,14 +27,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS afip_secret_handoff_tenant_handle
 CREATE INDEX IF NOT EXISTS afip_secret_handoff_expira
   ON uc_factory.afip_secret_handoff (expira_at);
 
--- Un comprobante es único por (tenant, CUIT, tipo, punto de venta, número). Esto NO reemplaza la
--- idempotencia del workflow: es la última red antes de la DB si algo más intentara duplicar.
-CREATE UNIQUE INDEX IF NOT EXISTS afip_comprobantes_unico
-  ON uc_factory.afip_comprobantes (cliente_id, cuit, tipo_cbte, punto_venta, nro);
+-- Un comprobante es único por (tenant, CUIT, tipo, punto de venta, número, AMBIENTE): homologación y
+-- producción numeran cada una desde 1. Sin el ambiente, el primer comprobante real pisaba al de prueba
+-- con el mismo número y perdía su clave. Nulo = no se sabe de cuál es (filas anteriores a la columna).
+-- Esto NO reemplaza la idempotencia del workflow: es la última red antes de la DB.
+DROP INDEX IF EXISTS uc_factory.afip_comprobantes_unico;        -- unique viejo, sin ambiente
+CREATE UNIQUE INDEX IF NOT EXISTS afip_comprobantes_unico_amb
+  ON uc_factory.afip_comprobantes (cliente_id, cuit, tipo_cbte, punto_venta, nro, (COALESCE(ambiente, '')));
 
--- Dedup por idempotency key. Parcial: sólo aplica a las filas que la traen.
-CREATE UNIQUE INDEX IF NOT EXISTS afip_comprobantes_idem
-  ON uc_factory.afip_comprobantes (cliente_id, idem_key) WHERE idem_key IS NOT NULL;
+-- Dedup por idempotency key, dentro de cada ambiente. Parcial: sólo aplica a las filas que la traen.
+DROP INDEX IF EXISTS uc_factory.afip_comprobantes_idem;         -- unique viejo, sin ambiente
+CREATE UNIQUE INDEX IF NOT EXISTS afip_comprobantes_idem_amb
+  ON uc_factory.afip_comprobantes (cliente_id, idem_key, (COALESCE(ambiente, ''))) WHERE idem_key IS NOT NULL;
 
 -- Listado "mis comprobantes": el orden natural es el más reciente primero.
 CREATE INDEX IF NOT EXISTS afip_comprobantes_listado

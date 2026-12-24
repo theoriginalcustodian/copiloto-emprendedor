@@ -131,7 +131,7 @@ async def test_el_comprobante_adoptado_devuelve_su_vencimiento_de_cae(monkeypatc
     import afip_factura_activities as act
 
     class Store:
-        def por_idem_key(self, k):
+        def por_idem_key(self, k, *, ambiente=None):
             return None
 
         def registrar(self, **kw):

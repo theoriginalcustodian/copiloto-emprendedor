@@ -602,6 +602,15 @@ def _ensure_afip_comprobante_params_pdf_column(conn) -> None:
           flush=True)
 
 
+def _ensure_afip_comprobante_ambiente_column(conn) -> None:
+    """Migración aditiva de `afip_comprobantes.ambiente text` (E1.56): homologación o producción. Nulo =
+    se guardó antes de esta columna y no se sabe; no se completa. Corre ANTES del pase estándar, igual
+    que sus hermanas, y antes de `afip_indexes.sql`, que la usa en el índice único."""
+    cur = conn.cursor()
+    cur.execute(f"ALTER TABLE IF EXISTS {SCHEMA}.afip_comprobantes ADD COLUMN IF NOT EXISTS ambiente text;")
+    print(f"OK {SCHEMA}.afip_comprobantes.ambiente (columna aditiva text, idempotente)", flush=True)
+
+
 def _ensure_afip_perfil_categoria_monotributo(conn) -> None:
     """Migración aditiva de `afip_perfil.categoria_monotributo text` (SM-N36): la categoría A…K del emisor,
     nullable (NULL = no la cargó). Declarada también en `uc_tables.json`, así que el guard anti-colisión
@@ -678,6 +687,7 @@ def provision(conn) -> dict:
     _ensure_metering_evento_column(conn)            # ídem para `copiloto_metering.evento` (BETA-1b).
     _ensure_metering_uso_columns(conn)              # ídem para el desglose de tokens de `copiloto_metering`.
     _ensure_afip_comprobante_params_pdf_column(conn)  # ídem para `afip_comprobantes.params_pdf_json`.
+    _ensure_afip_comprobante_ambiente_column(conn)    # ídem para `afip_comprobantes.ambiente` (E1.56).
     _ensure_afip_perfil_categoria_monotributo(conn)   # ídem para `afip_perfil.categoria_monotributo` (SM-N36).
     standard_done = _provision_standard(standard_spec, conn)
     _provision_tenants(conn)
