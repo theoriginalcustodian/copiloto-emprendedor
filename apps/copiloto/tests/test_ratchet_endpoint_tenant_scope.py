@@ -495,6 +495,8 @@ def test_el_conteo_de_cobertura_coincide_con_lo_que_cita_el_buzon():
         "/clientes", "/clientes/{cliente}", "/contabilidad/resumen", "/actividad",
         # E1.16
         "/clientes/{cliente}/archivado",
+        # E1.13b (test_adversarial_frontdoor_por_ruta.py)
+        "/app/fallas",
         # SM-H2 2026-11-02
         "/afip/facturas/{factura_id}/cancelar",
         # SEC-A2-2 2026-11-05 (test_adversarial_frontdoor_por_ruta.py)

@@ -89,6 +89,8 @@ _NO_LLEGAN: dict[tuple[str, str], str] = {
     ("POST", "/admin/feedback/{feedback_id}/escuchado"): _CONSOLA,
     ("POST", "/admin/tenants/{cliente_id}/borrar"): _CONSOLA,
     ("POST", "/admin/tenants/{cliente_id}/estado"): _CONSOLA,
+    ("POST", "/app/fallas"): ("el cuerpo exige versión y ruta con formato fijo; "
+                              "la cubre su caso en `_por_ruta`"),
 }
 
 
