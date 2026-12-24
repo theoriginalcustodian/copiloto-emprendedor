@@ -12,12 +12,13 @@
  * verlo en rojo — un test de sesión que pasa con el fix revertido no prueba nada, porque el estado
  * "deslogueado" se parece demasiado a un estado legítimo.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiClient } from './client';
 import { configurarApi } from './config';
-import { UnauthorizedError } from './errors';
+import { ApiError, UnauthorizedError } from './errors';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
+import { alExpirarSesion, marcarSesionViva } from './sesion';
 import type { AlmacenTokens } from './tokens';
 
 let peticiones: PeticionHttp[] = [];
@@ -178,5 +179,116 @@ describe('single-flight del refresh — el mecanismo YA existía y no tenía qui
     await Promise.all([apiClient.get('/a'), apiClient.get('/b'), apiClient.get('/c')]);
 
     expect(refrescos()).toBe(1);
+  });
+});
+
+describe('E1.10 — «no pude confirmar» no es «credencial rechazada»', () => {
+  const avisos = vi.fn();
+  let desuscribir: () => void = () => {};
+
+  beforeEach(() => {
+    marcarSesionViva();
+    avisos.mockReset();
+    desuscribir();
+    desuscribir = alExpirarSesion(avisos);
+  });
+
+  const respuesta = (status: number, cuerpo: unknown = {}): RespuestaHttp => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => cuerpo,
+  });
+  const PAR = { access_token: 'tok-nuevo', refresh_token: 'rt-rotado' };
+
+  /** El pedido da 401 con el token viejo y la renovación hace lo que diga `renovar`. */
+  function preparar(renovar: () => RespuestaHttp | Promise<RespuestaHttp>, token: string | null = 'tok-viejo') {
+    const { estado, tokens } = almacen({ token, refresh: 'rt-vivo' });
+    configurarApi({ http: httpFake, tokens });
+    responder = (p) => {
+      if (p.path === '/auth/refresh') return renovar();
+      return p.headers?.Authorization === 'Bearer tok-nuevo' ? respuesta(200, { items: [] }) : respuesta(401);
+    };
+    return { estado, tokens };
+  }
+
+  const intactos = (estado: { token: string | null; refresh: string | null; limpiados: number }) => {
+    expect(estado).toEqual({ token: 'tok-viejo', refresh: 'rt-vivo', limpiados: 0 });
+    expect(avisos).not.toHaveBeenCalled();
+  };
+
+  it('(a) la renovación falla por red: sale el error de red y nada se borra', async () => {
+    const caida = new TypeError('Network request failed');
+    const { estado } = preparar(() => Promise.reject(caida));
+    await expect(apiClient.get('/clientes')).rejects.toBe(caida);
+    intactos(estado);
+  });
+
+  it('la renovación que se corta por tiempo da 408', async () => {
+    const { estado } = preparar(() => Promise.reject(Object.assign(new Error('abort'), { name: 'AbortError' })));
+    await expect(apiClient.get('/clientes')).rejects.toMatchObject({ status: 408, detail: 'timeout' });
+    intactos(estado);
+  });
+
+  it.each([500, 503, 429, 408, 400, 403, 201])('(b) renovación en %i: 502, sin aviso', async (status) => {
+    const { estado } = preparar(() => respuesta(status, PAR));
+    const error = await apiClient.get('/clientes').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).not.toBeInstanceOf(UnauthorizedError);
+    expect(error).toMatchObject({ status: 502 });
+    intactos(estado);
+  });
+
+  it('(b) un 200 con cuerpo ilegible o sin los dos tokens: 502', async () => {
+    const ilegible: RespuestaHttp = { ok: true, status: 200, json: async () => Promise.reject(new Error('html')) };
+    for (const r of [ilegible, respuesta(200, { access_token: 'solo-uno' }), respuesta(200, null)]) {
+      const { estado } = preparar(() => r);
+      await expect(apiClient.get('/clientes')).rejects.toMatchObject({ status: 502 });
+      intactos(estado);
+    }
+  });
+
+  it('(c) renovación en 401: limpia, avisa una vez y lanza UnauthorizedError', async () => {
+    const { estado } = preparar(() => respuesta(401));
+    await expect(apiClient.get('/clientes')).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(estado).toEqual({ token: null, refresh: null, limpiados: 1 });
+    expect(avisos).toHaveBeenCalledTimes(1);
+  });
+
+  it('(d) sin token de acceso y sin red: el pedido original no sale', async () => {
+    const { estado } = preparar(() => Promise.reject(new TypeError('sin red')), null);
+    await expect(apiClient.get('/clientes')).rejects.toBeInstanceOf(TypeError);
+    expect(peticiones.map((p) => p.path)).toEqual(['/auth/refresh']);
+    expect(estado).toEqual({ token: null, refresh: 'rt-vivo', limpiados: 0 });
+  });
+
+  it('(e) tres pedidos con la red caída: una renovación; al volver la red, el siguiente sale bien', async () => {
+    let hayRed = false;
+    const { estado } = preparar(() => (hayRed ? respuesta(200, PAR) : Promise.reject(new TypeError('sin red'))));
+    const fallidos = await Promise.allSettled([apiClient.get('/a'), apiClient.get('/b'), apiClient.get('/c')]);
+    expect(fallidos.map((f) => f.status)).toEqual(['rejected', 'rejected', 'rejected']);
+    expect(refrescos()).toBe(1);
+    intactos(estado);
+
+    hayRed = true;
+    await expect(apiClient.get('/a')).resolves.toEqual({ items: [] });
+    expect(estado).toEqual({ token: 'tok-nuevo', refresh: 'rt-rotado', limpiados: 0 });
+  });
+
+  it.each([
+    ['200 y la persona ya salió', 200, null],
+    ['200 y ya entró otra cuenta', 200, 'rt-de-otra'],
+    ['401 y la persona ya salió', 401, null],
+    ['401 y ya entró otra cuenta', 401, 'rt-de-otra'],
+  ])('(f) %s: 502, no pisa ni borra lo guardado', async (_caso, status, nuevo) => {
+    let almacenado: { token: string | null; refresh: string | null; limpiados: number };
+    const armado = preparar(() => {
+      almacenado.refresh = nuevo;
+      almacenado.token = nuevo === null ? null : 'tok-de-otra';
+      return respuesta(status, PAR);
+    });
+    almacenado = armado.estado;
+    await expect(apiClient.get('/clientes')).rejects.toMatchObject({ status: 502 });
+    expect(almacenado).toEqual({ token: nuevo === null ? null : 'tok-de-otra', refresh: nuevo, limpiados: 0 });
+    expect(avisos).not.toHaveBeenCalled();
   });
 });

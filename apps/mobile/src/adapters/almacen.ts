@@ -1,6 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { AlmacenClave, AlmacenTokens } from '@copiloto/core';
+import {
+  CLAVE_IDENTIDAD,
+  leerIdentidad,
+  serializarIdentidad,
+  type AlmacenClave,
+  type AlmacenTokens,
+  type MeResponse,
+} from '@copiloto/core';
 
 /**
  * Almacén clave-valor, async. Un solo adaptador para las dos plataformas: AsyncStorage usa
@@ -49,6 +56,15 @@ export async function borrarTodoLoLocal(): Promise<void> {
   }
 }
 
+/** Última identidad confirmada, para abrir sin red. Se borra junto con los tokens. */
+export const almacenIdentidad = {
+  async leer(): Promise<MeResponse | null> {
+    return leerIdentidad(await almacenClave.leer(CLAVE_IDENTIDAD));
+  },
+  guardar: (me: MeResponse): Promise<void> => almacenClave.guardar(CLAVE_IDENTIDAD, serializarIdentidad(me)),
+  borrar: (): Promise<void> => almacenClave.borrar(CLAVE_IDENTIDAD),
+};
+
 // MISMAS keys que la PWA: un usuario que ya tenía sesión en la web no la pierde.
 const CLAVE_TOKEN = 'copiloto-token';
 const CLAVE_REFRESH = 'copiloto-refresh';
@@ -64,7 +80,11 @@ export const almacenTokens: AlmacenTokens = {
   leerRefresh: () => almacenClave.leer(CLAVE_REFRESH),
   guardarRefresh: (token) => almacenClave.guardar(CLAVE_REFRESH, token),
   async limpiar() {
-    await almacenClave.borrar(CLAVE_TOKEN);
-    await almacenClave.borrar(CLAVE_REFRESH);
+    // Los tres borrados salen juntos: una escritura posterior (otra cuenta) queda detrás de todos.
+    await Promise.all([
+      almacenClave.borrar(CLAVE_TOKEN),
+      almacenClave.borrar(CLAVE_REFRESH),
+      almacenIdentidad.borrar(),
+    ]);
   },
 };
