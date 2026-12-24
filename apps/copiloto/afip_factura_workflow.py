@@ -295,7 +295,7 @@ class FacturaWorkflow:
 
         if not contexto.get("tiene_certificado"):
             self._estado = EstadoFactura.RECHAZADA
-            self._motivo = "todavía no vinculaste tu cuenta de ARCA"
+            self._motivo = "Todavía no terminaste de vincular tu cuenta de ARCA."
             self._motivo_codigo = "sin_certificado_afip"
             self._fin = True
             return self.estado()
