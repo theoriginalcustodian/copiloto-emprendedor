@@ -40,6 +40,15 @@ export const almacenClave: AlmacenClave = {
   },
 };
 
+/** Deja el aparato sin nada local (tokens, historial del chat, tema). Se usa al borrar la cuenta. Nunca rechaza. */
+export async function borrarTodoLoLocal(): Promise<void> {
+  try {
+    await AsyncStorage.clear();
+  } catch {
+    // Best-effort: ver docstring de AlmacenClave.
+  }
+}
+
 // MISMAS keys que la PWA: un usuario que ya tenía sesión en la web no la pierde.
 const CLAVE_TOKEN = 'copiloto-token';
 const CLAVE_REFRESH = 'copiloto-refresh';

@@ -115,6 +115,13 @@ describe('AccountScreen', () => {
     expect(screen.queryByText('¿Olvidaste tu contraseña?')).toBeNull();
   });
 
+  it('muestra la sección «Mis datos» con exportar y borrar la cuenta', () => {
+    renderAccountScreen();
+    expect(screen.getByText('Mis datos')).toBeInTheDocument();
+    expect(screen.getByTestId('misdatos-exportar')).toBeInTheDocument();
+    expect(screen.getByTestId('misdatos-borrar')).toBeInTheDocument();
+  });
+
   it('la fila "No molestar" está presente, inerte (sin onClick)', () => {
     renderAccountScreen();
     const fila = screen.getByTestId('account-no-molestar');
