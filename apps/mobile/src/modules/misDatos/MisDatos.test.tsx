@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -178,4 +178,16 @@ it('exportar comparte los datos; sin módulo y con error lo dice', async () => {
   mockExportar.mockRejectedValueOnce(new ApiError(408, 'x'));
   await fireEvent.press(screen.getByTestId('misdatos-exportar'));
   await waitFor(() => expect(screen.getByTestId('misdatos-error')).toHaveTextContent(T.errorExportar));
+});
+
+it('dos toques en «borrar» en el mismo instante, sin esperar entre ellos, llaman UNA vez', async () => {
+  mockBorrarCuenta.mockReturnValue(new Promise(() => {}));
+  await montar();
+  await abrirYEscribir('BORRAR MI CUENTA');
+  const boton = screen.getByTestId('misdatos-borrar-si');
+  await act(async () => {
+    fireEvent.press(boton);
+    fireEvent.press(boton);
+  });
+  expect(mockBorrarCuenta).toHaveBeenCalledTimes(1);
 });

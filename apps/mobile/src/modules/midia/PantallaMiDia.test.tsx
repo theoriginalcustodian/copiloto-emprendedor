@@ -611,3 +611,25 @@ describe('PantallaMiDia — la tarjeta anotada a mano se resuelve acá (Martin 1
     expect(screen.getByTestId('midia-tarjeta-m-realizado')).toBeTruthy();
   });
 });
+
+describe('PantallaMiDia — no pudo cargar (E1.33a)', () => {
+  it('ofrece probar de nuevo, y si la segunda lectura anda muestra las tarjetas', async () => {
+    jest.clearAllMocks();
+    leerMock.mockResolvedValueOnce({ status: 'no_disponible' }).mockResolvedValue({ status: 'ok', tablero: TABLERO });
+    leerCalendarioMock.mockResolvedValue({ status: 'no_disponible' });
+    listarCatalogoMock.mockResolvedValue({ status: 'no_disponible' });
+    await render(
+      <ThemeProvider>
+        <PantallaMiDia />
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('midia-no-disponible')).toHaveTextContent('No pudimos cargar tu día.'));
+    expect(screen.queryByText(/todavía no está disponible/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('midia-no-disponible-reintentar'));
+
+    await waitFor(() => expect(screen.getByText('El trabajo de la panadería te dejó $8.000 en contra.')).toBeTruthy());
+    expect(screen.queryByTestId('midia-no-disponible')).toBeNull();
+    expect(leerMock).toHaveBeenCalledTimes(2);
+  });
+});
