@@ -39,6 +39,7 @@ apps.copiloto.tests.test_gmail::test_send_real_y_readback
 apps.copiloto.tests.test_orquestador_rag_client_real::test_ANSWERED_real_una_pregunta_del_corpus_trae_contenido
 apps.copiloto.tests.test_orquestador_rag_client_real::test_REFUSED_real_una_pregunta_fuera_de_dominio_no_la_contesta
 apps.copiloto.tests.test_orquestador_rag_client_real::test_UNAVAILABLE_real_token_invalido_degrada_sin_lanzar
+apps.copiloto.tests.test_orquestador_rag_client_real::test_healthz_real_sin_token_es_true
 apps.copiloto.tests.test_sheets::test_append_no_pisa_y_update_puntual_real
 
 ## ENTORNO · dueño manejo-de-errores · kb-usuario no viaja al stage del VPS; lo corre GitHub

@@ -22,8 +22,12 @@ def cliente() -> OrquestadorRagClient:
                                                                    "copiloto-howto"))
 
 
+@necesita_rag
 def test_healthz_real_sin_token_es_true():
-    """El contrato SOP4 lo declara explícito: healthz NO requiere token."""
+    """El contrato SOP4 lo declara explícito: healthz NO requiere token.
+
+    Corrida optativa porque sale a internet. En cada prueba posterior a publicar la hace
+    `deploy/copiloto/smoke_beta_e2e.py` (E0.4)."""
     c = OrquestadorRagClient(base_url="https://rag-copiloto.89-167-20-226.sslip.io",
                              token="no-hace-falta-para-healthz", namespace="copiloto-howto")
     assert c.healthz() is True
