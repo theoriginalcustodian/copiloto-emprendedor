@@ -1,5 +1,5 @@
 import { render, screen, waitFor, act } from '@testing-library/react';
-import { StrictMode, useEffect, useLayoutEffect } from 'react';
+import { StrictMode, useEffect, useLayoutEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/api', async (importOriginal) => {
@@ -20,7 +20,16 @@ vi.mock('../lib/api', async (importOriginal) => {
 });
 
 import { api, ApiError, ForbiddenError, UnauthorizedError } from '../lib/api';
-import { getIdentidad, getRefreshToken, getToken, setIdentidad, setRefreshToken, setToken } from './session';
+import {
+  adoptarCuenta,
+  clearToken,
+  getIdentidad,
+  getRefreshToken,
+  getToken,
+  setIdentidad,
+  setRefreshToken,
+  setToken,
+} from './session';
 import { SessionProvider } from './SessionProvider';
 import { apiClient } from '../lib/api/client';
 import { useSession } from './useSession';
@@ -793,4 +802,151 @@ describe('SessionProvider — salir con pedidos en curso', () => {
       expect(envios.filter((url) => url.includes('/auth/refresh'))).toHaveLength(renovaciones);
     },
   );
+});
+
+describe('SessionProvider — cada cuenta que entra empieza limpia (E1.10e)', () => {
+  const cuenta = (id: string) => ({
+    cliente_id: id,
+    email: `${id}@x.com`,
+    mp_connected: false,
+    composio_connected: [],
+    es_admin: false,
+    legal_aceptado: true,
+    legal_version_aceptada: LEGAL_VERSION,
+  });
+  const CHAT = 'copiloto-chat-msgs:prueba';
+  let alMontar: Array<string | null> = [];
+
+  /** Como el chat: lee lo guardado en su primer render, y sólo existe con la sesión abierta. */
+  function Chat() {
+    const [guardado] = useState(() => window.localStorage.getItem(CHAT));
+    alMontar.push(guardado);
+    return <span data-testid="chat">{guardado ?? 'limpio'}</span>;
+  }
+
+  function Sonda() {
+    const { status, login, logout } = useSession();
+    return (
+      <div>
+        <span data-testid="status">{status}</span>
+        {status === 'authed' && <Chat />}
+        <button type="button" onClick={() => void login('x@x.com', 'inventada')}>
+          entrar
+        </button>
+        <button type="button" onClick={logout}>
+          salir
+        </button>
+      </div>
+    );
+  }
+
+  const montar = () =>
+    render(
+      <StrictMode>
+        <SessionProvider>
+          <Sonda />
+        </SessionProvider>
+      </StrictMode>,
+    );
+  const esperar = (status: string) =>
+    waitFor(() => expect(screen.getByTestId('status').textContent).toBe(status));
+  const pulsar = (nombre: 'entrar' | 'salir') =>
+    act(async () => screen.getByRole('button', { name: nombre }).click());
+
+  /** Lo que dejó la cuenta A en este navegador, con su sesión abierta. */
+  const sesionDeA = () => {
+    adoptarCuenta('A');
+    window.localStorage.setItem(CHAT, 'de A');
+    setToken('tok-A');
+    setRefreshToken('rt-A');
+  };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    window.location.hash = '';
+    alMontar = [];
+    marcarSesionViva();
+    vi.mocked(api.me).mockReset().mockResolvedValue(cuenta('A'));
+    vi.mocked(api.login).mockReset().mockResolvedValue({ access_token: 'tok-n', refresh_token: 'rt-n' } as never);
+    vi.mocked(api.ensureOauthTenant).mockReset().mockResolvedValue({} as never);
+  });
+
+  async function salirYEntrar(otra: string) {
+    sesionDeA();
+    montar();
+    await esperar('authed');
+    await pulsar('salir');
+    alMontar = [];
+    vi.mocked(api.me).mockResolvedValue(cuenta(otra));
+    await pulsar('entrar');
+    await esperar('authed');
+  }
+
+  it('(e) sale A y entra B: lo de adentro se monta limpio', async () => {
+    await salirYEntrar('B');
+    expect(alMontar).not.toContain('de A');
+    expect(screen.getByTestId('chat').textContent).toBe('limpio');
+  });
+
+  it('(f) A sale y vuelve a entrar: sigue donde estaba', async () => {
+    await salirYEntrar('A');
+    expect(screen.getByTestId('chat').textContent).toBe('de A');
+  });
+
+  it('(g) la sesión de A vence y A vuelve: sigue donde estaba', async () => {
+    sesionDeA();
+    montar();
+    await esperar('authed');
+    act(() => {
+      clearToken();
+      notificarSesionExpirada();
+    });
+    await esperar('anon');
+    await pulsar('entrar');
+    await esperar('authed');
+    expect(screen.getByTestId('chat').textContent).toBe('de A');
+  });
+
+  it.each([
+    ['A anotada', true],
+    ['ninguna anotada', false],
+  ])('(h) sin red con la identidad de B y %s: limpio al montarse', async (_caso, anotada) => {
+    sesionDeA();
+    if (!anotada) window.localStorage.removeItem('copiloto-cuenta-local');
+    setIdentidad(cuenta('B'));
+    vi.mocked(api.me).mockRejectedValue(new TypeError('Failed to fetch'));
+    montar();
+    await esperar('authed');
+    expect(alMontar).not.toContain('de A');
+  });
+
+  it('(h2) sin red con B anotada: sigue donde estaba', async () => {
+    adoptarCuenta('B');
+    window.localStorage.setItem(CHAT, 'de B');
+    setToken('tok-B');
+    setIdentidad(cuenta('B'));
+    vi.mocked(api.me).mockRejectedValue(new TypeError('Failed to fetch'));
+    montar();
+    await esperar('authed');
+    expect(screen.getByTestId('chat').textContent).toBe('de B');
+  });
+
+  it('(k) regreso de Google con B y A anotada: limpio al montarse', async () => {
+    sesionDeA();
+    window.location.hash = '#access_token=tok-google&refresh_token=r-google';
+    vi.mocked(api.me).mockResolvedValue(cuenta('B'));
+    montar();
+    await esperar('authed');
+    expect(alMontar).not.toContain('de A');
+  });
+
+  it('(l) una cuenta sin permiso no se anota ni borra nada', async () => {
+    sesionDeA();
+    vi.mocked(api.me).mockRejectedValue(new ForbiddenError());
+    montar();
+    await esperar('no-habilitada');
+    expect(window.localStorage.getItem(CHAT)).toBe('de A');
+    expect(window.localStorage.getItem('copiloto-cuenta-local')).toBe('A');
+  });
 });
