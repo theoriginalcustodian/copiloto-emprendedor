@@ -74,7 +74,8 @@ tags: [factura]
     id: facturacion-paso-resumen-confirmar
 - extendedWaitUntil:
     visible:
-      text: ".*CAE.*"
+      # Con número: un aviso de rechazo también puede nombrar el CAE.
+      text: "CAE: [0-9]+"
     timeout: 120000
 - takeScreenshot: emitida
 - runScript:

@@ -21,12 +21,18 @@ function pedir(ruta) {
   return json(r.body);
 }
 
+// El GraalJS de Maestro no trae temporizadores ni `java`: la pausa es mirando el reloj.
+function pausar(ms) {
+  const hasta_ = Date.now() + ms;
+  while (Date.now() < hasta_);
+}
+
 // El servidor confirma después de que la pantalla ya cambió: se mira varias veces antes de dar por fallado.
 function hasta(leer, sirve, detalle) {
   for (let i = 0; i < 20; i++) {
     const v = leer();
     if (sirve(v)) return v;
-    java.lang.Thread.sleep(500);
+    pausar(500);
   }
   exigir(false, detalle);
 }
