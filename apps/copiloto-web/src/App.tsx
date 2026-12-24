@@ -56,8 +56,12 @@ function AppRouter() {
   // en el mismo instante en que `origenSesion` ya está seteado, sin cortes. Se resetea al salir de
   // `authed` (logout) para que el próximo ingreso vuelva a mostrar identidad.
   const [identidadTerminada, setIdentidadTerminada] = useState(false);
+  // Sin sesión se vuelve a cero todo lo que es de una cuenta: la próxima empieza como la primera.
   useEffect(() => {
-    if (status !== 'authed') setIdentidadTerminada(false);
+    if (status === 'authed') return;
+    setIdentidadTerminada(false);
+    setOnboardingCerrado(false);
+    setRecienFirmado(false);
   }, [status]);
   // Identidad estable entre renders -- `Splash`/`EntradaDiaria` la usan como dep de su propio
   // efecto (timer de cierre); un callback inline nuevo en cada render lo reiniciaría de más.
