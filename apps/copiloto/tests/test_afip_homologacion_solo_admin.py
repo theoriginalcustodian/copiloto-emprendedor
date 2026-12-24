@@ -18,7 +18,7 @@ from afip_web import create_afip_app
 from auth import es_admin, make_require_claims
 
 SECRET = "test-secret-not-real"
-CUIT = "20269996065"
+CUIT = "20111111112"
 TENANT = "t-1"
 
 

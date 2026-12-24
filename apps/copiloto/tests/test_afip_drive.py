@@ -63,8 +63,8 @@ class GatewayFake:
 def test_nombre_ordena_igual_que_el_numero():
     """El orden alfabético del Drive tiene que coincidir con el numérico: sin los ceros a la
     izquierda, la factura 10 aparecería antes que la 9 en la carpeta del usuario."""
-    n9 = nombre_de_archivo(cuit="20269996065", tipo_cbte=11, punto_venta=1, nro=9)
-    n10 = nombre_de_archivo(cuit="20269996065", tipo_cbte=11, punto_venta=1, nro=10)
+    n9 = nombre_de_archivo(cuit="20111111112", tipo_cbte=11, punto_venta=1, nro=9)
+    n10 = nombre_de_archivo(cuit="20111111112", tipo_cbte=11, punto_venta=1, nro=10)
     assert n9 < n10
     assert n10.endswith(".pdf")
 

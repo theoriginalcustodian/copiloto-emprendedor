@@ -61,7 +61,7 @@ def _app(store: StoreFalso, abiertos: list, señales: list) -> FastAPI:
         señales.append(nombre)
 
     # El CUIT sale del store de credenciales AFIP (`_cuit_del_tenant`), no de un parámetro propio.
-    cred_store = type("Cred", (), {"primer_cuit": lambda self: "20269996065"})
+    cred_store = type("Cred", (), {"primer_cuit": lambda self: "20111111112"})
 
     return create_presupuestos_app(
         require_tenant=lambda: "t1",

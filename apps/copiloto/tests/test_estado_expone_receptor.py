@@ -21,7 +21,7 @@ from temporalio.worker import Worker
 from afip_factura_workflow import FacturaWorkflow
 
 COLA = "estado-receptor-test"
-CUIT = "20269996065"
+CUIT = "20111111112"
 
 
 async def _arrancar(env) -> object:
@@ -37,14 +37,14 @@ async def test_cargar_cliente_seguido_de_estado_devuelve_el_receptor_serializado
         async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow]):
             handle = await _arrancar(env)
             await handle.signal("cargar_cliente", {
-                "tipo_doc": 80, "nro_doc": "20269996065", "nombre": "Cliente SA",
+                "tipo_doc": 80, "nro_doc": "20111111112", "nombre": "Cliente SA",
                 "condicion_iva": 1, "domicilio": "Av. Siempre Viva 742",
             })
 
             estado = await handle.query("estado")
 
             assert estado["receptor"] == {
-                "condicion_iva": 1, "tipo_doc": 80, "nro_doc": "20269996065",
+                "condicion_iva": 1, "tipo_doc": 80, "nro_doc": "20111111112",
                 "nombre": "Cliente SA", "domicilio": "Av. Siempre Viva 742",
             }
 

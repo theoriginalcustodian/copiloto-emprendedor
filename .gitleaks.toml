@@ -103,3 +103,22 @@ id = "uc-bearer-token-literal"
 description = "Header Authorization: Bearer con token LITERAL (MCP/HTTP config)."
 regex = '''(?i)authorization["']?\s*[:=]\s*["']?bearer\s+[A-Za-z0-9._~+/=-]{24,}'''
 keywords = ["bearer"]
+
+# CUIT que no es de prueba. En un test nuevo se usa 20111111112, u otro con las ocho cifras iguales.
+[[rules]]
+id = "uc-cuit-no-de-prueba"
+description = "CUIT o CUIL que no es de prueba. Los de prueba estan en la lista de abajo."
+regex = '''(?:^|[^0-9A-Za-z.]|\\[nrt])((?:20|23|24|25|26|27|30|33|34)-?[0-9]{8}-?[0-9])(?:\b|_)'''
+secretGroup = 1
+
+  [[rules.allowlists]]
+  regexes = [
+    # ocho cifras iguales, o 12345678
+    '''^[0-9]{2}-?(?:0{8}|1{8}|2{8}|3{8}|4{8}|5{8}|6{8}|7{8}|8{8}|9{8}|12345678)-?[0-9]$''',
+    # inventados que ya usa el repo; 20409378472 es el publico de AfipSDK y 33693450239, el de AFIP
+    '''^(?:20-?11122233-?9|20-?26123456-?7|20-?28456789-?3|20-?30405060-?7|20-?40937847-?[23]|27-?22233344-?9|27-?33445566-?1|30-?71111111-?1|30-?71234567-?8|33-?69345023-?9)$''',
+  ]
+
+  # no se versionan: el buzon viejo de la PC y los compilados de Python guardan el valor anterior
+  [[rules.allowlists]]
+  paths = ['''^coordinacion/''', '''\.pyc$''']

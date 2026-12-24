@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from afip_web import create_afip_app
 
-CUIT = "20269996065"
+CUIT = "20111111112"
 
 
 class CredsFake:

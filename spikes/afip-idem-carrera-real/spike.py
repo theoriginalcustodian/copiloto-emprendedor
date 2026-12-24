@@ -67,7 +67,7 @@ import afip_factura_activities as act  # noqa: E402
 from afip_comprobante_store import AfipComprobanteStore  # noqa: E402
 from contexto_tenant import conexion_con_tenant, tenant  # noqa: E402
 
-CUIT = "20269996065"
+CUIT = "20111111112"
 PAYLOAD_BASE = {"PtoVta": 1, "CbteTipo": 11, "DocTipo": 96, "DocNro": "20111111112",
                 "ImpTotal": 100.0, "CbteFch": "20260923"}
 

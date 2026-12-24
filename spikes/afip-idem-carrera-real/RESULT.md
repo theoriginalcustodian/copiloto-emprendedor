@@ -11,10 +11,10 @@ rol `copiloto_app` NOSUPERUSER NOBYPASSRLS, `UC_RLS_FORCE=1`, mismo provisionado
 **NO — y peor de lo que parece leyendo el schema.** Verificado ejecutando el modelo real, no leyéndolo:
 
 ```
-NuevaFacturaBody(cuit='20269996065', idem_key='algo-estable')
+NuevaFacturaBody(cuit='20111111112', idem_key='algo-estable')
 campos del modelo: ['cuit']
 tiene idem_key en la instancia: False
-model_dump: {'cuit': '20269996065'}
+model_dump: {'cuit': '20111111112'}
 ```
 
 Pydantic (default `extra='ignore'`) **descarta el campo en silencio**: si un cliente ya mandara

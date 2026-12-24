@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 import afip_factura_activities as act
 from afip_web import create_afip_app
 
-CUIT = "20269996065"
+CUIT = "20111111112"
 PDF = "https://afipsdk.s3.amazonaws.com/f8.pdf"
 
 
