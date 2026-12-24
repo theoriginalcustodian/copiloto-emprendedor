@@ -1,0 +1,9 @@
+# Abre el panel de funciones y entra a una. FUNCION = clave de la casilla (gastos, ingresos, facturacion).
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: panel-funciones-pestana
+- waitForAnimationToEnd
+- tapOn:
+    id: tile-${FUNCION}
+- waitForAnimationToEnd

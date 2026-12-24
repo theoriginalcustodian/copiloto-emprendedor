@@ -1,0 +1,52 @@
+# Del primer arranque a la pantalla principal con una cuenta nueva.
+appId: app.copiloto.emprendedor.e2e
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: reveal-entrada-primario
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: reveal-entrada-primario
+- tapOn:
+    id: metodo-mail
+- tapOn:
+    id: registro-email
+- inputText: ${CORREO}
+- tapOn:
+    id: registro-password
+- inputText: ${CLAVE}
+- hideKeyboard
+- tapOn:
+    id: registro-submit
+- extendedWaitUntil:
+    visible:
+      id: onboarding-despues
+    timeout: 60000
+- tapOn:
+    id: onboarding-despues
+- extendedWaitUntil:
+    visible:
+      id: onboarding-perfil
+    timeout: 30000
+- tapOn:
+    id: onboarding-perfil-nombre-comercial-input
+- inputText: Prueba de recorrido
+- tapOn:
+    id: onboarding-perfil-que-vende-input
+- inputText: Cosas de prueba
+- hideKeyboard
+- tapOn:
+    id: onboarding-perfil-guardar
+- extendedWaitUntil:
+    visible:
+      id: tutorial-saltar
+    timeout: 30000
+- tapOn:
+    id: tutorial-saltar
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 30000

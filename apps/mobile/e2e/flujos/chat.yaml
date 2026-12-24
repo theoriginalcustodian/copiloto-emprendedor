@@ -1,0 +1,41 @@
+# Criterio 8 del MVP: charlar por escrito, que Odobi conteste y que lo que propone quede guardado.
+appId: app.copiloto.emprendedor.e2e
+name: chat
+tags: [chat]
+env:
+  MONTO: "2750"
+---
+- runFlow:
+    file: _alta.yaml
+- tapOn:
+    id: chat-composer-tocar
+- waitForAnimationToEnd
+# Primero algo que no pide ninguna acción: Odobi contesta con un mensaje.
+- inputText: hola, cómo va
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: chat-burbuja-odobi
+    timeout: 60000
+# Después un gasto: propone la tarjeta, se guarda y se comprueba en el servidor.
+- tapOn:
+    id: chat-composer-tocar
+- inputText: gasté ${MONTO} en nafta
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: gasto-guardar
+    timeout: 60000
+- tapOn:
+    id: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: gasto-propuesto-guardado
+    timeout: 60000
+- takeScreenshot: chat-gasto-guardado
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: gasto_existe

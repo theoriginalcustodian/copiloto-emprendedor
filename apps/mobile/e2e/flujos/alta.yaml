@@ -1,0 +1,29 @@
+# Criterio 1 del MVP: crear la cuenta por correo, leer los textos legales y quedar adentro.
+appId: app.copiloto.emprendedor.e2e
+name: alta
+tags: [alta]
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: reveal-entrada-primario
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: reveal-entrada-primario
+- tapOn:
+    id: metodo-mail
+- tapOn:
+    id: registro-ver-tos
+- assertVisible:
+    id: legal-screen-tos-contenido
+- tapOn:
+    id: glass-volver
+- runFlow:
+    file: _alta.yaml
+- takeScreenshot: adentro
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: terminos
