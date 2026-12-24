@@ -6,13 +6,14 @@ historial es permanente e inmutable — si el secreto entra ahí, no se puede bo
 """
 from __future__ import annotations
 
-import os
 import uuid
 from datetime import date
 
 import pytest
+import pytest_asyncio
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from temporalio.testing import WorkflowEnvironment
 
 import afip_onboarding_activities as acts
 from afip_credential_store import ClaveFiscal
@@ -294,27 +295,25 @@ def test_verificacion_detecta_ws_degradado(piezas):
 # Workflow contra Temporal REAL
 # ---------------------------------------------------------------------------
 
-TEMPORAL = os.environ.get("TEMPORAL_ADDRESS", "127.0.0.1:7233")
+
+@pytest_asyncio.fixture
+async def temporal():
+    """Un servidor propio, como en `test_tareas_del_tenant.py`. Si no levanta, el test falla."""
+    async with await WorkflowEnvironment.start_local() as env:
+        yield env.client
 
 
 @pytest.mark.asyncio
-async def test_el_history_del_workflow_no_contiene_la_clave_fiscal():
+async def test_el_history_del_workflow_no_contiene_la_clave_fiscal(temporal):
     """El criterio duro del DoD, verificado contra el event history REAL de Temporal.
 
     Se corre el workflow completo con activities falsas y después se lee su historial entero,
     serializado, buscando el secreto. Si aparece, el claim-check no sirvió de nada.
     """
-    temporalio = pytest.importorskip("temporalio")
-    from temporalio.client import Client
     from temporalio.worker import Worker
     from temporalio import activity as act_api
 
     from afip_onboarding_workflow import AfipOnboardingWorkflow
-
-    try:
-        client = await Client.connect(TEMPORAL)
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"Temporal no accesible en {TEMPORAL}: {exc}")
 
     handle_opaco = f"handle-{uuid.uuid4()}"
 
@@ -328,10 +327,10 @@ async def test_el_history_del_workflow_no_contiene_la_clave_fiscal():
         return {"habilitado": True, "motivo": None}
 
     cola = f"afip-test-{uuid.uuid4()}"
-    async with Worker(client, task_queue=cola, workflows=[AfipOnboardingWorkflow],
+    async with Worker(temporal, task_queue=cola, workflows=[AfipOnboardingWorkflow],
                       activities=[alta_fake, verif_fake]):
         wf_id = f"afip-onboarding-test-{uuid.uuid4()}"
-        resultado = await client.execute_workflow(
+        resultado = await temporal.execute_workflow(
             AfipOnboardingWorkflow.run,
             args=[TENANT, CUIT, handle_opaco],
             id=wf_id, task_queue=cola,
@@ -339,7 +338,7 @@ async def test_el_history_del_workflow_no_contiene_la_clave_fiscal():
         assert resultado["ok"] is True
         assert resultado["paso"] == "habilitado"
 
-        historial = await client.get_workflow_handle(wf_id).fetch_history()
+        historial = await temporal.get_workflow_handle(wf_id).fetch_history()
         texto = str(historial)
 
     assert CLAVE not in texto, "FUGA CRÍTICA: la clave fiscal quedó en el event history de Temporal"
@@ -347,17 +346,11 @@ async def test_el_history_del_workflow_no_contiene_la_clave_fiscal():
 
 
 @pytest.mark.asyncio
-async def test_el_workflow_termina_en_fallido_si_el_alta_falla():
+async def test_el_workflow_termina_en_fallido_si_el_alta_falla(temporal):
     from temporalio import activity as act_api
-    from temporalio.client import Client
     from temporalio.worker import Worker
 
     from afip_onboarding_workflow import AfipOnboardingWorkflow
-
-    try:
-        client = await Client.connect(TEMPORAL)
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"Temporal no accesible: {exc}")
 
     @act_api.defn(name="dar_de_alta_afip")
     async def alta_fake(cliente_id: str, cuit: str, handle: str,
@@ -369,9 +362,9 @@ async def test_el_workflow_termina_en_fallido_si_el_alta_falla():
         raise AssertionError("no se debe verificar si el alta falló")
 
     cola = f"afip-test-{uuid.uuid4()}"
-    async with Worker(client, task_queue=cola, workflows=[AfipOnboardingWorkflow],
+    async with Worker(temporal, task_queue=cola, workflows=[AfipOnboardingWorkflow],
                       activities=[alta_fake, verif_fake]):
-        res = await client.execute_workflow(
+        res = await temporal.execute_workflow(
             AfipOnboardingWorkflow.run, args=[TENANT, CUIT, "h"],
             id=f"afip-fail-{uuid.uuid4()}", task_queue=cola)
 
