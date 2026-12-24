@@ -10,6 +10,9 @@ import {
   esperarEcoDelSignal,
   estadoFactura as consultarEstadoFactura,
   etiquetaCondicionIva,
+  FACTURA_CONSULTANDO,
+  FACTURA_EMITIENDO,
+  facturaSalio,
   firmaDeEstado,
   formatearImporteSinCentavosCero,
   quitarItem,
@@ -99,7 +102,6 @@ type PasoEditable = 'datos_venta' | 'items' | 'cliente';
 const INTERVALO_POLL_EMISION_MS = 1500;
 /** Cada cuánto se entera la card de lo que pasó por chat o por voz. Se apaga en cuanto hay un estado final. */
 const INTERVALO_RELECTURA_MS = 5000;
-const ESTADOS_EMITIDOS: readonly string[] = ['emitida', 'entregada'];
 const PASOS_EDITABLES: readonly string[] = ['datos_venta', 'items', 'cliente'];
 
 export interface TarjetaFacturaPropuestaProps {
@@ -156,7 +158,7 @@ export function TarjetaFacturaPropuesta({
   function aplicar(nueva: EstadoFacturaResp) {
     if (!vivo.current) return;
     setLectura(nueva);
-    if (ESTADOS_EMITIDOS.includes(nueva.estado)) marcarEmitida();
+    if (facturaSalio(nueva)) marcarEmitida();
   }
 
   /** Un fallo de red no cambia nada: la próxima lectura reintenta. Un 404 es que ya no existe. */
@@ -179,20 +181,20 @@ export function TarjetaFacturaPropuesta({
     });
   }, []);
 
+  // Confirmada desde acá, o por voz (lo dice el workflow). No quiere decir que haya salido.
+  const confirmada = estado === 'emitida' || lectura?.estado === 'emitiendo';
   const terminada = lectura?.terminado === true;
-  useEffect(() => {
-    if (estado !== 'mostrando' || noDisponible || terminada) return;
-    const intervalo = setInterval(() => void releer(), INTERVALO_RELECTURA_MS);
-    return () => clearInterval(intervalo);
-  }, [estado, noDisponible, terminada]);
-
+  const rapida = confirmada && lectura != null;
   // Sigue leyendo hasta `terminado` — ver el docstring: el PDF llega después del CAE. Un fallo de red
-  // puntual no aborta el loop; el próximo tick reintenta.
+  // puntual no aborta el loop; el próximo tick reintenta, también si todavía no hubo ninguna lectura.
   useEffect(() => {
-    if (estado !== 'emitida' || lectura == null || lectura.terminado) return;
-    const intervalo = setInterval(() => void releer(), INTERVALO_POLL_EMISION_MS);
+    if (noDisponible || terminada) return;
+    const intervalo = setInterval(
+      () => void releer(),
+      rapida ? INTERVALO_POLL_EMISION_MS : INTERVALO_RELECTURA_MS,
+    );
     return () => clearInterval(intervalo);
-  }, [estado, lectura]);
+  }, [noDisponible, terminada, rapida]);
 
   // Antes que «emitida»: `confirmarConTokenFresco` da `emitida:true` apenas el workflow toma la
   // confirmación, y ARCA todavía puede rechazarla.
@@ -218,14 +220,14 @@ export function TarjetaFacturaPropuesta({
     );
   }
 
-  if (estado === 'emitida') {
+  if (lectura != null && facturaSalio(lectura)) {
     return (
       <Recibo
         testID={`${testID}-emitida`}
         tono="exito"
-        titulo={`${lectura?.resultado != null ? nombreTipoComprobante(lectura.resultado.tipoCbte) : 'Factura'} emitida.`}
+        titulo={`${lectura.resultado != null ? nombreTipoComprobante(lectura.resultado.tipoCbte) : 'Factura'} emitida.`}
         nota={
-          lectura == null || !lectura.terminado
+          !lectura.terminado
             ? {
                 texto: 'Estamos preparando el PDF. En unos segundos lo vas a poder abrir o compartir desde acá.',
                 testID: `${testID}-preparando-pdf`,
@@ -233,11 +235,29 @@ export function TarjetaFacturaPropuesta({
             : undefined
         }
       >
-        {lectura != null && <DatosComprobante estado={lectura} testID={`${testID}-emitida`} />}
-        {lectura != null && lectura.terminado && (
+        <DatosComprobante estado={lectura} testID={`${testID}-emitida`} />
+        {lectura.terminado && (
           <AccionesComprobante estado={lectura} testID={`${testID}-emitida`} />
         )}
       </Recibo>
+    );
+  }
+
+  if (noDisponible && confirmada) {
+    return (
+      <Recibo
+        testID={`${testID}-no-disponible`}
+        tono="tenue"
+        titulo="Esta factura ya no se consulta desde el chat."
+        nota={{ texto: 'Si salió, está en Facturación. Fijate ahí antes de hacerla de nuevo.' }}
+      />
+    );
+  }
+
+  if (confirmada) {
+    const aviso = lectura == null ? FACTURA_CONSULTANDO : FACTURA_EMITIENDO;
+    return (
+      <Recibo testID={`${testID}-emitiendo`} tono="tenue" titulo={aviso.titulo} nota={{ texto: aviso.nota }} />
     );
   }
 
@@ -412,8 +432,7 @@ export function TarjetaFacturaPropuesta({
   const items = lectura?.items ?? propuesta.items;
   const total = lectura?.total ?? propuesta.total;
   const lista = (lectura?.faltantes ?? propuesta.faltantes).length === 0;
-  const emitiendo = lectura?.estado === 'emitiendo';
-  const apagados = ocupado || !leyo || emitiendo;
+  const apagados = ocupado || !leyo;
 
   const documento = receptor != null && receptor.tipoDoc !== TIPO_DOC_CONSUMIDOR_FINAL ? receptor.nroDoc : null;
   const nombreCliente = (
@@ -529,7 +548,7 @@ export function TarjetaFacturaPropuesta({
             {lista ? (
               <BotonLleno
                 testID={`${testID}-emitir`}
-                etiqueta={enviando || emitiendo ? 'Emitiendo…' : 'Emitir la factura'}
+                etiqueta={enviando ? 'Emitiendo…' : 'Emitir la factura'}
                 deshabilitado={apagados}
                 onPress={() => void emitir()}
               />

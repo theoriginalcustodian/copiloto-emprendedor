@@ -5,6 +5,8 @@ import {
   confirmarConTokenFresco,
   estadoFactura,
   etiquetaCondicionIva,
+  FACTURA_EMITIENDO,
+  facturaSalio,
   tituloDeFacturaNoEmitida,
   type EstadoFacturaResp,
   type FacturaPropuesta,
@@ -84,7 +86,7 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   const [sondeoAgotado, setSondeoAgotado] = useState(false);
 
   useEffect(() => {
-    if (estado !== 'emitida' || comprobante == null || comprobante.terminado) return;
+    if (estado !== 'emitida' || comprobante?.terminado) return;
     let cancelado = false;
     let intentos = 0;
     const timer = setInterval(() => {
@@ -120,13 +122,22 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
         />
       );
     }
-    // Se agotó el sondeo sin haber visto nunca el CAE: no se puede afirmar que salió.
-    if (sondeoAgotado && comprobante?.resultado == null) {
+    // Ya no se va a consultar más y nunca se vio que saliera: no se puede afirmar nada.
+    if (!facturaSalio(comprobante) && (sondeoAgotado || comprobante?.terminado === true)) {
       return (
         <Recibo
           testId="factura-propuesta-sin-confirmar"
           titulo={`${tituloDeFacturaNoEmitida('emision_sin_confirmar')}.`}
           nota={{ texto: 'No pudimos consultar cómo terminó. Fijate en Facturación antes de hacerla de nuevo.' }}
+        />
+      );
+    }
+    if (!facturaSalio(comprobante)) {
+      return (
+        <Recibo
+          testId="factura-propuesta-emitiendo"
+          titulo={FACTURA_EMITIENDO.titulo}
+          nota={{ texto: FACTURA_EMITIENDO.nota }}
         />
       );
     }

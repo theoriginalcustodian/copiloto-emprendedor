@@ -761,3 +761,114 @@ describe('TarjetaFacturaPropuesta', () => {
     });
   });
 });
+
+describe('TarjetaFacturaPropuesta — «emitida» sólo cuando ARCA contestó (#195)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    mockEstado.mockResolvedValue(borrador());
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const emitiendo = () => borrador({ estado: 'emitiendo', tokenConfirmacion: null });
+  const cae = () => emitida({ estado: 'emitida', pdf: null, terminado: false });
+
+  async function avanzar(ms: number) {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  async function montarYLeer(opts: Parameters<typeof montar>[1] = {}) {
+    await montar(propuesta(), opts);
+    await avanzar(0);
+  }
+
+  async function confirmar() {
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('factura-propuesta-emitir'));
+    });
+    await avanzar(0);
+  }
+
+  function recibo(titulo: string) {
+    expect(screen.getByTestId('factura-propuesta-emitiendo-titulo')).toHaveTextContent(titulo);
+    expect(screen.queryByTestId('factura-propuesta-emitiendo-icono', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByText(/emitida|PDF/)).toBeNull();
+    expect(screen.queryByTestId('factura-propuesta-emitir')).toBeNull();
+  }
+
+  function yaNoSeConsulta() {
+    expect(screen.getByText('Esta factura ya no se consulta desde el chat.')).toBeTruthy();
+    expect(screen.getByText('Si salió, está en Facturación. Fijate ahí antes de hacerla de nuevo.')).toBeTruthy();
+    expect(screen.queryByText(/emitida|PDF/)).toBeNull();
+    expect(screen.queryByTestId('factura-propuesta-emitir')).toBeNull();
+  }
+
+  it('(b)(h) se confirma y sigue `emitiendo` → espera; con el CAE → «emitida»', async () => {
+    mockConfirmar.mockResolvedValue({ emitida: true, estado: emitiendo() });
+    const onResolver = jest.fn();
+    await montarYLeer({ onResolver });
+    mockEstado.mockResolvedValueOnce(borrador()).mockResolvedValue(cae());
+
+    await confirmar();
+
+    recibo('Emitiendo la factura…');
+    expect(screen.getByText('Todavía no sabemos si salió. Cuando ARCA conteste, lo vas a ver acá.')).toBeTruthy();
+    expect(onResolver).toHaveBeenCalledTimes(1);
+
+    await avanzar(1500);
+    expect(screen.getByTestId('factura-propuesta-emitida-titulo')).toHaveTextContent(/emitida\./);
+    expect(screen.getByTestId('factura-propuesta-emitida-cae')).toBeTruthy();
+    expect(onResolver).toHaveBeenCalledTimes(1);
+  });
+
+  it('(c) `emitiendo` y después `rechazada`: «emitida» no aparece nunca', async () => {
+    mockConfirmar.mockResolvedValue({ emitida: true, estado: emitiendo() });
+    await montarYLeer();
+    mockEstado
+      .mockResolvedValueOnce(borrador())
+      .mockResolvedValue(borrador({ estado: 'rechazada', motivoCodigo: 'rechazo_afip', terminado: true }));
+
+    await confirmar();
+    recibo('Emitiendo la factura…');
+
+    await avanzar(1500);
+    expect(screen.getByText('ARCA rechazó la factura.')).toBeTruthy();
+    expect(screen.queryByText(/emitida/)).toBeNull();
+  });
+
+  it('(e) ya confirmada y la primera lectura falla → consultando, y vuelve a consultar', async () => {
+    mockEstado.mockRejectedValueOnce(new Error('red')).mockResolvedValue(cae());
+    await montarYLeer({ resuelto: true });
+
+    recibo('Consultando la factura…');
+    expect(screen.getByText('Ya la mandaste a emitir. Estamos mirando cómo salió.')).toBeTruthy();
+
+    await avanzar(5000);
+    expect(screen.getByTestId('factura-propuesta-emitida-cae')).toBeTruthy();
+  });
+
+  it('(f) ya confirmada y 404 → manda a Facturación y no consulta más', async () => {
+    mockEstado.mockRejectedValue(new ApiError(404, 'no encontrada'));
+    await montarYLeer({ resuelto: true });
+
+    yaNoSeConsulta();
+    const consultas = mockEstado.mock.calls.length;
+    await avanzar(20000);
+    expect(mockEstado.mock.calls.length).toBe(consultas);
+  });
+
+  it('(f2)(g) confirmada por voz → recibo sin botones; si después da 404, lo mismo', async () => {
+    mockEstado.mockResolvedValueOnce(emitiendo()).mockRejectedValue(new ApiError(404, 'no encontrada'));
+    await montarYLeer();
+
+    recibo('Emitiendo la factura…');
+    expect(screen.queryByTestId('factura-propuesta-botones')).toBeNull();
+
+    await avanzar(1500);
+    yaNoSeConsulta();
+  });
+});
