@@ -498,3 +498,14 @@ export type { ContextoTranscripcion, TranscribirResponse } from './transcribir';
  * `leerFotoGasto.ts` para la diferencia con `/chat/foto` (ese sí abre sesión y escribe al hilo). */
 export { avisoErrorLecturaFoto, leerFotoGasto } from './leerFotoGasto';
 export type { LeerFotoGastoResponse } from './leerFotoGasto';
+
+/** `/cuenta/*` — exportar los datos propios y borrar la cuenta (SEC-D8, E1.9). */
+export {
+  borrarCuenta,
+  CONFIRMACION_BORRAR_CUENTA,
+  exportarCuenta,
+  motivoFalloBorrado,
+  NOMBRE_ARCHIVO_DATOS,
+  TEXTOS_MIS_DATOS,
+} from './cuenta';
+export type { DatosDeCuenta, MotivoFalloBorrado } from './cuenta';

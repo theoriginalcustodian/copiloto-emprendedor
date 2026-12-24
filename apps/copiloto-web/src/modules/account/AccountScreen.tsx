@@ -7,6 +7,7 @@ import { Button, PresenceOrb, Surface } from '../../design-system';
 import { useSession } from '../../auth/useSession';
 import { LegalScreen, type LegalKind } from '../../auth/LegalScreen';
 import { CambiarCredenciales } from './CambiarCredenciales';
+import { MisDatos } from '../misDatos/MisDatos';
 import './account.css';
 
 /** `email` sale de `/me` (`apps/copiloto/web.py:625-636`) — mismo claim ya validado por
@@ -169,6 +170,8 @@ export function AccountScreen({ onNavegarTab }: AccountScreenProps = {}) {
           <ChevronIcon />
         </button>
       </div>
+
+      <MisDatos />
 
       {/* `BL-J11` — Cerrar sesión en su propio grupo, no como fila más del tile de arriba (igual
           criterio que mobile `PantallaCuenta.tsx` `FilaBotones`: separado por estructura, no sólo

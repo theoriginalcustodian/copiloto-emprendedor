@@ -36,6 +36,7 @@ from inteligencia_web import create_inteligencia_app
 from mi_dia_web import create_mi_dia_app
 from mp_web import create_mp_app
 from presupuestos_web import create_presupuestos_app
+from rate_limit import RateLimitMiddleware
 
 
 @dataclass
@@ -92,6 +93,9 @@ def _claims_por_token(rt):
 @pytest.fixture
 def frontdoor(monkeypatch):
     monkeypatch.setenv("COPILOTO_FERNET_KEY", FernetCrypto.generate_key())
+    # Sin límite de pedidos (`max_requests <= 0` lo apaga): todos salen de la misma dirección, y un 429
+    # corta antes del handler sin probar nada del aislamiento.
+    monkeypatch.setitem(RateLimitMiddleware.__init__.__kwdefaults__, "max_requests", 0)
     sfx = uuid.uuid4().hex[:8]
     a = _Tenant(cliente_id=f"cid-A-{sfx}", token=f"TOKEN-A-{sfx}")
     b = _Tenant(cliente_id=f"cid-B-{sfx}", token=f"TOKEN-B-{sfx}")
@@ -104,16 +108,19 @@ def frontdoor(monkeypatch):
         conn_factory=espia.conn_factory, require_tenant=rt, mp_app=mp_app, gotrue=_GoTrueEspia(espia),
         mp_gateway=None, composio_gateway=None, require_claims=_claims_por_token(rt),
         afip_app=create_afip_app(require_tenant=rt, perfil_store_factory=f, cred_store_factory=f,
-                                 handoff_factory=f, start_onboarding=f),
+                                 handoff_factory=f, start_onboarding=f, comprobante_store_factory=f,
+                                 cobro_store_factory=f),
         presupuestos_app=create_presupuestos_app(require_tenant=rt, perfil_negocio_store_factory=f,
-                                                 presupuesto_store_factory=f),
-        gastos_app=create_gastos_app(require_tenant=rt, gasto_store_factory=f),
+                                                 presupuesto_store_factory=f, concepto_store_factory=f,
+                                                 afip_cred_store_factory=f),
+        gastos_app=create_gastos_app(require_tenant=rt, gasto_store_factory=f, trabajo_store_factory=f),
         clientes_app=create_clientes_app(require_tenant=rt, cliente_store_factory=f),
         contabilidad_app=create_contabilidad_app(require_tenant=rt, cobro_store_factory=f,
                                                  gasto_store_factory=f, afip_comprobante_store_factory=f),
-        actividad_app=create_actividad_app(require_tenant=rt),
+        actividad_app=create_actividad_app(require_tenant=rt, actividad_store_factory=f),
         inteligencia_app=create_inteligencia_app(require_tenant=rt, queries_factory=f),
-        mi_dia_app=create_mi_dia_app(require_tenant=rt, tarjeta_store_factory=f),
+        mi_dia_app=create_mi_dia_app(require_tenant=rt, tarjeta_store_factory=f, avanzar_tablero_fn=f,
+                                     listar_vencimientos=f),
         admin_app=create_admin_app(require_admin=lambda: None),
     )
     yield TestClient(app, raise_server_exceptions=False), espia, a, b

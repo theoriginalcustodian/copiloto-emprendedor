@@ -28,6 +28,7 @@ from backend.agent.conversation_workflow import ConversationWorkflow
 from clients.agent.channels.web import WebChannelAdapter
 from clients.agent.providers.llm import LlmProvider
 
+from capacidad_worker import aplicar_capacidad
 from conn_pool import pool_de_conexiones
 from contexto_tenant import conexion_con_tenant
 from interceptor_errores import CapturaDeErroresInterceptor
@@ -148,7 +149,8 @@ async def main() -> None:
 
     async with Worker(client, task_queue=SOPORTE_TASK_QUEUE,
                       workflows=cfg["workflows"], activities=cfg["activities"],
-                      interceptors=[CapturaDeErroresInterceptor(fabrica_desde(conn_factory))]):
+                      interceptors=[CapturaDeErroresInterceptor(fabrica_desde(conn_factory))],
+                      **aplicar_capacidad(os.environ)):
         print(f"SOPORTE worker up on {SOPORTE_TASK_QUEUE}", flush=True)
         await asyncio.Event().wait()
 

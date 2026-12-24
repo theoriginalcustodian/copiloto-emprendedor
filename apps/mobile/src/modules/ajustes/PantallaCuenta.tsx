@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 
 import { useSession } from '../auth';
+import { MisDatos } from '../misDatos/MisDatos';
 import { MarcoGlass } from '../../theme/glass/MarcoGlass';
 import { FilaBotones } from '../../theme/glass/campos';
 import { CambiarCredenciales } from './CambiarCredenciales';
@@ -84,6 +85,8 @@ export function PantallaCuenta() {
           inalcanzable: se arregla con scroll —que sobrevive a fuente grande—, no achicando nada. */}
       <ScrollView
         ref={scrollRef}
+        // Con el teclado abierto (confirmar el borrado, cambiar la contraseña), el primer toque aprieta el botón.
+        keyboardShouldPersistTaps="handled"
         style={styles.contenedor}
         contentContainerStyle={{ padding: tema.espacio.md, gap: 24, paddingBottom: tema.espacio.xl }}
       >
@@ -189,6 +192,8 @@ export function PantallaCuenta() {
             </Text>
           </FilaGrupo>
         </GrupoFilas>
+
+        <MisDatos />
 
         {!confirmando ? (
           <FilaBotones
