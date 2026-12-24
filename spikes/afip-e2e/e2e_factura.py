@@ -38,7 +38,7 @@ PERFIL_PRUEBA = {
     "razon_social": "PRUEBA COPILOTO EMPRENDEDOR",
     "domicilio_comercial": "Av. Siempreviva 742, CABA",
     "condicion_iva": "monotributo",
-    "ingresos_brutos": "20-26999606-5",
+    "ingresos_brutos": "20-11111111-2",
     "inicio_actividades": date(2020, 1, 1),
     "punto_venta": PUNTO_VENTA,
 }
