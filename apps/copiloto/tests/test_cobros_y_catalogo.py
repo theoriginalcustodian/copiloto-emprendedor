@@ -10,14 +10,17 @@ tiene nada que falsear.
 """
 from __future__ import annotations
 
+import datetime
 import os
 import uuid
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
 from cobro_store import COBRADA, IMPAGA, PARCIAL, CobroInvalido, CobroStore, estado_de_cobro
 from concepto_store import ConceptoDuplicado, ConceptoInvalido, ConceptoStore
+from paginado import leer_cursor
 from presupuesto_store import (APROBADO, DESESTIMADO, PENDIENTE, TRANSICIONES, PresupuestoStore,
                                TransicionInvalida)
 
@@ -579,3 +582,126 @@ def test_N21_cobro_parcial_con_el_store_real_SI_dice_cuanto_queda(conn_de_tenant
     res = _run_marcar_factura_cobrada({"factura": "panadería", "monto": "400"}, SimpleNamespace(cliente_id=a),
                                       str(uuid.uuid4()), lambda: "2026-11-03T12:00:00", fabrica)
     assert "Todavía quedan $600 por pagar" in res.observation["reply_literal"]
+
+
+# ── E1.20b: ingresos por páginas ─────────────────────────────────────────────────────────────────
+
+_DIA = datetime.date(2026, 7, 1)
+
+
+def _cobros_con_fecha(conn_de_tenant, cliente_id: str, fechas) -> list[int]:
+    origenes = ("manual", "factura", "mercadopago")
+    conn = conn_de_tenant(cliente_id)()
+    ids = []
+    with conn.cursor() as cur:
+        for n, fecha in enumerate(fechas):
+            cur.execute("""INSERT INTO uc_factory.copiloto_cobros (cliente_id, monto, fecha, origen)
+                           VALUES (%s, 100, %s, %s) RETURNING id""",
+                        (cliente_id, fecha, origenes[n % 3]))
+            ids.append(cur.fetchone()[0])
+    conn.close()
+    return ids
+
+
+def _23_fechas() -> list[datetime.date]:
+    """5 más nuevas, 8 del MISMO día (quedan a caballo del corte de la página 1) y 10 viejas. Van
+    mezcladas: el orden de alta (el `id`) no es el orden de fecha, como al cargar hoy algo viejo."""
+    nuevas = [_DIA + datetime.timedelta(days=d) for d in range(1, 6)]
+    viejas = [_DIA - datetime.timedelta(days=d) for d in range(1, 11)]
+    return viejas + [_DIA] * 8 + nuevas
+
+
+def _paginas_de_ingresos(store, *, limite: int = 7, entre_paginas=None) -> list[list[int]]:
+    paginas, desde = [], None
+    for _ in range(10):                     # tope: un cursor que no avanza no cuelga el test
+        r = store.listar_ingresos(limite=limite, desde=desde)
+        paginas.append([i["id"] for i in r["ingresos"]])
+        if r["cursor"] is None:
+            return paginas
+        desde = leer_cursor(r["cursor"], datetime.date)
+        if entre_paginas is not None:
+            entre_paginas(r["ingresos"])
+            entre_paginas = None
+    raise AssertionError("el cursor no llega nunca al final")
+
+
+@necesita_pg
+def test_ingresos_por_paginas_llega_al_primero_sin_repetir_ni_perder(conn_de_tenant, tenants):
+    a, _ = tenants
+    ids = _cobros_con_fecha(conn_de_tenant, a, _23_fechas())
+    store = CobroStore(conn_de_tenant(a), a)
+
+    paginas = _paginas_de_ingresos(store)
+
+    assert [len(p) for p in paginas] == [7, 7, 7, 2]
+    vistos = [i for p in paginas for i in p]
+    assert sorted(vistos) == sorted(ids), "se perdió o se repitió un ingreso"
+    assert vistos == [i["id"] for i in store.listar_ingresos(limite=500)["ingresos"]]
+
+    minimo = store.listar_ingresos(limite=0)
+    assert len(minimo["ingresos"]) == 1 and minimo["cursor"] is not None
+
+
+@necesita_pg
+def test_el_cursor_usa_el_limite_ya_recortado(conn_de_tenant, tenants):
+    """Con `limite=999` vienen 500 filas: el cursor no puede ser null, o el resto se pierde."""
+    a, _ = tenants
+    _cobros_con_fecha(conn_de_tenant, a, [_DIA] * 501)
+    store = CobroStore(conn_de_tenant(a), a)
+
+    paginas = _paginas_de_ingresos(store, limite=999)
+
+    assert [len(p) for p in paginas] == [500, 1]
+
+
+@necesita_pg
+def test_borrar_entre_dos_paginas_no_saltea_filas(conn_de_tenant, tenants):
+    """El cursor apunta a la última fila vista: si esa fila se borra, la página siguiente sigue igual."""
+    a, _ = tenants
+    ids = _cobros_con_fecha(conn_de_tenant, a, _23_fechas())
+    store = CobroStore(conn_de_tenant(a), a)
+
+    def borrar_la_del_cursor(pagina):
+        conn = conn_de_tenant(a)()
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM uc_factory.copiloto_cobros WHERE cliente_id=%s AND id=%s",
+                        (a, pagina[-1]["id"]))
+        conn.close()
+
+    vistos = [i for p in _paginas_de_ingresos(store, entre_paginas=borrar_la_del_cursor) for i in p]
+
+    assert sorted(vistos) == sorted(ids)
+
+
+@necesita_pg
+def test_ADVERSARIAL_con_el_cursor_de_A_otra_cuenta_solo_ve_sus_ingresos(conn_de_tenant, tenants):
+    a, b = tenants
+    _cobros_con_fecha(conn_de_tenant, a, [_DIA] * 9)
+    de_b = _cobros_con_fecha(conn_de_tenant, b, [_DIA - datetime.timedelta(days=1)] * 3)
+    cursor_de_a = CobroStore(conn_de_tenant(a), a).listar_ingresos(limite=2)["cursor"]
+    desde = leer_cursor(cursor_de_a, datetime.date)
+
+    r = CobroStore(conn_de_tenant(b), b).listar_ingresos(desde=desde)
+    assert sorted(i["id"] for i in r["ingresos"]) == sorted(de_b)
+
+    # Con la conexión de A, RLS deja ver las filas de A: sólo el `cliente_id` del WHERE las tapa.
+    assert CobroStore(conn_de_tenant(a), b).listar_ingresos(desde=desde)["ingresos"] == []
+
+
+@necesita_pg
+def test_el_indice_de_ingresos_existe_y_aplicarlo_dos_veces_no_falla():
+    import psycopg2
+
+    sql = (Path(__file__).resolve().parent.parent / "cobros_indexes.sql").read_text(encoding="utf-8")
+    conn = psycopg2.connect(os.environ["DATABASE_URL"])
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            cur.execute(sql)
+            cur.execute("SELECT indexdef FROM pg_indexes WHERE schemaname='uc_factory' "
+                        "AND indexname='copiloto_cobros_tenant_fecha_ix'")
+            definicion = cur.fetchone()[0]
+    finally:
+        conn.close()
+    assert "(cliente_id, fecha DESC, id DESC)" in definicion

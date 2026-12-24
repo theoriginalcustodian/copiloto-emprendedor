@@ -10,12 +10,15 @@ jest.mock('@copiloto/core', () => {
   return {
     ...actual,
     obtenerGasto: jest.fn(),
+    borrarGasto: jest.fn(),
     imputarGasto: jest.fn(),
     listarTrabajosImputables: jest.fn(),
   };
 });
 
 import {
+  ApiError,
+  borrarGasto,
   imputarGasto,
   listarTrabajosImputables,
   obtenerGasto,
@@ -208,5 +211,118 @@ describe('DetalleGasto · imputación al trabajo (SM-E3)', () => {
 
     await waitFor(() => expect(screen.getByTestId('detalle-gasto-trabajos-no-disponible')).toBeTruthy());
     expect(screen.queryByTestId('detalle-gasto-trabajos-vacio')).toBeNull();
+  });
+});
+
+describe('DetalleGasto · corregir y borrar (E1.11)', () => {
+  const mockBorrar = borrarGasto as jest.MockedFunction<typeof borrarGasto>;
+  const onCerrar = jest.fn();
+  const onCorregir = jest.fn();
+  const onBorrado = jest.fn();
+  const onReleer = jest.fn();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockBorrar.mockResolvedValue({ status: 'ok' });
+    mockObtener.mockResolvedValue({ status: 'ok', gasto: gasto() });
+  });
+
+  async function abrir() {
+    await render(
+      <ThemeProvider>
+        <DetalleGasto
+          gasto={gasto({ monto: '1.00' })}
+          onCerrar={onCerrar}
+          onCorregir={onCorregir}
+          onBorrado={onBorrado}
+          onReleer={onReleer}
+        />
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto-borrar')).toBeTruthy());
+  }
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+
+  it('«Corregir» entrega el gasto recién leído, no el de la lista', async () => {
+    await abrir();
+    await tocar('detalle-gasto-corregir');
+    expect(onCorregir).toHaveBeenCalledWith(gasto());
+    expect(onReleer).not.toHaveBeenCalled();
+  });
+
+  it('(j) borrar pide confirmación, y «No» no llama a nada', async () => {
+    await abrir();
+    await tocar('detalle-gasto-borrar');
+    expect(screen.getByTestId('detalle-gasto-confirmar')).toHaveTextContent(
+      /¿Borramos este gasto de \$15\.000,50\? No se puede deshacer\./,
+    );
+    expect(mockBorrar).not.toHaveBeenCalled();
+    await tocar('detalle-gasto-borrar-no');
+    expect(screen.queryByTestId('detalle-gasto-confirmar')).toBeNull();
+    expect(mockBorrar).not.toHaveBeenCalled();
+    expect(onBorrado).not.toHaveBeenCalled();
+  });
+
+  it('(k) dos toques en «Sí, borrar» en el mismo turno → una sola llamada', async () => {
+    mockBorrar.mockReturnValue(new Promise(() => {}));
+    await abrir();
+    await tocar('detalle-gasto-borrar');
+    const boton = screen.getByTestId('detalle-gasto-borrar-si');
+    await act(async () => { fireEvent.press(boton); fireEvent.press(boton); });
+    expect(mockBorrar).toHaveBeenCalledTimes(1);
+    expect(mockBorrar).toHaveBeenCalledWith(2);
+  });
+
+  it.each(['ok', 'no_encontrado'] as const)('(l) «%s» → onBorrado(id), sin error en pantalla', async (status) => {
+    mockBorrar.mockResolvedValue({ status });
+    await abrir();
+    await tocar('detalle-gasto-borrar');
+    await tocar('detalle-gasto-borrar-si');
+    expect(onBorrado).toHaveBeenCalledWith(2);
+    expect(screen.queryByTestId('detalle-gasto-borrar-error')).toBeNull();
+  });
+
+  it.each([
+    ['detalle-gasto-cerrar', onCerrar],
+    ['detalle-gasto-corregir', onCorregir],
+  ])('(m) red caída: no afirma nada, el detalle sigue, y al tocar %s se relee', async (testID, salida) => {
+    mockBorrar.mockRejectedValue(new TypeError('Network request failed'));
+    await abrir();
+    await tocar('detalle-gasto-borrar');
+    await tocar('detalle-gasto-borrar-si');
+    expect(screen.getByTestId('detalle-gasto-borrar-error')).toHaveTextContent(
+      'No pudimos confirmar si se borró. Probá de nuevo.',
+    );
+    expect(screen.getByTestId('detalle-gasto')).toBeTruthy();
+    expect(onBorrado).not.toHaveBeenCalled();
+    expect(onReleer).not.toHaveBeenCalled();
+    await tocar(testID);
+    expect(onReleer).toHaveBeenCalledTimes(1);
+    expect(salida).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ status: 'no_disponible' as const }, 'Todavía no se puede borrar gastos en tu copiloto.'],
+    [new ApiError(409, 'x', 'No se puede borrar.'), 'No se puede borrar.'],
+    [new ApiError(400, 'x'), 'No pudimos borrar el gasto.'],
+  ])('dice el motivo cuando se sabe que no se borró (%#)', async (resultado, texto) => {
+    if (resultado instanceof Error) mockBorrar.mockRejectedValue(resultado);
+    else mockBorrar.mockResolvedValue(resultado);
+    await abrir();
+    await tocar('detalle-gasto-borrar');
+    await tocar('detalle-gasto-borrar-si');
+    expect(screen.getByTestId('detalle-gasto-borrar-error')).toHaveTextContent(texto);
+    await tocar('detalle-gasto-cerrar');
+    expect(onReleer).not.toHaveBeenCalled();
+  });
+
+  it('(n) un gasto de otra cuenta (404) no ofrece ni corregir ni borrar', async () => {
+    mockObtener.mockResolvedValue({ status: 'no_encontrado' });
+    await montar(gasto());
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto-no-encontrado')).toBeTruthy());
+    expect(screen.queryByTestId('detalle-gasto-corregir')).toBeNull();
+    expect(screen.queryByTestId('detalle-gasto-borrar')).toBeNull();
   });
 });

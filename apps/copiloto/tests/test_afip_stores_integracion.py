@@ -16,16 +16,18 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from afip_comprobante_store import AfipComprobanteStore
 from afip_credential_store import (
     AfipCredentialStore,
     AfipPerfilStore,
     AfipSecretHandoff,
     ClaveFiscal,
 )
+from paginado import leer_cursor
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requiere DATABASE_URL (corre en el VPS)")
@@ -461,3 +463,93 @@ def test_adversarial_N44_estado_sin_cuit_nunca_responde_con_el_cuit_de_otro_tena
     # SM-N44: la respuesta le dice a A cuál es SU CUIT (para que el cliente se corrija), nunca el de B.
     assert ajeno["cuit_vinculado"] == cuit_a and cuit_b not in (ajeno["cuit_vinculado"] or "")
     assert ve_a["cuit_vinculado"] is None and ve_c["cuit_vinculado"] is None      # derivó el suyo, o no tiene
+
+
+# ---------------------------------------------------------------------------
+# E1.20b: comprobantes por páginas
+# ---------------------------------------------------------------------------
+
+_CUIT_PAGINAS = "20111111112"      # inventado
+_ALTA = datetime(2026, 7, 1, 12, 0, 0, 123456, tzinfo=timezone.utc)
+
+
+def _comprobantes_con_alta(conn_de_tenant, cliente_id: str, altas, *, cuit: str = _CUIT_PAGINAS,
+                           desde_nro: int = 1) -> list[int]:
+    conn = conn_de_tenant(cliente_id)()
+    ids = []
+    with conn.cursor() as cur:
+        for nro, alta in enumerate(altas, start=desde_nro):
+            cur.execute("""INSERT INTO uc_factory.afip_comprobantes
+                           (cliente_id, cuit, tipo_cbte, punto_venta, nro, cae, total, created_at)
+                           VALUES (%s, %s, 6, 1, %s, 'CAE-TEST', 100, %s) RETURNING id""",
+                        (cliente_id, cuit, nro, alta))
+            ids.append(cur.fetchone()[0])
+    conn.close()
+    return ids
+
+
+def _23_altas() -> list[datetime]:
+    """5 más nuevas, 8 en el MISMO instante (quedan a caballo del corte de la página 1) y 10 viejas."""
+    nuevas = [_ALTA + timedelta(minutes=m) for m in range(5, 0, -1)]
+    viejas = [_ALTA - timedelta(minutes=m) for m in range(1, 11)]
+    return nuevas + [_ALTA] * 8 + viejas
+
+
+def _paginas(store, *, limite: int = 7) -> list[list[dict]]:
+    paginas, desde = [], None
+    for _ in range(10):                     # tope: un cursor que no avanza no cuelga el test
+        r = store.pagina(cuit=_CUIT_PAGINAS, limite=limite, desde=desde)
+        paginas.append(r["comprobantes"])
+        if r["cursor"] is None:
+            return paginas
+        desde = leer_cursor(r["cursor"], datetime)
+    raise AssertionError("el cursor no llega nunca al final")
+
+
+def test_comprobantes_por_paginas_llega_al_primero_sin_repetir_ni_perder(conn_de_tenant, tenant_a):
+    ids = _comprobantes_con_alta(conn_de_tenant, tenant_a, _23_altas())
+    store = AfipComprobanteStore(conn_de_tenant(tenant_a), tenant_a)
+
+    paginas = _paginas(store)
+
+    assert [len(p) for p in paginas] == [7, 7, 7, 2]
+    vistos = [c["id"] for p in paginas for c in p]
+    assert sorted(vistos) == sorted(ids), "se perdió o se repitió un comprobante"
+    assert all("created_at" not in c for p in paginas for c in p)
+    assert vistos == [c["id"] for c in store.listar(cuit=_CUIT_PAGINAS, limite=200)]
+
+
+def test_la_ultima_pagina_justo_llena_y_la_lista_vacia(conn_de_tenant, tenant_a):
+    store = AfipComprobanteStore(conn_de_tenant(tenant_a), tenant_a)
+    assert store.pagina(cuit=_CUIT_PAGINAS) == {"comprobantes": [], "cursor": None}
+
+    _comprobantes_con_alta(conn_de_tenant, tenant_a, [_ALTA] * 14)
+    assert [len(p) for p in _paginas(store)] == [7, 7, 0]
+
+
+def test_otro_cuit_de_la_misma_cuenta_no_se_mezcla(conn_de_tenant, tenant_a):
+    propios = _comprobantes_con_alta(conn_de_tenant, tenant_a, [_ALTA] * 9)
+    _comprobantes_con_alta(conn_de_tenant, tenant_a, [_ALTA] * 9, cuit="27111111114", desde_nro=100)
+    store = AfipComprobanteStore(conn_de_tenant(tenant_a), tenant_a)
+
+    vistos = [c["id"] for p in _paginas(store) for c in p]
+
+    assert sorted(vistos) == sorted(propios)
+
+
+def test_ADVERSARIAL_con_el_cursor_de_A_otra_cuenta_solo_ve_lo_suyo(conn_de_tenant, tenant_a,
+                                                                    tenant_b):
+    _comprobantes_con_alta(conn_de_tenant, tenant_a, [_ALTA] * 9)
+    de_b = _comprobantes_con_alta(conn_de_tenant, tenant_b, [_ALTA - timedelta(days=1)] * 3)
+    cursor_de_a = AfipComprobanteStore(conn_de_tenant(tenant_a), tenant_a).pagina(
+        cuit=_CUIT_PAGINAS, limite=2)["cursor"]
+    desde = leer_cursor(cursor_de_a, datetime)
+
+    r = AfipComprobanteStore(conn_de_tenant(tenant_b), tenant_b).pagina(
+        cuit=_CUIT_PAGINAS, desde=desde)
+    assert sorted(c["id"] for c in r["comprobantes"]) == sorted(de_b)
+
+    # Con la conexión de A, RLS deja ver las filas de A: sólo el `cliente_id` del WHERE las tapa.
+    cruzado = AfipComprobanteStore(conn_de_tenant(tenant_a), tenant_b).pagina(
+        cuit=_CUIT_PAGINAS, desde=desde)
+    assert cruzado["comprobantes"] == []

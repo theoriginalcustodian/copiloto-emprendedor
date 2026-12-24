@@ -2,11 +2,14 @@ import { type FormEvent, useRef, useState } from 'react';
 
 import {
   ApiError,
+  cambiosDeGasto,
   CATEGORIAS_GASTO,
+  corregirGasto,
   crearGasto,
   ETIQUETA_CATEGORIA,
   ETIQUETA_ORIGEN_GASTO,
   esDecimalPositivo,
+  esResultadoIncierto,
   normalizarDecimal,
   type CategoriaGasto,
   type Gasto,
@@ -48,6 +51,12 @@ export interface FormularioGastoProps {
    * viene, la `idemKey` se deriva de él en vez de nacer con el montaje.
    */
   mensajeId?: string;
+  /** Con un gasto, el formulario lo CORRIGE en vez de dar de alta otro. */
+  corrige?: Gasto;
+  /** La corrección dio 404: el gasto ya no existe. */
+  onNoEncontrado?: () => void;
+  /** Se cancela después de un resultado incierto: el servidor pudo haber guardado. */
+  onReleer?: () => void;
 }
 
 export function FormularioGasto({
@@ -56,25 +65,77 @@ export function FormularioGasto({
   onCreado,
   onCancelar,
   mensajeId,
+  corrige,
+  onNoEncontrado,
+  onReleer,
 }: FormularioGastoProps) {
   const foco = useFocoAlMontar<HTMLFormElement>();
-  const [monto, setMonto] = useState(iniciales?.monto ?? '');
-  const [categoria, setCategoria] = useState<CategoriaGasto>(iniciales?.categoria ?? 'otros');
-  const [proveedor, setProveedor] = useState(iniciales?.proveedor ?? '');
-  const [medioPago, setMedioPago] = useState(iniciales?.medioPago ?? '');
-  const [descripcion, setDescripcion] = useState(iniciales?.descripcion ?? '');
+  const [monto, setMonto] = useState(corrige?.monto ?? iniciales?.monto ?? '');
+  const [categoria, setCategoria] = useState<CategoriaGasto>(corrige?.categoria ?? iniciales?.categoria ?? 'otros');
+  const [proveedor, setProveedor] = useState(corrige?.proveedor ?? iniciales?.proveedor ?? '');
+  const [medioPago, setMedioPago] = useState(corrige?.medioPago ?? iniciales?.medioPago ?? '');
+  const [descripcion, setDescripcion] = useState(corrige?.descripcion ?? iniciales?.descripcion ?? '');
+  const [fecha, setFecha] = useState(corrige?.fecha ?? '');
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // IDEM-gasto/BL-V33: misma derivación que el mobile — ver el docstring de `mensajeId`.
   const idemKey = useRef(mensajeId != null ? `gasto:${mensajeId}` : generarId());
 
-  const puedeGuardar = esDecimalPositivo(monto) && !guardando;
+  // El estado `guardando` llega un redibujo tarde: el candado corta el segundo toque del mismo turno.
+  const candado = useRef(false);
+  const incierto = useRef(false);
+
+  const puedeGuardar = esDecimalPositivo(monto) && !guardando && (corrige == null || fecha !== '');
+
+  function liberar(mensaje: string | null) {
+    candado.current = false;
+    setGuardando(false);
+    setError(mensaje);
+  }
+
+  function cancelar() {
+    if (incierto.current) onReleer?.();
+    onCancelar();
+  }
+
+  async function corregir(original: Gasto) {
+    const cambios = cambiosDeGasto(original, { monto, fecha, categoria, proveedor, medioPago, descripcion });
+    if (Object.keys(cambios).length === 0) {
+      onCreado(original);
+      return;
+    }
+    try {
+      const res = await corregirGasto(original.id, cambios);
+      if (res.status === 'ok') {
+        onCreado(res.gasto);
+        return;
+      }
+      if (res.status === 'no_disponible') {
+        liberar('Todavía no se puede corregir gastos en tu copiloto.');
+        return;
+      }
+      liberar(null);
+      onNoEncontrado?.();
+    } catch (err) {
+      if (esResultadoIncierto(err)) {
+        incierto.current = true;
+        liberar('No pudimos confirmar si se guardó. Probá de nuevo.');
+        return;
+      }
+      liberar((err instanceof ApiError && err.detail) || 'No pudimos guardar el gasto.');
+    }
+  }
 
   async function guardar(event: FormEvent) {
     event.preventDefault();
-    if (!puedeGuardar) return;
+    if (!puedeGuardar || candado.current) return;
+    candado.current = true;
     setGuardando(true);
     setError(null);
+    if (corrige != null) {
+      await corregir(corrige);
+      return;
+    }
     try {
       const res = await crearGasto({
         monto: normalizarDecimal(monto),
@@ -88,15 +149,13 @@ export function FormularioGasto({
         idemKey: idemKey.current,
       });
       if (res.status === 'no_disponible') {
-        setError('Los gastos todavía no están disponibles en tu copiloto.');
-        setGuardando(false);
+        liberar('Los gastos todavía no están disponibles en tu copiloto.');
         return;
       }
       onCreado(res.gasto);
     } catch (err) {
       const detalle = err instanceof ApiError ? err.detail : null;
-      setError(detalle != null && detalle !== '' ? detalle : 'No pudimos guardar el gasto.');
-      setGuardando(false);
+      liberar(detalle != null && detalle !== '' ? detalle : 'No pudimos guardar el gasto.');
     }
   }
 
@@ -104,9 +163,13 @@ export function FormularioGasto({
     <form ref={foco} className="formulario-gasto" data-testid="formulario-gasto" onSubmit={(e) => void guardar(e)}>
       {/* BL-C4: de dónde salió lo que se está confirmando. Es lo que le dice al usuario cuánto
           confiar en los valores precargados (una lectura de foto o de voz vs. algo que tipeó él). */}
-      <p className="formulario-gasto__origen" data-testid="gasto-origen" data-origen={origen}>
-        {ETIQUETA_ORIGEN_GASTO[origen]}
-      </p>
+      {corrige != null ? (
+        <h2 className="formulario-gasto__titulo">Corregir el gasto</h2>
+      ) : (
+        <p className="formulario-gasto__origen" data-testid="gasto-origen" data-origen={origen}>
+          {ETIQUETA_ORIGEN_GASTO[origen]}
+        </p>
+      )}
 
       <label className="formulario-gasto__campo">
         <span className="formulario-gasto__etiqueta">Cuánto gastaste</span>
@@ -124,7 +187,7 @@ export function FormularioGasto({
       {/* La sugerencia del OCR (origen 'foto') se muestra como CITA del ticket, sin tratamiento que
           sugiera validación — ver el docstring de arriba y el de `apps/mobile/.../FormularioGasto.tsx`.
           Es TOCABLE: llena el campo, no lo precarga sola. */}
-      {iniciales?.montoSugerido != null && (
+      {corrige == null && iniciales?.montoSugerido != null && (
         <button
           type="button"
           className="formulario-gasto__sugerido"
@@ -134,6 +197,20 @@ export function FormularioGasto({
         >
           Del ticket leímos: {iniciales.montoSugerido} — tocá para usarlo
         </button>
+      )}
+
+      {corrige != null && (
+        <label className="formulario-gasto__campo">
+          <span className="formulario-gasto__etiqueta">Fecha</span>
+          <input
+            data-testid="gasto-fecha"
+            type="date"
+            required
+            value={fecha}
+            onChange={(e) => setFecha(e.target.value)}
+            disabled={guardando}
+          />
+        </label>
       )}
 
       <label className="formulario-gasto__campo">
@@ -195,11 +272,11 @@ export function FormularioGasto({
       )}
 
       <div className="formulario-gasto__acciones" data-testid="gasto-acciones">
-        <Button type="button" variant="cancel" onClick={onCancelar} data-testid="gasto-cancelar">
+        <Button type="button" variant="cancel" onClick={cancelar} data-testid="gasto-cancelar">
           Cancelar
         </Button>
         <Button type="submit" disabled={!puedeGuardar} data-testid="gasto-guardar">
-          {guardando ? 'Guardando…' : 'Guardar el gasto'}
+          {guardando ? 'Guardando…' : corrige != null ? 'Guardar los cambios' : 'Guardar el gasto'}
         </Button>
       </div>
     </form>

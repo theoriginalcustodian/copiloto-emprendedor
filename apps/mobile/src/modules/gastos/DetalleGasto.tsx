@@ -3,7 +3,10 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  ApiError,
+  borrarGasto,
   destinoDeImputacion,
+  esResultadoIncierto,
   ETIQUETA_CATEGORIA,
   formatearFechaLarga,
   formatearImporte,
@@ -18,6 +21,7 @@ import {
 } from '@copiloto/core';
 
 import { CampoSelect, FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
+import { useRevelarCampo } from '../../theme/glass/campos/ScrollFormulario';
 import { useTema } from '../../theme/ThemeProvider';
 
 /**
@@ -33,9 +37,8 @@ import { useTema } from '../../theme/ThemeProvider';
  * justamente donde uno va a mirar el número con atención. Pintar el objeto de la lista mostraría un
  * dato de hace rato con cara de recién traído.
  *
- * 🔴 **Sin editar ni borrar, y es decisión escrita del contrato (§12), no un olvido.** Un gasto se
- * corrige **antes** de guardarlo, en la card editable de la voz. No hay `PATCH` ni `DELETE` en Fase 1,
- * así que esta pantalla no promete acciones que el backend no tiene.
+ * Corregir y borrar (E1.11) sólo aparecen con el gasto recién leído. Borrar pide confirmación en el
+ * lugar (no se puede deshacer); corregir no.
  */
 
 type Estado = 'cargando' | 'ok' | 'no_encontrado' | 'no_disponible' | 'error';
@@ -50,6 +53,11 @@ export interface DetalleGastoProps {
   /** El de la lista — se usa para pintar de entrada mientras llega el fresco. */
   gasto: Gasto;
   onCerrar: () => void;
+  /** Recibe el gasto recién leído, no el de la lista. */
+  onCorregir?: (gasto: Gasto) => void;
+  onBorrado?: (id: number) => void;
+  /** Se sale después de un borrado incierto: el servidor pudo haber borrado. */
+  onReleer?: () => void;
 }
 
 function Dato({ etiqueta, valor, testID }: { etiqueta: string; valor: string; testID: string }) {
@@ -232,11 +240,47 @@ function BloqueTrabajo({ gasto }: { gasto: Gasto }) {
   );
 }
 
-export function DetalleGasto({ gasto, onCerrar }: DetalleGastoProps) {
+/** La confirmación aparece al pie: al montarse se lleva a la vista. */
+function ConfirmacionBorrado({ monto, borrando, onSi, onNo }: {
+  monto: string;
+  borrando: boolean;
+  onSi: () => void;
+  onNo: () => void;
+}) {
+  const tema = useTema();
+  const revelar = useRevelarCampo();
+  const caja = useRef<View>(null);
+  return (
+    <View
+      ref={caja}
+      testID="detalle-gasto-confirmar"
+      onLayout={() => revelar(caja.current)}
+      style={{ backgroundColor: tema.color.superficie, borderRadius: 22, padding: tema.espacio.md, gap: tema.espacio.sm }}
+    >
+      <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+        ¿Borramos este gasto de {formatearImporte(monto)}? No se puede deshacer.
+      </Text>
+      <FilaBotones
+        botones={[
+          { etiqueta: 'Sí, borrar', onPress: onSi, variante: 'peligro', deshabilitado: borrando, testID: 'detalle-gasto-borrar-si' },
+          { etiqueta: 'No', onPress: onNo, deshabilitado: borrando, testID: 'detalle-gasto-borrar-no' },
+        ]}
+      />
+    </View>
+  );
+}
+
+export function DetalleGasto({ gasto, onCerrar, onCorregir, onBorrado, onReleer }: DetalleGastoProps) {
   const tema = useTema();
   const insets = useSafeAreaInsets();
   const [estado, setEstado] = useState<Estado>('cargando');
   const [fresco, setFresco] = useState<Gasto | null>(null);
+  const [confirmando, setConfirmando] = useState(false);
+  const [borrando, setBorrando] = useState(false);
+  const [errorBorrar, setErrorBorrar] = useState<string | null>(null);
+  // Corta el segundo toque del mismo turno, antes de que el botón llegue a deshabilitarse.
+  const candado = useRef(false);
+  const incierto = useRef(false);
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
 
@@ -262,6 +306,40 @@ export function DetalleGasto({ gasto, onCerrar }: DetalleGastoProps) {
   // Cuando llega, gana el del servidor.
   const g = fresco ?? gasto;
   const origen = ETIQUETA_ORIGEN[g.origen];
+
+  const liberar = (mensaje: string) => {
+    candado.current = false;
+    setBorrando(false);
+    setErrorBorrar(mensaje);
+  };
+
+  const borrar = async () => {
+    if (candado.current) return;
+    candado.current = true;
+    setBorrando(true);
+    setErrorBorrar(null);
+    try {
+      const res = await borrarGasto(g.id);
+      if (res.status === 'no_disponible') {
+        liberar('Todavía no se puede borrar gastos en tu copiloto.');
+        return;
+      }
+      // `ok` y `no_encontrado`: en los dos casos el gasto ya no está.
+      onBorrado?.(g.id);
+    } catch (err) {
+      if (esResultadoIncierto(err)) {
+        incierto.current = true;
+        liberar('No pudimos confirmar si se borró. Probá de nuevo.');
+        return;
+      }
+      liberar((err instanceof ApiError && err.detail) || 'No pudimos borrar el gasto.');
+    }
+  };
+
+  const salir = (accion: () => void) => {
+    if (incierto.current) onReleer?.();
+    accion();
+  };
 
   return (
     <View style={[styles.overlay, { backgroundColor: tema.color.fondo + 'F2' }]} testID="detalle-gasto">
@@ -342,9 +420,32 @@ export function DetalleGasto({ gasto, onCerrar }: DetalleGastoProps) {
             no es un dato del ticket, es lo que decide si el margen de ese trabajo está completo. */}
         <BloqueTrabajo gasto={g} />
 
+        {estado === 'ok' && confirmando && (
+          <ConfirmacionBorrado
+            monto={g.monto}
+            borrando={borrando}
+            onSi={() => { void borrar(); }}
+            onNo={() => { setConfirmando(false); setErrorBorrar(null); }}
+          />
+        )}
+
+        {errorBorrar != null && (
+          <Text testID="detalle-gasto-borrar-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
+            {errorBorrar}
+          </Text>
+        )}
+
         <FilaBotones
           testID="detalle-gasto-acciones"
-          botones={[{ etiqueta: 'Cerrar', onPress: onCerrar, testID: 'detalle-gasto-cerrar' }]}
+          botones={[
+            ...(estado === 'ok'
+              ? [{ etiqueta: 'Corregir', onPress: () => salir(() => onCorregir?.(g)), deshabilitado: borrando, testID: 'detalle-gasto-corregir' }]
+              : []),
+            ...(estado === 'ok' && !confirmando
+              ? [{ etiqueta: 'Borrar el gasto', onPress: () => setConfirmando(true), variante: 'peligro' as const, testID: 'detalle-gasto-borrar' }]
+              : []),
+            { etiqueta: 'Cerrar', onPress: () => salir(onCerrar), testID: 'detalle-gasto-cerrar' },
+          ]}
         />
       </ScrollFormulario>
     </View>

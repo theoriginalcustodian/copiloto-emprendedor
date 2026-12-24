@@ -55,6 +55,12 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
   // `claveAlta` remonta el formulario para que tome las `iniciales` de un dictado nuevo.
   const dictado = useDictadoFuncion('gasto');
   const [claveAlta, setClaveAlta] = useState(0);
+  // Gasto que se está corrigiendo. Sólo manda con el formulario a la vista (`correccion`).
+  const [corrigiendo, setCorrigiendo] = useState<Gasto | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [totalesViejos, setTotalesViejos] = useState(false);
+  // Número de la última carga: la respuesta de una anterior se descarta.
+  const cargaActual = useRef(0);
   // BL-J7 3er ítem del DoD: `origen` viaja con la card que abrió el formulario — 'foto' sólo cuando
   // `/gastos/leer-foto` devolvió 200, nunca por defecto (ver `FormularioGasto.__origen` que lo pinta).
   const [origenAlta, setOrigenAlta] = useState<'manual' | 'foto'>('manual');
@@ -73,11 +79,25 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
     return () => { vivo.current = false; };
   }, []);
 
-  const cargar = useCallback((silencioso = false): Promise<void> => {
+  // `conservar` = relectura después de corregir o borrar: si falla, la lista queda como está (con el
+  // cambio aplicado) y el resumen, que ya se sabe viejo, se oculta.
+  const cargar = useCallback((silencioso = false, { conservar = false } = {}): Promise<void> => {
     if (!silencioso) setEstado('cargando');
+    const carga = ++cargaActual.current;
+    const vigente = () => vivo.current && carga === cargaActual.current;
+    const fallaRelectura = () => {
+      setResumen(null);
+      setTotalesViejos(true);
+      // Sin lista previa no hay qué conservar, y la primera carga ya quedó descartada.
+      setEstado((e) => (e === 'cargando' ? 'error' : e));
+    };
     return Promise.all([listarGastos(), obtenerResumenGastos()])
       .then(([lista, res]) => {
-        if (!vivo.current) return;
+        if (!vigente()) return;
+        if (conservar && (lista.status !== 'ok' || res.status !== 'ok')) {
+          fallaRelectura();
+          return;
+        }
         if (lista.status === 'no_disponible') {
           setEstado('no_disponible');
           setGastos([]);
@@ -87,10 +107,13 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
         setGastos(lista.gastos);
         setTotal(lista.total);
         setResumen(res.status === 'ok' ? res.resumen : null);
+        if (res.status === 'ok') setTotalesViejos(false);
         setEstado('ok');
       })
       .catch(() => {
-        if (vivo.current) setEstado('error');
+        if (!vigente()) return;
+        if (conservar) fallaRelectura();
+        else setEstado('error');
       });
   }, []);
 
@@ -106,6 +129,8 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
     setInicialesDictado(inicialesDeGasto(propuestaDictada));
     setOrigenAlta('manual');
     setErrorFoto(null);
+    setCorrigiendo(null);
+    setAviso(null);
     setClaveAlta((n) => n + 1);
     setVista('formulario');
     limpiarDictado();
@@ -122,7 +147,10 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
     let cancelado = false;
     void obtenerGasto(gastoIdInicial).then((res) => {
       if (cancelado || !vivo.current) return;
-      if (res.status === 'ok') setDetalle(res.gasto);
+      if (res.status === 'ok') {
+        setAviso(null);
+        setDetalle(res.gasto);
+      }
     });
     return () => { cancelado = true; };
   }, [gastoIdInicial]);
@@ -141,7 +169,49 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
     void cargar(true);
   }
 
+  const releer = () => void cargar(true, { conservar: true });
+
+  function abrirDetalle(gasto: Gasto) {
+    setAviso(null);
+    setDetalle(gasto);
+  }
+
+  function abrirCorreccion(gasto: Gasto) {
+    setDetalle(null);
+    setAviso(null);
+    setInicialesDictado(undefined);
+    setOrigenAlta('manual');
+    setErrorFoto(null);
+    setCorrigiendo(gasto);
+    setVista('formulario');
+  }
+
+  function alCorregido(gasto: Gasto) {
+    setGastos((lista) => lista.map((g) => (g.id === gasto.id ? gasto : g)));
+    setCorrigiendo(null);
+    setVista('listado');
+    abrirDetalle(gasto);
+    releer();
+  }
+
+  function alBorrado(id: number) {
+    setGastos((lista) => lista.filter((g) => g.id !== id));
+    setTotal((t) => Math.max(0, t - 1));
+    // Sólo se cierra el detalle de ese gasto: la respuesta puede llegar con otro abierto.
+    setDetalle((d) => (d?.id === id ? null : d));
+    releer();
+  }
+
+  function alNoEncontrado(id: number) {
+    setCorrigiendo(null);
+    setVista('listado');
+    alBorrado(id);
+    setAviso('Ese gasto ya no existe.');
+  }
+
   function abrirFormularioEnBlanco() {
+    setCorrigiendo(null);
+    setAviso(null);
     setInicialesDictado(undefined);
     setOrigenAlta('manual');
     setErrorFoto(null);
@@ -151,6 +221,8 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
   // BL-J7 3er ítem del DoD: 200 → abre el alta con la propuesta del OCR, `origen: 'foto'`.
   function alLeerFoto(iniciales: ValoresInicialesGasto) {
     setErrorFoto(null);
+    setCorrigiendo(null);
+    setAviso(null);
     setInicialesDictado(iniciales);
     setOrigenAlta('foto');
     setVista('formulario');
@@ -160,12 +232,17 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
   // muestra el aviso y el alta se abre igual, en blanco, para que el emprendedor tipee a mano.
   function alErrorFoto(mensaje: string) {
     setErrorFoto(mensaje);
+    setCorrigiendo(null);
+    setAviso(null);
     setInicialesDictado(undefined);
     setOrigenAlta('manual');
     setVista('formulario');
   }
 
   const hayGastos = gastos.length > 0;
+  const correccion = vista === 'formulario' ? corrigiendo : null;
+  // Corrigiendo, el formulario se muestra aunque la lista esté cargando o en error.
+  const estadoVisible: EstadoLista = correccion != null ? 'ok' : estado;
 
   return (
     <div className="gastos-screen dock-host" data-testid="pantalla-gastos">
@@ -195,7 +272,13 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
         {resumen != null && <span className="gastos-screen__periodo">{formatearFechaCorta(resumen.periodo)}</span>}
       </header>
 
-      {estado === 'cargando' && (
+      {aviso != null && (
+        <p className="gastos-screen__aviso" data-testid="gastos-aviso" role="status">
+          {aviso}
+        </p>
+      )}
+
+      {estadoVisible === 'cargando' && (
         <div className="gastos-screen__loading" data-testid="gastos-cargando">
           {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
             <Skeleton key={i} height={64} radius={16} />
@@ -203,7 +286,7 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
         </div>
       )}
 
-      {estado === 'error' && (
+      {estadoVisible === 'error' && (
         <div className="gastos-screen__empty" data-testid="gastos-error">
           <p>No pudimos cargar tus gastos.</p>
           <Button variant="cancel" onClick={() => void cargar()}>
@@ -212,13 +295,13 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
         </div>
       )}
 
-      {estado === 'no_disponible' && (
+      {estadoVisible === 'no_disponible' && (
         <p className="gastos-screen__empty" data-testid="gastos-no-disponible">
           Los gastos todavía no están disponibles en tu copiloto.
         </p>
       )}
 
-      {estado === 'ok' && (
+      {estadoVisible === 'ok' && (
         <div className="gastos-screen__body">
           {/* BL-J7 3er ítem del DoD: un error de lectura de foto se muestra ACÁ, fuera del ternario
               de abajo — `alErrorFoto` ya abrió el formulario en blanco (contrato §3: nunca bloquea
@@ -232,15 +315,34 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
 
           {vista === 'formulario' ? (
             <FormularioGasto
-              key={claveAlta}
-              origen={origenAlta}
+              key={correccion != null ? `corrige-${correccion.id}` : claveAlta}
+              origen={correccion?.origen ?? origenAlta}
               iniciales={inicialesDictado}
-              onCreado={alCrear}
-              onCancelar={() => { setVista('listado'); setInicialesDictado(undefined); setOrigenAlta('manual'); setErrorFoto(null); }}
+              corrige={correccion ?? undefined}
+              onCreado={correccion != null ? alCorregido : alCrear}
+              onNoEncontrado={correccion != null ? () => alNoEncontrado(correccion.id) : undefined}
+              onReleer={releer}
+              onCancelar={() => {
+                setVista('listado');
+                setInicialesDictado(undefined);
+                setOrigenAlta('manual');
+                setErrorFoto(null);
+                // Cancelar una corrección vuelve al detalle.
+                if (correccion != null) abrirDetalle(correccion);
+              }}
             />
           ) : (
             <>
               {resumen != null && <ResumenMes resumen={resumen} />}
+
+              {totalesViejos && (
+                <div className="gastos-screen__totales-error" data-testid="gastos-totales-error" role="alert">
+                  <p>No pudimos actualizar los totales.</p>
+                  <Button variant="cancel" onClick={releer} data-testid="gastos-totales-reintentar">
+                    Reintentar
+                  </Button>
+                </div>
+              )}
 
               {/* Rótulo de sección + alta, en la misma fila (CLAUDE.md §5): el pill NUNCA es un FAB
                   — compite con el mic, que es el gesto que el producto quiere enseñar. "Nuevo
@@ -273,7 +375,7 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
 
               <div className="gastos-screen__lista">
                 {gastos.map((g) => (
-                  <TarjetaGasto key={g.id} gasto={g} onSelect={setDetalle} />
+                  <TarjetaGasto key={g.id} gasto={g} onSelect={abrirDetalle} />
                 ))}
               </div>
 
@@ -287,7 +389,16 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
         </div>
       )}
 
-      {detalle != null && <DetalleGasto gasto={detalle} onCerrar={() => setDetalle(null)} />}
+      {detalle != null && (
+        <DetalleGasto
+          key={detalle.id}
+          gasto={detalle}
+          onCerrar={() => setDetalle(null)}
+          onCorregir={abrirCorreccion}
+          onBorrado={alBorrado}
+          onReleer={releer}
+        />
+      )}
 
       <DockDictadoFuncion dictado={dictado} placeholder="Contale un gasto al copiloto…" />
     </div>
