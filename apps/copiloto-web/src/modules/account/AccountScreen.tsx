@@ -1,14 +1,18 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
-import { descripcionLegal } from '@copiloto/core';
+import { descripcionLegal, LEGAL_VERSION, ofrecerAceptarLegal } from '@copiloto/core';
 
-import type { FuncionSoporte } from '../../lib/api';
+import { api, ApiError, type FuncionSoporte } from '../../lib/api';
 import { Button, PresenceOrb, Surface } from '../../design-system';
 import { useSession } from '../../auth/useSession';
 import { LegalScreen, type LegalKind } from '../../auth/LegalScreen';
 import { CambiarCredenciales } from './CambiarCredenciales';
 import { MisDatos } from '../misDatos/MisDatos';
 import './account.css';
+
+/** Lo aceptado desde que se cargó la página, por cuenta: Mi cuenta se desmonta al cambiar de pestaña
+ *  y `/me` no se vuelve a pedir. Al recargar la página manda `/me`. */
+const aceptadasEnEstaCarga = new Map<string, string>();
 
 /** `email` sale de `/me` (`apps/copiloto/web.py:625-636`) — mismo claim ya validado por
  * `require_tenant`, no una segunda fuente. `null`/ausente = login sin claim de email (teléfono,
@@ -76,6 +80,41 @@ export function AccountScreen({ onNavegarTab }: AccountScreenProps = {}) {
   const { me, logout } = useSession();
   const [confirmandoSalida, setConfirmandoSalida] = useState(false);
   const [legalAbierto, setLegalAbierto] = useState<LegalKind | null>(null);
+  const [aceptando, setAceptando] = useState(false);
+  const [errorAceptar, setErrorAceptar] = useState<string | null>(null);
+  // Corta el segundo toque del mismo instante, antes de que el botón llegue a deshabilitarse.
+  const pedidoEnCurso = useRef(false);
+
+  const aceptada = me ? aceptadasEnEstaCarga.get(me.cliente_id) : undefined;
+  const meLegal =
+    me && aceptada !== undefined
+      ? {
+          ...me,
+          legal_aceptado: true,
+          legal_version_aceptada: aceptada,
+        }
+      : me;
+
+  async function aceptar() {
+    if (!me || pedidoEnCurso.current) return;
+    pedidoEnCurso.current = true;
+    setAceptando(true);
+    setErrorAceptar(null);
+    try {
+      const r = await api.aceptarLegal(LEGAL_VERSION);
+      aceptadasEnEstaCarga.set(me.cliente_id, r.version);
+    } catch (err) {
+      // 409 = el texto que se leyó quedó viejo (el servidor cambió de versión): no es un error de red.
+      setErrorAceptar(
+        err instanceof ApiError && err.status === 409
+          ? 'Los términos cambiaron mientras los leías. Recargá la página para ver la versión nueva.'
+          : 'No pudimos registrar tu aceptación. Probá de nuevo en un rato.',
+      );
+    } finally {
+      pedidoEnCurso.current = false;
+      setAceptando(false);
+    }
+  }
 
   if (legalAbierto) {
     return <LegalScreen kind={legalAbierto} onVolver={() => setLegalAbierto(null)} />;
@@ -112,13 +151,13 @@ export function AccountScreen({ onNavegarTab }: AccountScreenProps = {}) {
         </div>
       </div>
 
-      {/* BL-O6 (LEGALVERMICUENTA): la versión que aceptó el tenant y los textos ya existentes. Sólo
-          muestra; qué se hace cuando no es la vigente es decisión del operador, no de esta fila. */}
+      {/* BL-O6 (LEGALVERMICUENTA): la versión que aceptó el tenant, los textos y, si falta aceptar la
+          vigente, el botón para hacerlo. Es una oferta: no bloquea nada. */}
       <div className="account-screen__list">
         <div className="account-screen__row" data-testid="account-legal-estado">
           <div className="account-screen__row-texts">
             <span className="account-screen__row-label">Términos y privacidad</span>
-            <span className="account-screen__row-desc">{descripcionLegal(me)}</span>
+            <span className="account-screen__row-desc">{descripcionLegal(meLegal)}</span>
           </div>
         </div>
         <button
@@ -139,6 +178,16 @@ export function AccountScreen({ onNavegarTab }: AccountScreenProps = {}) {
           <span className="account-screen__row-label">Política de privacidad</span>
           <ChevronIcon />
         </button>
+        {ofrecerAceptarLegal(meLegal) && (
+          <Button onClick={() => void aceptar()} disabled={aceptando}>
+            {aceptando ? 'Registrando…' : `Aceptar la versión vigente (${LEGAL_VERSION})`}
+          </Button>
+        )}
+        {errorAceptar !== null && (
+          <p role="alert" style={{ color: 'var(--danger-fg)', fontSize: 12, margin: 0 }}>
+            {errorAceptar}
+          </p>
+        )}
       </div>
 
       <CambiarCredenciales cuentaGoogle={me?.cuenta_google === true} />
