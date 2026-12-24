@@ -518,6 +518,7 @@ def test_el_conteo_de_cobertura_coincide_con_lo_que_cita_el_buzon():
         "/afip/facturas/{factura_id}/datos-venta",
         "/afip/facturas/{factura_id}/items",
         "/afip/facturas/{factura_id}/items/{indice}",
+        "/afip/facturas/{factura_id}/items/clave/{clave}",
         "/afip/perfil",
         "/auth/cambiar-contrasena",
         "/auth/cambiar-email",

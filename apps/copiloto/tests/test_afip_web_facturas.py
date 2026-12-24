@@ -168,7 +168,7 @@ def test_el_workflow_id_se_arma_con_el_tenant():
 
 
 def _rutas_de_mutacion_factura(factura_id: str):
-    """Las 6 rutas de ESCRITURA del ciclo del borrador. El GET ya tiene su adversarial arriba -- acá
+    """Las 7 rutas de ESCRITURA del ciclo del borrador. El GET ya tiene su adversarial arriba -- acá
     falta lo que D5 encontró sin cubrir: nada verificaba que un `factura_id` ajeno no alcanzara para
     escribir (no sólo leer)."""
     return [
@@ -176,6 +176,7 @@ def _rutas_de_mutacion_factura(factura_id: str):
         ("post", f"/afip/facturas/{factura_id}/items",
          {"descripcion": "x", "cantidad": "1", "precio_unitario": "100"}),
         ("delete", f"/afip/facturas/{factura_id}/items/0", None),
+        ("delete", f"/afip/facturas/{factura_id}/items/clave/srv-1", None),
         ("post", f"/afip/facturas/{factura_id}/cliente", {"condicion_iva": 5, "tipo_doc": 99}),
         ("post", f"/afip/facturas/{factura_id}/confirmar", {"token": "3:1000.00:99:0"}),
         ("post", f"/afip/facturas/{factura_id}/cancelar", None),
@@ -531,3 +532,50 @@ def test_ADVERSARIAL_completar_ingreso_no_alcanza_el_de_otro_tenant(conn_de_tena
     ingresos_b = CobroStore(conn_de_tenant(b), b).listar_ingresos()["ingresos"]
     manual_b = next(i for i in ingresos_b if i["id"] == ingreso_b["id"])
     assert manual_b["cliente_nombre"] != "Robado por A"
+
+
+# -- E1.47a: la clave del ítem --------------------------------------------------------------------
+
+_UUID = "0f9b2c1e-1111-4222-8333-944455566677"
+_CLAVES_MALAS = ["", "5", "srv-0", "srv-1000000", _UUID.upper(), _UUID + "x", "x"]
+
+
+def _con_factura_abierta():
+    client, espia = armar(TENANT_A)
+    factura_id = client.post("/afip/facturas", json={"cuit": CUIT}).json()["factura_id"]
+    return client, espia, factura_id
+
+
+@pytest.mark.parametrize("clave", [_UUID, "srv-1"])
+def test_quitar_por_clave_manda_la_senal_con_la_clave(clave):
+    client, espia, factura_id = _con_factura_abierta()
+    r = client.delete(f"/afip/facturas/{factura_id}/items/clave/{clave}")
+    assert (r.status_code, r.json()) == (200, {"ok": True})
+    assert espia.signals == [(TENANT_A, factura_id, "quitar_item_por_clave", clave)]
+
+
+@pytest.mark.parametrize("clave", [c for c in _CLAVES_MALAS if c] + [5])
+def test_una_clave_invalida_no_llega_a_la_factura(clave):
+    client, espia, factura_id = _con_factura_abierta()
+    respuestas = [client.post(f"/afip/facturas/{factura_id}/items",
+                              json={"descripcion": "x", "precio_unitario": "1", "clave": clave})]
+    if isinstance(clave, str):
+        respuestas.append(client.delete(f"/afip/facturas/{factura_id}/items/clave/{clave}"))
+    for r in respuestas:
+        assert (r.status_code, r.json()["detail"]) == (400, "La clave del ítem no es válida.")
+    assert espia.signals == []
+
+
+def test_una_clave_vacia_en_el_alta_es_invalida():
+    client, espia, factura_id = _con_factura_abierta()
+    r = client.post(f"/afip/facturas/{factura_id}/items",
+                    json={"descripcion": "x", "precio_unitario": "1", "clave": ""})
+    assert r.status_code == 400 and espia.signals == []
+
+
+@pytest.mark.parametrize("clave", [None, _UUID, "srv-1"])
+def test_el_alta_acepta_una_clave_valida_o_nula(clave):
+    client, espia, factura_id = _con_factura_abierta()
+    cuerpo = {"descripcion": "x", "precio_unitario": "1", "clave": clave}
+    assert client.post(f"/afip/facturas/{factura_id}/items", json=cuerpo).status_code == 200
+    assert espia.signals == [(TENANT_A, factura_id, "agregar_item", cuerpo)]

@@ -15,6 +15,7 @@ toca el mundo está en activities.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -93,6 +94,9 @@ class FacturaWorkflow:
         # perfil que existe — medido en prod 2026-11-02: 2 de 6 dictados idénticos (SM-N1).
         self._contexto_cargado = False
         self._borrador = BorradorFactura()
+        # Una clave quitada no vuelve: un alta que llega tarde o repetida no resucita el ítem.
+        self._claves_quitadas: set[str] = set()
+        self._ultima_clave_srv = 0
         self._estado = EstadoFactura.BORRADOR
         self._errores: list[dict] = []
         self._cancelado = False
@@ -162,19 +166,23 @@ class FacturaWorkflow:
 
     @workflow.signal
     def agregar_item(self, payload: dict) -> None:
+        """Alta o corrección. Con una `clave` ya presente reemplaza ese ítem: repetirla no duplica."""
         if self._confirmado:        # lo confirmado ya no cambia
             return
         try:
-            self._borrador.items.append(Item(
+            item = Item(
                 descripcion=str(payload.get("descripcion", "")),
                 cantidad=leer_decimal(payload.get("cantidad", "1"), "la cantidad",
                                       maximo=CANTIDAD_MAXIMA),
                 precio_unitario=leer_decimal(payload.get("precio_unitario", "0"), "el precio"),
                 codigo=str(payload.get("codigo", "")),
-            ))
+            )
+            clave = str(payload.get("clave") or "")
         except (ValueError, TypeError) as exc:
             self._motivo = f"ítem inválido: {exc}"
             self._motivo_codigo = "item_invalido"
+        else:
+            self._poner_item(item, clave)
         self._recalcular()
 
     @workflow.signal
@@ -182,7 +190,16 @@ class FacturaWorkflow:
         if self._confirmado:        # lo confirmado ya no cambia
             return
         if 0 <= indice < len(self._borrador.items):
-            self._borrador.items.pop(indice)
+            self._claves_quitadas.add(self._borrador.items.pop(indice).clave)
+        self._recalcular()
+
+    @workflow.signal
+    def quitar_item_por_clave(self, clave: str) -> None:
+        """Idempotente. La clave queda anotada aunque el ítem todavía no haya llegado."""
+        if self._confirmado:        # lo confirmado ya no cambia
+            return
+        self._claves_quitadas.add(clave)
+        self._borrador.items = [i for i in self._borrador.items if i.clave != clave]
         self._recalcular()
 
     @workflow.signal
@@ -438,6 +455,29 @@ class FacturaWorkflow:
             return hoy_del_negocio(workflow.now())
         return workflow.now().date()
 
+    def _poner_item(self, item: Item, clave: str) -> None:
+        items = self._borrador.items
+        if not clave:
+            items.append(replace(item, clave=self._clave_nueva()))
+            return
+        if clave in self._claves_quitadas:
+            return
+        for i, previo in enumerate(items):
+            if previo.clave == clave:
+                # La app manda `codigo` vacío al corregir: el que ya tenía se conserva.
+                items[i] = replace(item, clave=clave, codigo=item.codigo or previo.codigo)
+                return
+        items.append(replace(item, clave=clave))
+
+    def _clave_nueva(self) -> str:
+        """Para quien no manda clave. Sale del historial (un contador), así que el replay la repite."""
+        usadas = self._claves_quitadas | {i.clave for i in self._borrador.items}
+        while True:
+            self._ultima_clave_srv += 1
+            clave = f"srv-{self._ultima_clave_srv}"
+            if clave not in usadas:
+                return clave
+
     def _recalcular(self) -> None:
         """El estado se DERIVA de los slots. Si el usuario borra un ítem, retrocede solo."""
         if self._estado in (EstadoFactura.EMITIENDO, EstadoFactura.EMITIDA,
@@ -475,7 +515,8 @@ class FacturaWorkflow:
     @staticmethod
     def _item_dict(item: Item) -> dict:
         return {"descripcion": item.descripcion, "cantidad": str(item.cantidad),
-                "precio_unitario": str(item.precio_unitario), "subtotal": str(item.subtotal)}
+                "precio_unitario": str(item.precio_unitario), "subtotal": str(item.subtotal),
+                "clave": item.clave}
 
     @staticmethod
     def _receptor_dict(r: Receptor | None) -> dict | None:

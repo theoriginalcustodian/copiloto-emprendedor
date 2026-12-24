@@ -516,7 +516,12 @@ def make_confirmar_anulacion(temporal_client) -> Callable:
 def make_signal_factura(temporal_client) -> Callable:
     async def signal_factura(cliente_id: str, factura_id: str, nombre: str, payload) -> None:
         handle = temporal_client.get_workflow_handle(_wf_id_factura(cliente_id, factura_id))
-        await handle.signal(nombre, payload) if payload is not None else await handle.signal(nombre)
+        try:
+            await handle.signal(nombre, payload) if payload is not None else await handle.signal(nombre)
+        except Exception as exc:
+            if _no_existe(exc):       # de otra cuenta, inexistente o ya terminada
+                raise HTTPException(404, detail="Esa factura no está abierta.") from exc
+            raise
 
     return signal_factura
 
