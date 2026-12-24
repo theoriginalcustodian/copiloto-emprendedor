@@ -61,7 +61,15 @@ export interface UseSessionResult {
    * yendo directo al formulario, como antes.
    */
   primeraVez: boolean;
-  login: (email: string, password: string) => Promise<LoginResult>;
+  /**
+   * `alAbrirSesion` corre con la credencial ya guardada y antes de `/me`; su rechazo se ignora.
+   * `vigente` dice si sigue siendo la misma sesión.
+   */
+  login: (
+    email: string,
+    password: string,
+    alAbrirSesion?: (vigente: () => boolean) => Promise<void>,
+  ) => Promise<LoginResult>;
   logout: () => void;
 }
 

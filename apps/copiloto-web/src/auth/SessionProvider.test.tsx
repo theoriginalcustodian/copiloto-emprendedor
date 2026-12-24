@@ -1253,3 +1253,55 @@ describe('SessionProvider — las otras pestañas siguen a la cuenta que entró 
     expect(texto('email')).toBe('B@x.com');
   });
 });
+
+describe('SessionProvider — `alAbrirSesion` de `login` (E1.35b)', () => {
+  let entrar: ReturnType<typeof useSession>['login'];
+  function Puerta() {
+    const { status, login } = useSession();
+    entrar = login;
+    return <span data-testid="puerta-status">{status}</span>;
+  }
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.mocked(api.login).mockReset().mockResolvedValue({
+      access_token: 'tok',
+      token_type: 'bearer',
+      expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      refresh_token: 'r',
+      user: {},
+      weak_password: null,
+    });
+    vi.mocked(api.me).mockReset().mockResolvedValue({
+      cliente_id: 'c1',
+      mp_connected: false,
+      composio_connected: [],
+      es_admin: false,
+      legal_aceptado: false,
+      legal_version_aceptada: null,
+    });
+    vi.mocked(api.aceptarLegal).mockReset();
+  });
+
+  it.each([
+    ['(i) sin el tercer parámetro', undefined],
+    ['(j) con uno que se rechaza', () => Promise.reject(new Error('boom'))],
+  ])('%s: entra con los mismos pedidos', async (_caso, alAbrirSesion) => {
+    render(
+      <SessionProvider>
+        <Puerta />
+      </SessionProvider>,
+    );
+    let resultado: unknown;
+    await act(async () => {
+      resultado = await entrar('ana@example.com', 'unaClaveLarga1', alAbrirSesion);
+    });
+
+    expect(resultado).toEqual({ ok: true });
+    expect(screen.getByTestId('puerta-status')).toHaveTextContent('authed');
+    expect(api.login).toHaveBeenCalledTimes(1);
+    expect(api.me).toHaveBeenCalledTimes(1);
+    expect(api.aceptarLegal).not.toHaveBeenCalled();
+  });
+});

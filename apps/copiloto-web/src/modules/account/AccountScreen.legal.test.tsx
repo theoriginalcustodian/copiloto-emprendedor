@@ -249,4 +249,18 @@ describe('AccountScreen — aceptar la versión vigente (E1.35a)', () => {
     expect(await esperarBoton()).toBeInTheDocument();
     expect(fila()).toHaveTextContent('Todavía no aceptaste ninguna versión.');
   });
+
+  it('(aa) el botón y el aviso van fuera de la tarjeta legal, después de ella', async () => {
+    conMe(NUNCA);
+    vi.mocked(api.aceptarLegal).mockRejectedValue(new ApiError(500, 'boom'));
+    renderCuenta();
+    fireEvent.click(await esperarBoton());
+    const aviso = await screen.findByRole('alert');
+
+    const tarjeta = fila().parentElement as HTMLElement;
+    for (const elemento of [await esperarBoton(), aviso]) {
+      expect(tarjeta).not.toContainElement(elemento);
+      expect(tarjeta.compareDocumentPosition(elemento) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
 });

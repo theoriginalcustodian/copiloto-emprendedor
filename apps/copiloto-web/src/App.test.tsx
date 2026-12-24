@@ -149,7 +149,7 @@ describe('App (router raíz)', () => {
     fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'unaClaveLarga1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
 
-    await vi.waitFor(() => expect(loginMock).toHaveBeenCalledWith('nueva@a.com', 'unaClaveLarga1'));
+    await vi.waitFor(() => expect(loginMock).toHaveBeenCalledWith('nueva@a.com', 'unaClaveLarga1', expect.any(Function)));
 
     // El backend (vía SessionProvider real) ya habría pasado `status` a 'authed' acá — se simula
     // reconfigurando el mock y re-renderizando la MISMA instancia.
