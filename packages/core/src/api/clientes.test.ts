@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { configurarApi } from './config';
+import { ApiError } from './errors';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
 import type { AlmacenTokens } from './tokens';
 import {
@@ -16,6 +17,7 @@ import {
   editarCliente,
   estadoFacturacionCliente,
   facturacionDeCliente,
+  cargarMasHistorial,
   listarClientes,
   obtenerCliente,
   subtituloDeCliente,
@@ -790,5 +792,74 @@ describe('clientes.ts — ficha con deuda, cobros y archivo (E1.17)', () => {
     expect(sufijoArchivado({ archivadoEn: null })).toBe('');
     expect(sufijoArchivado({})).toBe('');
     expect(sufijoArchivado(null)).toBe('');
+  });
+});
+
+describe('E1.21b — páginas de clientes y del historial', () => {
+  const pedidos: string[] = [];
+  let contestar: (path: string) => RespuestaHttp;
+
+  beforeEach(() => {
+    pedidos.length = 0;
+    configurarApi({
+      http: {
+        async enviar(p) {
+          pedidos.push(p.path);
+          return contestar(p.path);
+        },
+      },
+      tokens: crearTokensFake(),
+    });
+  });
+
+  it('(a) sin cursor el pedido es el de hoy; con cursor va codificado', async () => {
+    contestar = () => respuesta(200, { clientes: [], total: 0, cursor: null });
+    const sin = await listarClientes();
+    await listarClientes({ cursor: 'ana perez|12' });
+
+    expect(pedidos).toEqual(['/clientes', '/clientes?cursor=ana+perez%7C12']);
+    expect(sin).not.toHaveProperty('cursor');
+  });
+
+  it.each([
+    [{ presupuestos: null, facturas: 'f1', cobros: null }, { facturas: 'f1' }],
+    [{ presupuestos: null, facturas: null, cobros: null }, undefined],
+  ])('(b) la ficha lee `cursores` %o', async (crudos, esperado) => {
+    contestar = () => respuesta(200, { cliente: clienteCrudo(), cursores: crudos });
+
+    const res = await obtenerCliente(7);
+
+    if (res.status !== 'ok') throw new Error('se esperaba ok');
+    expect(res.ficha.cursores).toEqual(esperado);
+    expect('cursores' in res.ficha).toBe(esperado !== undefined);
+  });
+
+  it('(c) pide cada sección con cursor y junta las listas y lo que sigue', async () => {
+    contestar = (url) =>
+      url.includes('seccion=facturas')
+        ? respuesta(200, { seccion: 'facturas', items: [{ id: 1, tipo: 'nota_credito' }], cursor: 'f2' })
+        : respuesta(200, { seccion: 'cobros', items: [{ id: 2 }], cursor: null });
+
+    const res = await cargarMasHistorial(7, { facturas: 'a b+c', cobros: 'c1' });
+
+    expect(pedidos).toEqual([
+      '/clientes/7/historial?seccion=facturas&cursor=a+b%2Bc',
+      '/clientes/7/historial?seccion=cobros&cursor=c1',
+    ]);
+    if (res.status !== 'ok') throw new Error('se esperaba ok');
+    expect(res.filas).toHaveLength(1);
+    expect(res.filas[0]!.facturas).toMatchObject([{ id: 1, tipo: 'nota_credito' }]);
+    expect(res.filas[0]!.cobros).toMatchObject([{ id: 2 }]);
+    expect(res.cursor).toEqual({ facturas: 'f2' });
+  });
+
+  it.each([
+    ['404', respuesta(404, { detail: 'cliente no encontrado' })],
+    ['sin `items`', respuesta(200, {})],
+  ])('(d)(n) si una sección falla (%s), falla todo', async (_nombre, mala) => {
+    contestar = (url) =>
+      url.includes('seccion=facturas') ? mala : respuesta(200, { items: [{ id: 2 }], cursor: null });
+
+    await expect(cargarMasHistorial(7, { facturas: 'f1', cobros: 'c1' })).rejects.toBeInstanceOf(ApiError);
   });
 });

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   archivarCliente,
+  cargarMasHistorial,
   deudaDeCliente,
   enlaceMail,
   enlaceTelefono,
@@ -9,11 +10,15 @@ import {
   obtenerCliente,
   textoDeuda,
   type Cliente,
+  type CursoresHistorial,
   type FichaCliente as Ficha,
   type OperacionCliente,
+  type PaginaHistorial,
 } from '@copiloto/core';
 
 import { Button, Skeleton } from '../../design-system';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 
 /**
  * Port de `apps/mobile/src/modules/clientes/FichaCliente.tsx` — MISMO criterio: la ficha se pide
@@ -92,23 +97,48 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
     return () => { vivo.current = false; };
   }, []);
 
+  const paginas = usePaginas<PaginaHistorial, CursoresHistorial>({
+    pedir: (cursores) => cargarMasHistorial(cliente.id, cursores),
+    alSumar: ([pagina]) =>
+      setFicha((f) =>
+        f == null
+          ? f
+          : {
+              ...f,
+              presupuestos: [...f.presupuestos, ...(pagina.presupuestos ?? [])],
+              facturas: [...f.facturas, ...(pagina.facturas ?? [])],
+              ...(pagina.cobros ? { cobros: [...(f.cobros ?? []), ...pagina.cobros] } : {}),
+            },
+      ),
+    alCursorRoto: () => void cargar(true),
+  });
+  const { cortar, empezar } = paginas;
+
+  /** `silencioso` = releer sin volver a «cargando»; si falla, la ficha queda como estaba. */
+  const cargar = useCallback(
+    (silencioso = false): Promise<void> => {
+      const vigente = cortar();
+      return obtenerCliente(cliente.id)
+        .then((res) => {
+          if (!vigente() || !vivo.current) return;
+          if (res.status === 'ok') {
+            setFicha(res.ficha);
+            empezar(res.ficha.cursores);
+            setEstado('ok');
+            return;
+          }
+          if (!silencioso) setEstado(res.status === 'no_encontrado' ? 'no_encontrado' : 'no_disponible');
+        })
+        .catch(() => {
+          if (!silencioso && vigente() && vivo.current) setEstado('error');
+        });
+    },
+    [cliente.id, cortar, empezar],
+  );
+
   useEffect(() => {
-    let cancelado = false;
-    obtenerCliente(cliente.id)
-      .then((res) => {
-        if (cancelado || !vivo.current) return;
-        if (res.status === 'ok') {
-          setFicha(res.ficha);
-          setEstado('ok');
-          return;
-        }
-        setEstado(res.status === 'no_encontrado' ? 'no_encontrado' : 'no_disponible');
-      })
-      .catch(() => {
-        if (!cancelado && vivo.current) setEstado('error');
-      });
-    return () => { cancelado = true; };
-  }, [cliente.id]);
+    void cargar();
+  }, [cargar]);
 
   const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
   const archivando = useRef(false);
@@ -141,6 +171,10 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
   const datos = ficha?.cliente ?? cliente;
   const deuda = ficha != null ? textoDeuda(deudaDeCliente(ficha)) : null;
   const hayMas = ficha?.hayMas;
+  // Con un servidor sin cursores sólo queda el `hayMas` de la primera página.
+  const faltaHistorial =
+    paginas.hayMas ||
+    (ficha?.cursores == null && hayMas != null && (hayMas.presupuestos || hayMas.facturas || hayMas.cobros));
 
   return (
     <div className="ficha-cliente" data-testid="ficha-cliente">
@@ -212,11 +246,19 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
             <Seccion titulo="Facturas" items={ficha.facturas} testID="ficha-facturas" />
             {ficha.cobros != null && <Seccion titulo="Cobros" items={ficha.cobros} testID="ficha-cobros" />}
 
-            {hayMas != null && (hayMas.presupuestos || hayMas.facturas || hayMas.cobros) && (
+            {faltaHistorial && (
               <p className="ficha-cliente__aviso" data-testid="ficha-historial-hay-mas">
                 Hay movimientos más viejos que todavía no se ven acá.
               </p>
             )}
+
+            <CargarMas
+              hayMas={paginas.hayMas}
+              cargando={paginas.cargando}
+              error={paginas.error}
+              onCargarMas={() => void paginas.cargarMas()}
+              data-testid="ficha-historial-cargar-mas"
+            />
 
             {datos.archivadoEn !== undefined && (
               <div className="ficha-cliente__archivo" data-testid="ficha-cliente-archivo">

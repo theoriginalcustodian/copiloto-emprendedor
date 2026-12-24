@@ -233,9 +233,11 @@ export {
   enlaceTelefono,
   enlaceMail,
   sufijoArchivado,
+  cargarMasHistorial,
 } from './clientes';
 export type {
   Cliente,
+  CursoresHistorial,
   DatosCliente,
   DeudaCliente,
   DuplicadoCliente,
@@ -246,7 +248,9 @@ export type {
   OpcionesGuardarCliente,
   OperacionCliente,
   OrigenCliente,
+  PaginaHistorial,
   ResultadoGuardarCliente,
+  SeccionHistorial,
 } from './clientes';
 
 // `/actividad` — lo que el emprendedor HIZO, cruzando las tablas de negocio (facturas, presupuestos,
