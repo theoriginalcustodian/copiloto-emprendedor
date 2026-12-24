@@ -39,6 +39,7 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from afip_factura_workflow import MOTIVO_CODIGO_CANCELADA, MOTIVO_CODIGO_YA_EMITIDA
 from backend.agent.inbound_router import route_inbound
+from app_version_web import create_app_version_app
 from auth import es_admin
 from catalog import build_catalog
 from conexiones_salud import composio_caidos, toolkits_conectables
@@ -1741,6 +1742,8 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
     # `/cuenta/*` (SEC-D8: exportar y borrar los datos del propio usuario). Barrera propia por ruta.
     if cuenta_app is not None:
         app.include_router(cuenta_app.router)
+    # `/app/version` (versión mínima de la app): pública y sin estado, configurada por entorno.
+    app.include_router(create_app_version_app().router)
 
     # SPA mismo-origen (Task 8): se monta al final -> no ensombrece ninguna ruta de API/MP de arriba.
     # No-op si todavía no hay build (front-door API-only hasta que `sync-web.sh` produzca el `dist`).
