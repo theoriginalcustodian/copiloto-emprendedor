@@ -14,7 +14,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { apiClient } from './client';
+import { conectarArca } from './afip';
+import { apiClient, postMultipart } from './client';
 import { configurarApi } from './config';
 import { ApiError, UnauthorizedError } from './errors';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
@@ -105,7 +106,7 @@ describe('access token AUSENTE con refresh guardado — el caso que dejó al ope
 describe('un 401 sólo destruye la sesión cuando la sesión es el problema', () => {
   it('401 que persiste DESPUÉS de un refresh exitoso → NO borra los tokens', async () => {
     // El access token tiene un instante de vida: si el endpoint igual contesta 401, el problema es
-    // del endpoint. Antes (`limpiarTokens: auth`) cualquier 401 deslogueaba, y el usuario se
+    // del endpoint. Antes cualquier 401 deslogueaba, y el usuario se
     // encontraba en el login sin haber hecho nada.
     const { estado, tokens } = almacen({ token: 'tok-viejo', refresh: 'rt-vivo' });
     configurarApi({ http: httpFake, tokens });
@@ -288,5 +289,69 @@ describe('E1.10 — «no pude confirmar» no es «credencial rechazada»', () =>
     await expect(apiClient.get('/clientes')).rejects.toMatchObject({ status: 502 });
     expect(armado.estado).toEqual({ token: nuevo === null ? null : 'tok-de-otra', refresh: nuevo, limpiados: 0 });
     expect(avisos).not.toHaveBeenCalled();
+  });
+
+  const audio = () =>
+    postMultipart('/chat/audio', {}, 'audio', { nombre: 'a.m4a', tipo: 'audio/mp4', datos: 'file:///a.m4a' } as never);
+
+  it('`postMultipart`: con la renovación sin confirmar sale ese error y nada se borra', async () => {
+    const caida = new TypeError('Network request failed');
+    const { estado } = preparar(() => Promise.reject(caida));
+    await expect(audio()).rejects.toBe(caida);
+    intactos(estado);
+  });
+
+  /** Sale un pedido de A que queda colgado; antes de que conteste 401 entra B. */
+  async function tardio(pedir: () => Promise<unknown>, token: string | null) {
+    const { estado, tokens } = almacen({ token, refresh: 'rt-de-A' });
+    configurarApi({ http: httpFake, tokens });
+    let soltar: (r: RespuestaHttp) => void = () => {};
+    responder = (p) =>
+      p.path === '/auth/refresh' ? respuesta(401) : new Promise<RespuestaHttp>((ok) => { soltar = ok; });
+    const resultado = pedir().catch((e: unknown) => e);
+    await new Promise((seguir) => setTimeout(seguir, 0));
+    avisos.mockReset();
+    marcarSesionViva();
+    estado.token = 'tok-de-B';
+    estado.refresh = 'rt-de-B';
+    estado.limpiados = 0;
+    soltar(respuesta(401));
+    await resultado;
+    expect(estado).toEqual({ token: 'tok-de-B', refresh: 'rt-de-B', limpiados: 0 });
+    expect(avisos).not.toHaveBeenCalled();
+  }
+
+  /** Como `tardio`, pero el pedido de A nunca puede salir sin credencial: se corta al renovar. */
+  it.each([
+    ['apiClient', () => apiClient.get('/me')],
+    ['postMultipart', audio],
+  ])('con el token rechazado, %s no manda el pedido y sale UnauthorizedError', async (_nombre, pedir) => {
+    const { estado } = preparar(() => respuesta(401), null);
+    await expect(pedir()).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(peticiones.map((p) => p.path)).toEqual(['/auth/refresh']);
+    expect(estado).toEqual({ token: null, refresh: null, limpiados: 1 });
+    expect(avisos).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['apiClient', () => apiClient.get('/me')],
+    ['postMultipart', audio],
+  ])('sin access y con el refresh rechazado, un %s lento no saca a la cuenta que entró después', async (_n, pedir) => {
+    const { estado, tokens } = almacen({ token: null, refresh: 'rt-de-A' });
+    configurarApi({ http: httpFake, tokens });
+    let soltar: ((r: RespuestaHttp) => void) | undefined;
+    responder = (p) =>
+      p.path === '/auth/refresh' ? respuesta(401) : new Promise<RespuestaHttp>((ok) => { soltar = ok; });
+    const resultado = pedir().catch((e: unknown) => e);
+    await new Promise((seguir) => setTimeout(seguir, 0));
+    estado.token = 'tok-de-B';
+    estado.refresh = 'rt-de-B';
+    soltar?.(respuesta(401));
+    await resultado;
+    expect(estado).toMatchObject({ token: 'tok-de-B', refresh: 'rt-de-B' });
+  });
+
+  it('el 401 tardío de un pedido directo (ARCA) no toca la sesión de la cuenta que entró después', async () => {
+    await tardio(() => conectarArca({ cuit: '20111111112', usuario: 'u', claveFiscal: 'inventada' }), 'tok-de-A');
   });
 });

@@ -87,9 +87,19 @@ function refreshSession(): Promise<Renovacion> {
   return refreshInFlight;
 }
 
+/**
+ * ÚNICO lugar de este cliente que borra la sesión, en el mismo paso en que se comprueba qué
+ * credencial se rechazó. El aviso (CTA5) va pegado: quien destruye la sesión es quien sabe que murió.
+ */
+function rechazar(): Renovacion {
+  clearToken();
+  notificarSesionExpirada();
+  return { tipo: 'rechazada' };
+}
+
 async function doRefresh(): Promise<Renovacion> {
   const enviado = getRefreshToken();
-  if (!enviado) return { tipo: 'rechazada' }; // sesión legacy sin refresh token -> no se puede renovar
+  if (!enviado) return rechazar(); // sesión legacy sin refresh token -> no se puede renovar
 
   let res: Response;
   let data: Partial<Record<string, unknown>> | null | undefined;
@@ -114,7 +124,7 @@ async function doRefresh(): Promise<Renovacion> {
   // Antes que el código de la respuesta: si mientras tanto la persona salió, entró otra cuenta u otra
   // pestaña ya renovó, la respuesta habla de una sesión que no es la guardada.
   if (getRefreshToken() !== enviado) return sinConfirmar();
-  if (res.status === 401) return { tipo: 'rechazada' };
+  if (res.status === 401) return rechazar();
 
   const access = data?.access_token;
   const refresh = data?.refresh_token;
@@ -134,18 +144,17 @@ async function doRefresh(): Promise<Renovacion> {
  * que usan chat, conexiones y cuenta: arreglar sólo el del core dejaba la web con el defecto vivo, y
  * se verificó en el navegador — con el access borrado a mano, la app terminaba en el login.
  *
- * `sesionMuerta` separa tres situaciones que antes se confundían: hay token (o se renovó) · no hay
- * NADA guardado (nunca hubo sesión: nada que borrar) · la renovación fue rechazada (ahí sí murió).
- * Si no se pudo confirmar, LANZA: el pedido no sale sin credencial y nada se borra.
+ * `null` = nunca hubo sesión. Si la renovación no dio un token, LANZA y el pedido no sale sin
+ * credencial: su respuesta llegaría tarde y ya no diría nada de la sesión que haya guardada.
  */
-async function bearerVigente(): Promise<{ token: string | null; sesionMuerta: boolean }> {
+async function bearerVigente(): Promise<string | null> {
   const token = getToken();
-  if (token) return { token, sesionMuerta: false };
-  if (!getRefreshToken()) return { token: null, sesionMuerta: false };
+  if (token) return token;
+  if (!getRefreshToken()) return null;
   const renovacion = await refreshSession(); // single-flight: N requests sin token = UN solo /auth/refresh
   if (renovacion.tipo === 'sin_confirmar') throw renovacion.error;
-  const renovada = renovacion.tipo === 'renovada';
-  return { token: renovada ? getToken() : null, sesionMuerta: !renovada };
+  if (renovacion.tipo === 'rechazada') throw new UnauthorizedError();
+  return getToken();
 }
 
 interface ErrorDetail {
@@ -194,13 +203,9 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, auth = true, timeoutMs } = opts;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 
-  // Sólo `sesionMuerta` autoriza a borrar los tokens (ver `bearerVigente`).
-  let sesionMuerta = false;
-
   if (auth) {
-    const bearer = await bearerVigente();
-    if (bearer.token) headers.Authorization = `Bearer ${bearer.token}`;
-    sesionMuerta = bearer.sesionMuerta;
+    const token = await bearerVigente();
+    if (token) headers.Authorization = `Bearer ${token}`;
   }
 
   const init: RequestInit = {
@@ -225,8 +230,6 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
       const fresh = getToken();
       if (fresh) headers.Authorization = `Bearer ${fresh}`;
       res = await enviar(`${API_BASE}${path}`, init, timeoutMs);
-    } else {
-      sesionMuerta = true; // había sesión y no se pudo renovar: esto SÍ es logout
     }
   }
 
@@ -242,19 +245,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const { mensaje, extra } = await readErrorDetail(res);
 
   if (res.status === 401) {
-    // Antes era `if (auth) clearToken()`: CUALQUIER 401 de CUALQUIER endpoint autenticado destruía
-    // la sesión — incluido el 401 por header ausente, que de paso se llevaba el refresh token que
-    // podía salvarla. Ahora sólo se limpia cuando una renovación con refresh guardado falló, que es
-    // la única prueba de sesión muerta que tiene el cliente.
-    //
-    // El aviso (CTA5) va PEGADO al `clearToken()` y bajo la misma condición: el punto donde se
-    // destruye la sesión es el único que sabe con certeza que murió. Si el aviso viviera en la
-    // pantalla que atrapa el `UnauthorizedError`, cada pantalla tendría que acordarse — y la que se
-    // olvide deja al usuario deslogueado creyéndose adentro, que es exactamente el defecto de CTA5.
-    if (sesionMuerta) {
-      clearToken();
-      notificarSesionExpirada();
-    }
+    // Sólo se informa: la sesión la borra `rechazar`, nunca la respuesta de un pedido.
     throw new UnauthorizedError(mensaje);
   }
   if (res.status === 403) {
@@ -288,9 +279,8 @@ export async function postMultipart<T>(path: string, form: FormData): Promise<T>
   const headers: Record<string, string> = {};
   // Mismo criterio que `request()`: acá pesa el doble — un dictado ya grabado se perdería por no
   // intentar renovar cuando el access token simplemente falta.
-  const bearer = await bearerVigente();
-  let sesionMuerta = bearer.sesionMuerta;
-  if (bearer.token) headers.Authorization = `Bearer ${bearer.token}`;
+  const token = await bearerVigente();
+  if (token) headers.Authorization = `Bearer ${token}`;
   const sentBearer = headers.Authorization !== undefined;
 
   let res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers, body: form });
@@ -302,8 +292,6 @@ export async function postMultipart<T>(path: string, form: FormData): Promise<T>
       const fresh = getToken();
       if (fresh) headers.Authorization = `Bearer ${fresh}`;
       res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers, body: form });
-    } else {
-      sesionMuerta = true;
     }
   }
 
@@ -312,12 +300,6 @@ export async function postMultipart<T>(path: string, form: FormData): Promise<T>
   const { mensaje, extra } = await readErrorDetail(res);
 
   if (res.status === 401) {
-    // Mismo par que en `request()` — si el aviso viviera sólo allá, un dictado sería el único camino
-    // de la app capaz de dejar la sesión muerta sin que nadie se entere.
-    if (sesionMuerta) {
-      clearToken();
-      notificarSesionExpirada();
-    }
     throw new UnauthorizedError(mensaje);
   }
   if (res.status === 403) {

@@ -90,7 +90,7 @@ describe('un 401 sólo destruye la sesión cuando la sesión es el problema', ()
 
   it('401 que persiste DESPUÉS de un refresh exitoso → NO borra los tokens', async () => {
     // El access token tiene un instante de vida: si el endpoint igual contesta 401, el problema es
-    // del endpoint. Revertí `if (sesionMuerta)` a `if (auth)` y esto se pone rojo.
+    // del endpoint. Volvé a limpiar en `request` ante cualquier 401 y esto se pone rojo.
     setToken('tok-viejo');
     setRefreshToken('rt-vivo');
     fetchMock
@@ -308,6 +308,31 @@ describe('renovación: rechazada vs. sin confirmar', () => {
 
     await seCortaALos20s(seguir(me()));
   });
+
+  for (const [nombre, pedir] of [
+    ['apiClient', () => apiClient.get('/me')],
+    ['postMultipart', () => postMultipart('/chat/audio', new FormData())],
+  ] as const) {
+    it(`sin access y con el refresh rechazado, un ${nombre} lento no saca a la cuenta que entró después`, async () => {
+      window.localStorage.removeItem('copiloto-token');
+      let soltar: ((r: Response) => void) | undefined;
+      fetchMock.mockImplementation((url: unknown) =>
+        String(url).includes('/auth/refresh')
+          ? Promise.resolve(respuesta(401, {}))
+          : new Promise<Response>((ok) => {
+              soltar = ok;
+            }),
+      );
+      const resultado = pedir().catch((e: unknown) => e);
+      await new Promise((seguir) => setTimeout(seguir, 0));
+      setToken('tok-B');
+      setRefreshToken('rt-B');
+      soltar?.(respuesta(401, {}));
+      expect(await resultado).toBeInstanceOf(UnauthorizedError);
+      expect(getToken()).toBe('tok-B');
+      expect(getRefreshToken()).toBe('rt-B');
+    });
+  }
 
   it('control: los demás pedidos y `postMultipart` siguen sin tope', async () => {
     fetchMock.mockResolvedValue(respuesta(200, {}));
