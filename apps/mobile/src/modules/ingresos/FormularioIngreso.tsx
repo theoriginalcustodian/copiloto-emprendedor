@@ -24,6 +24,8 @@ import {
   esDecimalPositivo,
   formatearFechaCorta,
   formatearImporte,
+  decimalParaEditar,
+  esDecimal,
   normalizarDecimal,
   registrarIngreso,
   type FaltanteIngreso,
@@ -120,7 +122,7 @@ export function FormularioIngreso({
   testID = 'ingreso-form',
 }: FormularioIngresoProps) {
   const tema = useTema();
-  const [monto, setMonto] = useState(iniciales?.monto ?? '');
+  const [monto, setMonto] = useState(decimalParaEditar(iniciales?.monto ?? ''));
   const [cliente, setCliente] = useState(iniciales?.cliente ?? '');
   const [medio, setMedio] = useState(iniciales?.medio ?? '');
   const [concepto, setConcepto] = useState(iniciales?.concepto ?? '');
@@ -153,6 +155,10 @@ export function FormularioIngreso({
     // La ÚNICA validación, y es la del backend.
     if (crudo === '') {
       setError('Escribí cuánto te pagaron.');
+      return;
+    }
+    if (!esDecimal(crudo)) {
+      setError('Revisá el monto: escribilo como 1.500,50.');
       return;
     }
     // Mismo patrón que FormularioGasto: la coma decimal del teclado argentino no viaja cruda.
@@ -314,7 +320,10 @@ export function FormularioIngreso({
               etiqueta="Cuánto te pagaron"
               valor={monto}
               onChange={setMonto}
-              onBlur={() => cerrar('monto')}
+              // Con un monto que no sirve queda abierto: si no, se cerraría a mitad de la corrección.
+              onBlur={() => {
+                if (esDecimalPositivo(monto)) cerrar('monto');
+              }}
               placeholder="ej.: 85000"
               keyboardType="decimal-pad"
               testID={`${testID}-monto`}

@@ -495,7 +495,7 @@ describe('PantallaGastos — dictado por chat (contrato 2026-10-13)', () => {
     await dictar(espiaPan);
 
     await waitFor(() => expect(screen.getByTestId('gasto-monto-input')).toBeTruthy());
-    expect(screen.getByTestId('gasto-monto-input').props.value).toBe('15000.00');
+    expect(screen.getByTestId('gasto-monto-input').props.value).toBe('15000,00');
     expect(screen.getByTestId('gasto-proveedor-input').props.value).toBe('Distribuidora Sur');
     expect(screen.getByTestId('gasto-origen')).toHaveTextContent('Lo dictaste');
     // El destino y el texto que viajan son los del dictado, no otra cosa.
@@ -522,7 +522,7 @@ describe('PantallaGastos — dictado por chat (contrato 2026-10-13)', () => {
     await dictar(espiaPan);
 
     await waitFor(() => expect(screen.getByTestId('gasto-monto-input')).toBeTruthy());
-    expect(screen.getByTestId('gasto-monto-input').props.value).toBe('15000.00');
+    expect(screen.getByTestId('gasto-monto-input').props.value).toBe('15000,00');
     expect(screen.queryByText(/El chat todavía no está listo/)).toBeNull();
     expect(espiaTexto).not.toHaveBeenCalled();
     expect(espiaAudio).not.toHaveBeenCalled();
@@ -541,7 +541,7 @@ describe('PantallaGastos — dictado por chat (contrato 2026-10-13)', () => {
     await fireEvent.press(screen.getByTestId('chat-enviar'));
 
     await waitFor(() => expect(screen.getByTestId('gasto-monto-input')).toBeTruthy());
-    expect(screen.getByTestId('gasto-monto-input').props.value).toBe('15000.00');
+    expect(screen.getByTestId('gasto-monto-input').props.value).toBe('15000,00');
     expect(screen.getByTestId('gasto-origen')).toHaveTextContent('Lo cargaste a mano');
 
     await fireEvent.press(screen.getByTestId('gasto-guardar'));

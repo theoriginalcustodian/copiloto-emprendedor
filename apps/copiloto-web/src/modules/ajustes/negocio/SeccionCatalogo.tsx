@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   crearConcepto,
+  decimalParaEditar,
   desactivarConcepto,
   editarConcepto,
+  esDecimal,
   formatearImporte,
   listarConceptos,
+  normalizarDecimal,
   type Concepto,
 } from '@copiloto/core';
 
@@ -64,7 +67,7 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
   /** El precio va tal cual lo tipeó, sin `Number()` ni redondeo. Vacío = `null` explícito en la
    *  edición ("sacale el precio") y ausente en el alta ("no le puse"). */
   function precioParaGuardar(): string | null | undefined {
-    const t = precio.trim();
+    const t = normalizarDecimal(precio);
     if (t !== '') return t;
     return editando != null ? null : undefined;
   }
@@ -74,6 +77,10 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
     const limpio = nombre.trim();
     if (limpio === '') {
       setAviso('Poné un nombre para poder guardarlo.');
+      return;
+    }
+    if (normalizarDecimal(precio) !== '' && !esDecimal(precio)) {
+      setAviso('Revisá el precio: escribilo como 1.500,50.');
       return;
     }
     setGuardando(true);
@@ -127,7 +134,7 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
   function editar(c: Concepto) {
     setEditando(c.id);
     setNombre(c.nombre);
-    setPrecio(c.precioReferencia ?? '');
+    setPrecio(decimalParaEditar(c.precioReferencia ?? ''));
     setAviso(null);
   }
 

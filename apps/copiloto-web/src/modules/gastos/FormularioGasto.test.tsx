@@ -155,7 +155,7 @@ describe('FormularioGasto — corregir (E1.11)', () => {
   it('(e) los campos salen llenos, con la fecha, y guardar sin tocar nada no pide nada', async () => {
     const props = montar();
     expect(screen.getByText('Corregir el gasto')).toBeInTheDocument();
-    expect(screen.getByTestId('gasto-monto')).toHaveValue('1500.00');
+    expect(screen.getByTestId('gasto-monto')).toHaveValue('1500,00');
     expect(screen.getByTestId('gasto-fecha')).toHaveValue('2026-10-14');
     expect(screen.getByTestId('gasto-categoria')).toHaveValue('transporte');
     expect(screen.getByTestId('gasto-proveedor')).toHaveValue('Estación de prueba');
@@ -167,6 +167,23 @@ describe('FormularioGasto — corregir (E1.11)', () => {
 
     expect(mockCorregir).not.toHaveBeenCalled();
     expect(props.onCreado).toHaveBeenCalledWith(ORIGINAL, true);
+  });
+
+  it('escribir «1.500» sobre 1500.00 no cambia nada (E1.45)', async () => {
+    montar();
+    cambiarMonto('1.500');
+    await guardar();
+    expect(mockCorregir).not.toHaveBeenCalled();
+  });
+
+  it('al salir del campo con «12.34.5» avisa, y con un número bueno se va (E1.45)', () => {
+    montar();
+    cambiarMonto('12.34.5');
+    fireEvent.blur(screen.getByTestId('gasto-monto'));
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('Revisá el monto: escribilo como 1.500,50.');
+    cambiarMonto('1.500,50');
+    fireEvent.blur(screen.getByTestId('gasto-monto'));
+    expect(screen.queryByTestId('gasto-error')).toBeNull();
   });
 
   it('(f) dos toques en el mismo turno mandan una sola corrección', () => {

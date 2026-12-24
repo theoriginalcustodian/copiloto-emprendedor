@@ -4,6 +4,8 @@ import {
   completarIngreso,
   formatearFechaCorta,
   formatearImporte,
+  decimalParaEditar,
+  esDecimal,
   normalizarDecimal,
   registrarIngreso,
   type FaltanteIngreso,
@@ -73,7 +75,7 @@ export function FormularioIngreso({
   mensajeId,
 }: FormularioIngresoProps) {
   const foco = useFocoAlMontar<HTMLFormElement>();
-  const [monto, setMonto] = useState(iniciales?.monto ?? '');
+  const [monto, setMonto] = useState(decimalParaEditar(iniciales?.monto ?? ''));
   const [cliente, setCliente] = useState(iniciales?.cliente ?? '');
   const [medio, setMedio] = useState(iniciales?.medio ?? '');
   const [concepto, setConcepto] = useState(iniciales?.concepto ?? '');
@@ -91,6 +93,10 @@ export function FormularioIngreso({
     const crudo = monto.trim();
     if (crudo === '') {
       setError('Escribí cuánto te pagaron.');
+      return;
+    }
+    if (!esDecimal(crudo)) {
+      setError('Revisá el monto: escribilo como 1.500,50.');
       return;
     }
     const importe = normalizarDecimal(crudo);

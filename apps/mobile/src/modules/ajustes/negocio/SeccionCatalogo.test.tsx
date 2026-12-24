@@ -215,3 +215,31 @@ describe('SeccionCatalogo — no pudo cargar (E1.33a)', () => {
     expect(screen.queryByTestId('catalogo-no-disponible')).toBeNull();
   });
 });
+
+describe('SeccionCatalogo — importes con punto de miles (E1.45)', () => {
+  async function agregarCon(precio: string) {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('catalogo-fila-1')).toBeTruthy());
+    await tipear('catalogo-nombre-input', 'Barba');
+    await tipear('catalogo-precio-input', precio);
+    await fireEvent.press(screen.getByTestId('catalogo-guardar'));
+  }
+
+  it('«12.000» son doce mil', async () => {
+    await agregarCon('12.000');
+    await waitFor(() => expect(crearMock).toHaveBeenCalledWith({ nombre: 'Barba', precioReferencia: '12000' }));
+  });
+
+  it('«12.34.5» no se manda, y lo dice', async () => {
+    await agregarCon('12.34.5');
+    await waitFor(() => expect(screen.getByText('Revisá el precio: escribilo como 1.500,50.')).toBeTruthy());
+    expect(crearMock).not.toHaveBeenCalled();
+  });
+
+  it('al editar, el precio del servidor aparece con coma', async () => {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('catalogo-editar-1')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('catalogo-editar-1'));
+    expect(screen.getByTestId('catalogo-precio-input').props.value).toBe('8000,00');
+  });
+});

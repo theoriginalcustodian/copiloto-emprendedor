@@ -6,6 +6,8 @@ import {
   crearPresupuesto,
   formatearImporte,
   listarConceptos,
+  decimalParaEditar,
+  esDecimal,
   normalizarDecimal,
   type Concepto,
   type NuevoItemPresupuesto,
@@ -83,6 +85,18 @@ export interface FormularioPresupuestoProps {
   mensajeId?: string;
 }
 
+/** El primer ítem con algo tipeado que no es un número. Vacío no es error: vale `1` y `0`. */
+function avisoDeItems(items: readonly FilaItem[]): string | null {
+  const mal = (v: string) => normalizarDecimal(v) !== '' && !esDecimal(v);
+  for (const it of items) {
+    const nombre = it.descripcion.trim();
+    if (nombre === '') continue;
+    if (mal(it.cantidad)) return `Revisá la cantidad de «${nombre}»: escribila como 1.500,50.`;
+    if (mal(it.precioUnitario)) return `Revisá el precio de «${nombre}»: escribilo como 1.500,50.`;
+  }
+  return null;
+}
+
 export function FormularioPresupuesto({
   corrige = null,
   iniciales = null,
@@ -102,12 +116,16 @@ export function FormularioPresupuesto({
     if (corrige != null && corrige.items.length > 0) {
       return corrige.items.map((i) => ({
         descripcion: i.descripcion,
-        cantidad: i.cantidad,
-        precioUnitario: i.precioUnitario,
+        cantidad: decimalParaEditar(i.cantidad),
+        precioUnitario: decimalParaEditar(i.precioUnitario),
       }));
     }
     if (iniciales?.items != null && iniciales.items.length > 0) {
-      return iniciales.items.map((i) => ({ ...i }));
+      return iniciales.items.map((i) => ({
+        ...i,
+        cantidad: decimalParaEditar(i.cantidad),
+        precioUnitario: decimalParaEditar(i.precioUnitario),
+      }));
     }
     return [{ ...FILA_VACIA }];
   });
@@ -140,7 +158,7 @@ export function FormularioPresupuesto({
       descripcion: c.nombre,
       cantidad: '1',
       // Sin precio de referencia queda VACÍO, no en "0": un cero es un precio.
-      precioUnitario: c.precioReferencia ?? '',
+      precioUnitario: decimalParaEditar(c.precioReferencia ?? ''),
     };
     setItems((prev) => {
       const ultima = prev[prev.length - 1];
@@ -175,6 +193,11 @@ export function FormularioPresupuesto({
   async function guardar() {
     // Guard SÍNCRONO (ver mobile): `enviando` recién cambia en el próximo render y dos clicks rápidos pasaban.
     if (enviandoRef.current) return;
+    const aviso = avisoDeItems(items);
+    if (aviso != null) {
+      setError(aviso);
+      return;
+    }
     enviandoRef.current = true;
     setEnviando(true);
     setError(null);

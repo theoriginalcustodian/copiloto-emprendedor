@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  decimalParaEditar,
+  esDecimal,
+  esDecimalPositivo,
   formatearFechaCorta,
   formatearFechaLarga,
   formatearImporte,
   formatearImporteSinCentavosCero,
   formatearMesDePeriodo,
+  normalizarDecimal,
 } from './formatoDinero';
 
 describe('formatearImporteSinCentavosCero', () => {
@@ -128,5 +132,54 @@ describe('formatearFecha', () => {
     expect(formatearMesDePeriodo('')).toBe('');
     expect(formatearMesDePeriodo('agosto')).toBe('');
     expect(formatearMesDePeriodo('no-es-fecha')).toBe('');
+  });
+});
+
+describe('normalizarDecimal (E1.45): el punto separa miles y la coma, centavos', () => {
+  it.each([
+    ['1.500', '1500'],
+    ['12.000', '12000'],
+    ['1.234.567', '1234567'],
+    ['1.500.000', '1500000'],
+    ['1.500,50', '1500.50'],
+    ['1500,50', '1500.50'],
+    ['0,5', '0.5'],
+    ['1500.50', '1500.50'],
+    ['1.5', '1.5'],
+    ['0.125', '0.125'],
+    ['1234.567', '1234.567'],
+    ['$ 1.500', '1500'],
+    ['1 500', '1500'],
+    ['', ''],
+    ['   ', ''],
+    ['0', '0'],
+  ])('«%s» → «%s»', (tipeado, esperado) => {
+    expect(normalizarDecimal(tipeado)).toBe(esperado);
+  });
+
+  it.each(['12.34.5', '1,2,3', '1,500.50', '1234.567,5', '1500,', ',5', '.5', '01.500,5', 'abc'])(
+    'no adivina «%s»: vuelve como está y no es un número',
+    (tipeado) => {
+      expect(normalizarDecimal(tipeado)).toBe(tipeado);
+      expect(esDecimal(tipeado)).toBe(false);
+      expect(esDecimalPositivo(tipeado)).toBe(false);
+    },
+  );
+
+  it('el cero es un número pero no es positivo', () => {
+    expect(esDecimal('0,00')).toBe(true);
+    expect(esDecimalPositivo('0,00')).toBe(false);
+    expect(esDecimal('')).toBe(false);
+  });
+
+  it.each(['1500.00', '1.500', '0.125', '7', '1234.567'])(
+    'un número del servidor («%s») puesto en un campo y guardado sigue siendo el mismo',
+    (delServidor) => {
+      expect(normalizarDecimal(decimalParaEditar(delServidor))).toBe(delServidor);
+    },
+  );
+
+  it('decimalParaEditar no toca lo que no es dígitos, punto, dígitos', () => {
+    for (const v of ['', '7', 'abc', '1.234.567', '1500,50']) expect(decimalParaEditar(v)).toBe(v);
   });
 });

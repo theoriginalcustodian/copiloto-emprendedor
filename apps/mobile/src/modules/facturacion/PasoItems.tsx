@@ -2,7 +2,15 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 
-import type { EstadoFacturaResp, NuevoItem } from '@copiloto/core';
+import {
+  ApiError,
+  decimalParaEditar,
+  esDecimal,
+  esResultadoIncierto,
+  normalizarDecimal,
+  type EstadoFacturaResp,
+  type NuevoItem,
+} from '@copiloto/core';
 
 import { useTema } from '../../theme/ThemeProvider';
 import { CampoNumero, CampoTexto, FilaBotones } from '../../theme/glass/campos';
@@ -43,10 +51,12 @@ export function PasoItems({
   const [enviando, setEnviando] = useState(false);
   const [quitando, setQuitando] = useState<number | null>(null);
   const [editando, setEditando] = useState<number | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   const listoLocal = descripcion.trim() !== '' && cantidad !== '' && precioUnitario !== '';
 
   function limpiar() {
+    setAviso(null);
     setEditando(null);
     setDescripcion('');
     setCantidad('');
@@ -56,19 +66,33 @@ export function PasoItems({
   function editar(indice: number) {
     const item = estado.items[indice];
     if (item == null) return;
+    setAviso(null);
     setEditando(indice);
     setDescripcion(item.descripcion);
-    setCantidad(item.cantidad);
-    setPrecioUnitario(item.precioUnitario);
+    setCantidad(decimalParaEditar(item.cantidad));
+    setPrecioUnitario(decimalParaEditar(item.precioUnitario));
   }
 
   async function agregar() {
+    setAviso(null);
+    if (!esDecimal(cantidad)) return setAviso('Revisá la cantidad: escribila como 1.500,50.');
+    if (!esDecimal(precioUnitario)) return setAviso('Revisá el precio: escribilo como 1.500,50.');
     setEnviando(true);
     try {
-      const item = { descripcion, cantidad, precioUnitario };
+      const item = {
+        descripcion,
+        cantidad: normalizarDecimal(cantidad),
+        precioUnitario: normalizarDecimal(precioUnitario),
+      };
       if (editando != null && onReemplazar) await onReemplazar(editando, item);
       else await onAgregar(item);
       limpiar();
+    } catch (err) {
+      if (esResultadoIncierto(err)) {
+        setAviso('No pudimos confirmar si el ítem se guardó. Probá de nuevo y, si queda repetido, eliminá uno.');
+      } else {
+        setAviso((err instanceof ApiError && err.detail) || 'No pudimos guardar el ítem. Probá de nuevo.');
+      }
     } finally {
       setEnviando(false);
     }
@@ -143,6 +167,15 @@ export function PasoItems({
           onChange={setPrecioUnitario}
           testID={`${testID}-precio-unitario`}
         />
+        {aviso != null && (
+          <Text
+            testID={`${testID}-error`}
+            accessibilityRole="alert"
+            style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}
+          >
+            {aviso}
+          </Text>
+        )}
         <FilaBotones
           testID={`${testID}-agregar-botones`}
           botones={[
