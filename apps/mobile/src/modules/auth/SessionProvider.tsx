@@ -44,8 +44,8 @@ export const ESPERA_MAXIMA_ACEPTACION_MS = 4000;
  */
 async function registrarAceptacion(vigente: Vigente): Promise<void> {
   for (let intento = 0; intento < 2; intento += 1) {
-    // El reintento puede llegar cuando ya hay otra cuenta: no se le registra la aceptación ajena.
-    if (intento > 0 && !vigente()) return;
+    // Antes de cada intento: la aceptación sólo se registra en la sesión que la dio.
+    if (!vigente()) return;
     try {
       await aceptarLegal(LEGAL_VERSION);
       return;

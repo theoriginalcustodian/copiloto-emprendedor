@@ -45,8 +45,32 @@ export function setRefreshToken(token: string): void {
   }
 }
 
+const SESION_STORAGE_KEY = 'copiloto-sesion';
+let cambios = 0;
+
+/**
+ * Identifica la sesión guardada: cambia con cada `clearToken()` (entrar, salir, vencer) y no al rotar
+ * los tokens. Va en `localStorage` porque las pestañas comparten la sesión; el contador cubre el caso
+ * de que el almacenamiento falle.
+ */
+export function marcaDeSesion(): string {
+  let guardada: string | null = null;
+  try {
+    guardada = window.localStorage.getItem(SESION_STORAGE_KEY);
+  } catch {
+    // sin almacenamiento: alcanza con el contador
+  }
+  return `${cambios}|${guardada ?? ''}`;
+}
+
 export function clearToken(): void {
+  cambios += 1;
   if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SESION_STORAGE_KEY, `${Date.now()}-${Math.random()}`);
+  } catch {
+    // sin lugar para escribir: el borrado de abajo se hace igual
+  }
   try {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(REFRESH_STORAGE_KEY);

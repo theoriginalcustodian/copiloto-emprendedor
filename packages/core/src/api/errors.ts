@@ -36,6 +36,18 @@ export class UnauthorizedError extends ApiError {
   }
 }
 
+/**
+ * La sesión cambió mientras el pedido estaba en curso: no se renovó, no se repitió y su respuesta no
+ * se entrega. Es `ApiError` para que ningún reintento «por falla de red» lo tome como tal, y 499 (el
+ * cliente dejó de esperar) porque el servidor no lo usa y ninguna pantalla le da otro sentido.
+ */
+export class SesionCambiadaError extends ApiError {
+  constructor() {
+    super(499, 'La sesión cambió. Volvé a intentarlo.', 'La sesión cambió. Volvé a intentarlo.');
+    this.name = 'SesionCambiadaError';
+  }
+}
+
 /** 403 — token válido pero sin tenant habilitado. */
 export class ForbiddenError extends ApiError {
   constructor(detail?: string, body?: unknown) {
@@ -146,6 +158,6 @@ export function mensajeDeConflicto(body: unknown): string | null {
  * se dice «no se guardó».
  */
 export function esResultadoIncierto(err: unknown): boolean {
-  return !(err instanceof ApiError) || err.status === 408 || err.status >= 500;
+  return !(err instanceof ApiError) || err instanceof SesionCambiadaError || err.status === 408 || err.status >= 500;
 }
 

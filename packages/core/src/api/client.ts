@@ -1,5 +1,5 @@
 import { config } from './config';
-import { ApiError, ForbiddenError, UnauthorizedError } from './errors';
+import { ApiError, ForbiddenError, SesionCambiadaError, UnauthorizedError } from './errors';
 import { marcarSesionViva, notificarSesionExpirada } from './sesion';
 import type { ArchivoSubida, PeticionHttp, RespuestaHttp } from './http';
 
@@ -27,15 +27,21 @@ function sinConfirmar(
 // Single-flight: si varias requests dan 401 a la vez, un SOLO refresh corre (GoTrue ROTA el
 // refresh en cada uso -> dos refresh concurrentes = el 2º falla por token ya rotado = logout
 // espurio). Los 401 concurrentes esperan la MISMA promesa.
-let refreshInFlight: Promise<Renovacion> | null = null;
+let refreshInFlight: { marca: string; promesa: Promise<Renovacion> } | null = null;
 
-function refreshSession(): Promise<Renovacion> {
-  if (!refreshInFlight) {
-    refreshInFlight = doRefresh().finally(() => {
-      refreshInFlight = null;
-    });
-  }
-  return refreshInFlight;
+const marcaActual = (): string => config().tokens.marca?.() ?? '';
+
+/** Una renovación por sesión: la de una sesión anterior no le sirve a la nueva. */
+function refreshSession(marca: string): Promise<Renovacion> {
+  if (refreshInFlight?.marca === marca) return refreshInFlight.promesa;
+  const vuelo = {
+    marca,
+    promesa: doRefresh(marca).finally(() => {
+      if (refreshInFlight === vuelo) refreshInFlight = null;
+    }),
+  };
+  refreshInFlight = vuelo;
+  return vuelo.promesa;
 }
 
 /**
@@ -50,9 +56,10 @@ async function rechazar(): Promise<Renovacion> {
   return { tipo: 'rechazada' };
 }
 
-async function doRefresh(): Promise<Renovacion> {
+async function doRefresh(marca: string): Promise<Renovacion> {
   const { tokens } = config();
   const enviado = await tokens.leerRefresh();
+  if (marcaActual() !== marca) return sinConfirmar();
   if (!enviado) return rechazar(); // sesión legacy sin refresh token -> no se puede renovar
 
   let res: RespuestaHttp;
@@ -71,7 +78,7 @@ async function doRefresh(): Promise<Renovacion> {
 
   // Antes que el código de la respuesta: si mientras tanto la persona salió, entró otra cuenta o ya
   // se renovó por otro lado, la respuesta habla de una sesión que no es la guardada.
-  if ((await tokens.leerRefresh()) !== enviado) return sinConfirmar();
+  if ((await tokens.leerRefresh()) !== enviado || marcaActual() !== marca) return sinConfirmar();
   if (res.status === 401) return rechazar();
 
   const access = data?.access_token;
@@ -98,7 +105,7 @@ async function doRefresh(): Promise<Renovacion> {
  * `null` = nunca hubo sesión. Si la renovación no dio un token, LANZA y el pedido no sale sin
  * credencial: su respuesta llegaría tarde y ya no diría nada de la sesión que haya guardada.
  */
-async function bearerVigente(): Promise<string | null> {
+async function bearerVigente(marca: string): Promise<string | null> {
   const { tokens } = config();
   const token = await tokens.leerToken();
   if (token) return token;
@@ -106,7 +113,7 @@ async function bearerVigente(): Promise<string | null> {
   const refresh = await tokens.leerRefresh();
   if (!refresh) return null;
 
-  const renovacion = await refreshSession(); // single-flight: N requests sin token disparan UN solo refresh
+  const renovacion = await refreshSession(marca); // single-flight: N requests sin token disparan UN solo refresh
   if (renovacion.tipo === 'sin_confirmar') throw renovacion.error;
   if (renovacion.tipo === 'rechazada') throw new UnauthorizedError();
   return tokens.leerToken();
@@ -115,7 +122,8 @@ async function bearerVigente(): Promise<string | null> {
 async function safeJson(res: RespuestaHttp): Promise<unknown> {
   try {
     return await res.json();
-  } catch {
+  } catch (error) {
+    if (error instanceof SesionCambiadaError) throw error;
     return undefined; // body no-JSON o vacío
   }
 }
@@ -179,36 +187,64 @@ async function enviarConCorte(peticion: PeticionHttp): Promise<RespuestaHttp> {
   }
 }
 
+/**
+ * ÚNICO camino de un pedido con sesión: pone el Bearer, renueva y repite UNA vez ante un 401, y ata
+ * todo a la sesión con la que se lo pidió. Si cambió, no renueva, no repite y no entrega la respuesta:
+ * lanza `SesionCambiadaError`.
+ *
+ * Devuelve la respuesta cruda para quien necesita leer el error por su cuenta (`afip.ts`).
+ */
+export async function enviarAutenticado(peticion: PeticionHttp): Promise<RespuestaHttp> {
+  const marca = marcaActual(); // antes del primer `await`: es la sesión de quien pidió
+  const verificar = () => {
+    if (marcaActual() !== marca) throw new SesionCambiadaError();
+  };
+  const enviarCon = (token: string | null) => {
+    verificar(); // sin `await` hasta el envío
+    const headers = { ...peticion.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    return enviarConCorte({ ...peticion, headers });
+  };
+  try {
+    const token = await bearerVigente(marca);
+    let res = await enviarCon(token);
+    verificar();
+    // Refresh-on-401: el token venció, se renueva en silencio y se repite. Sin Bearer un 401 es
+    // definitivo. Rechazada: la sesión ya se borró y `res` sigue siendo el 401 que se informa.
+    if (res.status === 401 && token) {
+      const renovacion = await refreshSession(marca);
+      if (renovacion.tipo === 'sin_confirmar') throw renovacion.error;
+      if (renovacion.tipo === 'rechazada') return res;
+      res = await enviarCon((await config().tokens.leerToken()) ?? token);
+      verificar();
+    }
+    const final = res;
+    return {
+      ok: final.ok,
+      status: final.status,
+      json: async () => {
+        try {
+          return await final.json();
+        } finally {
+          verificar(); // el cuerpo también tarda en bajar
+        }
+      },
+    };
+  } catch (error) {
+    // «No autorizado» se informa tal cual: puede ser esta misma sesión la que acaba de morir.
+    if (!(error instanceof UnauthorizedError)) verificar();
+    throw error;
+  }
+}
+
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, auth = true } = opts;
-  const { tokens } = config();   // el `http` lo toma `enviarConCorte`, que envuelve el envío
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-
-  if (auth) {
-    const token = await bearerVigente();
-    if (token) headers.Authorization = `Bearer ${token}`;
-  }
-
-  const peticion: PeticionHttp = { metodo: method, path, headers, cuerpoJson: body };
-  // Sólo reintentamos un 401 si REALMENTE mandamos un Bearer (hay sesión). Sin token, un 401 es
-  // definitivo (no logueado) y reintentar sería inútil.
-  const sentBearer = auth && headers.Authorization !== undefined;
-
-  let res = await enviarConCorte(peticion);
-
-  // Refresh-on-401: si una request CON sesión da 401 (token vencido), renovamos en silencio y
-  // reintentamos con el token nuevo. El usuario nunca ve un logout por expiración. Si la renovación
-  // es rechazada (refresh token muerto), `res` sigue 401 y cae al manejo de 401 de abajo
-  // (limpiar tokens + throw) = logout real. Si no se pudo confirmar (sin red, 5xx), no se borra nada.
-  if (res.status === 401 && sentBearer) {
-    const renovacion = await refreshSession();
-    if (renovacion.tipo === 'sin_confirmar') throw renovacion.error;
-    if (renovacion.tipo === 'renovada') {
-      const fresh = await tokens.leerToken();
-      if (fresh) headers.Authorization = `Bearer ${fresh}`;
-      res = await enviarConCorte({ ...peticion, headers });
-    }
-  }
+  const peticion: PeticionHttp = {
+    metodo: method,
+    path,
+    headers: { 'Content-Type': 'application/json' },
+    cuerpoJson: body,
+  };
+  const res = await (auth ? enviarAutenticado(peticion) : enviarConCorte(peticion));
 
   if (res.ok) {
     if (res.status === 204) return undefined as T;
@@ -268,39 +304,17 @@ export async function postMultipart<T>(
   campoArchivo: string,
   archivo: ArchivoSubida,
 ): Promise<T> {
-  const { http, tokens } = config();
-  const headers: Record<string, string> = {};
-  // Mismo criterio que `request()`: el access token puede faltar sin que la sesión esté muerta.
-  // Acá pesa el doble — un dictado ya grabado se perdería por no intentar la renovación.
-  const token = await bearerVigente();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const sentBearer = headers.Authorization !== undefined;
-
-  const peticion = {
-    metodo: 'POST' as const,
+  const res = await enviarAutenticado({
+    metodo: 'POST',
     path,
-    headers,
+    headers: {}, // sin `Content-Type`: el límite del multipart lo pone la plataforma
     multipart: { campos, campoArchivo, archivo },
     // Sin corte por tiempo, a propósito: subir un audio por una red lenta puede tardar mucho más que
     // cualquier request JSON, y abortarlo perdería una grabación que el usuario ya hizo. Además el
     // camino nativo del multipart no pasa por `fetch` (`uploadAsync` streamea desde disco) y no tiene
     // dónde enganchar el `AbortController` — declararlo explícito evita que parezca un olvido.
     timeoutMs: 0,
-  };
-
-  let res = await http.enviar(peticion);
-
-  // Refresh-on-401 — mismo criterio que `request()`: sin esto, un dictado con token vencido
-  // desloguea en vez de reintentar, y el audio ya grabado se pierde silenciosamente.
-  if (res.status === 401 && sentBearer) {
-    const renovacion = await refreshSession();
-    if (renovacion.tipo === 'sin_confirmar') throw renovacion.error;
-    if (renovacion.tipo === 'renovada') {
-      const fresh = await tokens.leerToken();
-      if (fresh) headers.Authorization = `Bearer ${fresh}`;
-      res = await http.enviar({ ...peticion, headers });
-    }
-  }
+  });
 
   if (res.ok) return (await res.json()) as T;
 

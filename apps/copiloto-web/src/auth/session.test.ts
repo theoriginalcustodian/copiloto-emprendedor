@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearIdentidad,
@@ -6,6 +6,7 @@ import {
   getIdentidad,
   getRefreshToken,
   getToken,
+  marcaDeSesion,
   setIdentidad,
   setRefreshToken,
   setToken,
@@ -85,5 +86,43 @@ describe('identidad guardada (E1.10)', () => {
   it('almacenamiento ilegible es como no tener nada', () => {
     window.localStorage.setItem('copiloto-identidad', 'x');
     expect(getIdentidad()).toBeNull();
+  });
+});
+
+describe('marca de sesión', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  it('cambia con `clearToken`, no al guardar o rotar los tokens', () => {
+    const antes = marcaDeSesion();
+    setToken('a');
+    setRefreshToken('r');
+    expect(marcaDeSesion()).toBe(antes);
+    clearToken();
+    expect(marcaDeSesion()).not.toBe(antes);
+  });
+
+  it('cambia aunque el almacenamiento tire', () => {
+    const antes = marcaDeSesion();
+    for (const metodo of ['getItem', 'setItem', 'removeItem'] as const) {
+      vi.spyOn(Storage.prototype, metodo).mockImplementation(() => {
+        throw new Error('sin almacenamiento');
+      });
+    }
+    clearToken();
+    expect(marcaDeSesion()).not.toBe(antes);
+  });
+
+  it('si sólo falla la escritura, `clearToken` igual borra los dos tokens', () => {
+    setToken('a');
+    setRefreshToken('r');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('sin lugar');
+    });
+    clearToken();
+    expect(getToken()).toBeNull();
+    expect(getRefreshToken()).toBeNull();
   });
 });
