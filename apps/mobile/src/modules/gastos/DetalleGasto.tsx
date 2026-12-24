@@ -386,12 +386,12 @@ export function DetalleGasto({ gasto, onCerrar, onCorregir, onBorrado, onReleer 
           </Text>
         )}
 
-        {(estado === 'no_disponible' || estado === 'error') && (
-          <AvisoReintentar
-            testID={estado === 'error' ? 'detalle-gasto-error' : 'detalle-gasto-no-disponible'}
-            texto="No pudimos cargar el detalle."
-            onReintentar={reintentar}
-          />
+        {estado === 'no_disponible' && (
+          <AvisoReintentar testID="detalle-gasto-no-disponible" texto="No pudimos cargar el detalle." onReintentar={reintentar} />
+        )}
+
+        {estado === 'error' && (
+          <AvisoReintentar testID="detalle-gasto-error" texto="No pudimos cargar el detalle." onReintentar={reintentar} />
         )}
 
         <View style={{ gap: tema.espacio.sm }}>

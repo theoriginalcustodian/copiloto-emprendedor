@@ -384,12 +384,12 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
           </Text>
         )}
 
-        {(estado === 'no_disponible' || estado === 'error') && (
-          <AvisoReintentar
-            testID={estado === 'error' ? 'ficha-cliente-error' : 'ficha-cliente-no-disponible'}
-            texto="No pudimos cargar la ficha."
-            onReintentar={() => cargar()}
-          />
+        {estado === 'no_disponible' && (
+          <AvisoReintentar testID="ficha-cliente-no-disponible" texto="No pudimos cargar la ficha." onReintentar={() => cargar()} />
+        )}
+
+        {estado === 'error' && (
+          <AvisoReintentar testID="ficha-cliente-error" texto="No pudimos cargar la ficha." onReintentar={() => cargar()} />
         )}
 
         {estado === 'ok' && ficha != null && (
