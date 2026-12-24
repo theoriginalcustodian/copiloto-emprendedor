@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -38,7 +38,7 @@ function backendConTotal(total: number) {
   const todos = Array.from({ length: total }, (_, i) => pendiente(i + 1));
   mockListar.mockImplementation(async (params) => {
     const limit = Math.max(1, Math.min(params?.limit ?? DEFAULT_BACKEND, MAX_BACKEND));
-    return { status: 'ok', presupuestos: todos.slice(0, limit) };
+    return { status: 'ok', presupuestos: todos.slice(0, limit), total };
   });
 }
 
@@ -75,4 +75,26 @@ describe('PresupuestosScreen — el resumen no se deriva de una página truncada
     const params = mockListar.mock.calls[0]?.[0];
     expect(params?.limit).toBe(MAX_BACKEND);
   });
+});
+
+describe('PresupuestosScreen — la cifra crece con cada página (E1.21a)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('(o) 200 de 230: el aviso dice 200; cargados los 30 que faltan no hay aviso y la cifra suma los 230', async () => {
+    const todos = Array.from({ length: 230 }, (_, i) => pendiente(i + 1));
+    mockListar.mockImplementation(async (params) => (params?.cursor === 'c1'
+      ? { status: 'ok', presupuestos: todos.slice(200), total: 230 }
+      : { status: 'ok', presupuestos: todos.slice(0, 200), total: 230, cursor: 'c1' }));
+    render(<PresupuestosScreen onFacturar={vi.fn()} />);
+
+    expect(await screen.findByTestId('presupuestos-resumen-aviso')).toHaveTextContent(
+      'Mostrando los últimos 200 presupuestos: la cifra puede ser mayor.',
+    );
+    fireEvent.click(screen.getByTestId('presupuestos-cargar-mas'));
+
+    await waitFor(() => expect(screen.queryByTestId('presupuestos-resumen-aviso')).not.toBeInTheDocument());
+    expect(screen.getByTestId('presupuestos-resumen-total')).toHaveTextContent('230.000');
+  }, 30_000);
 });

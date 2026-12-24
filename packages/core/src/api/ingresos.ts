@@ -145,11 +145,14 @@ function ingresoDeLaRespuesta(raw: unknown): Ingreso | null {
  * la misma pregunta.
  */
 export async function listarIngresos(
-  params: { limite?: number } = {},
-): Promise<ConDisponibilidad<{ ingresos: Ingreso[]; total: string | null }>> {
-  const qs = params.limite !== undefined ? `?limite=${params.limite}` : '';
+  params: { limite?: number; cursor?: string } = {},
+): Promise<ConDisponibilidad<{ ingresos: Ingreso[]; total: string | null; cursor?: string }>> {
+  const query = new URLSearchParams();
+  if (params.limite !== undefined) query.set('limite', String(params.limite));
+  if (params.cursor !== undefined) query.set('cursor', params.cursor);
+  const qs = query.toString() ? `?${query.toString()}` : '';
   try {
-    const raw = await apiClient.get<{ ingresos?: IngresoRaw[]; total?: string | number | null }>(
+    const raw = await apiClient.get<{ ingresos?: IngresoRaw[]; total?: string | number | null; cursor?: unknown }>(
       `/ingresos${qs}`,
     );
     if (!esRespuestaDelEndpoint(raw, 'ingresos')) return { status: 'no_disponible' };
@@ -158,6 +161,7 @@ export async function listarIngresos(
       status: 'ok',
       ingresos: filas.filter((f) => f != null && typeof f.id === 'number').map(normalizar),
       total: importe(raw.total),
+      ...(typeof raw.cursor === 'string' && raw.cursor !== '' ? { cursor: raw.cursor } : {}),
     };
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };

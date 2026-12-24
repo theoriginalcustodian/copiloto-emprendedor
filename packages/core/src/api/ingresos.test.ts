@@ -304,3 +304,34 @@ describe('obtenerResumenIngresos', () => {
     expect((await obtenerResumenIngresos()).status).toBe('no_disponible');
   });
 });
+
+describe('listarIngresos por páginas (E1.21a)', () => {
+  let pedidos: PeticionHttp[];
+  let cuerpo: Record<string, unknown>;
+
+  beforeEach(() => {
+    pedidos = [];
+    cuerpo = { ingresos: [] };
+    configurarApi({
+      http: { async enviar(p) { pedidos.push(p); return respuesta(200, cuerpo); } },
+      tokens: crearTokensFake(),
+    });
+  });
+
+  it('(h) manda el cursor codificado y devuelve el que viene', async () => {
+    cuerpo = { ingresos: [], cursor: 'sigue' };
+    const res = await listarIngresos({ cursor: 'a b+c' });
+    expect(pedidos[0]!.path).toBe('/ingresos?cursor=a+b%2Bc');
+    expect(res).toMatchObject({ status: 'ok', cursor: 'sigue' });
+  });
+
+  it.each([['null', { cursor: null }], ['vacío', { cursor: '' }], ['ausente', {}]])(
+    '(h) con cursor %s el resultado no lo trae, y sin parámetros el pedido es el de siempre',
+    async (_que, extra) => {
+      cuerpo = { ingresos: [], ...extra };
+      const res = await listarIngresos();
+      expect(res).not.toHaveProperty('cursor');
+      expect(pedidos[0]!.path).toBe('/ingresos');
+    },
+  );
+});
