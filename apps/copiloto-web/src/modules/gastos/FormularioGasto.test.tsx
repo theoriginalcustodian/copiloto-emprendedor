@@ -425,3 +425,11 @@ describe('FormularioGasto — cortes y respuestas tardías (E1.11b)', () => {
     expect(props.onCreado).toHaveBeenCalledWith(BASE, false);
   });
 });
+
+describe('FormularioGasto — monto sugerido por la foto (E1.45)', () => {
+  it('al tocarlo entra con coma: «1.500» es uno y medio', () => {
+    render(<FormularioGasto origen="foto" iniciales={{ montoSugerido: '1.500' }} onCreado={vi.fn()} onCancelar={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('gasto-monto-sugerido'));
+    expect(screen.getByTestId('gasto-monto')).toHaveValue('1,500');
+  });
+});

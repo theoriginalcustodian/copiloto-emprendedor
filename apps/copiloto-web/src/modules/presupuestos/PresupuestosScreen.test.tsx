@@ -9,10 +9,11 @@ vi.mock('@copiloto/core', async (importOriginal) => {
     dictarPorChat: vi.fn(),
     listarPresupuestos: vi.fn(),
     crearPresupuesto: vi.fn(),
+    listarConceptos: vi.fn(async () => ({ status: 'ok' as const, conceptos: [] })),
   };
 });
 
-import { crearPresupuesto, listarPresupuestos, dictarPorChat, tomarPendiente } from '@copiloto/core';
+import { crearPresupuesto, listarConceptos, listarPresupuestos, dictarPorChat, tomarPendiente } from '@copiloto/core';
 
 import { PresupuestosScreen } from './PresupuestosScreen';
 
@@ -130,6 +131,14 @@ describe('PresupuestosScreen — importes con punto de miles (E1.45)', () => {
       'Revisá el precio de «Mano de obra»: escribilo como 1.500,50.',
     );
     expect(mockCrear).not.toHaveBeenCalled();
+  });
+
+  it('el concepto elegido del catálogo entra con coma: «1.500» es uno y medio', async () => {
+    vi.mocked(listarConceptos).mockResolvedValueOnce({ status: 'ok', conceptos: [{ id: 1, nombre: 'Cable', precioReferencia: '1.500', activo: true }] });
+    render(<PresupuestosScreen onFacturar={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('presupuestos-nuevo'));
+    fireEvent.click(await screen.findByTestId('presupuesto-catalogo-1'));
+    expect(screen.getByTestId('presupuesto-item-0-precio')).toHaveValue('1,500');
   });
 
   it('lo dictado aparece con coma en los campos', async () => {

@@ -67,6 +67,7 @@ import {
   type Ingreso,
 } from '@copiloto/core';
 
+import { FormularioIngreso } from './FormularioIngreso';
 import { PantallaIngresos } from './PantallaIngresos';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 
@@ -273,8 +274,12 @@ describe('PantallaIngresos — anotar', () => {
     expect(registrarMock).not.toHaveBeenCalled();
   });
 
-  it('con un monto que no sirve, el campo sigue abierto al salir y mientras se corrige (E1.45)', async () => {
-    await abrirFormulario();
+  it('card resumida: con un monto que no sirve, el campo sigue abierto al salir y mientras se corrige (E1.45)', async () => {
+    await render(
+      <ThemeProvider>
+        <FormularioIngreso resumido onGuardado={jest.fn()} onCancelar={jest.fn()} />
+      </ThemeProvider>,
+    );
     await tipear('ingreso-form-monto-input', '12.34.5');
     await fireEvent(screen.getByTestId('ingreso-form-monto-input'), 'blur');
     await tipear('ingreso-form-monto-input', '12.34');
