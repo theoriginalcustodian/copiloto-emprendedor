@@ -103,6 +103,7 @@ def _cross_tenant_por_diseno() -> dict[str, str]:
 def _sin_estado() -> dict[str, str]:
     return {
         "/healthz": "liveness probe, no lee dato de ningún tenant.",
+        "/app/version": "dice la versión mínima de la app; no lee datos de ninguna cuenta",
         "/{full_path:path}": "SPA catch-all (sirve el build de React), no toca la API.",
         "/auth/signup": "no hay tenant todavía -- este endpoint lo CREA.",
         "/auth/login": "autentica contra GoTrue, no resuelve cliente_id.",
