@@ -126,7 +126,7 @@ def cliente(piezas):
         cred_store_factory=lambda cid: cred,
         handoff_factory=lambda cid: handoff,
         start_onboarding=lambda cid, cuit, handle, ambiente="dev": (arranques.append((cid, cuit, handle, ambiente)), "wf-1")[1],
-        consultar_onboarding=lambda cid, cuit, ambiente="dev": {"paso": "habilitado", "ok": True},
+        consultar_onboarding=lambda cid, cuit: {"paso": "habilitado", "ok": True},
     )
     app = FastAPI()
     app.include_router(app_afip.router)
@@ -560,14 +560,14 @@ def test_K3_el_motivo_de_verificacion_no_filtra_el_texto_crudo_de_la_excepcion()
     assert CLAVE not in texto and "ws_inaccesible" not in texto and "body" not in texto
 
 
-def test_K3_estado_consulta_el_onboarding_del_ambiente_vinculado(piezas):
-    """Un tenant vinculado en producción no puede leer el alta del workflow `dev`."""
+def test_K3_estado_muestra_el_alta_del_tenant_sin_deducir_el_ambiente(piezas):
+    """Cuál de las altas se muestra lo decide `make_consultar_onboarding`: `test_alta_arca_se_ve.py`."""
     handoff, perfil, cred, _ = piezas
     cred.save(CUIT, cert="C", key="K", ambiente="prod", ws_autorizados=["wsfe"])
     vistos = []
 
-    def consultar(cid, cuit, ambiente="dev"):
-        vistos.append(ambiente)
+    def consultar(cid, cuit):
+        vistos.append((cid, cuit))
         return {"paso": "fallido", "causa": "dato"}
 
     app_afip = create_afip_app(
@@ -579,7 +579,7 @@ def test_K3_estado_consulta_el_onboarding_del_ambiente_vinculado(piezas):
     app.include_router(app_afip.router)
     r = TestClient(app).get("/afip/estado")
     assert r.status_code == 200
-    assert vistos == ["prod"]
+    assert vistos == [(TENANT, CUIT)]
     assert r.json()["onboarding"]["causa"] == "dato"
 
 
@@ -590,6 +590,7 @@ def test_K3_alta_interrumpida_declara_causa_servicio():
 
     class _Desc:
         status = type("S", (), {"name": "TERMINATED"})()
+        start_time = 0
 
     class _Handle:
         async def describe(self):
@@ -602,7 +603,7 @@ def test_K3_alta_interrumpida_declara_causa_servicio():
         def get_workflow_handle(self, wf_id):
             return _Handle()
 
-    r = asyncio.run(web.make_consultar_onboarding(_Cli())("t1", CUIT, "prod"))
+    r = asyncio.run(web.make_consultar_onboarding(_Cli())("t1", CUIT))
     assert r["paso"] == "fallido" and r["causa"] == "servicio"
 
 
