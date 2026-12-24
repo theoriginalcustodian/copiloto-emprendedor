@@ -36,14 +36,17 @@ import {
   ApiError,
   apiReal as api,
   ForbiddenError,
+  ESPERA_ARRANQUE_MS,
   LEGAL_VERSION,
+  MENSAJE_SIN_CONEXION,
+  REINTENTO_SESION_MS,
   registrarCuenta,
   UnauthorizedError,
   type MeResponse,
 } from '@copiloto/core';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 
-import { almacenTokens } from '../../adapters/almacen';
+import { almacenIdentidad, almacenTokens } from '../../adapters/almacen';
 import { ESPERA_MAXIMA_ACEPTACION_MS, SessionProvider } from './SessionProvider';
 import { useSession } from './useSession';
 
@@ -302,5 +305,203 @@ describe('registro de la aceptación legal al nacer la cuenta (E1.8)', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('(u) el reintento tardío no le registra la aceptación a la cuenta que entró después', async () => {
+    jest.useFakeTimers();
+    try {
+      let fallar: (e: Error) => void = () => {};
+      jest.mocked(aceptarLegal).mockReset().mockImplementationOnce(() => new Promise((_ok, no) => { fallar = no; }));
+      const result = await sesionAnonima();
+
+      let salida: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        salida = result.current.registrar('nueva@copiloto.test', 'contraseña1');
+        await jest.advanceTimersByTimeAsync(ESPERA_MAXIMA_ACEPTACION_MS);
+        await salida;
+      });
+      expect(result.current.estado).toBe('autenticado');
+
+      await act(async () => {
+        result.current.logout();
+      });
+      await act(async () => {
+        await result.current.login('otra@copiloto.test', 'contraseña2');
+      });
+      await act(async () => {
+        fallar(new Error('sin red'));
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(aceptarLegal).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+/** E1.10 — un corte de red no cierra la sesión, y la app abre sin red. */
+describe('arranque sin red (E1.10)', () => {
+  const identidadDe = (cliente_id: string): MeResponse => ({ cliente_id, email: `${cliente_id}@copiloto.test`, es_admin: false, mp_connected: false, composio_connected: [], legal_aceptado: true, legal_version_aceptada: LEGAL_VERSION });
+  const A = identidadDe('cli-a');
+  const NUEVA = { ...A, mp_connected: true };
+  const sinRed = () => new TypeError('Network request failed');
+  const loginDeB = { access_token: 'tok-b', token_type: 'bearer', expires_in: 3600, expires_at: 0, refresh_token: 'r-b', user: {}, weak_password: null };
+
+  beforeEach(async () => {
+    await almacenTokens.limpiar();
+    jest.mocked(api.login).mockReset().mockResolvedValue(loginDeB);
+    jest.mocked(api.me).mockReset().mockRejectedValue(sinRed());
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const avanzar = (ms = 0) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  const llamadasAMe = () => jest.mocked(api.me).mock.calls.length;
+
+  async function arrancar({ conIdentidad }: { conIdentidad: boolean }) {
+    await almacenTokens.guardarToken('tok-a');
+    await almacenTokens.guardarRefresh('r-a');
+    if (conIdentidad) await almacenIdentidad.guardar(A);
+    const hook = await renderHook(() => useSession(), { wrapper });
+    await avanzar();
+    return hook;
+  }
+
+  async function sigueLaSesionGuardada() {
+    expect(await almacenTokens.leerToken()).toBe('tok-a');
+    expect(await almacenTokens.leerRefresh()).toBe('r-a');
+  }
+
+  it('(i) con tokens e identidad y sin red: abre con la identidad guardada', async () => {
+    const { result } = await arrancar({ conIdentidad: true });
+    expect(result.current.estado).toBe('autenticado');
+    expect(result.current.me).toEqual(A);
+    expect(result.current.avisoSesion).toBeUndefined();
+    await sigueLaSesionGuardada();
+  });
+
+  it('(j) /me no contesta: a los 5 segundos abre con lo guardado', async () => {
+    jest.mocked(api.me).mockReset().mockImplementation(() => new Promise(() => {}));
+    const { result } = await arrancar({ conIdentidad: true });
+    await avanzar(ESPERA_ARRANQUE_MS - 1);
+    expect(result.current.estado).toBe('verificando');
+    await avanzar(1);
+    expect(result.current.estado).toBe('autenticado');
+    expect(result.current.me).toEqual(A);
+    expect(llamadasAMe()).toBe(1);
+  });
+
+  it('(k) sin identidad guardada y sin red: anon con el aviso, y los tokens siguen', async () => {
+    const { result } = await arrancar({ conIdentidad: false });
+    expect(result.current.estado).toBe('anon');
+    expect(result.current.avisoSesion).toBe(MENSAJE_SIN_CONEXION);
+    expect(result.current.primeraVez).toBe(false);
+    await sigueLaSesionGuardada();
+  });
+
+  it.each([true, false])('(l) vuelve la red (identidad guardada: %s): entra con lo nuevo y no reintenta más', async (conIdentidad) => {
+    const { result } = await arrancar({ conIdentidad });
+    jest.mocked(api.me).mockResolvedValue(NUEVA);
+    await avanzar(REINTENTO_SESION_MS);
+    expect(result.current.estado).toBe('autenticado');
+    expect(result.current.me).toEqual(NUEVA);
+    expect(result.current.avisoSesion).toBeUndefined();
+    await avanzar(60_000);
+    expect(llamadasAMe()).toBe(2);
+    expect(await almacenIdentidad.leer()).toEqual(NUEVA);
+  });
+
+  it('(m) después /me da 401: anon, sin tokens ni identidad', async () => {
+    const { result } = await arrancar({ conIdentidad: true });
+    jest.mocked(api.me).mockRejectedValue(new UnauthorizedError('vencida'));
+    await avanzar(REINTENTO_SESION_MS);
+    expect(result.current.estado).toBe('anon');
+    expect(result.current.me).toBeNull();
+    expect(await almacenTokens.leerToken()).toBeNull();
+    expect(await almacenTokens.leerRefresh()).toBeNull();
+    expect(await almacenIdentidad.leer()).toBeNull();
+    await avanzar(60_000);
+    expect(llamadasAMe()).toBe(2);
+  });
+
+  it('(n) después /me da 403: no-habilitada y se borra la identidad guardada', async () => {
+    const { result } = await arrancar({ conIdentidad: true });
+    jest.mocked(api.me).mockRejectedValue(new ForbiddenError('sin tenant'));
+    await avanzar(REINTENTO_SESION_MS);
+    expect(result.current.estado).toBe('no-habilitada');
+    expect(result.current.me).toBeNull();
+    expect(await almacenIdentidad.leer()).toBeNull();
+    await avanzar(60_000);
+    expect(llamadasAMe()).toBe(2);
+  });
+
+  it('(o) entra otra cuenta y /me falla por red: no se muestra ni queda la identidad de la anterior', async () => {
+    const { result } = await arrancar({ conIdentidad: true });
+    let salida: unknown;
+    await act(async () => {
+      salida = await result.current.login('b@copiloto.test', 'secreta');
+    });
+    expect(salida).toEqual({ ok: false, error: 'red' });
+    expect(result.current.estado).toBe('anon');
+    expect(result.current.me).toBeNull();
+    expect(await almacenIdentidad.leer()).toBeNull();
+    expect(await almacenTokens.leerToken()).toBe('tok-b');
+    const antes = llamadasAMe();
+    await avanzar(60_000);
+    expect(llamadasAMe()).toBe(antes);
+  });
+
+  it('(p) salir con un /me en vuelo que después contesta bien: sigue en anon, sin identidad ni reintentos', async () => {
+    let contestar: (me: MeResponse) => void = () => {};
+    jest.mocked(api.me).mockReset().mockImplementation(() => new Promise((ok) => { contestar = ok; }));
+    const { result } = await arrancar({ conIdentidad: true });
+    await avanzar(ESPERA_ARRANQUE_MS);
+    await act(async () => {
+      result.current.logout();
+    });
+    await act(async () => {
+      contestar(NUEVA);
+    });
+    await avanzar(60_000);
+    expect(result.current.estado).toBe('anon');
+    expect(result.current.me).toBeNull();
+    expect(await almacenIdentidad.leer()).toBeNull();
+    expect(llamadasAMe()).toBe(1);
+  });
+
+  it('(q) al desmontar no queda ningún reintento', async () => {
+    const hook = await arrancar({ conIdentidad: false });
+    await hook.unmount();
+    await avanzar(60_000);
+    expect(llamadasAMe()).toBe(1);
+  });
+
+  it.each([
+    ['401', () => new UnauthorizedError('vencida'), 'anon'],
+    ['403', () => new ForbiddenError('sin tenant'), 'no-habilitada'],
+  ])('(r) después del aviso de sin conexión, /me da %s: el aviso desaparece', async (_status, error, estado) => {
+    const { result } = await arrancar({ conIdentidad: false });
+    jest.mocked(api.me).mockRejectedValue(error());
+    await avanzar(REINTENTO_SESION_MS);
+    expect(result.current.estado).toBe(estado);
+    expect(result.current.avisoSesion).toBeUndefined();
+  });
+
+  it('(s) un ingreso que falla por red no corta los reintentos de la sesión guardada', async () => {
+    const { result } = await arrancar({ conIdentidad: false });
+    jest.mocked(api.login).mockRejectedValue(sinRed());
+    await act(async () => {
+      await result.current.login('b@copiloto.test', 'secreta');
+    });
+    jest.mocked(api.me).mockResolvedValue(NUEVA);
+    await avanzar(REINTENTO_SESION_MS);
+    expect(result.current.estado).toBe('autenticado');
+    expect(result.current.me).toEqual(NUEVA);
+    await sigueLaSesionGuardada();
   });
 });

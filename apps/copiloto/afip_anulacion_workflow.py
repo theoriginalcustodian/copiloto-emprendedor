@@ -15,6 +15,7 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
+    from gasto_store import hoy_del_negocio
     from afip_rules import (
         TEMPLATE_NOTA_CREDITO_POR_TIPO,
         TipoComprobante,
@@ -120,7 +121,10 @@ class AnulacionWorkflow:
             return self.estado()
 
         self._paso = "emitiendo_nota_credito"
-        hoy = workflow.now().date()
+        # El día de Argentina: en UTC, después de las 21 la NC salía con fecha de mañana. Sin `patched`
+        # porque sólo cambia argumentos, no decide ningún paso. Límite aceptado: una anulación que
+        # está emitiendo durante una publicación nocturna puede dejar el PDF un día antes que ARCA.
+        hoy = hoy_del_negocio(workflow.now())
         payload = armar_payload_nota_credito(self._original, hoy=hoy)
 
         try:

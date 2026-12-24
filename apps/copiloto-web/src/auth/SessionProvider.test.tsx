@@ -1,6 +1,6 @@
 import { render, screen, waitFor, act } from '@testing-library/react';
-import { useEffect, useLayoutEffect } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { StrictMode, useEffect, useLayoutEffect } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/api')>();
@@ -19,11 +19,17 @@ vi.mock('../lib/api', async (importOriginal) => {
   };
 });
 
-import { api, ApiError, ForbiddenError } from '../lib/api';
-import { setToken } from './session';
+import { api, ApiError, ForbiddenError, UnauthorizedError } from '../lib/api';
+import { getIdentidad, getRefreshToken, getToken, setIdentidad, setRefreshToken, setToken } from './session';
 import { SessionProvider } from './SessionProvider';
 import { useSession } from './useSession';
-import { LEGAL_VERSION } from '@copiloto/core';
+import {
+  LEGAL_VERSION,
+  marcarSesionViva,
+  MENSAJE_SESION_EXPIRADA,
+  MENSAJE_SIN_CONEXION,
+  notificarSesionExpirada,
+} from '@copiloto/core';
 
 /**
  * BL-X12w — `cierreVoluntario`, gemelo del de mobile (`modules/auth/SessionProvider.tsx`).
@@ -330,5 +336,399 @@ describe('SessionProvider — aceptación legal al crear la cuenta con Google', 
 
     expect(api.ensureOauthTenant).not.toHaveBeenCalled();
     expect(api.aceptarLegal).not.toHaveBeenCalled();
+  });
+});
+
+/** E1.10 — abrir sin red, reintentar, y que ninguna respuesta vieja pise la sesión de ahora. */
+describe('SessionProvider — sin red (E1.10)', () => {
+  const identidad = (email: string) => ({
+    cliente_id: `id-${email}`,
+    email,
+    mp_connected: false,
+    composio_connected: [],
+    es_admin: false,
+    legal_aceptado: true,
+    legal_version_aceptada: LEGAL_VERSION,
+  });
+  const GUARDADA = identidad('guardada@x.com');
+  const NUEVA = identidad('nueva@x.com');
+  const sinRed = () => new TypeError('Failed to fetch');
+  const LOGIN_OK = {
+    access_token: 'tok-B',
+    token_type: 'bearer',
+    expires_in: 3600,
+    expires_at: 4_000_000_000,
+    refresh_token: 'rt-B',
+    user: {},
+    weak_password: null,
+  };
+
+  function diferido<T>() {
+    let resolver!: (valor: T) => void;
+    let rechazar!: (error: unknown) => void;
+    const promesa = new Promise<T>((ok, mal) => {
+      resolver = ok;
+      rechazar = mal;
+    });
+    return { promesa, resolver, rechazar };
+  }
+
+  let vistos: string[] = [];
+  let ultimoLogin: unknown;
+
+  function Sonda() {
+    const { status, me, avisoSesion, login, logout } = useSession();
+    vistos.push(me?.email ?? '');
+    return (
+      <div>
+        <span data-testid="status">{status}</span>
+        <span data-testid="email">{me?.email ?? ''}</span>
+        <span data-testid="aviso">{avisoSesion ?? ''}</span>
+        <button type="button" onClick={() => void login('b@x.com', 'inventada').then((r) => (ultimoLogin = r))}>
+          entrar
+        </button>
+        <button type="button" onClick={logout}>
+          salir
+        </button>
+      </div>
+    );
+  }
+
+  const avanzar = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const pulsar = async (nombre: 'entrar' | 'salir') => {
+    act(() => screen.getByRole('button', { name: nombre }).click());
+    await avanzar();
+  };
+  const montar = async () => {
+    const vista = render(
+      <SessionProvider>
+        <Sonda />
+      </SessionProvider>,
+    );
+    await avanzar();
+    return vista;
+  };
+  const conSesion = () => {
+    setToken('tok-A');
+    setRefreshToken('rt-A');
+  };
+  const estado = (status: string, email = '', aviso = '') => {
+    expect(screen.getByTestId('status').textContent).toBe(status);
+    expect(screen.getByTestId('email').textContent).toBe(email);
+    expect(screen.getByTestId('aviso').textContent).toBe(aviso);
+  };
+  const llamadasMe = () => vi.mocked(api.me).mock.calls.length;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    window.localStorage.clear();
+    window.location.hash = '';
+    vistos = [];
+    ultimoLogin = undefined;
+    marcarSesionViva();
+    vi.mocked(api.me).mockReset();
+    vi.mocked(api.login).mockReset().mockResolvedValue(LOGIN_OK);
+    vi.mocked(api.ensureOauthTenant).mockReset().mockResolvedValue({} as never);
+    vi.mocked(api.aceptarLegal)
+      .mockReset()
+      .mockResolvedValue({ aceptado: true, version: LEGAL_VERSION, en: '2026-12-23T00:00:00Z' });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('un `/me` bueno deja la identidad guardada', async () => {
+    conSesion();
+    vi.mocked(api.me).mockResolvedValue(NUEVA);
+    await montar();
+
+    estado('authed', 'nueva@x.com');
+    expect(getIdentidad()).toEqual(NUEVA);
+  });
+
+  it('(i) con tokens e identidad y `/me` sin red: authed con la identidad guardada', async () => {
+    conSesion();
+    setIdentidad(GUARDADA);
+    vi.mocked(api.me).mockRejectedValue(sinRed());
+    await montar();
+
+    estado('authed', 'guardada@x.com');
+  });
+
+  it('(j) `/me` no contesta: a los 5 segundos abre con lo guardado, y la respuesta tardía se aplica', async () => {
+    conSesion();
+    setIdentidad(GUARDADA);
+    const colgado = diferido<typeof NUEVA>();
+    vi.mocked(api.me).mockReturnValue(colgado.promesa);
+    await montar();
+
+    await avanzar(4999);
+    estado('checking');
+    await avanzar(1);
+    estado('authed', 'guardada@x.com');
+
+    await act(async () => colgado.resolver(NUEVA));
+    estado('authed', 'nueva@x.com');
+  });
+
+  it('(k) sin identidad guardada y sin red: anon con el aviso, y los tokens siguen', async () => {
+    conSesion();
+    vi.mocked(api.me).mockRejectedValue(sinRed());
+    await montar();
+
+    estado('anon', '', MENSAJE_SIN_CONEXION);
+    expect(getToken()).toBe('tok-A');
+    expect(getRefreshToken()).toBe('rt-A');
+  });
+
+  it('(k) sin identidad y `/me` colgado: a los 5 segundos, anon con el aviso', async () => {
+    conSesion();
+    vi.mocked(api.me).mockReturnValue(new Promise(() => {}));
+    await montar();
+
+    await avanzar(5000);
+    estado('anon', '', MENSAJE_SIN_CONEXION);
+  });
+
+  for (const conIdentidad of [true, false]) {
+    it(`(l) ${conIdentidad ? 'con' : 'sin'} identidad: vuelve la red, entra al siguiente reintento y no hay más`, async () => {
+      conSesion();
+      if (conIdentidad) setIdentidad(GUARDADA);
+      vi.mocked(api.me).mockRejectedValueOnce(sinRed()).mockResolvedValue(NUEVA);
+      await montar();
+
+      await avanzar(14_999);
+      expect(llamadasMe()).toBe(1);
+      await avanzar(1);
+      estado('authed', 'nueva@x.com');
+
+      await avanzar(60_000);
+      expect(llamadasMe()).toBe(2);
+    });
+  }
+
+  it('sigue reintentando mientras no hay confirmación, de a uno por vez', async () => {
+    conSesion();
+    vi.mocked(api.me)
+      .mockRejectedValueOnce(sinRed())
+      .mockRejectedValueOnce(sinRed())
+      .mockReturnValue(new Promise(() => {}));
+    await montar();
+
+    await avanzar(15_000);
+    await avanzar(15_000);
+    expect(llamadasMe()).toBe(3);
+    await avanzar(60_000);
+    expect(llamadasMe()).toBe(3);
+  });
+
+  it('(m) después de (i), `/me` da 401: anon, sin tokens ni identidad', async () => {
+    conSesion();
+    setIdentidad(GUARDADA);
+    vi.mocked(api.me).mockRejectedValueOnce(sinRed()).mockRejectedValue(new UnauthorizedError());
+    await montar();
+    await avanzar(15_000);
+
+    estado('anon');
+    expect(getToken()).toBeNull();
+    expect(getRefreshToken()).toBeNull();
+    expect(getIdentidad()).toBeNull();
+    await avanzar(60_000);
+    expect(llamadasMe()).toBe(2);
+  });
+
+  it('(n) después de (i), `/me` da 403: no-habilitada, sin identidad en pantalla ni guardada', async () => {
+    conSesion();
+    setIdentidad(GUARDADA);
+    vi.mocked(api.me).mockRejectedValueOnce(sinRed()).mockRejectedValue(new ForbiddenError());
+    await montar();
+    await avanzar(15_000);
+
+    estado('no-habilitada');
+    expect(getIdentidad()).toBeNull();
+    await avanzar(60_000);
+    expect(llamadasMe()).toBe(2);
+  });
+
+  it('(o) se entra con otra cuenta y `/me` falla por red: nunca se muestra la anterior ni queda guardada', async () => {
+    conSesion();
+    setIdentidad(GUARDADA);
+    vi.mocked(api.me).mockRejectedValue(sinRed());
+    await montar();
+    estado('authed', 'guardada@x.com');
+
+    const ingreso = diferido<typeof LOGIN_OK>();
+    vi.mocked(api.login).mockReturnValue(ingreso.promesa);
+    await pulsar('entrar');
+    vistos = []; // lo que se dibuje desde que el servidor acepta la otra cuenta
+    await act(async () => ingreso.resolver(LOGIN_OK));
+    await avanzar();
+
+    estado('anon');
+    expect(ultimoLogin).toEqual({ ok: false, error: 'red' });
+    expect(vistos).not.toContain('guardada@x.com');
+    expect(getIdentidad()).toBeNull();
+    expect(getToken()).toBe('tok-B');
+    await avanzar(60_000);
+    expect(llamadasMe()).toBe(2); // sin reintentos desde el login
+  });
+
+  it('(o) regreso de Google con otra cuenta y sin red: no queda la identidad anterior', async () => {
+    conSesion();
+    setIdentidad(GUARDADA);
+    window.location.hash = '#access_token=tok-google&refresh_token=r-google';
+    vi.mocked(api.me).mockRejectedValue(sinRed());
+    await montar();
+
+    estado('anon');
+    expect(vistos).not.toContain('guardada@x.com');
+    expect(getIdentidad()).toBeNull();
+  });
+
+  for (const plazoVencido of [false, true]) {
+    it(`(p) salir con un \`/me\` en vuelo (${plazoVencido ? 'reintento' : 'primer pedido'}) que después contesta bien`, async () => {
+      conSesion();
+      setIdentidad(GUARDADA);
+      const colgado = diferido<typeof NUEVA>();
+      if (plazoVencido) vi.mocked(api.me).mockRejectedValueOnce(sinRed());
+      vi.mocked(api.me).mockReturnValue(colgado.promesa);
+      await montar();
+      await avanzar(plazoVencido ? 15_000 : 5_000);
+      const antes = llamadasMe();
+
+      await pulsar('salir');
+      await act(async () => colgado.resolver(NUEVA));
+
+      estado('anon');
+      expect(getIdentidad()).toBeNull();
+      await avanzar(60_000);
+      expect(llamadasMe()).toBe(antes);
+    });
+  }
+
+  it('(q) al desmontar no queda ningún temporizador (reintento pendiente)', async () => {
+    conSesion();
+    vi.mocked(api.me).mockRejectedValue(sinRed());
+    const vista = await montar();
+
+    vista.unmount();
+    await avanzar();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('(q) desmontar con el primer `/me` en vuelo: ni plazo ni reintento', async () => {
+    conSesion();
+    const colgado = diferido<typeof NUEVA>();
+    vi.mocked(api.me).mockReturnValue(colgado.promesa);
+    const vista = await montar();
+
+    vista.unmount();
+    await act(async () => colgado.rechazar(sinRed()));
+    await avanzar();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  for (const [codigo, error, status] of [
+    ['401', new UnauthorizedError(), 'anon'],
+    ['403', new ForbiddenError(), 'no-habilitada'],
+  ] as const) {
+    it(`(r) después de (k), \`/me\` da ${codigo}: el aviso de sin conexión desaparece`, async () => {
+      conSesion();
+      vi.mocked(api.me).mockRejectedValueOnce(sinRed()).mockRejectedValue(error);
+      await montar();
+      estado('anon', '', MENSAJE_SIN_CONEXION);
+
+      await avanzar(15_000);
+      estado(status);
+    });
+  }
+
+  it('(s) un ingreso que falla por red en el login no corta los reintentos de la sesión guardada', async () => {
+    conSesion();
+    vi.mocked(api.me).mockRejectedValueOnce(sinRed()).mockResolvedValue(NUEVA);
+    vi.mocked(api.login).mockRejectedValue(sinRed());
+    await montar();
+
+    await pulsar('entrar');
+    expect(ultimoLogin).toEqual({ ok: false, error: 'red' });
+    expect(getToken()).toBe('tok-A');
+
+    await avanzar(15_000);
+    estado('authed', 'nueva@x.com');
+  });
+
+  it('la sesión vence con un reintento en vuelo: queda el aviso de vencida y la respuesta se ignora', async () => {
+    conSesion();
+    setIdentidad(GUARDADA);
+    const colgado = diferido<typeof NUEVA>();
+    vi.mocked(api.me).mockRejectedValueOnce(sinRed()).mockReturnValue(colgado.promesa);
+    await montar();
+    await avanzar(15_000);
+
+    act(() => notificarSesionExpirada());
+    await act(async () => colgado.resolver(NUEVA));
+
+    estado('anon', '', MENSAJE_SESION_EXPIRADA);
+    await avanzar(60_000);
+    expect(llamadasMe()).toBe(2);
+  });
+
+  const volverDeGoogle = () => {
+    window.location.hash = '#access_token=tok-google&refresh_token=r-google';
+  };
+
+  it('(t) al volver de Google `/me` falla por red: anon, sin alta ni aceptación, y los tokens siguen', async () => {
+    volverDeGoogle();
+    // Falla el primer `/me`; si se siguiera de largo, el alta correría igual.
+    vi.mocked(api.me).mockRejectedValue(sinRed());
+    await montar();
+
+    estado('anon');
+    expect(api.ensureOauthTenant).not.toHaveBeenCalled();
+    expect(api.aceptarLegal).not.toHaveBeenCalled();
+    expect(getToken()).toBe('tok-google');
+    expect(getRefreshToken()).toBe('r-google');
+  });
+
+  it('(u) aceptación colgada: la primera falla cuando ya hay otra cuenta, y no se reintenta', async () => {
+    volverDeGoogle();
+    const aceptacion = diferido<never>();
+    vi.mocked(api.me).mockRejectedValueOnce(new ForbiddenError()).mockResolvedValue(NUEVA);
+    vi.mocked(api.aceptarLegal).mockReturnValueOnce(aceptacion.promesa);
+    await montar();
+
+    await avanzar(4000);
+    estado('authed', 'nueva@x.com');
+    await pulsar('salir');
+    await pulsar('entrar');
+    estado('authed', 'nueva@x.com');
+
+    await act(async () => aceptacion.rechazar(sinRed()));
+    await avanzar();
+    expect(api.aceptarLegal).toHaveBeenCalledTimes(1);
+  });
+
+  it('StrictMode (efecto de montaje repetido): la cuenta nueva de Google termina authed', async () => {
+    volverDeGoogle();
+    let hayTenant = false;
+    vi.mocked(api.ensureOauthTenant).mockImplementation(async () => {
+      hayTenant = true;
+      return {} as never;
+    });
+    vi.mocked(api.me).mockImplementation(async () => {
+      if (!hayTenant) throw new ForbiddenError();
+      return NUEVA;
+    });
+    render(
+      <StrictMode>
+        <SessionProvider>
+          <Sonda />
+        </SessionProvider>
+      </StrictMode>,
+    );
+    await avanzar();
+
+    estado('authed', 'nueva@x.com');
   });
 });
