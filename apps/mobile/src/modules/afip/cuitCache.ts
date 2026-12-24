@@ -1,4 +1,7 @@
 import { almacenClave } from '../../adapters/almacen';
+import { CLAVE_CUIT_AFIP } from './claveCuit';
+
+export { CLAVE_CUIT_AFIP };
 
 /**
  * `cuitCache` — el CUIT del emprendedor, cacheado localmente.
@@ -26,8 +29,6 @@ import { almacenClave } from '../../adapters/almacen';
  * de una segunda envoltura de `AsyncStorage`: ese archivo ya documenta que duplicar el wrapper fue un
  * hallazgo a corregir.
  */
-export const CLAVE_CUIT_AFIP = 'copiloto-afip-cuit';
-
 /** `null` si nunca se guardó nada. Best-effort: `almacenClave.leer` ya degrada en silencio. */
 export async function leerCuitCacheado(): Promise<string | null> {
   return almacenClave.leer(CLAVE_CUIT_AFIP);
