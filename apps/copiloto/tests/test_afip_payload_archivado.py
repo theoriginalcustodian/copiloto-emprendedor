@@ -46,7 +46,11 @@ def _payload_archivado() -> dict:
     assert len(coincidencias) == 1, (
         f"se esperaba 1 bloque «createNextVoucher(data) devuelve, textual» en RESULT.md y hay {len(coincidencias)}"
     )
-    return json.loads(coincidencias[0])
+    payload = json.loads(coincidencias[0])
+    # `voucherNumber` lo agregaba `createNextVoucher` en la biblioteca, no ARCA: el número ahora va en el
+    # pedido y la respuesta de `createVoucher` no lo trae.
+    del payload["voucherNumber"]
+    return payload
 
 
 def _comparar(recibidas, declaradas):
@@ -59,7 +63,7 @@ class _Billing:
     def __init__(self, respuesta):
         self._respuesta = respuesta
 
-    def createNextVoucher(self, data):  # noqa: N802 - la firma es la del SDK
+    def createVoucher(self, data):  # noqa: N802 - la firma es la del SDK
         return self._respuesta
 
 
@@ -98,7 +102,7 @@ def test_control_negativo_inventarle_una_clave_al_contrato_da_rojo():
 
 
 def test_el_gateway_real_traduce_el_payload_archivado():
-    res = _gateway(_payload_archivado()).emitir({"CbteTipo": 11})
+    res = _gateway(_payload_archivado()).emitir({"CbteTipo": 11, "CbteDesde": 14678})
     assert (res.cae, res.cae_vto, res.numero, res.resultado) == ("86290616895615", date(2026, 7, 31), 14678, "A")
 
 
@@ -107,4 +111,4 @@ def test_sin_una_clave_del_contrato_el_gateway_falla_ruidoso(clave):
     """Contraparte del anterior: el payload archivado SIN una clave no pasa como emisión (fail-closed)."""
     incompleto = {k: v for k, v in _payload_archivado().items() if k != clave}
     with pytest.raises(ErrorAfip, match="incompleta"):
-        _gateway(incompleto).emitir({"CbteTipo": 11})
+        _gateway(incompleto).emitir({"CbteTipo": 11, "CbteDesde": 14678})
