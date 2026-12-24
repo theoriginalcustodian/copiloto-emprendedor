@@ -39,7 +39,7 @@ async function montar() {
   return render(
     <ThemeProvider>
       <SessionProvider>
-        <PantallaMetodo onMail={onMail} />
+        <PantallaMetodo onMail={onMail} onVerLegal={jest.fn()} />
       </SessionProvider>
     </ThemeProvider>,
   );

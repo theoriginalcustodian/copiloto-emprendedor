@@ -1,7 +1,12 @@
-import { alExpirarSesion, marcarSesionViva, MENSAJE_SESION_EXPIRADA } from '@copiloto/core';
+import {
+  alExpirarSesion,
+  LEGAL_VERSION,
+  marcarSesionViva,
+  MENSAJE_SESION_EXPIRADA,
+} from '@copiloto/core';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { api, ForbiddenError, UnauthorizedError, type MeResponse } from '../lib/api';
+import { api, ApiError, ForbiddenError, UnauthorizedError, type MeResponse } from '../lib/api';
 import { consumeOauthCallback } from './oauth';
 import { clearToken, getRefreshToken, getToken, setRefreshToken, setToken } from './session';
 import {
@@ -13,6 +18,49 @@ import {
 } from './useSession';
 
 type MeOutcome = 'ok' | 'forbidden' | 'failed';
+
+/** Cuánto espera el ingreso a que se registre la aceptación antes de seguir sin ella. */
+const ESPERA_MAXIMA_ACEPTACION_MS = 4000;
+
+/**
+ * Registra la versión de los términos que aceptó una cuenta recién creada con Google. Informa, no
+ * bloquea: reintenta una sola vez si falló la red y nunca rechaza.
+ */
+async function registrarAceptacion(): Promise<void> {
+  for (let intento = 1; intento <= 2; intento += 1) {
+    try {
+      await api.aceptarLegal(LEGAL_VERSION);
+      return;
+    } catch (err) {
+      const falloDeRed = !(err instanceof ApiError) || err.status === 408;
+      if (!falloDeRed) return;
+    }
+  }
+}
+
+/** Alta del tenant en el primer ingreso con Google. Una cuenta existente no crea ni registra nada. */
+async function provisionarCuentaNueva(): Promise<void> {
+  try {
+    await api.me();
+    return; // cuenta existente
+  } catch (err) {
+    if (!(err instanceof ForbiddenError)) return; // el estado lo decide `fetchMe`
+  }
+  try {
+    await api.ensureOauthTenant();
+  } catch {
+    return; // sin tenant no hay a quién registrarle la aceptación
+  }
+  // Un pedido colgado no puede dejar afuera a nadie: se sigue al vencer el plazo.
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    registrarAceptacion(),
+    new Promise<void>((resolve) => {
+      temporizador = setTimeout(resolve, ESPERA_MAXIMA_ACEPTACION_MS);
+    }),
+  ]);
+  clearTimeout(temporizador);
+}
 
 /**
  * Estado de sesión COMPARTIDO (Task 6/7). Envuelve la app UNA sola vez -> `App`, `LoginSkeleton`,
@@ -105,14 +153,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setToken(oauth.access_token);
       if (oauth.refresh_token) setRefreshToken(oauth.refresh_token);
       void (async () => {
-        // First-login OAuth: provisiona el tenant (idempotente en el backend). Si ya existía o el
-        // endpoint no aplica, `fetchMe` resuelve igual el estado (authed / no-habilitada / anon) —
-        // nunca bloquea el login por un fallo de provisioning parcial.
-        try {
-          await api.ensureOauthTenant();
-        } catch {
-          /* idempotente / ya provisionado: el estado final lo decide fetchMe */
-        }
+        // First-login OAuth: el 403 de `/me` marca la cuenta nueva. El status sigue 'checking'
+        // hasta `fetchMe`, que decide (authed / no-habilitada / anon) aunque algo de esto falle.
+        await provisionarCuentaNueva();
         await fetchMe();
       })();
       return;

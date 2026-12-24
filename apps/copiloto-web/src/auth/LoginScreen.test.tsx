@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/api')>();
@@ -168,5 +168,42 @@ describe('LoginScreen — lockup y copy del prototipo (BL-X11 / BL-X12w)', () =>
     expect(screen.queryByTestId('login-ir-a-signup')).not.toBeInTheDocument();
     // El pie de confianza sigue estando: lo que se omite es la puerta, no el pie.
     expect(screen.getByTestId('login-pie')).toBeInTheDocument();
+  });
+});
+
+describe('LoginScreen — aviso legal junto a Google', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.stubEnv('VITE_AUTH_URL', 'https://auth.example.test');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ['Términos y Condiciones', 'tos'],
+    ['Política de Privacidad', 'privacidad'],
+  ])(
+    'el enlace «%s» abre su texto y al volver el correo sigue escrito',
+    (enlace, kind) => {
+      renderLoginScreen();
+      expect(screen.getByTestId('login-google').parentElement).toHaveTextContent(
+        'Al continuar con Google aceptás los Términos y Condiciones y la Política de Privacidad.',
+      );
+      fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ana@x.com' } });
+
+      fireEvent.click(screen.getByRole('button', { name: enlace }));
+      expect(screen.queryByTestId('login-screen')).not.toBeInTheDocument();
+      expect(screen.getByTestId(`legal-screen-${kind}`)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /volver/i }));
+      expect(screen.getByLabelText('Email')).toHaveValue('ana@x.com');
+    },
+  );
+
+  it('control negativo: sin Google no hay aviso', () => {
+    vi.stubEnv('VITE_AUTH_URL', '');
+    renderLoginScreen();
+    expect(screen.queryByText(/Al continuar con Google/)).not.toBeInTheDocument();
   });
 });

@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import type { LegalKind } from '@copiloto/core';
+
 import { COLOR_PALABRA_MARCA } from '../../theme/identidadPalette';
 import { pressableStyle } from '../../theme/glass/presion';
 import { useTema } from '../../theme/ThemeProvider';
 import { ALTO_BOTON_ENTRADA } from './BotonProveedor';
 import { AyudaContrasena } from './AyudaContrasena';
 import { estilosEntrada } from './layoutEntrada';
+import { LineaLegal } from './PantallaMetodo';
 import { useSession } from './useSession';
 
 const ALTO_CAMPO = 52;
@@ -21,6 +24,8 @@ export interface PantallaRegistroProps {
   onIrAIngreso: (email: string) => void;
   /** Volver a «Elegí cómo seguir». */
   onVolver: () => void;
+  /** Abrir Términos o Privacidad sin perder lo escrito. */
+  onVerLegal: (kind: LegalKind) => void;
 }
 
 /**
@@ -33,7 +38,7 @@ export interface PantallaRegistroProps {
  * saliente (GoTrue sin SMTP) y confirma las cuentas solo. Cuando lo tenga, el paso del código va entre
  * el alta y el login, sin cambiar esta pantalla.
  */
-export function PantallaRegistro({ emailInicial = '', onIrAIngreso, onVolver }: PantallaRegistroProps) {
+export function PantallaRegistro({ emailInicial = '', onIrAIngreso, onVolver, onVerLegal }: PantallaRegistroProps) {
   const tema = useTema();
   const { registrar } = useSession();
   const [email, setEmail] = useState(emailInicial);
@@ -168,6 +173,13 @@ export function PantallaRegistro({ emailInicial = '', onIrAIngreso, onVolver }: 
           </Pressable>
         </View>
 
+        <LineaLegal
+          testID="registro-ver"
+          inicio="Al crear tu cuenta aceptás"
+          onVerLegal={onVerLegal}
+          style={[styles.centro, styles.legal, { color: tema.color.textoTenue, fontFamily: tema.fuente.ui }]}
+        />
+
         {/* Los dos caminos de salida en una fila, como la línea legal de la portada: quietos, abajo. */}
         <View style={styles.salidas}>
           <Pressable testID="registro-ir-ingreso" onPress={() => onIrAIngreso(email.trim())} hitSlop={10}>
@@ -186,6 +198,7 @@ export function PantallaRegistro({ emailInicial = '', onIrAIngreso, onVolver }: 
 const styles = StyleSheet.create({
   contenedor: { flex: 1 },
   centro: { textAlign: 'center' },
+  legal: { fontSize: 12, lineHeight: 17, marginTop: 16 },
   boton: { alignItems: 'center', justifyContent: 'center', marginTop: 6 },
   salidas: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, marginTop: 22 },
 });

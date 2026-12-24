@@ -1,7 +1,11 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import { Modal, StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import { TEXTOS_REVEAL } from '@copiloto/core';
+import { TEXTOS_REVEAL, type LegalKind } from '@copiloto/core';
 
+import { useTema } from '../../theme/ThemeProvider';
+import { PantallaLegal } from '../ajustes/PantallaLegal';
 import { PantallaLogin } from './PantallaLogin';
 import { PantallaMetodo } from './PantallaMetodo';
 import { PantallaRegistro } from './PantallaRegistro';
@@ -30,6 +34,26 @@ type Paso = { tipo: 'reveal' } | { tipo: 'metodo'; nuevo: boolean } | { tipo: 'l
  * «Entrar con otra cuenta» pasa por la elección de método.
  */
 export function EntradaSesion() {
+  const tema = useTema();
+  const [textoLegal, setTextoLegal] = useState<LegalKind | null>(null);
+  const cerrarLegal = useCallback(() => setTextoLegal(null), []);
+
+  // El texto se abre ENCIMA, en un `Modal`: el paso de abajo sigue montado, con lo que ya se escribió.
+  // `GestureHandlerRootView` propio porque en Android un `Modal` es otra ventana y el gesto de cerrar
+  // del marco no le llega desde la raíz de la app.
+  return (
+    <>
+      <PasoEntrada onVerLegal={setTextoLegal} />
+      <Modal visible={textoLegal != null} animationType="slide" onRequestClose={cerrarLegal}>
+        <GestureHandlerRootView style={[styles.legal, { backgroundColor: tema.color.fondo }]}>
+          {textoLegal != null && <PantallaLegal kind={textoLegal} onVolver={cerrarLegal} />}
+        </GestureHandlerRootView>
+      </Modal>
+    </>
+  );
+}
+
+function PasoEntrada({ onVerLegal }: { onVerLegal: (kind: LegalKind) => void }) {
   const { cierreVoluntario, primeraVez } = useSession();
   const [paso, setPaso] = useState<Paso>({ tipo: 'reveal' });
 
@@ -39,9 +63,11 @@ export function EntradaSesion() {
   const aMetodo = (nuevo = false) => setPaso({ tipo: 'metodo', nuevo });
 
   if (paso.tipo === 'metodo') {
-    return <PantallaMetodo onMail={() => (paso.nuevo ? aRegistro('') : aLogin(''))} />;
+    return <PantallaMetodo onMail={() => (paso.nuevo ? aRegistro('') : aLogin(''))} onVerLegal={onVerLegal} />;
   }
-  if (paso.tipo === 'registro') return <PantallaRegistro emailInicial={paso.email} onIrAIngreso={aLogin} onVolver={() => aMetodo(true)} />;
+  if (paso.tipo === 'registro') {
+    return <PantallaRegistro emailInicial={paso.email} onIrAIngreso={aLogin} onVolver={() => aMetodo(true)} onVerLegal={onVerLegal} />;
+  }
   if ((cierreVoluntario == null && !primeraVez) || paso.tipo === 'login') {
     return (
       <PantallaLogin emailInicial={paso.tipo === 'login' ? paso.email : ''} onCrearCuenta={aRegistro} onOtrasFormas={() => aMetodo()} />
@@ -59,3 +85,7 @@ export function EntradaSesion() {
     />
   );
 }
+
+const styles = StyleSheet.create({
+  legal: { flex: 1 },
+});

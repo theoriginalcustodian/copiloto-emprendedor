@@ -106,9 +106,14 @@ export interface MarcoGlassProps extends PropsWithChildren {
    */
   etiqueta?: string;
   testID?: string;
+  /**
+   * Qué hace «Volver» (botón y gesto). Sólo para montar el marco fuera del navegador, donde no hay
+   * ruta a la que volver (textos legales antes de iniciar sesión). Sin pasarlo: `router.back()`.
+   */
+  onVolver?: () => void;
 }
 
-export function MarcoGlass({ titulo, icono, sinIcono = false, desnudo, encabezadoExtra, etiqueta, testID, children }: MarcoGlassProps) {
+export function MarcoGlass({ titulo, icono, sinIcono = false, desnudo, encabezadoExtra, etiqueta, testID, onVolver, children }: MarcoGlassProps) {
   const tema = useTema();
   const inercia = useInerteAlPerderFoco();
   const insets = useSafeAreaInsets();
@@ -139,7 +144,7 @@ export function MarcoGlass({ titulo, icono, sinIcono = false, desnudo, encabezad
    * vez y el `useMemo` no serviría de nada — memoizar sin memoizar, que es la forma más común de
    * creer que uno memoizó. `router` de expo-router es un singleton estable, así que no lleva deps.
    */
-  const cerrar = useCallback(() => router.back(), []);
+  const cerrar = useCallback(() => (onVolver ? onVolver() : router.back()), [onVolver]);
   const gesto = useMemo(() => {
     return Gesture.Pan()
       // `onBegin` (al APOYAR el dedo) y no `onStart` (al activarse el recognizer, ya pasado su

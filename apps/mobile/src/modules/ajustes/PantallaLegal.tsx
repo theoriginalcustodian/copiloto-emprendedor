@@ -15,6 +15,8 @@ import { useTema } from '../../theme/ThemeProvider';
 
 export interface PantallaLegalProps {
   kind: LegalKind;
+  /** Sólo cuando no se llegó por una ruta (antes de iniciar sesión); ver `MarcoGlass.onVolver`. */
+  onVolver?: () => void;
 }
 
 /**
@@ -28,11 +30,11 @@ export interface PantallaLegalProps {
  * Descargo de responsabilidad (2026-09-28, firmado por el operador): `LEGAL_DESCARGO`, PROVISORIO
  * hasta revisión de un abogado — ver docstring en `packages/core/src/legal.ts`.
  */
-export function PantallaLegal({ kind }: PantallaLegalProps) {
+export function PantallaLegal({ kind, onVolver }: PantallaLegalProps) {
   const tema = useTema();
 
   return (
-    <MarcoGlass titulo={LEGAL_TITULOS[kind]} icono="cuenta" testID={`legal-screen-${kind}`}>
+    <MarcoGlass titulo={LEGAL_TITULOS[kind]} icono="cuenta" testID={`legal-screen-${kind}`} onVolver={onVolver}>
       <ScrollFormulario
         testID={`legal-screen-${kind}-contenido`}
         contentContainerStyle={{ padding: tema.espacio.md, gap: tema.espacio.md, paddingBottom: 120 }}
