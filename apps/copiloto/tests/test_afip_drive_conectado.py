@@ -29,6 +29,9 @@ class CredsFake:
 
 
 class PerfilFake:
+    def ultimo_cuit(self):
+        return None
+
     def get(self, cuit):
         return {"cuit": CUIT, "razon_social": "X", "condicion_iva": "monotributo"}
 

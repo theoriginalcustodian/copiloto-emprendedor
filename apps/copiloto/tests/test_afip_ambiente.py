@@ -62,7 +62,8 @@ def armar(*, creds=None, perfil=None, onboarding_spy=None):
     afip = create_afip_app(
         es_admin_dep=lambda: True,   # estos tests ejercen el flujo de ambiente; el gate D6 vive en test_afip_homologacion_solo_admin.py
         require_tenant=lambda: TENANT,
-        perfil_store_factory=lambda cid: type("P", (), {"get": lambda s, c: perfil})(),
+        perfil_store_factory=lambda cid: type("P", (), {"get": lambda s, c: perfil,
+                                                       "ultimo_cuit": lambda s: None})(),
         cred_store_factory=lambda cid: store,
         handoff_factory=lambda cid: HandoffFake(),
         start_onboarding=start_onboarding,
