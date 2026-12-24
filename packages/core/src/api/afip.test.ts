@@ -15,6 +15,9 @@ import {
   estadoAnulacion,
   estadoFactura,
   guardarAjustesAfip,
+  guardarItem,
+  itemEnLaLista,
+  quitarItemYLeer,
   guardarPerfil,
   leerPerfil,
   listarComprobantes,
@@ -565,7 +568,7 @@ describe('afip.ts', () => {
       expect(result).toEqual({
         estado: 'entregada',
         faltantes: [],
-        items: [{ descripcion: 'Consultoría', cantidad: '2', precioUnitario: '100.00', subtotal: '200.00' }],
+        items: [{ clave: null, descripcion: 'Consultoría', cantidad: '2', precioUnitario: '100.00', subtotal: '200.00' }],
         total: '200.00',
         tokenConfirmacion: null,
         resultado: { ok: true, duplicado: false, cae: '75304012345678', caeVto: '2026-08-01', nro: 5, tipoCbte: 11, puntoVenta: 1, id: null, alertaDobleEmision: false },
@@ -1334,5 +1337,144 @@ describe('esperas de la factura: se cortan si cambia la sesión', () => {
     await vi.advanceTimersByTimeAsync(5000);
     await expect(eco).resolves.toMatchObject({ cambio: true });
     expect(peticiones).toHaveLength(2);
+  });
+});
+
+describe('ítems de factura — repetir no duplica, y no se afirma lo que no se vio (E1.47b)', () => {
+  let peticiones: PeticionHttp[];
+  let responder: (p: PeticionHttp) => RespuestaHttp;
+  let marca: string;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    peticiones = [];
+    marca = 'a';
+    const http: HttpPort = {
+      async enviar(p) {
+        peticiones.push(p);
+        return responder(p);
+      },
+    };
+    configurarApi({ http, tokens: { ...crearTokensFake(), marca: () => marca } });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const ITEM = { clave: 'c-1', descripcion: 'Cable', cantidad: '1', precioUnitario: '2500' };
+  const crudo = (over: Record<string, unknown> = {}) => ({
+    clave: 'c-1', descripcion: 'Cable', cantidad: '1', precio_unitario: '2500', subtotal: '2500.00', ...over,
+  });
+  const lista = (items: unknown[], estado = 'items_ok') => respuesta(200, estadoFacturaCruda({ estado, items }));
+  const leer = async (r: RespuestaHttp) => {
+    responder = () => r;
+    const e = await estadoFactura('f-1');
+    peticiones.length = 0;
+    return e;
+  };
+  /** El primer pedido contesta `alMandar`; las lecturas, en orden. */
+  const red = (lecturas: (() => RespuestaHttp)[], alMandar: () => RespuestaHttp = () => respuesta(200, { ok: true })) => {
+    let i = 0;
+    responder = (p) =>
+      p.metodo === 'GET' ? lecturas[Math.min(i++, lecturas.length - 1)]!() : alMandar();
+  };
+  const corte = (): never => {
+    throw new TypeError('Network request failed');
+  };
+  const lecturas = () => peticiones.filter((p) => p.metodo === 'GET').length;
+  const terminar = async <T,>(promesa: Promise<T>) => {
+    const final = promesa.then((v) => ({ v }), (e: unknown) => ({ e }));
+    await vi.advanceTimersByTimeAsync(5000);
+    return final;
+  };
+
+  it('(a) entra y falla la lectura → `null`, sin lanzar', async () => {
+    const previo = await leer(lista([]));
+    red([corte]);
+    expect(await terminar(guardarItem('f-1', ITEM, previo))).toEqual({ v: null });
+  });
+
+  it('(a2) falla el pedido → lanza y no lee', async () => {
+    const previo = await leer(lista([]));
+    red([() => lista([])], () => respuesta(400, { detail: 'no' }));
+    expect(await terminar(guardarItem('f-1', ITEM, previo))).toHaveProperty('e');
+    expect(lecturas()).toBe(0);
+  });
+
+  it('(a3) con la clave y el precio viejo sigue esperando', async () => {
+    const previo = await leer(lista([crudo({ precio_unitario: '1000' })]));
+    red([() => lista([crudo({ precio_unitario: '1000' })]), () => lista([crudo()])]);
+    const r = (await terminar(guardarItem('f-1', ITEM, previo))) as { v: { items: { precioUnitario: string }[] } };
+    expect(r.v.items[0]!.precioUnitario).toBe('2500');
+    expect(lecturas()).toBe(2);
+  });
+
+  it('(a3b) el mismo número escrito de otra forma es el mismo ítem', async () => {
+    const previo = await leer(lista([]));
+    red([() => lista([crudo({ precio_unitario: '1E-7' })])]);
+    const item = { ...ITEM, precioUnitario: '0.0000001' };
+    expect((await terminar(guardarItem('f-1', item, previo))) as { v: unknown }).not.toEqual({ v: null });
+    expect(lecturas()).toBe(1);
+  });
+
+  it('(a4) sin clave quita por posición; con clave usa la ruta por clave', async () => {
+    const previo = await leer(lista([crudo({ clave: null }), crudo({ clave: null })]));
+    red([() => lista([crudo({ clave: null })])]);
+    expect(await terminar(quitarItemYLeer('f-1', previo.items[1]!, 1, previo))).toHaveProperty('v.items');
+    expect(peticiones[0]!.metodo).toBe('DELETE');
+    expect(peticiones[0]!.path).toMatch(/\/afip\/facturas\/f-1\/items\/1$/);
+
+    const conClave = await leer(lista([crudo()]));
+    red([() => lista([])]);
+    expect(await terminar(quitarItemYLeer('f-1', conClave.items[0]!, 0, conClave))).toHaveProperty('v.items');
+    expect(peticiones[0]!.path).toMatch(/\/afip\/facturas\/f-1\/items\/clave\/c-1$/);
+  });
+
+  it('(a5) no aparece nunca → `null`', async () => {
+    const previo = await leer(lista([]));
+    red([() => lista([])]);
+    expect(await terminar(guardarItem('f-1', ITEM, previo))).toEqual({ v: null });
+  });
+
+  it.each(['emitiendo', 'cancelada'])('(a6) la factura está %s → ese estado, con una lectura', async (estado) => {
+    const previo = await leer(lista([]));
+    red([() => lista([], estado)]);
+    expect(await terminar(guardarItem('f-1', ITEM, previo))).toHaveProperty('v.estado', estado);
+    expect(lecturas()).toBe(1);
+  });
+
+  it('(a7) servidor sin claves → espera a que cambie', async () => {
+    const previo = await leer(lista([]));
+    red([() => lista([]), () => lista([crudo({ clave: null })])]);
+    expect(await terminar(guardarItem('f-1', ITEM, previo))).toHaveProperty('v.items.0.descripcion', 'Cable');
+    expect(lecturas()).toBe(2);
+  });
+
+  it('(a8) la sesión cambia durante la lectura → sale', async () => {
+    const previo = await leer(lista([]));
+    red([
+      () => {
+        marca = 'b';
+        return lista([]);
+      },
+    ]);
+    const r = (await terminar(guardarItem('f-1', ITEM, previo))) as { e?: Error };
+    expect(r.e?.name).toBe('SesionCambiadaError');
+  });
+
+  it('(a9) el pedido lleva la clave y no manda un código vacío', async () => {
+    const previo = await leer(lista([]));
+    red([() => lista([crudo()])]);
+    await terminar(guardarItem('f-1', ITEM, previo));
+    expect(JSON.stringify(peticiones[0])).toContain('c-1');
+    expect(JSON.stringify(peticiones[0])).not.toContain('codigo');
+  });
+
+  it('itemEnLaLista compara clave, descripción e importes', async () => {
+    const estado = await leer(lista([crudo()]));
+    expect(itemEnLaLista(estado, ITEM)).toBe(true);
+    expect(itemEnLaLista(estado, { ...ITEM, clave: 'c-2' })).toBe(false);
+    expect(itemEnLaLista(estado, { ...ITEM, descripcion: 'Otra' })).toBe(false);
+    expect(itemEnLaLista(estado, { ...ITEM, cantidad: '2' })).toBe(false);
   });
 });

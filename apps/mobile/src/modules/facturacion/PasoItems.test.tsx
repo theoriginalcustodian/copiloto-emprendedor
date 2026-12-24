@@ -1,5 +1,5 @@
 /** `PasoItems` solo: qué manda cuando se tipea un importe y qué dice cuando no puede (E1.45). */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { ApiError, type EstadoFacturaResp } from '@copiloto/core';
 
@@ -7,14 +7,20 @@ import { ThemeProvider } from '../../theme/ThemeProvider';
 import { PasoItems, type PasoItemsProps } from './PasoItems';
 
 const ESTADO = {
-  items: [{ descripcion: 'Cable', cantidad: '1.500', precioUnitario: '2500.00', subtotal: '3750.00' }],
+  items: [{ clave: 'c-0', descripcion: 'Cable', cantidad: '1.500', precioUnitario: '2500.00', subtotal: '3750.00' }],
   total: '3750.00',
 } as unknown as EstadoFacturaResp;
 
 const ID = 'facturacion-paso-items';
 
 async function montar(over: Partial<PasoItemsProps> = {}) {
-  const props = { estado: ESTADO, onAgregar: jest.fn().mockResolvedValue(undefined), onQuitar: jest.fn(), ...over };
+  const props = {
+    estado: ESTADO,
+    onAgregar: jest.fn().mockResolvedValue(ESTADO),
+    onQuitar: jest.fn(),
+    onActualizar: jest.fn(),
+    ...over,
+  };
   await render(
     <ThemeProvider>
       <PasoItems {...props} />
@@ -39,7 +45,12 @@ describe('PasoItems — importes tipeados', () => {
     await completar('1.500,50', '1.500');
     await agregar();
     await waitFor(() =>
-      expect(onAgregar).toHaveBeenCalledWith({ descripcion: 'Mano de obra', cantidad: '1500', precioUnitario: '1500.50' }),
+      expect(onAgregar).toHaveBeenCalledWith({
+        clave: expect.any(String),
+        descripcion: 'Mano de obra',
+        cantidad: '1500',
+        precioUnitario: '1500.50',
+      }),
     );
     expect(screen.queryByTestId(`${ID}-error`)).toBeNull();
   });
@@ -61,7 +72,7 @@ describe('PasoItems — importes tipeados', () => {
     const onAgregar = jest
       .fn()
       .mockRejectedValueOnce(new ApiError(400, 'x', 'La descripción es muy larga.'))
-      .mockResolvedValue(undefined);
+      .mockResolvedValue(ESTADO);
     await montar({ onAgregar });
     await completar('100');
     await agregar();
@@ -86,19 +97,24 @@ describe('PasoItems — importes tipeados', () => {
   });
 
   it('«Editar» muestra con coma lo del servidor y guardar sin tocar manda los mismos números', async () => {
-    const onReemplazar = jest.fn().mockResolvedValue(undefined);
-    await montar({ onReemplazar, onAgregar: jest.fn().mockRejectedValue(new Error('no')) });
+    const onAgregar = jest.fn().mockResolvedValue(ESTADO);
+    await montar({ onAgregar, permiteEditar: true });
     await fireEvent.press(screen.getByTestId(`${ID}-editar-0`));
     expect(valor('cantidad')).toBe('1,500');
     expect(valor('precio-unitario')).toBe('2500,00');
     await agregar();
     await waitFor(() =>
-      expect(onReemplazar).toHaveBeenCalledWith(0, { descripcion: 'Cable', cantidad: '1.500', precioUnitario: '2500.00' }),
+      expect(onAgregar).toHaveBeenCalledWith({
+        clave: 'c-0',
+        descripcion: 'Cable',
+        cantidad: '1.500',
+        precioUnitario: '2500.00',
+      }),
     );
   });
 
   it('el aviso se va al empezar y al dejar de editar un ítem', async () => {
-    await montar({ onReemplazar: jest.fn() });
+    await montar({ permiteEditar: true });
     await completar('12.34.5');
     await agregar();
     expect(screen.getByTestId(`${ID}-error`)).toBeTruthy();
@@ -109,5 +125,249 @@ describe('PasoItems — importes tipeados', () => {
     expect(screen.getByTestId(`${ID}-error`)).toBeTruthy();
     await fireEvent.press(screen.getByTestId(`${ID}-editar-cancelar`));
     expect(screen.queryByTestId(`${ID}-error`)).toBeNull();
+  });
+});
+
+describe('PasoItems — repetir no duplica y cada falla tiene su aviso (E1.47b)', () => {
+  const CABLE = { clave: 'c-1', descripcion: 'Cable', cantidad: '1', precioUnitario: '2500', subtotal: '2500.00' };
+  const conItems = (...items: object[]) => ({ items, total: '0' }) as unknown as EstadoFacturaResp;
+  const CORTE = new TypeError('Network request failed');
+  const SIN_VER = 'Mandamos el cambio, pero no pudimos actualizar la lista.';
+  const DUDA = 'No pudimos confirmar si el ítem se guardó.';
+  const tocar = (c: string) => fireEvent.press(screen.getByTestId(`${ID}-${c}`));
+  const boton = (c: string) => screen.queryByTestId(`${ID}-${c}`);
+  const apagado = (c: string) => expect(screen.getByTestId(`${ID}-${c}`)).toBeDisabled();
+  const prendido = (c: string) => expect(screen.getByTestId(`${ID}-${c}`)).toBeEnabled();
+  const aviso = (texto: string) => waitFor(() => expect(screen.getByTestId(`${ID}-error`)).toHaveTextContent(texto));
+
+  async function montarPaso(over: Partial<PasoItemsProps> = {}) {
+    const props = {
+      estado: conItems(CABLE),
+      onAgregar: jest.fn().mockResolvedValue(conItems(CABLE)),
+      onQuitar: jest.fn().mockResolvedValue(conItems()),
+      onActualizar: jest.fn().mockResolvedValue(conItems(CABLE)),
+      ...over,
+    };
+    await render(
+      <ThemeProvider>
+        <PasoItems {...props} />
+      </ThemeProvider>,
+    );
+    return props;
+  }
+
+  const completarYMandar = async () => {
+    await completar('100');
+    await agregar();
+  };
+  const escrito = () => valor('descripcion');
+  const fijo = () => {
+    expect(screen.getByTestId(`${ID}-descripcion-input`).props.editable).toBe(false);
+    expect(screen.getByTestId(`${ID}-cantidad-input`).props.editable).toBe(false);
+    expect(screen.getByTestId(`${ID}-precio-unitario-input`).props.editable).toBe(false);
+  };
+  const suelto = () => {
+    expect(screen.getByTestId(`${ID}-descripcion-input`).props.editable).toBe(true);
+    expect(screen.getByTestId(`${ID}-cantidad-input`).props.editable).toBe(true);
+    expect(screen.getByTestId(`${ID}-precio-unitario-input`).props.editable).toBe(true);
+  };
+
+  it('(b) corte: campos fijos y «Probar de nuevo» manda el mismo pedido; al salir bien se vacía', async () => {
+    const onAgregar = jest.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    await montarPaso({ onAgregar });
+    await completarYMandar();
+    await aviso(DUDA);
+    fijo();
+    expect(screen.getByText('Probar de nuevo')).toBeTruthy();
+    apagado('eliminar-0');
+
+    await tocar('agregar');
+    await waitFor(() => expect(escrito()).toBe(''));
+    expect(onAgregar).toHaveBeenCalledTimes(2);
+    expect(onAgregar.mock.calls[1]![0]).toEqual(onAgregar.mock.calls[0]![0]);
+    expect(onAgregar.mock.calls[0]![0].clave).toBeTruthy();
+    expect(boton('actualizar')).toBeNull();
+  });
+
+  it('(c) dos ítems seguidos llevan claves distintas', async () => {
+    const { onAgregar } = await montarPaso();
+    await completarYMandar();
+    await waitFor(() => expect(escrito()).toBe(''));
+    await completarYMandar();
+    await waitFor(() => expect(onAgregar).toHaveBeenCalledTimes(2));
+    const [a, b] = (onAgregar as jest.Mock).mock.calls;
+    expect(a![0].clave).not.toBe(b![0].clave);
+  });
+
+  it('(b2) en duda, «Actualizar»: si falla sigue fijo; sin el ítem, se suelta con lo escrito', async () => {
+    const onActualizar = jest.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    await montarPaso({ onAgregar: jest.fn().mockRejectedValue(CORTE), onActualizar });
+    await completarYMandar();
+    await aviso(DUDA);
+    await tocar('actualizar');
+    await waitFor(() => expect(onActualizar).toHaveBeenCalledTimes(1));
+    fijo();
+
+    await tocar('actualizar');
+    await aviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
+    suelto();
+    expect(escrito()).toBe('Mano de obra');
+    expect(boton('actualizar')).toBeNull();
+  });
+
+  it('(b2) en duda, «Actualizar» trae el ítem: se vacía', async () => {
+    const onAgregar = jest.fn().mockRejectedValue(CORTE);
+    const onActualizar = jest.fn(async () => conItems({ ...onAgregar.mock.calls[0]![0], subtotal: '100.00' }));
+    await montarPaso({ onAgregar, onActualizar });
+    await completarYMandar();
+    await aviso(DUDA);
+    await tocar('actualizar');
+    await waitFor(() => expect(escrito()).toBe(''));
+    expect(boton('error')).toBeNull();
+  });
+
+  it('(d) sin ver: formulario vacío, aviso, y «Actualizar» lo saca', async () => {
+    const { onActualizar } = await montarPaso({ onAgregar: jest.fn().mockResolvedValue(null) });
+    await completarYMandar();
+    await aviso(SIN_VER);
+    expect(escrito()).toBe('');
+    await tocar('actualizar');
+    await waitFor(() => expect(boton('error')).toBeNull());
+    expect(boton('actualizar')).toBeNull();
+    expect(onActualizar).toHaveBeenCalledTimes(1);
+  });
+
+  it('(d) lo mismo al quitar', async () => {
+    await montarPaso({ onQuitar: jest.fn().mockResolvedValue(null) });
+    await tocar('eliminar-0');
+    await aviso(SIN_VER);
+    await tocar('actualizar');
+    await waitFor(() => expect(boton('error')).toBeNull());
+  });
+
+  it('(d2) «Volver al resumen» relee antes; si no puede, no vuelve', async () => {
+    const onVolverResumen = jest.fn();
+    const onActualizar = jest.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    await montarPaso({ onAgregar: jest.fn().mockResolvedValue(null), onActualizar, onVolverResumen, modoEdicion: true });
+    await completarYMandar();
+    await aviso(SIN_VER);
+    await tocar('volver');
+    await waitFor(() => expect(onActualizar).toHaveBeenCalledTimes(1));
+    expect(onVolverResumen).not.toHaveBeenCalled();
+    await tocar('volver');
+    await waitFor(() => expect(onVolverResumen).toHaveBeenCalledTimes(1));
+  });
+
+  it('(e) tras un 400 se corrige y va con otra clave', async () => {
+    const onAgregar = jest.fn().mockRejectedValueOnce(new ApiError(400, 'x', 'Muy larga.')).mockResolvedValue(conItems(CABLE));
+    await montarPaso({ onAgregar });
+    await completarYMandar();
+    await aviso('Muy larga.');
+    suelto();
+    await tocar('agregar');
+    await waitFor(() => expect(onAgregar).toHaveBeenCalledTimes(2));
+    expect(onAgregar.mock.calls[1]![0].clave).not.toBe(onAgregar.mock.calls[0]![0].clave);
+  });
+
+  it('(e2) 404 al guardar → su texto y «Actualizar»', async () => {
+    const { onActualizar } = await montarPaso({
+      onAgregar: jest.fn().mockRejectedValue(new ApiError(404, 'x', 'La factura no está abierta.')),
+    });
+    await completarYMandar();
+    await aviso('La factura no está abierta.');
+    await tocar('actualizar');
+    await waitFor(() => expect(onActualizar).toHaveBeenCalledTimes(1));
+  });
+
+  it('(e2) 404 al quitar → su texto y «Actualizar»', async () => {
+    await montarPaso({ onQuitar: jest.fn().mockRejectedValue(new ApiError(404, 'x', 'La factura no está abierta.')) });
+    await tocar('eliminar-0');
+    await aviso('La factura no está abierta.');
+    expect(boton('actualizar')).not.toBeNull();
+  });
+
+  it('(f) quitar falla → lo dice, y repetir manda el mismo ítem', async () => {
+    const onQuitar = jest.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems());
+    await montarPaso({ onQuitar });
+    await tocar('eliminar-0');
+    await aviso('No pudimos confirmar si el ítem se quitó.');
+    suelto();
+    expect(boton('actualizar')).not.toBeNull();
+    await tocar('eliminar-0');
+    await waitFor(() => expect(onQuitar).toHaveBeenCalledTimes(2));
+    expect(onQuitar.mock.calls[1]![0].clave).toBe('c-1');
+  });
+
+  it('(f) otro error al quitar, sin detalle', async () => {
+    await montarPaso({ onQuitar: jest.fn().mockRejectedValue(new ApiError(400, '')) });
+    await tocar('eliminar-0');
+    await aviso('No pudimos quitar el ítem. Probá de nuevo.');
+    expect(boton('actualizar')).toBeNull();
+  });
+
+  it('mientras se quita uno, los demás «Eliminar» quedan apagados', async () => {
+    await montarPaso({
+      estado: conItems(CABLE, { ...CABLE, clave: 'c-2' }),
+      onQuitar: jest.fn(() => new Promise<null>(() => {})),
+    });
+    await tocar('eliminar-0');
+    await waitFor(() => apagado('eliminar-1'));
+  });
+
+  it('(g) dos toques en el mismo instante → un pedido', async () => {
+    const onAgregar = jest.fn(() => new Promise<null>(() => {}));
+    await montarPaso({ onAgregar });
+    await completar('100');
+    await act(async () => {
+      void fireEvent.press(screen.getByTestId(`${ID}-agregar`));
+      void fireEvent.press(screen.getByTestId(`${ID}-agregar`));
+    });
+    expect(onAgregar).toHaveBeenCalledTimes(1);
+  });
+
+  it('(j) cambio de sesión → ningún aviso', async () => {
+    const error = Object.assign(new Error('x'), { name: 'SesionCambiadaError' });
+    const onAgregar = jest.fn().mockRejectedValue(error);
+    await montarPaso({ onAgregar });
+    await completarYMandar();
+    await waitFor(() => prendido('agregar'));
+    expect(onAgregar).toHaveBeenCalledTimes(1);
+    expect(boton('error')).toBeNull();
+  });
+
+  it('(h) corregir manda un solo pedido, con la clave del ítem', async () => {
+    const { onAgregar, onQuitar } = await montarPaso({ permiteEditar: true });
+    await tocar('editar-0');
+    await escribir('precio-unitario', '3000');
+    await tocar('agregar');
+    await waitFor(() => expect(onAgregar).toHaveBeenCalledTimes(1));
+    expect(onAgregar).toHaveBeenCalledWith({ clave: 'c-1', descripcion: 'Cable', cantidad: '1', precioUnitario: '3000' });
+    expect(onQuitar).not.toHaveBeenCalled();
+  });
+
+  it('(h2) tras corregir sin ver, «Editar» espera a que «Actualizar» relea', async () => {
+    const onActualizar = jest.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    await montarPaso({
+      estado: conItems(CABLE, { ...CABLE, clave: 'c-2' }),
+      onAgregar: jest.fn().mockResolvedValue(null),
+      onActualizar,
+      permiteEditar: true,
+    });
+    await tocar('editar-0');
+    await tocar('agregar');
+    await aviso(SIN_VER);
+    apagado('editar-0');
+    apagado('editar-1');
+    await tocar('actualizar');
+    await waitFor(() => expect(onActualizar).toHaveBeenCalledTimes(1));
+    apagado('editar-0');
+    await tocar('actualizar');
+    await waitFor(() => prendido('editar-0'));
+  });
+
+  it('(k) un ítem sin clave no ofrece «Editar» y sí «Eliminar»', async () => {
+    await montarPaso({ estado: conItems({ ...CABLE, clave: null }), permiteEditar: true });
+    expect(boton('editar-0')).toBeNull();
+    expect(boton('eliminar-0')).not.toBeNull();
   });
 });

@@ -17,7 +17,7 @@ import { PasoResumen } from './PasoResumen';
 const ESTADO_LISTO: EstadoFacturaResp = {
   estado: 'esperando_confirmacion',
   faltantes: [],
-  items: [{ descripcion: 'Consultoría', cantidad: '1', precioUnitario: '1000.00', subtotal: '1000.00' }],
+  items: [{ clave: 'c-1', descripcion: 'Consultoría', cantidad: '1', precioUnitario: '1000.00', subtotal: '1000.00' }],
   total: '1000.00',
   tokenConfirmacion: '1:1000.00:99:0',
   resultado: null,

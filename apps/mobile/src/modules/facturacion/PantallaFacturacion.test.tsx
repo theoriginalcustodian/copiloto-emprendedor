@@ -53,8 +53,8 @@ jest.mock('@copiloto/core', () => {
     esperarEstadoEstable: jest.fn(),
     estadoFactura: jest.fn(),
     setDatosVenta: jest.fn(),
-    agregarItem: jest.fn(),
-    quitarItem: jest.fn(),
+    guardarItem: jest.fn(),
+    quitarItemYLeer: jest.fn(),
     setCliente: jest.fn(),
     confirmarConTokenFresco: jest.fn(),
     cancelarFactura: jest.fn(),
@@ -85,7 +85,7 @@ import { router } from 'expo-router';
 
 import {
   ApiError,
-  agregarItem,
+  guardarItem,
   anularComprobante,
   cancelarFactura,
   confirmarAnulacion,
@@ -98,7 +98,7 @@ import {
   leerPortada,
   listarComprobantes,
   MOTIVO_EN_DUDA,
-  quitarItem,
+  quitarItemYLeer,
   setCliente,
   setDatosVenta,
   type Comprobante,
@@ -209,8 +209,8 @@ describe('PantallaFacturacion', () => {
     jest.mocked(esperarEstadoEstable).mockReset().mockResolvedValue({ estado: estadoMock(), convergio: true });
     jest.mocked(estadoFactura).mockReset().mockResolvedValue(estadoMock());
     jest.mocked(setDatosVenta).mockReset().mockResolvedValue({ ok: true });
-    jest.mocked(agregarItem).mockReset().mockResolvedValue({ ok: true });
-    jest.mocked(quitarItem).mockReset().mockResolvedValue({ ok: true });
+    jest.mocked(guardarItem).mockReset();
+    jest.mocked(quitarItemYLeer).mockReset();
     jest.mocked(setCliente).mockReset().mockResolvedValue({ ok: true });
     jest.mocked(confirmarConTokenFresco).mockReset().mockResolvedValue({ emitida: true });
     jest.mocked(cancelarFactura).mockReset().mockResolvedValue({ ok: true });
@@ -701,7 +701,7 @@ describe('PantallaFacturacion', () => {
         convergio: true,
         estado: estadoMock({
           estado: 'esperando_confirmacion',
-          items: [{ descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
+          items: [{ clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
           total: '30000.00',
           tokenConfirmacion: 'tok-confirmar',
         }),
@@ -724,7 +724,7 @@ describe('PantallaFacturacion', () => {
         convergio: true,
         estado: estadoMock({
           estado: 'esperando_confirmacion',
-          items: [{ descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
+          items: [{ clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
           total: '30000.00',
           tokenConfirmacion: 'tok-confirmar',
           receptor: {
@@ -754,7 +754,7 @@ describe('PantallaFacturacion', () => {
         convergio: true,
         estado: estadoMock({
           estado: 'esperando_confirmacion',
-          items: [{ descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
+          items: [{ clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
           total: '30000.00',
           tokenConfirmacion: 'tok-confirmar',
           receptor: {
@@ -1098,7 +1098,7 @@ describe('E1.33c — la verificación inicial falla', () => {
 
 describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   const EN_DUDA = { emitida: false, enDuda: true as const, motivo: MOTIVO_EN_DUDA };
-  const ITEM = { descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' };
+  const ITEM = { clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' };
   const enResumen = () =>
     estadoMock({ estado: 'esperando_confirmacion', items: [ITEM], total: '30000.00', tokenConfirmacion: 'tok' });
   const conCae = () =>
@@ -1233,5 +1233,43 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
 
     esta('facturacion-paso-datos-venta');
     expect(screen.queryByTestId('facturacion-paso-emitiendo')).toBeNull();
+  });
+});
+
+describe('PantallaFacturacion — ítem sin ver (E1.47b)', () => {
+  const item = (clave: string, descripcion: string) => ({
+    clave, descripcion, cantidad: '1', precioUnitario: '100', subtotal: '100.00',
+  });
+  const VIEJO = item('c-0', 'Cable');
+  const resumenCon = (...items: ReturnType<typeof item>[]) =>
+    estadoMock({ estado: 'esperando_confirmacion', items, total: '100.00', tokenConfirmacion: 'tok' });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(almacenClave.leer).mockReset().mockResolvedValue(null);
+    jest.mocked(listarComprobantes).mockResolvedValue({ status: 'no_disponible' } as never);
+    jest.mocked(estadoAfip).mockResolvedValue(estadoAfipMock({ cuit: CUIT }));
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ convergio: true, estado: resumenCon(VIEJO) });
+    jest.mocked(guardarItem).mockReset().mockResolvedValue(null);
+  });
+
+  it('(i) «Actualizar» relee y el ítem se ve una sola vez', async () => {
+    jest.mocked(estadoFactura).mockResolvedValue(resumenCon(VIEJO, item('c-1', 'Mano de obra')));
+    await montar({ facturaIdInicial: 'presu-12' });
+    await screen.findByTestId('facturacion-paso-resumen');
+    await fireEvent.press(screen.getByTestId('facturacion-paso-resumen-editar'));
+    await fireEvent.press(screen.getByTestId('facturacion-paso-resumen-editar-items'));
+    await screen.findByTestId('facturacion-paso-items');
+    await fireEvent.changeText(screen.getByTestId('facturacion-paso-items-descripcion-input'), 'Mano de obra');
+    await fireEvent.changeText(screen.getByTestId('facturacion-paso-items-cantidad-input'), '1');
+    await fireEvent.changeText(screen.getByTestId('facturacion-paso-items-precio-unitario-input'), '100');
+    await fireEvent.press(screen.getByTestId('facturacion-paso-items-agregar'));
+    await screen.findByTestId('facturacion-paso-items-actualizar');
+    await fireEvent.press(screen.getByTestId('facturacion-paso-items-actualizar'));
+
+    await screen.findByTestId('facturacion-paso-items-fila-1');
+    expect(screen.queryByTestId('facturacion-paso-items-fila-2')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('facturacion-paso-items-actualizar')).toBeNull());
+    expect(guardarItem).toHaveBeenCalledTimes(1);
   });
 });
