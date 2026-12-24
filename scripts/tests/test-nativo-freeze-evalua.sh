@@ -108,6 +108,17 @@ check "6 sin base -> exit 0 (fail-open deliberado)" "0" "$rc6"
 check "6 y el fail-open es RUIDOSO, no silencioso" "si" \
   "$(printf '%s' "$sal6" | grep -q 'guard NO evaluado' && echo si || echo no)"
 
+# Caso 6b-6c: los otros dos lugares por donde entra lo nativo. Un `app.config.js` manda sobre `app.json`,
+# y un plugin de config toca el proyecto nativo. Cada uno sobre su propia rama, desde la base.
+for caso in "6b apps/mobile/app.config.js" "6c apps/mobile/e2e/plugin/con-algo.js"; do
+  num="${caso%% *}"; archivo="${caso#* }"
+  ( cd "$R" && git checkout -q -b "rama-$num" base-de-prueba && mkdir -p "$(dirname "$archivo")" \
+      && echo "module.exports = {};" > "$archivo" && git add "$archivo" && git commit -q -m "toca $archivo" )
+  salx="$(NATIVO_BASE_REF=base-de-prueba bash "$GUARD" 2>&1)"; rcx=$?
+  check "$num $archivo sin NATIVO-APROBADO -> exit 1" "1" "$rcx"
+  check "$num y NOMBRA el archivo" "si" "$(printf '%s' "$salx" | grep -qF "$archivo" && echo si || echo no)"
+done
+
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 # B. La CLASE: ningún job que necesite historia sobre un clon superficial.
 # ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -151,7 +162,7 @@ check "10 workflow ausente -> 2" "2" "$rc10"
 
 echo
 if [ "$fallos" = 0 ]; then
-  echo "TODO VERDE -- el guard decide, su fail-open grita, y ningun job con historia corre superficial (11 casos)"
+  echo "TODO VERDE -- el guard decide, su fail-open grita, y ningun job con historia corre superficial (13 casos)"
   exit 0
 fi
 echo "$fallos check(s) fallaron"

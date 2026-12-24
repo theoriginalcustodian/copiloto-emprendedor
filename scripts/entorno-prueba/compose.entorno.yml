@@ -1,0 +1,14 @@
+# Tercer archivo del stack (gotrue + test-override + éste): publica Postgres en loopback y lo hace descartable.
+services:
+  db:
+    restart: "no"
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    ports: ["127.0.0.1:${UC_ENTORNO_PG_PORT:?}:5432"]
+    healthcheck: {interval: 1s, start_period: 0s, retries: 90}
+  auth:
+    restart: "no"
+    healthcheck: {interval: 1s, start_period: 0s, retries: 90}
+  proxy:
+    restart: "no"
+  mailpit:
+    healthcheck: {interval: 1s, start_period: 0s, retries: 90}   # la imagen trae 15 s: demoraba todo el arranque
