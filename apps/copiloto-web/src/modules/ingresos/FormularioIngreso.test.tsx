@@ -82,3 +82,33 @@ describe('FormularioIngreso — rótulo del botón', () => {
     expect(screen.getByTestId('ingreso-guardar')).toHaveTextContent('Anotar que me pagaron');
   });
 });
+
+describe('FormularioIngreso — importes con punto de miles (E1.45)', () => {
+  beforeEach(() => {
+    mockRegistrar.mockReset();
+    mockRegistrar.mockResolvedValue({ status: 'ok', ingreso: { id: 1, monto: '12000' } } as never);
+  });
+
+  function guardarCon(monto: string) {
+    render(<FormularioIngreso onGuardado={() => {}} onCancelar={() => {}} />);
+    fireEvent.change(screen.getByTestId('ingreso-monto'), { target: { value: monto } });
+    fireEvent.click(screen.getByTestId('ingreso-guardar'));
+  }
+
+  it('«12.000» son doce mil', async () => {
+    guardarCon('12.000');
+    await waitFor(() => expect(mockRegistrar).toHaveBeenCalled());
+    expect(mockRegistrar.mock.calls[0]?.[0]?.monto).toBe('12000');
+  });
+
+  it('«12.34.5» no se manda, y lo dice', () => {
+    guardarCon('12.34.5');
+    expect(screen.getByTestId('ingreso-error')).toHaveTextContent('Revisá el monto: escribilo como 1.500,50.');
+    expect(mockRegistrar).not.toHaveBeenCalled();
+  });
+
+  it('el monto que viene dictado aparece con coma', () => {
+    render(<FormularioIngreso iniciales={{ monto: '85000.00' }} onGuardado={() => {}} onCancelar={() => {}} />);
+    expect(screen.getByTestId('ingreso-monto')).toHaveValue('85000,00');
+  });
+});

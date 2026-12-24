@@ -474,6 +474,39 @@ describe('TarjetaFacturaPropuesta', () => {
         expect(textoDe('factura-propuesta-total')).toHaveTextContent('$70.000');
       });
 
+      it('ítem: si el alta del reemplazo da 400, muestra su texto, conserva lo tipeado y no quita el viejo (E1.45)', async () => {
+        mockAgregar.mockRejectedValue(new ApiError(400, 'x', 'El precio es demasiado grande.'));
+        await montar();
+
+        await abrir('factura-propuesta-menu-items');
+        await tocar('factura-propuesta-editar-items-editar-0');
+        await fireEvent.changeText(screen.getByDisplayValue('50000'), '70000');
+        await tocar('factura-propuesta-editar-items-agregar');
+
+        await waitFor(() =>
+          expect(screen.getByTestId('factura-propuesta-editar-items-error')).toHaveTextContent(
+            'El precio es demasiado grande.',
+          ),
+        );
+        expect(screen.getByDisplayValue('70000')).toBeTruthy();
+        expect(mockQuitar).not.toHaveBeenCalled();
+        // Un solo aviso: el del paso. La card no agrega el suyo.
+        expect(screen.queryByTestId('factura-propuesta-error')).toBeNull();
+      });
+
+      it('un precio «1.500» del servidor no se muestra como mil quinientos (E1.45)', async () => {
+        mockEstado.mockResolvedValue(
+          borrador({
+            items: [{ descripcion: 'Cable', cantidad: '1', precioUnitario: '1.500', subtotal: '1.500' }],
+            total: '1.500',
+          }),
+        );
+        await montar();
+
+        await waitFor(() => expect(textoDe('factura-propuesta-total')).toHaveTextContent('$1,500'));
+        expect(screen.queryByText(/\$1\.500/)).toBeNull();
+      });
+
       it('si guardar falla lo dice y no vuelve a la card como si hubiera andado', async () => {
         mockSetCliente.mockRejectedValue(new Error('red'));
         await montar();

@@ -5940,6 +5940,26 @@
       "id": "tutorial-velo-arriba",
       "motivo": "Rediseno 2026-12: tutorial del primer ingreso sobre los gestos de la app; la web no tiene esos gestos. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
       "pantalla": "src/shell"
+    },
+    "modules/ajustes/afip::afip-carga-error": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/afip/PantallaAfipSetup.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-24",
+      "id": "afip-carga-error",
+      "motivo": "Aviso con «Probar de nuevo» cuando falla la primera carga de Configuracion de ARCA (E1.33c). La web queda fuera de este encargo. Disparador para sacarla: que la web muestre el mismo aviso.",
+      "pantalla": "modules/ajustes/afip"
+    },
+    "modules/ajustes/afip::afip-cargando": {
+      "en": [
+        "apps/mobile/src/modules/ajustes/afip/PantallaAfipSetup.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-24",
+      "id": "afip-cargando",
+      "motivo": "Indicador mientras se pregunta al servidor el CUIT de la cuenta en un telefono sin CUIT guardado (E1.33c). La web queda fuera de este encargo. Disparador para sacarla: que la web haga la misma espera.",
+      "pantalla": "modules/ajustes/afip"
     }
   }
 }

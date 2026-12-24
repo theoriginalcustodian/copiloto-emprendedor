@@ -67,6 +67,7 @@ import {
   type Ingreso,
 } from '@copiloto/core';
 
+import { FormularioIngreso } from './FormularioIngreso';
 import { PantallaIngresos } from './PantallaIngresos';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 
@@ -257,6 +258,34 @@ describe('PantallaIngresos — anotar', () => {
     expect(registrarMock.mock.calls[0][0].monto).toBe('5678.90');
   });
 
+  it('«12.000» son doce mil (E1.45)', async () => {
+    await abrirFormulario();
+    await tipear('ingreso-form-monto-input', '12.000');
+    await fireEvent.press(screen.getByTestId('ingreso-form-guardar'));
+    await waitFor(() => expect(registrarMock).toHaveBeenCalled());
+    expect(registrarMock.mock.calls[0][0].monto).toBe('12000');
+  });
+
+  it('«12.34.5» no sale a la red, y lo dice (E1.45)', async () => {
+    await abrirFormulario();
+    await tipear('ingreso-form-monto-input', '12.34.5');
+    await fireEvent.press(screen.getByTestId('ingreso-form-guardar'));
+    await waitFor(() => expect(screen.getByText('Revisá el monto: escribilo como 1.500,50.')).toBeTruthy());
+    expect(registrarMock).not.toHaveBeenCalled();
+  });
+
+  it('card resumida: con un monto que no sirve, el campo sigue abierto al salir y mientras se corrige (E1.45)', async () => {
+    await render(
+      <ThemeProvider>
+        <FormularioIngreso resumido onGuardado={jest.fn()} onCancelar={jest.fn()} />
+      </ThemeProvider>,
+    );
+    await tipear('ingreso-form-monto-input', '12.34.5');
+    await fireEvent(screen.getByTestId('ingreso-form-monto-input'), 'blur');
+    await tipear('ingreso-form-monto-input', '12.34');
+    expect(screen.getByTestId('ingreso-form-monto-input')).toBeTruthy();
+  });
+
   it('sin monto no sale a la red, y lo dice', async () => {
     await abrirFormulario();
 
@@ -423,7 +452,7 @@ describe('PantallaIngresos — dictado por chat (contrato 2026-10-13)', () => {
     await waitFor(() => expect(screen.getByTestId('ingreso-form-monto-input')).toBeTruthy());
     expect(mockUseDictado).toHaveBeenCalledWith('ingreso');
     expect(mockDictar).toHaveBeenCalledWith('me pagó Kiosco 85 mil en efectivo');
-    expect(screen.getByTestId('ingreso-form-monto-input').props.value).toBe('85000.00');
+    expect(screen.getByTestId('ingreso-form-monto-input').props.value).toBe('85000,00');
     expect(screen.getByTestId('ingreso-form-cliente-input').props.value).toBe('Kiosco');
     expect(screen.getByTestId('ingreso-form-concepto-input').props.value).toBe('pan dulce');
     // La card se REVISA: dictar no guarda.

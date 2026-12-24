@@ -28,6 +28,7 @@ from afip_credential_store import (
     ClaveFiscal,
 )
 from paginado import leer_cursor
+from test_certificado_por_vencer import _certificado
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requiere DATABASE_URL (corre en el VPS)")
@@ -441,7 +442,8 @@ def test_adversarial_N44_estado_sin_cuit_nunca_responde_con_el_cuit_de_otro_tena
     El control positivo (A y B ven el suyo) es lo que impide que «C no ve nada» sea un verde vacío."""
     cuit_a, cuit_b, tenant_c = "20111111112", "20222222223", str(uuid.uuid4())
     for tenant, cuit in ((tenant_a, cuit_a), (tenant_b, cuit_b)):
-        AfipCredentialStore(conn_de_tenant(tenant), tenant, CryptoFake()).save(cuit, cert=CERT_FALSO, key=KEY_FALSA)
+        AfipCredentialStore(conn_de_tenant(tenant), tenant, CryptoFake()).save(
+            cuit, cert=CERT_FALSO, key=KEY_FALSA, ws_autorizados=["wsfe"])
         AfipPerfilStore(conn_de_tenant(tenant), tenant).save(
             cuit, razon_social="X", domicilio_comercial="Calle 1", condicion_iva="monotributo",
             ingresos_brutos="20-1-2", inicio_actividades=date(2020, 1, 1), punto_venta=1)
@@ -553,3 +555,40 @@ def test_ADVERSARIAL_con_el_cursor_de_A_otra_cuenta_solo_ve_lo_suyo(conn_de_tena
     cruzado = AfipComprobanteStore(conn_de_tenant(tenant_a), tenant_b).pagina(
         cuit=_CUIT_PAGINAS, desde=desde)
     assert cruzado["comprobantes"] == []
+
+
+# ---------------------------------------------------------------------------
+# E1.3: el reintento del alta sólo reusa el certificado de la propia cuenta
+# ---------------------------------------------------------------------------
+
+
+def test_adversarial_E13_el_alta_no_reusa_el_certificado_de_otra_cuenta(
+        conn_de_tenant, tenant_a, tenant_b, monkeypatch):
+    import afip_onboarding_activities as acts
+
+    cuit = "20111111112"
+    ajeno, propio = _certificado(365), _certificado(700)
+    AfipCredentialStore(conn_de_tenant(tenant_b), tenant_b, CryptoFake()).save(cuit, cert=ajeno, key="key-b")
+    creados = []
+
+    class Gateway:
+        def crear_certificado(self, **kw):
+            creados.append(kw["usuario"])
+            return {"cert": propio, "key": "key-a"}
+
+        def autorizar_web_service(self, **kw):
+            return {"status": "complete"}
+
+    monkeypatch.setattr(acts, "_gateway_factory", lambda *a: Gateway())
+    monkeypatch.setattr(acts, "_cred_store_factory",
+                        lambda cid: AfipCredentialStore(conn_de_tenant(cid), cid, CryptoFake()))
+    monkeypatch.setattr(acts, "_handoff_factory", lambda cid: type("H", (), {
+        "consume": lambda self, h: ClaveFiscal("clave-de-a")})())
+
+    assert acts._dar_de_alta_sync(tenant_a, cuit, "h")["ok"] is True
+
+    assert creados == [cuit]
+    de_a = AfipCredentialStore(conn_de_tenant(tenant_a), tenant_a, CryptoFake()).get(cuit)
+    de_b = AfipCredentialStore(conn_de_tenant(tenant_b), tenant_b, CryptoFake()).get(cuit)
+    assert (de_a["cert"], de_a["key"]) == (propio, "key-a")
+    assert (de_b["cert"], de_b["ws_autorizados"]) == (ajeno, [])

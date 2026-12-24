@@ -17,8 +17,13 @@ from __future__ import annotations
 
 from latido import con_latido
 import asyncio
+from datetime import datetime, timezone
 
 from temporalio import activity
+
+from afip_credential_store import (CertificadoIlegible, autorizado_para_facturar,
+                                   vencimiento_del_certificado)
+from afip_onboarding_workflow import CAUSA_DATO, _causa_de_codigo
 
 _gateway_factory = None
 _cred_store_factory = None
@@ -42,6 +47,22 @@ def set_onboarding_deps(gateway_factory, cred_store_factory, handoff_factory) ->
         gateway_factory, cred_store_factory, handoff_factory)
 
 
+def _certificado_reusable(creds: dict | None) -> bool:
+    """¿Hay un certificado guardado, sin autorizar y vigente, para terminar el alta sin crear otro?
+
+    Ya autorizado → se pide uno nuevo, como siempre (es una renovación o un alta repetida).
+    """
+    if not creds or autorizado_para_facturar(creds):
+        return False
+    try:
+        vence = vencimiento_del_certificado(creds["cert"])
+    except CertificadoIlegible:
+        # No es tragarse el error: un PEM que no se puede leer no sirve para autorizar, y la salida
+        # correcta es pedir uno nuevo, que además lo reemplaza en la base.
+        return False
+    return vence > datetime.now(timezone.utc)
+
+
 def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "dev") -> dict:
     """Consume el secreto, genera el certificado, autoriza wsfe y guarda todo cifrado.
 
@@ -63,27 +84,30 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
         # El certificado se emite CONTRA UN AMBIENTE: el de homologación no sirve en producción ni al
         # revés. Por eso el ambiente viaja hasta acá en vez de decidirse al facturar.
         gateway = _gateway_factory(cuit, ambiente)
-        cert_data = gateway.crear_certificado(
-            usuario=cuit, clave=clave.revelar(), alias=ALIAS_CERT)
-
-        cert = cert_data.get("cert")
-        key = cert_data.get("key")
-        if not (cert and key):
-            return {"ok": False, "motivo": "afipsdk_no_devolvio_certificado"}
-
-        # 🔴 **Se guarda ANTES de autorizar, no después.** Es el orden que evita el peor desenlace de
-        # esta activity: el certificado ya existe EN AFIP —efecto externo e irreversible— y la clave
-        # fiscal ya se consumió (es one-shot). Si `autorizar_web_service` fallaba —el RPA de AfipSDK
-        # tarda ~2 min por llamada y un timeout alcanza—, la excepción salía sin llegar nunca al
-        # `save`: quedaba un certificado huérfano en AFIP que este sistema no conocía, y el usuario
-        # tenía que volver a pedir una clave fiscal que ya había gastado. Peor: el próximo intento
-        # choca con el mismo alias, ya tomado.
-        #
-        # Guardarlo con `ws_autorizados=[]` dice la verdad —tengo el certificado, todavía no la
-        # autorización— en vez de no decir nada. Es el mismo criterio que el write-ahead: lo que ya
-        # pasó afuera se anota adentro en el instante en que pasa.
         cred_store = _cred_store_factory(cliente_id)
-        cred_store.save(cuit, cert=cert, key=key, ambiente=ambiente, ws_autorizados=[])
+        guardada = cred_store.get(cuit, ambiente)
+        if _certificado_reusable(guardada):
+            # Un intento anterior creó y guardó el certificado y no llegó a autorizarlo: sólo falta
+            # la autorización. Crear otro chocaría con el alias ya tomado.
+            cert, key = guardada["cert"], guardada["key"]
+        else:
+            cert_data = gateway.crear_certificado(
+                usuario=cuit, clave=clave.revelar(), alias=ALIAS_CERT)
+
+            cert = cert_data.get("cert")
+            key = cert_data.get("key")
+            if not (cert and key):
+                return {"ok": False, "motivo": "afipsdk_no_devolvio_certificado"}
+
+            # 🔴 **Se guarda ANTES de autorizar, no después.** El certificado ya existe EN AFIP —efecto
+            # externo e irreversible— y la clave fiscal ya se consumió (es one-shot). Si
+            # `autorizar_web_service` falla —el RPA de AfipSDK tarda ~2 min por llamada y un timeout
+            # alcanza— y no estuviera guardado, quedaría un certificado huérfano en AFIP que este
+            # sistema no conoce, con el alias ya tomado.
+            #
+            # Guardarlo con `ws_autorizados=[]` dice la verdad —tengo el certificado, todavía no la
+            # autorización— y es lo que permite que el próximo intento lo reuse.
+            cred_store.save(cuit, cert=cert, key=key, ambiente=ambiente, ws_autorizados=[])
 
         try:
             gateway.autorizar_web_service(
@@ -92,8 +116,12 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
             activity.logger.error(
                 "certificado creado y guardado para %s, pero falló la autorización de wsfe: %s",
                 cuit, exc)
-            # Motivo PROPIO, distinguible de "no pasó nada": el certificado está y es reusable, así
-            # que reintentar sólo tiene que rehacer la autorización — no pedir otra clave fiscal.
+            if _causa_de_codigo(str(exc)) == CAUSA_DATO:
+                # La clave o el usuario están mal: eso es lo que hay que decirle, para que corrija.
+                raise
+            # Motivo PROPIO, distinguible de "no pasó nada": el certificado está guardado, así que el
+            # reintento sólo rehace la autorización. Igual necesita la clave fiscal otra vez, porque
+            # no se guarda.
             return {"ok": False, "motivo": "certificado_ok_falta_autorizar_wsfe",
                     "ambiente": ambiente, "ws_autorizados": []}
 

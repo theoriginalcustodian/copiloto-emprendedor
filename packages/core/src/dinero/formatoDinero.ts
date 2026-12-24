@@ -21,31 +21,43 @@ const SEPARADOR_MILES = '.';
 const SEPARADOR_DECIMAL = ',';
 
 /**
- * Lo que el emprendedor TIPEA → lo que el backend PARSEA. `"30000,50"` → `"30000.50"`.
+ * Lo que el emprendedor TIPEA → lo que el backend PARSEA. `"1.500,50"` → `"1500.50"`.
  *
- * 🔴 **Es el camino inverso de `formatearImporte`, y sin él la app es inusable en Argentina.** El
- * teclado numérico entrega **coma** en configuración regional argentina, y el backend hace
- * `Decimal("30000,50")` → `InvalidOperation` → 400. O sea: el usuario escribe el importe como lo
- * escribe todo el país y la app le dice que está mal.
+ * El punto separa miles y la coma, centavos, como se escribe en Argentina:
+ * - una sola coma con dígitos a los dos lados: centavos. A la izquierda, dígitos solos o grupos de miles.
+ * - sin coma y con puntos cada tres dígitos (`1.500`, `1.234.567`): miles.
+ * - sin coma y con un único punto que no cumple lo anterior (`1500.50`, `0.125`): decimal.
+ * - cualquier otra cosa (`12.34.5`, `1,500.50`) vuelve como está y `esDecimal` la rechaza: no se adivina.
  *
- * 🔴 **Normaliza, NO convierte.** Pasar por `Number` arreglaría el separador y de paso metería el
- * float que todo el contrato evita: el string entra string y sale string.
- *
- * Vivía duplicado dentro de `FormularioPresupuesto`; está acá porque **toda** pantalla que reciba un
- * importe tipeado lo necesita, y la que se olvide no falla en los tests —falla en el teléfono de
- * alguien que escribió una coma—.
+ * Sólo para texto TIPEADO y una sola vez (`1,500` → `1.500`, que aplicado de nuevo sería `1500`). Un número
+ * del servidor no pasa por acá sin `decimalParaEditar`. El string entra string y sale string: nunca `Number`.
  */
 export function normalizarDecimal(texto: string): string {
-  return texto.trim().replace(/\s/g, '').replace(',', '.');
+  const limpio = texto.replace(/\s/g, '').replace(/^\$/, '');
+  const conComa = /^(\d+|[1-9]\d{0,2}(?:\.\d{3})+),(\d+)$/.exec(limpio);
+  if (conComa != null) return `${(conComa[1] as string).replace(/\./g, '')}.${conComa[2]}`;
+  if (/^[1-9]\d{0,2}(?:\.\d{3})+$/.test(limpio)) return limpio.replace(/\./g, '');
+  return limpio;
 }
 
-/** `true` si el texto ya normalizado es un decimal positivo que el backend va a aceptar. */
+/** `true` si el texto TIPEADO (sin normalizar) es un número, cero incluido. */
+export function esDecimal(texto: string): boolean {
+  return /^\d+(\.\d+)?$/.test(normalizarDecimal(texto));
+}
+
+/** `true` si el texto TIPEADO (sin normalizar) es un decimal positivo que el backend va a aceptar. */
 export function esDecimalPositivo(texto: string): boolean {
-  const n = normalizarDecimal(texto);
-  if (!/^\d+(\.\d+)?$/.test(n)) return false;
   // `"0"`, `"0.00"` y `"0,0"` son numéricos pero el backend los rechaza con 400 (medido). Compararlo
   // como string evita el `Number()` que este módulo entero existe para no hacer.
-  return /[1-9]/.test(n);
+  return esDecimal(texto) && /[1-9]/.test(texto);
+}
+
+/**
+ * Un número del SERVIDOR → lo que se pone en un campo editable: `"1500.50"` → `"1500,50"`. Con coma,
+ * `normalizarDecimal` devuelve el mismo número; sin ella leería `"1.500"` como mil quinientos.
+ */
+export function decimalParaEditar(valor: string): string {
+  return /^\d+\.\d+$/.test(valor) ? valor.replace('.', ',') : valor;
 }
 
 /** Agrupa de a tres desde la derecha: `1234567` → `1.234.567`. */

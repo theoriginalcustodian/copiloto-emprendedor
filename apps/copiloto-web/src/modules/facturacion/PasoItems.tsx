@@ -1,6 +1,13 @@
 import { useState } from 'react';
 
-import type { EstadoFacturaResp, NuevoItem } from '@copiloto/core';
+import {
+  ApiError,
+  esDecimal,
+  esResultadoIncierto,
+  normalizarDecimal,
+  type EstadoFacturaResp,
+  type NuevoItem,
+} from '@copiloto/core';
 
 import { Button, useFocoAlMontar } from '../../design-system';
 
@@ -34,16 +41,30 @@ export function PasoItems({
   const [precioUnitario, setPrecioUnitario] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [quitando, setQuitando] = useState<number | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   const listoLocal = descripcion.trim() !== '' && cantidad !== '' && precioUnitario !== '';
 
   async function agregar() {
+    setAviso(null);
+    if (!esDecimal(cantidad)) return setAviso('Revisá la cantidad: escribila como 1.500,50.');
+    if (!esDecimal(precioUnitario)) return setAviso('Revisá el precio: escribilo como 1.500,50.');
     setEnviando(true);
     try {
-      await onAgregar({ descripcion, cantidad, precioUnitario });
+      await onAgregar({
+        descripcion,
+        cantidad: normalizarDecimal(cantidad),
+        precioUnitario: normalizarDecimal(precioUnitario),
+      });
       setDescripcion('');
       setCantidad('');
       setPrecioUnitario('');
+    } catch (err) {
+      if (esResultadoIncierto(err)) {
+        setAviso('No pudimos confirmar si el ítem se guardó. Probá de nuevo y, si queda repetido, eliminá uno.');
+      } else {
+        setAviso((err instanceof ApiError && err.detail) || 'No pudimos guardar el ítem. Probá de nuevo.');
+      }
     } finally {
       setEnviando(false);
     }
@@ -119,6 +140,11 @@ export function PasoItems({
             onChange={(e) => setPrecioUnitario(e.target.value)}
           />
         </label>
+        {aviso != null && (
+          <p className="seccion-cobro__error" role="alert" data-testid={`${testID}-error`}>
+            {aviso}
+          </p>
+        )}
         <Button
           variant="ghost"
           onClick={() => void agregar()}
