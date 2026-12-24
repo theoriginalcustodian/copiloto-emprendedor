@@ -22,7 +22,7 @@ from typing import Callable
 
 from cliente_store import normalizar_nombre
 from evento_store import registrar_evento
-from importes import ImporteInvalido, leer_monto
+from importes import CENTAVO, ImporteInvalido, leer_monto
 
 _SCHEMA = "uc_factory"
 _TABLE = f"{_SCHEMA}.copiloto_conceptos"
@@ -193,12 +193,13 @@ class ConceptoStore:
             crow = dict(zip(_COLS, fila))
             # Cambio de precio → punto nuevo de la serie `PRECIO_DE`; el derivador invalida el
             # anterior (§2.3/§7.1.bis). Se registra SÓLO si cambió de verdad: la comparación es entre
-            # `Decimal`/`None` normalizados por `_precio` —no entre representaciones—, así un mismo
+            # `Decimal`/`None` a centavos —no entre representaciones—, así un mismo
             # precio escrito distinto ("85000" vs "85000.00") no genera un evento fantasma que el
             # derivador leería como una subida y bajada al mismo valor.
             if precio_venia:
                 nuevo = _precio(datos["precio_referencia"])
-                anterior = None if precio_previo is None else _precio(precio_previo)
+                # Sin `_precio`: el máximo es para lo que entra, y lo ya guardado se tiene que poder corregir.
+                anterior = None if precio_previo is None else precio_previo.quantize(CENTAVO)
                 if nuevo != anterior:
                     registrar_evento(cur, self._cliente_id, entidad_tipo="concepto",
                                      entidad_id=crow["nombre_normalizado"], evento="precio_cambiado",

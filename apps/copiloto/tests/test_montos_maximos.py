@@ -1,6 +1,7 @@
 """E1.39. Gastos, cobros y catálogo: un monto es finito, tiene un máximo y se guarda a centavos."""
 import os
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,7 +13,8 @@ from gasto_desde_foto import construir_gasto_desde_foto
 from gasto_store import GastoStore
 from gastos_web import create_gastos_app
 from presupuestos_web import create_presupuestos_app
-from tool_catalog import _borrador_desde_dictado, _monto_dictado, _run_registrar_presupuesto
+from tool_catalog import (_borrador_desde_dictado, _monto_dictado, _run_marcar_factura_cobrada,
+                          _run_registrar_presupuesto)
 from trabajo_store import TrabajoStore
 
 necesita_pg = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="requiere Postgres (DATABASE_URL)")
@@ -26,7 +28,8 @@ def base(conn_de_tenant):
     yield cid, cf
     conn = cf()
     with conn, conn.cursor() as cur:
-        for tabla in ("copiloto_gastos", "copiloto_cobros", "copiloto_conceptos", "copiloto_eventos"):
+        for tabla in ("copiloto_gastos", "copiloto_cobros", "copiloto_conceptos", "copiloto_eventos",
+                      "afip_comprobantes"):
             cur.execute(f"DELETE FROM uc_factory.{tabla} WHERE cliente_id = %s", (cid,))
     conn.close()
 
@@ -132,3 +135,59 @@ def test_la_cantidad_dictada_de_una_factura_tiene_maximo(dictada, queda):
     borrador = _borrador_desde_dictado(pedido, lambda: "2026-12-24T12:00:00-03:00")
 
     assert borrador.items[0].cantidad == queda
+
+
+def _factura_impaga(cid, cf):
+    conn = cf()
+    with conn, conn.cursor() as cur:
+        cur.execute("""INSERT INTO uc_factory.afip_comprobantes
+                       (cliente_id, cuit, tipo_cbte, punto_venta, nro, cae, fecha_emision, total,
+                        estado, receptor_nombre)
+                       VALUES (%s, '20111111112', 6, 1, 11, 'CAE-TEST', CURRENT_DATE, 70000, 'emitida', 'Ana')""",
+                    (cid,))
+    conn.close()
+
+
+def _me_pagaron(cid, cf, **monto):
+    return _run_marcar_factura_cobrada(dict(monto), SimpleNamespace(cliente_id=cid), str(uuid.uuid4()),
+                                       lambda: "2026-12-24T12:00:00-03:00", lambda c: CobroStore(cf, c))
+
+
+@necesita_pg
+@pytest.mark.parametrize("monto", ["9999999999999", "abc", "-5", "0", 0])
+def test_un_cobro_dictado_que_no_se_entiende_no_cobra_nada_y_vuelve_a_preguntar(base, monto):
+    _factura_impaga(*base)
+
+    resultado = _me_pagaron(*base, monto=monto)
+
+    assert not resultado.is_write
+    assert "monto" in resultado.observation["result"]
+    assert _guardados(*base, "copiloto_cobros") == 0
+
+
+@necesita_pg
+@pytest.mark.parametrize("sin_monto", [{}, {"monto": None}, {"monto": " "}])
+def test_un_cobro_dictado_sin_monto_sigue_cobrando_el_saldo(base, sin_monto):
+    _factura_impaga(*base)
+
+    resultado = _me_pagaron(*base, **sin_monto)
+
+    assert resultado.observation["cobro"]["monto"] == "70000.00"
+
+
+@necesita_pg
+@pytest.mark.parametrize("nuevo, queda", [("100", "100.00"), (None, None)])
+def test_un_precio_ya_guardado_por_encima_del_maximo_se_corrige_y_se_borra(base, nuevo, queda):
+    cid, cf = base
+    conceptos = _clientes(cid, cf)[2]
+    creado = conceptos.post("/conceptos", json={"nombre": "obra", "precio_referencia": "1"}).json()
+    conn = cf()
+    with conn, conn.cursor() as cur:
+        cur.execute("UPDATE uc_factory.copiloto_conceptos SET precio_referencia = 1000000000000 "
+                    "WHERE cliente_id = %s", (cid,))
+    conn.close()
+
+    respuesta = conceptos.patch(f"/conceptos/{creado['concepto']['id']}", json={"precio_referencia": nuevo})
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["concepto"]["precio_referencia"] == queda
