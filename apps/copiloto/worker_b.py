@@ -42,6 +42,7 @@ from clients.agent.providers.mp_refresh_workflow import MpRefreshWorkflow
 import respuesta_directa
 import services
 import tool_catalog
+from capacidad_worker import aplicar_capacidad
 from conn_pool import pool_de_conexiones
 from contexto_tenant import conexion_con_tenant
 from deposito_traumas import fabrica_desde
@@ -481,7 +482,8 @@ async def main() -> None:
     # `interceptor_errores.py`. No altera el comportamiento: registra y re-lanza intacto.
     async with Worker(client, task_queue=AGENT_B_TASK_QUEUE,
                       workflows=cfg["workflows"], activities=cfg["activities"],
-                      interceptors=[CapturaDeErroresInterceptor(fabrica_desde(conn_factory))]):
+                      interceptors=[CapturaDeErroresInterceptor(fabrica_desde(conn_factory))],
+                      **aplicar_capacidad(os.environ)):
         print(f"AGENT_B worker up on {AGENT_B_TASK_QUEUE}", flush=True)
         await asyncio.Event().wait()
 
