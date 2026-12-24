@@ -30,7 +30,7 @@ class StoreVacio:
     def __init__(self) -> None:
         self.registrado: dict = {}
 
-    def por_idem_key(self, idem_key):
+    def por_idem_key(self, idem_key, *, ambiente=None):
         return None            # nunca se registró — la capa 1 no puede ayudar
 
     def nros_sin_registrar(self, *, desde, hasta, tope, **kw):
@@ -144,5 +144,5 @@ def test_reservar_numero_es_el_siguiente_al_ultimo_autorizado(monkeypatch):
                         lambda cid: type("C", (), {"get": lambda self, c: {"cert": "x", "key": "y"}})())
     monkeypatch.setattr(act, "_gateway_factory", lambda *a, **k: gw)
 
-    assert act._reservar_numero_sync("t1", CUIT, 1, 11) == 12
+    assert act._reservar_numero_sync("t1", CUIT, 1, 11) == {"nro": 12, "ambiente": "dev"}
     assert gw.emisiones == [], "reservar no puede emitir nada"

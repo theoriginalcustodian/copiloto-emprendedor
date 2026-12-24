@@ -56,6 +56,8 @@ def _cablear(monkeypatch, *, perfil, gateway, comprobantes=None):
     monkeypatch.setattr(act, "_perfil_store_factory", lambda cid: perfil)
     monkeypatch.setattr(act, "_comprobante_store_factory", lambda cid: comprobantes)
     monkeypatch.setattr(act, "_composio_gateway", gateway)
+    monkeypatch.setattr(act, "_cred_store_factory",
+                        lambda cid: type("C", (), {"get": lambda self, c: {"ambiente": "prod"}})())
     return comprobantes
 
 
@@ -85,7 +87,8 @@ async def test_con_el_ajuste_prendido_archiva_y_persiste(monkeypatch):
 
     assert res["guardado"] is True and res["compartido"] is True
     assert comps.adjuntos == [{"cuit": CUIT, "tipo_cbte": 11, "punto_venta": 1, "nro": 8,
-                               "drive_file_id": "file-9", "drive_link": "https://drive/uc?id=file-9"}]
+                               "drive_file_id": "file-9", "drive_link": "https://drive/uc?id=file-9",
+                               "ambiente": "prod"}]
 
 
 @pytest.mark.asyncio

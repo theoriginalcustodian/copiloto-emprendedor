@@ -869,6 +869,13 @@ def validar_anulacion(comprobante: dict | None, *, importe_nc=None) -> list[Erro
             "sin_cae", "comprobante",
             "El comprobante no tiene CAE: no llegó a autorizarse en ARCA, no hay nada que anular."))
 
+    # La clave la agrega `buscar_comprobante`; ausente = historia vieja de Temporal.
+    if comprobante.get("repetido"):
+        errores.append(ErrorValidacion(
+            "comprobante_repetido", "comprobante",
+            "Hay dos comprobantes con ese número, uno de prueba y otro real, y no podemos saber cuál "
+            "querés anular. No emitimos nada: anulalo desde la página de ARCA."))
+
     if importe_nc is not None and comprobante.get("total") is not None:
         try:
             if a_decimal(importe_nc, campo="importe_nc") > a_decimal(
@@ -1012,6 +1019,8 @@ def armar_payload_nota_credito(original: dict, *, hoy: date, fecha: date | None 
             valor = (vto_pago_nota_credito(fiscal, fecha_nc=fecha_nc) if clave == "fch_vto_pago"
                      else date.fromisoformat(fiscal[clave]))
             payload[campo_arca] = int(valor.strftime("%Y%m%d"))
+    if fiscal and fiscal.get("ambiente"):
+        payload["ambiente"] = fiscal["ambiente"]         # la emisión lo compara con el suyo y lo saca
     return payload
 
 

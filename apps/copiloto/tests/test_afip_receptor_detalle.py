@@ -22,7 +22,7 @@ class StoreEspia:
         self.registrado: dict = {}
         self.dedup = dedup   # si está, `por_idem_key` lo devuelve (simula el reintento post-éxito)
 
-    def por_idem_key(self, idem_key):
+    def por_idem_key(self, idem_key, *, ambiente=None):
         return self.dedup
 
     def nros_sin_registrar(self, *, desde, hasta, tope, **kw):
@@ -118,7 +118,7 @@ def test_el_resultado_de_una_emision_fresca_trae_el_id_de_fila(monkeypatch):
 def test_el_reintento_post_exito_tambien_trae_el_id(monkeypatch):
     """El camino de dedup (`por_idem_key` encuentra el comprobante ya emitido) también expone el `id`:
     si el usuario reintenta y cae en el dedup, la card sigue pudiendo ofrecer el cobro."""
-    ya_emitido = {"id": 99, "cae": "X", "nro": 8, "tipo_cbte": 11, "punto_venta": 1,
+    ya_emitido = {"id": 99, "ambiente": "dev", "cae": "X", "nro": 8, "tipo_cbte": 11, "punto_venta": 1,
                   "receptor_nombre": "Juan Pérez"}
     store = StoreEspia(dedup=ya_emitido)
     _cablear(monkeypatch, store)
