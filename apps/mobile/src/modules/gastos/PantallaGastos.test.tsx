@@ -15,6 +15,8 @@ jest.mock('@copiloto/core', () => {
     obtenerResumenGastos: jest.fn(),
     crearGasto: jest.fn(),
     obtenerGasto: jest.fn(),
+    corregirGasto: jest.fn(),
+    borrarGasto: jest.fn(),
     transcribir: jest.fn(),
     leerFotoGasto: jest.fn(),
   };
@@ -62,6 +64,9 @@ const mockVoz = {
 jest.mock('../chat/useVozComando', () => ({ useVozComando: () => mockVoz }));
 
 import {
+  ApiError,
+  borrarGasto,
+  corregirGasto,
   crearGasto,
   leerFotoGasto,
   listarGastos,
@@ -702,5 +707,184 @@ describe('PantallaGastos — BL-J7 3er ítem del DoD (foto del ticket sin chat, 
 
     await waitFor(() => expect(screen.getByTestId('gasto-descripcion-input')).toBeTruthy());
     expect(mockLeerFoto).not.toHaveBeenCalled();
+  });
+});
+
+describe('PantallaGastos — corregir y borrar (E1.11)', () => {
+  const mockCorregir = corregirGasto as jest.MockedFunction<typeof corregirGasto>;
+  const mockBorrar = borrarGasto as jest.MockedFunction<typeof borrarGasto>;
+  const g7 = (monto = '1500.00') => gasto({ id: 7, monto, proveedor: null });
+  const lista = (...gastos: Gasto[]) => ({ status: 'ok' as const, gastos, total: gastos.length });
+  const delMes = (total: string) => ({ status: 'ok' as const, resumen: resumen({ total, porCategoria: [] }) });
+
+  beforeEach(() => {
+    // No `resetAllMocks`: borraría los mocks globales (safe area).
+    jest.clearAllMocks();
+    [mockListar, mockResumen, mockDetalle, mockCrear, mockCorregir, mockBorrar, mockElegirFoto, mockLeerFoto]
+      .forEach((m) => m.mockReset());
+    mockListar.mockResolvedValue(lista(g7()));
+    mockResumen.mockResolvedValue(delMes('1500.00'));
+    mockDetalle.mockResolvedValue({ status: 'ok', gasto: g7() });
+    mockBorrar.mockResolvedValue({ status: 'ok' });
+  });
+
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  async function abrirDetalle() {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('gasto-7')).toBeTruthy());
+    await tocar('gasto-7');
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto-borrar')).toBeTruthy());
+  }
+  async function abrirDesdeActividad() {
+    await render(
+      <ThemeProvider>
+        <PantallaGastos gastoIdInicial={7} />
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto-borrar')).toBeTruthy());
+  }
+  async function borrar() {
+    await tocar('detalle-gasto-borrar');
+    await tocar('detalle-gasto-borrar-si');
+  }
+  const total = () => screen.getByTestId('gastos-resumen-cifra');
+
+  it('(o) corregir: la tarjeta muestra el importe nuevo y el resumen, el del segundo pedido', async () => {
+    mockCorregir.mockResolvedValue({ status: 'ok', gasto: g7('15000.00') });
+    await abrirDetalle();
+    mockListar.mockResolvedValue(lista(g7('15000.00')));
+    mockResumen.mockResolvedValue(delMes('15000.00'));
+
+    await tocar('detalle-gasto-corregir');
+    expect(screen.queryByTestId('detalle-gasto')).toBeNull();
+    await escribir('gasto-monto', '15000');
+    mockDetalle.mockResolvedValue({ status: 'ok', gasto: g7('15000.00') });
+    await tocar('gasto-guardar');
+
+    expect(mockCorregir).toHaveBeenCalledWith(7, { monto: '15000' });
+    expect(screen.getByTestId('gasto-7-monto')).toHaveTextContent('$15.000,00');
+    expect(total()).toHaveTextContent('$15.000,00');
+    expect(screen.getByTestId('detalle-gasto')).toBeTruthy();
+    expect(mockListar).toHaveBeenCalledTimes(2);
+  });
+
+  it('(p) borrar: el gasto no está y el resumen es el nuevo', async () => {
+    await abrirDetalle();
+    mockListar.mockResolvedValue(lista());
+    mockResumen.mockResolvedValue(delMes('0.00'));
+    await borrar();
+
+    expect(screen.queryByTestId('gasto-7')).toBeNull();
+    expect(screen.queryByTestId('detalle-gasto')).toBeNull();
+    expect(total()).toHaveTextContent('$0,00');
+  });
+
+  it('(q) borrado bien y la relectura falla: se oculta el resumen viejo y «Reintentar» lo trae', async () => {
+    mockListar.mockResolvedValue({ ...lista(g7()), total: 3 });
+    await abrirDetalle();
+    // Así informa `core` la red caída en las lecturas.
+    mockListar.mockResolvedValue({ status: 'no_disponible' });
+    mockResumen.mockResolvedValue({ status: 'no_disponible' });
+    await borrar();
+
+    expect(screen.queryByTestId('gasto-7')).toBeNull();
+    expect(screen.queryByTestId('gastos-resumen-cifra')).toBeNull();
+    expect(screen.getByTestId('gastos-totales-error')).toHaveTextContent('No pudimos actualizar los totales.');
+    expect(screen.queryByTestId('gastos-no-disponible')).toBeNull();
+
+    mockListar.mockResolvedValue(lista());
+    mockResumen.mockResolvedValue(delMes('0.00'));
+    await tocar('gastos-totales-reintentar');
+    expect(total()).toHaveTextContent('$0,00');
+    expect(screen.queryByTestId('gastos-totales-error')).toBeNull();
+  });
+
+  it('(r) corregir, cancelar y abrir un alta: formulario vacío que crea, no corrige', async () => {
+    mockCrear.mockResolvedValue({ status: 'ok', gasto: g7('10.00') });
+    await abrirDetalle();
+    await tocar('detalle-gasto-corregir');
+    await tocar('gasto-cancelar');
+    // Cancelar vuelve al detalle.
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto-cerrar')).toBeTruthy());
+    await tocar('detalle-gasto-cerrar');
+    await tocar('gastos-nuevo');
+
+    expect(screen.getByTestId('gasto-monto-input').props.value).toBe('');
+    expect(screen.queryByTestId('gasto-fecha')).toBeNull();
+    await escribir('gasto-monto', '10');
+    await tocar('gasto-guardar');
+    expect(mockCrear).toHaveBeenCalledTimes(1);
+    expect(mockCorregir).not.toHaveBeenCalled();
+  });
+
+  it('una foto leída en medio de una corrección abre un alta, no una corrección', async () => {
+    let contestar: (v: Awaited<ReturnType<typeof leerFotoGasto>>) => void = () => {};
+    mockElegirFoto.mockResolvedValue({ nombre: 'ticket.jpg', mime: 'image/jpeg', datos: 'file:///cache/ticket.jpg' });
+    mockLeerFoto.mockReturnValue(new Promise((r) => { contestar = r; }));
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('gasto-7')).toBeTruthy());
+    await tocar('foto-funcion-boton');
+    await tocar('gasto-7');
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto-corregir')).toBeTruthy());
+    await tocar('detalle-gasto-corregir');
+    await act(async () => {
+      contestar({ gasto: dataFotoGasto() });
+    });
+
+    expect(screen.queryByTestId('gasto-fecha')).toBeNull();
+    expect(screen.getByTestId('gasto-origen')).toHaveTextContent('Salió de una foto');
+  });
+
+  it('404 al corregir: sale de la lista con el aviso, que se va al abrir el alta', async () => {
+    mockCorregir.mockResolvedValue({ status: 'no_encontrado' });
+    await abrirDetalle();
+    await tocar('detalle-gasto-corregir');
+    await escribir('gasto-monto', '2');
+    mockListar.mockResolvedValue(lista());
+    mockResumen.mockResolvedValue(delMes('0.00'));
+    await tocar('gasto-guardar');
+
+    expect(screen.queryByTestId('gasto-7')).toBeNull();
+    expect(screen.queryByTestId('formulario-gasto')).toBeNull();
+    expect(screen.getByTestId('gastos-aviso')).toHaveTextContent('Ese gasto ya no existe.');
+    await tocar('gastos-nuevo');
+    expect(screen.queryByTestId('gastos-aviso')).toBeNull();
+  });
+
+  it('(s) una carga vieja que contesta después de la relectura no pisa los números nuevos', async () => {
+    let contestarVieja: (v: ReturnType<typeof lista>) => void = () => {};
+    mockListar.mockReturnValueOnce(new Promise((r) => { contestarVieja = r; }));
+    mockResumen.mockResolvedValueOnce(delMes('1500.00'));
+    mockListar.mockResolvedValue(lista());
+    mockResumen.mockResolvedValue(delMes('0.00'));
+    await abrirDesdeActividad();
+    await borrar();
+    expect(total()).toHaveTextContent('$0,00');
+
+    await act(async () => { contestarVieja(lista(g7())); });
+    expect(screen.queryByTestId('gasto-7')).toBeNull();
+    expect(total()).toHaveTextContent('$0,00');
+  });
+
+  it('(t) borrado con la lista todavía cargando y relectura fallida: error, no carga eterna', async () => {
+    mockListar.mockReturnValueOnce(new Promise(() => {}));
+    mockListar.mockResolvedValue({ status: 'no_disponible' });
+    await abrirDesdeActividad();
+    await borrar();
+
+    expect(screen.getByTestId('gastos-error')).toBeTruthy();
+    expect(screen.queryByTestId('gastos-cargando')).toBeNull();
+  });
+
+  it('(u) con la lista en error, «Corregir» abre el formulario igual', async () => {
+    mockListar.mockRejectedValue(new ApiError(500, 'x'));
+    await abrirDesdeActividad();
+    await waitFor(() => expect(screen.getByTestId('gastos-error')).toBeTruthy());
+    await tocar('detalle-gasto-corregir');
+
+    expect(screen.getByTestId('formulario-gasto')).toBeTruthy();
+    expect(screen.queryByTestId('gastos-error')).toBeNull();
   });
 });
