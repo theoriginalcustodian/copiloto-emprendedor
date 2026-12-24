@@ -7,7 +7,7 @@ jest.mock('@copiloto/core', () => ({
   leerEjemploDeTono: jest.fn(),
 }));
 
-import { guardarPerfilNegocio, leerEjemploDeTono, leerPerfilNegocio } from '@copiloto/core';
+import { ApiError, guardarPerfilNegocio, leerEjemploDeTono, leerPerfilNegocio } from '@copiloto/core';
 
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { PantallaTono } from './PantallaTono';
@@ -90,5 +90,41 @@ describe('PantallaTono — «Cómo hablarle» (K-15 / BL-X7)', () => {
     await waitFor(() => expect(mockGuardar).toHaveBeenCalledTimes(1));
     expect(mockGuardar).toHaveBeenCalledWith({ formalidad: 'cercano', largoRespuesta: 'breve', nombreCopiloto: 'Copi' });
     expect(await screen.findByTestId('tono-guardado')).toBeTruthy();
+  });
+});
+
+describe('PantallaTono — no pudo cargar o guardar (E1.33a)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLeer.mockResolvedValue({ status: 'ok', perfil: PERFIL });
+    mockEjemplo.mockResolvedValue(null);
+  });
+
+  it.each([
+    ['tono-no-disponible', () => mockLeer.mockResolvedValueOnce({ status: 'no_disponible' })],
+    ['tono-error', () => mockLeer.mockRejectedValueOnce(new ApiError(500, 'error'))],
+  ])('%s: ofrece probar de nuevo y la segunda lectura trae el perfil', async (testID, fallar) => {
+    fallar();
+    await montar();
+
+    await waitFor(() => expect(screen.getByTestId(testID)).toHaveTextContent('No pudimos cargar tu perfil.'));
+    expect(screen.queryByText(/todavía no está disponible/)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    await waitFor(() => expect(screen.getByTestId('tono-nombre-input').props.value).toBe('Copi'));
+    expect(screen.queryByTestId(testID)).toBeNull();
+  });
+
+  it('si al GUARDAR no hay respuesta, lo dice sin borrar lo escrito', async () => {
+    mockGuardar.mockResolvedValue({ status: 'no_disponible' });
+    await montar();
+    await screen.findByTestId('tono-guardar');
+
+    await fireEvent.changeText(screen.getByTestId('tono-nombre-input'), 'Tito');
+    await fireEvent.press(screen.getByTestId('tono-guardar'));
+
+    await waitFor(() => expect(screen.getByTestId('tono-error-guardado')).toHaveTextContent('No pudimos guardar los cambios. Probá de nuevo.'));
+    expect(screen.getByTestId('tono-nombre-input').props.value).toBe('Tito');
+    expect(screen.queryByTestId('tono-no-disponible')).toBeNull();
   });
 });

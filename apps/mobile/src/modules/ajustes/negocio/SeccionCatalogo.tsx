@@ -35,6 +35,7 @@ import {
 } from '@copiloto/core';
 
 import { CampoTexto, FilaBotones } from '../../../theme/glass/campos';
+import { AvisoReintentar } from '../../../theme/AvisoReintentar';
 import { PRESS_FADE, pressableStyle } from '../../../theme/glass/presion';
 import { FilaGrupo, GrupoFilas } from '../GrupoFilas';
 import { useTema } from '../../../theme/ThemeProvider';
@@ -58,14 +59,18 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
   const vivo = useRef(true);
 
   const cargar = useCallback(async () => {
-    const res = await listarConceptos({ incluirInactivos: true });
-    if (!vivo.current) return;
-    if (res.status === 'ok') {
-      setConceptos(res.conceptos);
-      setCarga('ok');
-      return;
+    try {
+      const res = await listarConceptos({ incluirInactivos: true });
+      if (!vivo.current) return;
+      if (res.status === 'ok') {
+        setConceptos(res.conceptos);
+        setCarga('ok');
+        return;
+      }
+      setCarga('no_disponible');
+    } catch {
+      if (vivo.current) setCarga('no_disponible');
     }
-    setCarga('no_disponible');
   }, []);
 
   useEffect(() => {
@@ -175,9 +180,11 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
       {carga === 'cargando' && <ActivityIndicator testID={`${testID}-cargando`} color={tema.color.acento} />}
 
       {carga === 'no_disponible' && (
-        <Text testID={`${testID}-no-disponible`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
-          Tu lista de trabajos todavía no está disponible en tu copiloto.
-        </Text>
+        <AvisoReintentar
+          testID={`${testID}-no-disponible`}
+          texto="No pudimos cargar tu lista de trabajos."
+          onReintentar={cargar}
+        />
       )}
 
       {carga === 'ok' && conceptos.length === 0 && (

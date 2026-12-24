@@ -107,7 +107,7 @@ describe('SeccionMisComprobantes — anulación derivada del comprobante', () =>
    * esa factura. Se simula la recarga desmontando y remontando la sección: el estado en memoria se pierde,
    * y lo único que queda es lo que el backend contesta.
    *
-   * Control positivo: con `anulacionEnCursoDe` reemplazada por `null` (el `useState` pelado de antes), este
+   * Control positivo: sin la consulta previa (`consultarPrevia`) (el `useState` pelado de antes), este
    * test da ROJO — ver el registro de mutación en el avance de A3.
    */
   it('recargar entre «Sí, anular» y «Confirmar» retoma en «Confirmar» (no vuelve a «Sí, anular»)', async () => {
