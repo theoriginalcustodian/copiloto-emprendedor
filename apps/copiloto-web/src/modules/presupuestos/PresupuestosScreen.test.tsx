@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: sólo la red — mismo arnés que `ClientesScreen.test.tsx`/`GastosScreen.test.tsx`. */
@@ -13,7 +14,7 @@ vi.mock('@copiloto/core', async (importOriginal) => {
   };
 });
 
-import { crearPresupuesto, listarConceptos, listarPresupuestos, dictarPorChat, tomarPendiente } from '@copiloto/core';
+import { ApiError, crearPresupuesto, listarConceptos, listarPresupuestos, dictarPorChat, tomarPendiente, type Presupuesto } from '@copiloto/core';
 
 import { PresupuestosScreen } from './PresupuestosScreen';
 
@@ -150,5 +151,121 @@ describe('PresupuestosScreen — importes con punto de miles (E1.45)', () => {
     fireEvent.keyDown(campo, { key: 'Enter' });
     expect(await screen.findByTestId('presupuesto-item-0-precio')).toHaveValue('2500,00');
     expect(screen.getByTestId('presupuesto-item-0-cantidad')).toHaveValue('1,500');
+  });
+});
+
+describe('PresupuestosScreen — «Cargar más» (E1.21a)', () => {
+  type Listado = Awaited<ReturnType<typeof listarPresupuestos>>;
+
+  const p = (id: number): Presupuesto => ({
+    id, numero: id, fecha: '2026-10-01T10:00:00Z', concepto: `Trabajo ${id}`,
+    receptor: { nombre: 'Cliente', docTipo: 99, docNro: '0', condicionIva: 5, domicilio: '', contacto: '' },
+    items: [], cantidadItems: 1, total: '1000.00', moneda: 'ARS', docLink: null, docId: null, sheetFila: null,
+    reemplazaA: null, reemplazadoPor: null, facturaId: null, facturado: false,
+    estado: 'pendiente', estadoActualizadoEn: null, sinRespuesta: false,
+  }) as Presupuesto;
+  const pagina = (ids: number[], cursor?: string): Listado => ({
+    status: 'ok', presupuestos: ids.map(p), total: 3, ...(cursor ? { cursor } : {}),
+  });
+  function retenida() {
+    let ok: (v: Listado) => void = () => {};
+    let mal: (e: unknown) => void = () => {};
+    const promesa = new Promise<Listado>((a, b) => { ok = a; mal = b; });
+    return {
+      promesa,
+      ok: async (v: Listado) => { await act(async () => { ok(v); }); },
+      mal: async (e: unknown) => { await act(async () => { mal(e); }); },
+    };
+  }
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.click(screen.getByTestId(testID)); });
+  };
+  const filas = () => screen.getAllByTestId(/^presupuesto-\d+$/).map((e) => e.getAttribute('data-testid'));
+  async function empezar() {
+    render(<PresupuestosScreen onFacturar={vi.fn()} />, { wrapper: StrictMode });
+    await screen.findByTestId('presupuesto-1');
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    tomarPendiente();
+    mockListar.mockImplementation(async (params) => (params?.cursor === 'c1' ? pagina([3]) : pagina([1, 2], 'c1')));
+  });
+
+  it('(j) la página siguiente se agrega abajo, con el cursor de la propia lista, y el botón se va en la última', async () => {
+    await empezar();
+    await tocar('presupuestos-cargar-mas');
+    expect(mockListar).toHaveBeenLastCalledWith({ limit: 200, cursor: 'c1' });
+    expect(filas()).toEqual(['presupuesto-1', 'presupuesto-2', 'presupuesto-3']);
+    expect(screen.queryByTestId('presupuestos-cargar-mas')).toBeNull();
+  });
+
+  it('(k) si falla la segunda página, la primera sigue a la vista con el error', async () => {
+    await empezar();
+    mockListar.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await tocar('presupuestos-cargar-mas');
+    expect(filas()).toEqual(['presupuesto-1', 'presupuesto-2']);
+    expect(screen.getByTestId('presupuestos-cargar-mas-error')).toBeInTheDocument();
+    expect(screen.getByTestId('presupuestos-cargar-mas')).toBeEnabled();
+  });
+
+  it('(l) refrescar con una página en vuelo deja sólo la primera página nueva', async () => {
+    await empezar();
+    const vuelo = retenida();
+    mockListar.mockReturnValueOnce(vuelo.promesa);
+    await tocar('presupuestos-cargar-mas');
+    await tocar('presupuestos-actualizar');
+    await vuelo.ok(pagina([3]));
+    expect(filas()).toEqual(['presupuesto-1', 'presupuesto-2']);
+    expect(screen.getByTestId('presupuestos-cargar-mas')).toBeEnabled();
+  });
+
+  it('(l2) una recarga vieja que contesta después de cambiar el filtro no la pisa', async () => {
+    await empezar();
+    const vieja = retenida();
+    mockListar.mockReturnValueOnce(vieja.promesa);
+    await tocar('presupuestos-actualizar');
+    mockListar.mockResolvedValue(pagina([5]));
+    await tocar('presupuestos-toggle-historial');
+    await vieja.ok(pagina([1, 2], 'c1'));
+    expect(filas()).toEqual(['presupuesto-5']);
+    expect(screen.queryByTestId('presupuestos-cargar-mas')).toBeNull();
+  });
+
+  it('una recarga vieja que falla después de otra más nueva no la tapa con el error', async () => {
+    await empezar();
+    const vieja = retenida();
+    mockListar.mockReturnValueOnce(vieja.promesa);
+    await tocar('presupuestos-actualizar');
+    await tocar('presupuestos-toggle-historial');
+    await vieja.mal(new TypeError('Failed to fetch'));
+    expect(screen.getByTestId('presupuesto-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('presupuestos-error')).toBeNull();
+  });
+
+  it('(m) con un servidor sin `cursor` no hay botón', async () => {
+    mockListar.mockResolvedValue(pagina([1, 2]));
+    await empezar();
+    expect(screen.queryByTestId('presupuestos-cargar-mas')).toBeNull();
+  });
+
+  it('(p) viendo los reemplazados, la segunda página se pide con el mismo filtro', async () => {
+    await empezar();
+    await tocar('presupuestos-toggle-historial');
+    await screen.findByTestId('presupuesto-1');
+    await tocar('presupuestos-cargar-mas');
+    expect(mockListar).toHaveBeenLastCalledWith({ limit: 200, incluirReemplazados: true, cursor: 'c1' });
+  });
+
+  it('con el cursor roto relee desde el principio, en silencio', async () => {
+    await empezar();
+    mockListar.mockRejectedValueOnce(new ApiError(400, 'cursor inválido: pedí la lista de nuevo desde el principio'));
+    const antes = mockListar.mock.calls.length;
+    await tocar('presupuestos-cargar-mas');
+    expect(mockListar).toHaveBeenCalledTimes(antes + 2);
+    expect(mockListar).toHaveBeenLastCalledWith({ limit: 200 });
+    expect(filas()).toEqual(['presupuesto-1', 'presupuesto-2']);
+    expect(screen.queryByTestId('presupuestos-cargar-mas-error')).toBeNull();
+    expect(screen.queryByTestId('presupuestos-cargando')).toBeNull();
   });
 });

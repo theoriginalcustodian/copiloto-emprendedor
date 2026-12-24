@@ -2,8 +2,8 @@
 # scripts/ci/nativo-freeze.sh — congelamiento nativo (plan beta-odobi §6, BL-B6).
 #
 # Desde la Ola 0 hasta el build EAS #2 ningún PR agrega ni sube de versión una dependencia con
-# código nativo. Se hace cumplir mirando los dos archivos por los que entra: si `apps/mobile/package.json`
-# o `apps/mobile/app.json` cambian respecto de `origin/main`, falla salvo que exista
+# código nativo. Se hace cumplir mirando por dónde entra: si `apps/mobile/package.json`, `apps/mobile/app.json`,
+# `apps/mobile/app.config.js` (manda sobre `app.json`) o los plugins de `apps/mobile/e2e/plugin` cambian respecto de `origin/main`, falla salvo que exista
 # `NATIVO-APROBADO: <contrato>` en alguno de: la variable de entorno NATIVO_APROBADO, el body del PR
 # (GitHub Actions: GITHUB_EVENT_PATH) o un mensaje de commit del rango.
 #
@@ -11,7 +11,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BASE_REF="${NATIVO_BASE_REF:-origin/main}"
-ARCHIVOS=(apps/mobile/package.json apps/mobile/app.json)
+ARCHIVOS=(apps/mobile/package.json apps/mobile/app.json apps/mobile/app.config.js apps/mobile/e2e/plugin)
 
 if ! BASE="$(git -C "$ROOT" merge-base HEAD "$BASE_REF" 2>/dev/null)"; then
   echo "nativo-freeze: ⚠️ sin merge-base con $BASE_REF — guard NO evaluado" >&2

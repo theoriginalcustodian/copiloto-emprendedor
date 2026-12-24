@@ -11,6 +11,8 @@ import {
 } from '@copiloto/core';
 
 import { Button, Skeleton } from '../../design-system';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 import { DockDictadoFuncion, inicialesDeGasto, useDictadoFuncion } from '../voz';
 import { DetalleGasto } from './DetalleGasto';
 import { FormularioGasto, type ValoresInicialesGasto } from './FormularioGasto';
@@ -62,8 +64,6 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
   const [totalesViejos, setTotalesViejos] = useState(false);
   // Campos de las correcciones que salieron, por gasto (ver `FormularioGasto.enDuda`).
   const [enDuda] = useState(() => new Map<number, Set<keyof CambiosGasto>>());
-  // Número de la última carga: la respuesta de una anterior se descarta.
-  const cargaActual = useRef(0);
   // BL-J7 3er ítem del DoD: `origen` viaja con la card que abrió el formulario — 'foto' sólo cuando
   // `/gastos/leer-foto` devolvió 200, nunca por defecto (ver `FormularioGasto.__origen` que lo pinta).
   const [origenAlta, setOrigenAlta] = useState<'manual' | 'foto'>('manual');
@@ -82,12 +82,21 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
     return () => { vivo.current = false; };
   }, []);
 
+  const { cortar, empezar, cargarMas, hayMas, cargando, error } = usePaginas<Gasto>({
+    pedir: async (cursor) => {
+      const res = await listarGastos({ cursor });
+      return res.status === 'ok' ? { status: 'ok', filas: res.gastos, cursor: res.cursor } : res;
+    },
+    alSumar: (filas) => setGastos((prev) => [...prev, ...filas]),
+    alCursorRoto: () => void cargar(true),
+  });
+
   // `conservar` = relectura después de corregir o borrar: si falla, la lista queda como está (con el
   // cambio aplicado) y el resumen, que ya se sabe viejo, se oculta.
   const cargar = useCallback((silencioso = false, { conservar = false } = {}): Promise<void> => {
     if (!silencioso) setEstado('cargando');
-    const carga = ++cargaActual.current;
-    const vigente = () => vivo.current && carga === cargaActual.current;
+    // La respuesta de una carga anterior se descarta, y la página que esté en vuelo también.
+    const vigente = cortar();
     const fallaRelectura = () => {
       setResumen(null);
       setTotalesViejos(true);
@@ -109,6 +118,7 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
         }
         setGastos(lista.gastos);
         setTotal(lista.total);
+        empezar(lista.cursor);
         setResumen(res.status === 'ok' ? res.resumen : null);
         if (res.status === 'ok') setTotalesViejos(false);
         setEstado('ok');
@@ -118,7 +128,7 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
         if (conservar) fallaRelectura();
         else setEstado('error');
       });
-  }, []);
+  }, [cortar, empezar]);
 
   useEffect(() => {
     void cargar();
@@ -406,6 +416,14 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
                   <TarjetaGasto key={g.id} gasto={g} onSelect={abrirDetalle} />
                 ))}
               </div>
+
+              <CargarMas
+                hayMas={hayMas}
+                cargando={cargando}
+                error={error}
+                onCargarMas={() => void cargarMas()}
+                data-testid="gastos-cargar-mas"
+              />
 
               {hayGastos && total > gastos.length && (
                 <p className="gastos-screen__total" data-testid="gastos-total">

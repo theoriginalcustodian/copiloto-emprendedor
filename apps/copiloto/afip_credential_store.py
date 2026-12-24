@@ -296,6 +296,17 @@ class AfipPerfilStore:
                   "categoria_monotributo")
         return dict(zip(campos, row))
 
+    def ultimo_cuit(self) -> str | None:
+        """El CUIT del perfil que ESTE tenant guardó último. Para quien todavía no vinculó ARCA: no dice
+        con qué CUIT se factura, eso es `AfipCredentialStore.primer_cuit`."""
+        conn = self._conn_factory()
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT cuit FROM {_T_PERFIL} WHERE cliente_id=%s ORDER BY updated_at DESC LIMIT 1",
+                (self._cid,))
+            row = cur.fetchone()
+        return row[0] if row else None
+
     def categoria_monotributo(self) -> str | None:
         """SM-N36: categoría vigente del emprendedor para calcular el tope. Sólo cuenta si la condición ACTUAL
         del perfil es monotributo (defensa en profundidad: `save` ya limpia la columna al cambiar de
