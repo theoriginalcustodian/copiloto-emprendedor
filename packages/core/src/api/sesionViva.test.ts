@@ -280,15 +280,13 @@ describe('E1.10 — «no pude confirmar» no es «credencial rechazada»', () =>
     ['401 y la persona ya salió', 401, null],
     ['401 y ya entró otra cuenta', 401, 'rt-de-otra'],
   ])('(f) %s: 502, no pisa ni borra lo guardado', async (_caso, status, nuevo) => {
-    let almacenado: { token: string | null; refresh: string | null; limpiados: number };
     const armado = preparar(() => {
-      almacenado.refresh = nuevo;
-      almacenado.token = nuevo === null ? null : 'tok-de-otra';
+      armado.estado.refresh = nuevo;
+      armado.estado.token = nuevo === null ? null : 'tok-de-otra';
       return respuesta(status, PAR);
     });
-    almacenado = armado.estado;
     await expect(apiClient.get('/clientes')).rejects.toMatchObject({ status: 502 });
-    expect(almacenado).toEqual({ token: nuevo === null ? null : 'tok-de-otra', refresh: nuevo, limpiados: 0 });
+    expect(armado.estado).toEqual({ token: nuevo === null ? null : 'tok-de-otra', refresh: nuevo, limpiados: 0 });
     expect(avisos).not.toHaveBeenCalled();
   });
 });
