@@ -27,6 +27,7 @@ import { conAlfa } from '../../theme/glass/conAlfa';
 import { inicialesDe } from '../clientes/TarjetaCliente';
 import { Tarjeta } from '../../theme/Tarjeta';
 import { useTema } from '../../theme/ThemeProvider';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { VacioFuncion } from '../../theme/VacioFuncion';
 import { DIBUJO_LUPA } from './dibujoLupa';
 
@@ -148,12 +149,11 @@ export function PantallaInteligencia() {
 
           {estado === 'no_disponible' && (
             <View style={styles.centro}>
-              <Text
+              <AvisoReintentar
                 testID="inteligencia-no-disponible"
-                style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-              >
-                El resumen de tu negocio todavía no está disponible en tu copiloto.
-              </Text>
+                texto="No pudimos cargar el resumen de tu negocio."
+                onReintentar={cargar}
+              />
             </View>
           )}
 

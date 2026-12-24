@@ -16,6 +16,7 @@ import {
 } from '@copiloto/core';
 
 import { useTema } from '../../theme/ThemeProvider';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { FilaBotones } from '../../theme/glass/campos';
 import { GlassIcon } from '../../theme/glass/GlassIcon';
 import { hayLogoDe, LogoMarca } from './LogoMarca';
@@ -279,15 +280,15 @@ export function PantallaApps({ servicioDestacado = null }: { servicioDestacado?:
         {estado === 'cargando' && <ActivityIndicator testID="apps-cargando" color={tema.color.acento} />}
 
         {estado === 'error' && (
-          <Text testID="apps-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-            No pudimos cargar tus integraciones. Probá de nuevo.
-          </Text>
+          <AvisoReintentar testID="apps-error" texto="No pudimos cargar tus aplicaciones." onReintentar={() => cargar()} />
         )}
 
         {estado === 'no_disponible' && (
-          <Text testID="apps-no-disponible" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
-            Las integraciones todavía no están disponibles.
-          </Text>
+          <AvisoReintentar
+            testID="apps-no-disponible"
+            texto="No pudimos cargar tus aplicaciones."
+            onReintentar={() => cargar()}
+          />
         )}
 
         {errorVinculo != null && (

@@ -17,7 +17,7 @@ jest.mock('@copiloto/core', () => {
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { crearConcepto, desactivarConcepto, editarConcepto, listarConceptos } from '@copiloto/core';
+import { ApiError, crearConcepto, desactivarConcepto, editarConcepto, listarConceptos } from '@copiloto/core';
 
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { SeccionCatalogo } from './SeccionCatalogo';
@@ -195,5 +195,23 @@ describe('SeccionCatalogo', () => {
     expect(screen.queryByTestId('catalogo-vacio')).toBeNull();
     // Y no se ofrece agregar contra un endpoint que no está.
     expect(screen.queryByTestId('catalogo-guardar')).toBeNull();
+  });
+});
+
+describe('SeccionCatalogo — no pudo cargar (E1.33a)', () => {
+  it.each([
+    ['sin respuesta', () => listarMock.mockResolvedValueOnce({ status: 'no_disponible' })],
+    ['un 500', () => listarMock.mockRejectedValueOnce(new ApiError(500, 'error'))],
+  ])('con %s no queda cargando: ofrece probar de nuevo y la segunda lectura muestra la lista', async (_caso, fallar) => {
+    fallar();
+    await montar();
+
+    await waitFor(() => expect(screen.getByTestId('catalogo-no-disponible')).toHaveTextContent('No pudimos cargar tu lista de trabajos.'));
+    expect(screen.queryByTestId('catalogo-cargando')).toBeNull();
+    expect(screen.queryByText(/todavía no está disponible/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('catalogo-no-disponible-reintentar'));
+
+    await waitFor(() => expect(screen.getByTestId('catalogo-fila-1')).toBeTruthy());
+    expect(screen.queryByTestId('catalogo-no-disponible')).toBeNull();
   });
 });

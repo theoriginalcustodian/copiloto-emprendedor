@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -30,6 +30,7 @@ import { CifraResumen, FilaResumen, FranjaDatos, FranjaPrincipal, ResumenTarjeta
 import { Chevron } from '../Chevron';
 import { FilaGrupo, GrupoFilas } from '../GrupoFilas';
 import { MarcoGlass } from '../../../theme/glass/MarcoGlass';
+import { AvisoReintentar } from '../../../theme/AvisoReintentar';
 import { OPCIONES_FORMALIDAD, OPCIONES_LARGO, PantallaTono } from './PantallaTono';
 import { SeccionCatalogo } from './SeccionCatalogo';
 import { PRESS_FADE, pressableStyle } from '../../../theme/glass/presion';
@@ -307,31 +308,36 @@ export function PantallaPerfilNegocio() {
     setErrorGuardado(null);
   }
 
-  useEffect(() => {
-    let vivo = true;
-    void (async () => {
-      try {
-        const res = await leerPerfilNegocio();
-        if (!vivo) return;
-        if (res.status === 'no_disponible') {
-          setEstadoCarga('no_disponible');
-          return;
-        }
-        // `perfil: null` → los campos quedan vacíos y la pantalla es un formulario, no un error.
-        if (res.perfil) {
-          setCampos(aCampos(res.perfil));
-          setGuardados(aCampos(res.perfil));
-        }
-        setEditando(res.perfil == null || sinDatosDeNegocio(aCampos(res.perfil)));
-        setEstadoCarga('ok');
-      } catch {
-        if (vivo) setEstadoCarga('error');
+  const vivo = useRef(true);
+
+  const cargar = useCallback(async () => {
+    setEstadoCarga('cargando');
+    try {
+      const res = await leerPerfilNegocio();
+      if (!vivo.current) return;
+      if (res.status === 'no_disponible') {
+        setEstadoCarga('no_disponible');
+        return;
       }
-    })();
-    return () => {
-      vivo = false;
-    };
+      // `perfil: null` → los campos quedan vacíos y la pantalla es un formulario, no un error.
+      if (res.perfil) {
+        setCampos(aCampos(res.perfil));
+        setGuardados(aCampos(res.perfil));
+      }
+      setEditando(res.perfil == null || sinDatosDeNegocio(aCampos(res.perfil)));
+      setEstadoCarga('ok');
+    } catch {
+      if (vivo.current) setEstadoCarga('error');
+    }
   }, []);
+
+  useEffect(() => {
+    vivo.current = true;
+    void cargar();
+    return () => {
+      vivo.current = false;
+    };
+  }, [cargar]);
 
   async function guardar(seccion: Seccion) {
     // BL-J10: el formato del contacto se avisa EN el campo y no viaja nada si está mal. El backend
@@ -358,9 +364,9 @@ export function PantallaPerfilNegocio() {
     setErrorGuardado(null);
     try {
       const res = await guardarPerfilNegocio(parcial);
+      // Falló GUARDAR, no cargar: el formulario queda como está, con el aviso de guardado.
       if (res.status === 'no_disponible') {
-        setEstadoCarga('no_disponible');
-        setEstadoGuardado('idle');
+        setEstadoGuardado('error');
         return;
       }
       // 🔴 `modo_no_disponible` (409): el modo pedido está en PAUSA del lado del backend. Esta
@@ -404,9 +410,9 @@ export function PantallaPerfilNegocio() {
     setErrorGuardado(null);
     try {
       const res = await guardarPerfilNegocio({ modoCeremonia: 'confirmacion' });
+      // Falló GUARDAR, no cargar: el formulario queda como está, con el aviso de guardado.
       if (res.status === 'no_disponible') {
-        setEstadoCarga('no_disponible');
-        setEstadoGuardado('idle');
+        setEstadoGuardado('error');
         return;
       }
       if (res.status === 'modo_no_disponible') {
@@ -514,20 +520,17 @@ export function PantallaPerfilNegocio() {
 
       {estadoCarga === 'error' && (
         <View style={styles.centro}>
-          <Text testID="perfil-negocio-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-            No pudimos cargar tu perfil. Probá de nuevo.
-          </Text>
+          <AvisoReintentar testID="perfil-negocio-error" texto="No pudimos cargar tu perfil." onReintentar={cargar} />
         </View>
       )}
 
       {estadoCarga === 'no_disponible' && (
         <View style={styles.centro}>
-          <Text
+          <AvisoReintentar
             testID="perfil-negocio-no-disponible"
-            style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-          >
-            Esta función todavía no está disponible en tu copiloto.
-          </Text>
+            texto="No pudimos cargar tu perfil."
+            onReintentar={cargar}
+          />
         </View>
       )}
 

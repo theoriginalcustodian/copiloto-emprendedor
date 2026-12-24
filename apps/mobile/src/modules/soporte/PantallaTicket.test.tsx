@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 /** Partial mock: sólo la red, mismo criterio que `PantallaClientes.test.tsx`. */
 jest.mock('@copiloto/core', () => {
@@ -6,7 +6,7 @@ jest.mock('@copiloto/core', () => {
   return { ...actual, obtenerMiTicket: jest.fn() };
 });
 
-import { obtenerMiTicket } from '@copiloto/core';
+import { ApiError, obtenerMiTicket } from '@copiloto/core';
 import type { MiTicketResult } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
@@ -66,5 +66,35 @@ describe('PantallaTicket (S6-11)', () => {
     await montar(999);
 
     await waitFor(() => screen.getByTestId('ticket-no-encontrado'));
+  });
+});
+
+describe('PantallaTicket — no pudo cargar (E1.33a)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it.each([
+    ['sin respuesta', () => mockObtener.mockResolvedValueOnce({ status: 'no_disponible' })],
+    ['un 500', () => mockObtener.mockRejectedValueOnce(new ApiError(500, 'error'))],
+  ])('con %s ofrece probar de nuevo y la segunda lectura muestra el hilo', async (_caso, fallar) => {
+    mockObtener.mockResolvedValue(TICKET);
+    fallar();
+    await montar(7);
+
+    await waitFor(() => expect(screen.getByTestId('ticket-no-disponible')).toHaveTextContent('No pudimos cargar tu ticket.'));
+    expect(screen.queryByText(/todavía no está disponible/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('ticket-no-disponible-reintentar'));
+
+    await waitFor(() => expect(screen.getByTestId('ticket-msj-1')).toBeTruthy());
+    expect(screen.queryByTestId('ticket-no-disponible')).toBeNull();
+  });
+
+  it('un ticket que no existe no ofrece reintentar', async () => {
+    mockObtener.mockResolvedValue({ status: 'no_encontrado' });
+    await montar(999);
+
+    await waitFor(() => screen.getByTestId('ticket-no-encontrado'));
+    expect(screen.queryByText('Probar de nuevo')).toBeNull();
   });
 });

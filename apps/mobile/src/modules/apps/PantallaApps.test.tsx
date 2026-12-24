@@ -11,7 +11,7 @@ jest.mock('@copiloto/core', () => {
   };
 });
 
-import { desconectarServicio, listarCatalogo, pedirLinkDeVinculacion, type ServicioCatalogo } from '@copiloto/core';
+import { ApiError, desconectarServicio, listarCatalogo, pedirLinkDeVinculacion, type ServicioCatalogo } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { ICONO_POR_SERVICIO, PantallaApps } from './PantallaApps';
@@ -407,5 +407,23 @@ describe('PantallaApps', () => {
     await envolver();
     expect(screen.getByTestId('glass-titulo').props.children).toBe('Apps conectadas');
     expect(screen.getAllByText('Apps conectadas')).toHaveLength(1);
+  });
+});
+
+describe('PantallaApps — no pudo cargar (E1.33a)', () => {
+  it.each([
+    ['apps-no-disponible', () => jest.mocked(listarCatalogo).mockResolvedValueOnce({ status: 'no_disponible' })],
+    ['apps-error', () => jest.mocked(listarCatalogo).mockRejectedValueOnce(new ApiError(500, 'error'))],
+  ])('%s: ofrece probar de nuevo y la segunda lectura muestra las aplicaciones', async (testID, fallar) => {
+    jest.mocked(listarCatalogo).mockReset().mockResolvedValue({ status: 'ok', servicios: [servicioMock()] });
+    fallar();
+    await envolver();
+
+    await waitFor(() => expect(screen.getByTestId(testID)).toHaveTextContent('No pudimos cargar tus aplicaciones.'));
+    expect(screen.queryByText(/todavía no está(n)? disponible/)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    await waitFor(() => expect(screen.getByTestId('app-googledrive')).toBeTruthy());
+    expect(screen.queryByTestId(testID)).toBeNull();
   });
 });

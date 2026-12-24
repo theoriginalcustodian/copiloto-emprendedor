@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -14,6 +14,7 @@ import {
 
 import { CampoSelect, CampoTexto, FilaBotones, ScrollFormulario, type OpcionSelect } from '../../../theme/glass/campos';
 import { MarcoGlass } from '../../../theme/glass/MarcoGlass';
+import { AvisoReintentar } from '../../../theme/AvisoReintentar';
 import { useTema } from '../../../theme/ThemeProvider';
 
 // Mapeo `hablar` (index.html:2413-2434): Cercano primero —es el default— y cada opción dice qué
@@ -57,27 +58,32 @@ export function PantallaTono({ onVolver, onGuardado }: PantallaTonoProps) {
   const [guardado, setGuardado] = useState(false);
   const [errorGuardado, setErrorGuardado] = useState<string | null>(null);
 
-  useEffect(() => {
-    let vivo = true;
-    void (async () => {
-      try {
-        const res = await leerPerfilNegocio();
-        if (!vivo) return;
-        if (res.status === 'no_disponible') return setEstadoCarga('no_disponible');
-        if (res.perfil) {
-          setFormalidad(res.perfil.formalidad);
-          setLargo(res.perfil.largoRespuesta);
-          setNombre(res.perfil.nombreCopiloto);
-        }
-        setEstadoCarga('ok');
-      } catch {
-        if (vivo) setEstadoCarga('error');
+  const vivo = useRef(true);
+
+  const cargar = useCallback(async () => {
+    setEstadoCarga('cargando');
+    try {
+      const res = await leerPerfilNegocio();
+      if (!vivo.current) return;
+      if (res.status === 'no_disponible') return setEstadoCarga('no_disponible');
+      if (res.perfil) {
+        setFormalidad(res.perfil.formalidad);
+        setLargo(res.perfil.largoRespuesta);
+        setNombre(res.perfil.nombreCopiloto);
       }
-    })();
-    return () => {
-      vivo = false;
-    };
+      setEstadoCarga('ok');
+    } catch {
+      if (vivo.current) setEstadoCarga('error');
+    }
   }, []);
+
+  useEffect(() => {
+    vivo.current = true;
+    void cargar();
+    return () => {
+      vivo.current = false;
+    };
+  }, [cargar]);
 
   // El ejemplo sigue a la selección; `vivo` descarta la respuesta de una combinación que ya no es la
   // vigente.
@@ -98,7 +104,7 @@ export function PantallaTono({ onVolver, onGuardado }: PantallaTonoProps) {
     setErrorGuardado(null);
     try {
       const res = await guardarPerfilNegocio({ formalidad, largoRespuesta: largo, nombreCopiloto: nombre });
-      if (res.status === 'no_disponible') return setEstadoCarga('no_disponible');
+      if (res.status === 'no_disponible') return setErrorGuardado('No pudimos guardar los cambios. Probá de nuevo.');
       if (res.status === 'modo_no_disponible') return setErrorGuardado(res.mensaje);
       setGuardado(true);
       onGuardado?.(res.perfil);
@@ -118,16 +124,12 @@ export function PantallaTono({ onVolver, onGuardado }: PantallaTonoProps) {
       )}
       {estadoCarga === 'error' && (
         <View style={styles.centro}>
-          <Text testID="tono-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-            No pudimos cargar tu perfil. Probá de nuevo.
-          </Text>
+          <AvisoReintentar testID="tono-error" texto="No pudimos cargar tu perfil." onReintentar={cargar} />
         </View>
       )}
       {estadoCarga === 'no_disponible' && (
         <View style={styles.centro}>
-          <Text testID="tono-no-disponible" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}>
-            Esta función todavía no está disponible en tu copiloto.
-          </Text>
+          <AvisoReintentar testID="tono-no-disponible" texto="No pudimos cargar tu perfil." onReintentar={cargar} />
         </View>
       )}
 
