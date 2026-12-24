@@ -35,6 +35,7 @@ import { empujarUnaVez, reabrirNavegacion } from '../../navegacion/empujarUnaVez
 import { BuscadorActividad } from '../actividad/BuscadorActividad';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
 import { useTema } from '../../theme/ThemeProvider';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 // `ScrollFormulario` (y no un `ScrollView`) porque los cuatro pasos son formularios: revela el campo
 // que recibe el foco en vez de dejarlo tapado por el teclado. Ver su docstring y el de `MarcoGlass`.
 import { FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
@@ -98,7 +99,7 @@ type EstadoGate =
   /** `cuit: null` = no había caché local; se le pregunta al backend, que lo resuelve con `primer_cuit()`. */
   | { tipo: 'verificando'; cuit: string | null }
   | { tipo: 'no_disponible' }
-  | { tipo: 'error' }
+  | { tipo: 'error'; cuit: string | null }
   /** `motivo` null = falta configurar (CTA «Configurar»); con valor = SM-E1: no es por configurar. */
   | { tipo: 'bloqueado'; cuit: string; motivo: MotivoNoPuedeFacturar | null }
   /**
@@ -299,7 +300,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
         );
       })
       .catch(() => {
-        if (!cancelado && vivo.current) setGate({ tipo: 'error' });
+        if (!cancelado && vivo.current) setGate({ tipo: 'error', cuit });
       });
     return () => {
       cancelado = true;
@@ -644,9 +645,11 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
             La facturación todavía no está disponible.
           </Text>
         ) : gate.tipo === 'error' ? (
-          <Text testID="facturacion-error-estado" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-            No pudimos verificar tu estado de facturación. Probá de nuevo.
-          </Text>
+          <AvisoReintentar
+            testID="facturacion-error-estado"
+            texto="No pudimos verificar tu estado de facturación."
+            onReintentar={() => setGate({ tipo: 'verificando', cuit: gate.cuit })}
+          />
         ) : errorBorrador ? (
           <View testID="facturacion-error-borrador" style={{ gap: tema.espacio.sm }}>
             <Text style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
