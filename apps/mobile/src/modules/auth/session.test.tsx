@@ -34,7 +34,11 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
 import {
   aceptarLegal,
   ApiError,
+  apiClient,
   apiReal as api,
+  configurarApi,
+  marcarSesionViva,
+  MENSAJE_SESION_EXPIRADA,
   ForbiddenError,
   ESPERA_ARRANQUE_MS,
   LEGAL_VERSION,
@@ -44,6 +48,7 @@ import {
   UnauthorizedError,
   type MeResponse,
 } from '@copiloto/core';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 
 import { almacenIdentidad, almacenTokens } from '../../adapters/almacen';
@@ -503,5 +508,94 @@ describe('arranque sin red (E1.10)', () => {
     expect(result.current.estado).toBe('autenticado');
     expect(result.current.me).toEqual(NUEVA);
     await sigueLaSesionGuardada();
+  });
+});
+
+describe('la sesión de cada pedido', () => {
+  beforeEach(async () => {
+    await almacenTokens.limpiar();
+    marcarSesionViva();
+    jest.mocked(aceptarLegal).mockReset();
+    jest.mocked(api.login).mockReset();
+    jest.mocked(api.me).mockReset();
+  });
+
+  const unRato = () => new Promise((seguir) => setTimeout(seguir, 10));
+
+  it('(m) la marca cambia al limpiar, antes de que termine el borrado, y no al guardar tokens', async () => {
+    const antes = almacenTokens.marca();
+    const borrado = almacenTokens.limpiar();
+    const despues = almacenTokens.marca();
+    expect(despues).not.toBe(antes);
+    await borrado;
+    await almacenTokens.guardarToken('x');
+    await almacenTokens.guardarRefresh('x');
+    expect(almacenTokens.marca()).toBe(despues);
+  });
+
+  it.each([['el pedido', false, 0], ['la renovación', true, 1]])(
+    '(ñ) salir con %s en curso: sin aviso de «se cerró por seguridad» y con el mail de quien salió',
+    async (_que, enRenovacion, renovaciones) => {
+      await almacenTokens.guardarToken('tok-A');
+      await almacenTokens.guardarRefresh('rt-A');
+      const r = (status: number) => ({ ok: status < 300, status, json: async () => ({}) });
+      const envios: string[] = [];
+      let soltar!: (respuesta: ReturnType<typeof r>) => void;
+      configurarApi({
+        tokens: almacenTokens,
+        http: {
+          enviar: async (p) => {
+            envios.push(p.path);
+            if (enRenovacion && p.path === '/algo') return r(401);
+            return new Promise<ReturnType<typeof r>>((ok) => { soltar = ok; });
+          },
+        },
+      });
+      jest.mocked(api.me).mockResolvedValue({ cliente_id: 'c', email: 'ana@x.com' } as MeResponse);
+      const { result } = await renderHook(() => useSession(), { wrapper });
+      await waitFor(() => expect(result.current.estado).toBe('autenticado'));
+      const resultado = apiClient.get('/algo').catch((e: unknown) => e);
+      await act(async () => { await unRato(); });
+
+      await act(async () => { result.current.logout(); });
+      await act(async () => {
+        soltar(r(401));
+        await resultado;
+      });
+
+      expect(result.current.avisoSesion).not.toBe(MENSAJE_SESION_EXPIRADA);
+      expect(result.current.cierreVoluntario).toEqual({ email: 'ana@x.com' });
+      expect(envios.filter((path) => path === '/auth/refresh')).toHaveLength(renovaciones);
+    },
+  );
+
+  it('(n) salir mientras se guardan los tokens del alta: no se registra ninguna aceptación', async () => {
+    jest.mocked(registrarCuenta).mockResolvedValue({ ok: true });
+    jest.mocked(api.login).mockResolvedValue({ access_token: 'tok-alta', refresh_token: 'rt-alta' } as never);
+    const { result } = await renderHook(() => useSession(), { wrapper });
+    await waitFor(() => expect(result.current.estado).toBe('anon'));
+    const guardar = AsyncStorage.setItem;
+    let soltar!: () => void;
+    const espera = new Promise<void>((ok) => { soltar = ok; });
+    const doble = AsyncStorage as { setItem: unknown };
+    doble.setItem = async (clave: string, valor: string) => {
+      if (valor === 'tok-alta') await espera;
+      return guardar(clave, valor);
+    };
+    try {
+      let alta!: Promise<unknown>;
+      await act(async () => {
+        alta = result.current.registrar('ana@x.com', 'secreta');
+        await unRato();
+      });
+      await act(async () => {
+        result.current.logout();
+        soltar();
+        await alta;
+      });
+    } finally {
+      doble.setItem = guardar;
+    }
+    expect(aceptarLegal).not.toHaveBeenCalled();
   });
 });

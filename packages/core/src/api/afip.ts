@@ -1,8 +1,6 @@
 import { conSessionIdActividad } from './actividadAlHilo';
-import { apiClient, mapearError as mapearErrorGenerico, safeJson } from './client';
-import { config } from './config';
+import { apiClient, enviarAutenticado, mapearError as mapearErrorGenerico, safeJson } from './client';
 import { ApiError, codigoDeConflicto, mensajeDeConflicto } from './errors';
-import type { PeticionHttp } from './http';
 
 /**
  * `/afip/*` — cliente de los 13 endpoints de facturación AFIP/ARCA (capa CLIENTE, `afip_web.py`,
@@ -572,18 +570,9 @@ function esNoDisponible(err: unknown, incluirServicioNoDisponible = false): bool
   return incluirServicioNoDisponible && err.status === 503;
 }
 
-/**
- * POST/PATCH directo al `HttpPort` (no vía `apiClient`) — mismo motivo que `crearCliente`/
- * `actualizarCliente` en `clientes.ts`: `client.ts::mapearError` sólo preserva `detail` cuando es un
- * STRING, y acá necesitamos también la forma ARRAY del 422 fiscal.
- */
-async function enviarAutenticado(peticion: Omit<PeticionHttp, 'headers'>) {
-  const { http, tokens } = config();
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = await tokens.leerToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return http.enviar({ ...peticion, headers });
-}
+// `guardarPerfil` y `conectarArca` usan `enviarAutenticado` y no `apiClient`: necesitan leer el `detail`
+// en forma de ARRAY del 422 fiscal, y `mapearError` sólo conserva el que es un STRING.
+const CABECERAS_JSON = { 'Content-Type': 'application/json' };
 
 // ---------------------------------------------------------------------------
 // Perfil fiscal.
@@ -649,7 +638,7 @@ export async function guardarPerfil(perfil: GuardarPerfilRequest): Promise<ConDi
       ? { categoria_monotributo: perfil.categoriaMonotributo }
       : {}),
   };
-  const res = await enviarAutenticado({ metodo: 'POST', path: '/afip/perfil', cuerpoJson: cuerpo });
+  const res = await enviarAutenticado({ metodo: 'POST', path: '/afip/perfil', headers: CABECERAS_JSON, cuerpoJson: cuerpo });
   if (res.ok) return { status: 'ok', ok: true };
 
   if (res.status === 404 || res.status === 501) return { status: 'no_disponible' };
@@ -693,7 +682,7 @@ export async function conectarArca(
   const cuerpo: Record<string, unknown> = { cuit: params.cuit, usuario: params.usuario, clave_fiscal: params.claveFiscal };
   if (params.ambiente) cuerpo.ambiente = params.ambiente; // ver la nota de divergencia en el tipo
 
-  const res = await enviarAutenticado({ metodo: 'POST', path: '/afip/conectar', cuerpoJson: cuerpo });
+  const res = await enviarAutenticado({ metodo: 'POST', path: '/afip/conectar', headers: CABECERAS_JSON, cuerpoJson: cuerpo });
   if (res.ok) {
     const raw = (await res.json()) as { ok: boolean; workflow_id: string; mensaje: string };
     return { status: 'ok', ok: raw.ok, workflowId: raw.workflow_id, mensaje: raw.mensaje };

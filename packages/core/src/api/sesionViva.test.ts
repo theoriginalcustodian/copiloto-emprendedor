@@ -14,10 +14,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { conectarArca } from './afip';
+import { conectarArca, guardarPerfil } from './afip';
 import { apiClient, postMultipart } from './client';
 import { configurarApi } from './config';
-import { ApiError, UnauthorizedError } from './errors';
+import { ApiError, SesionCambiadaError, UnauthorizedError, esResultadoIncierto } from './errors';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
 import { alExpirarSesion, marcarSesionViva } from './sesion';
 import type { AlmacenTokens } from './tokens';
@@ -35,14 +35,21 @@ const httpFake: HttpPort = {
 /** Almacén en memoria que además CUENTA los limpiados: "no borró los tokens" es media assert. */
 function almacen(inicial: { token?: string | null; refresh?: string | null }) {
   const estado = { token: inicial.token ?? null, refresh: inicial.refresh ?? null, limpiados: 0 };
+  let marca = 0; // cambia con `limpiar()` y cuando entra otra cuenta, no al rotar los tokens
+  const entrar = (token: string | null, refresh: string | null) => {
+    marca += 1;
+    estado.token = token;
+    estado.refresh = refresh;
+  };
   const tokens: AlmacenTokens = {
+    marca: () => String(marca),
     async leerToken() { return estado.token; },
     async guardarToken(t) { estado.token = t; },
     async leerRefresh() { return estado.refresh; },
     async guardarRefresh(t) { estado.refresh = t; },
-    async limpiar() { estado.limpiados += 1; estado.token = null; estado.refresh = null; },
+    async limpiar() { marca += 1; estado.limpiados += 1; estado.token = null; estado.refresh = null; },
   };
-  return { estado, tokens };
+  return { estado, tokens, entrar };
 }
 
 /** ¿Cuántas veces se pidió renovar? Es el numerador del single-flight. */
@@ -303,7 +310,7 @@ describe('E1.10 — «no pude confirmar» no es «credencial rechazada»', () =>
 
   /** Sale un pedido de A que queda colgado; antes de que conteste 401 entra B. */
   async function tardio(pedir: () => Promise<unknown>, token: string | null) {
-    const { estado, tokens } = almacen({ token, refresh: 'rt-de-A' });
+    const { estado, tokens, entrar } = almacen({ token, refresh: 'rt-de-A' });
     configurarApi({ http: httpFake, tokens });
     let soltar: (r: RespuestaHttp) => void = () => {};
     responder = (p) =>
@@ -312,11 +319,10 @@ describe('E1.10 — «no pude confirmar» no es «credencial rechazada»', () =>
     await new Promise((seguir) => setTimeout(seguir, 0));
     avisos.mockReset();
     marcarSesionViva();
-    estado.token = 'tok-de-B';
-    estado.refresh = 'rt-de-B';
+    entrar('tok-de-B', 'rt-de-B');
     estado.limpiados = 0;
     soltar(respuesta(401));
-    await resultado;
+    await expect(resultado).resolves.toBeInstanceOf(SesionCambiadaError);
     expect(estado).toEqual({ token: 'tok-de-B', refresh: 'rt-de-B', limpiados: 0 });
     expect(avisos).not.toHaveBeenCalled();
   }
@@ -353,5 +359,251 @@ describe('E1.10 — «no pude confirmar» no es «credencial rechazada»', () =>
 
   it('el 401 tardío de un pedido directo (ARCA) no toca la sesión de la cuenta que entró después', async () => {
     await tardio(() => conectarArca({ cuit: '20111111112', usuario: 'u', claveFiscal: 'inventada' }), 'tok-de-A');
+  });
+});
+
+describe('cada pedido queda atado a la sesión con la que salió', () => {
+  const avisos = vi.fn();
+  let desuscribir: () => void = () => {};
+
+  beforeEach(() => {
+    marcarSesionViva();
+    avisos.mockReset();
+    desuscribir();
+    desuscribir = alExpirarSesion(avisos);
+  });
+
+  const r = (status: number, cuerpo: unknown = {}): RespuestaHttp => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => cuerpo,
+  });
+  const PAR = { access_token: 'tok-nuevo', refresh_token: 'rt-rotado' };
+  const BUENA = { ok: true, workflow_id: 'w', mensaje: 'm' };
+
+  /** Una promesa que el test resuelve cuando quiere. */
+  function pendiente<T = RespuestaHttp>() {
+    let soltar!: (valor: T) => void;
+    let fallar!: (error: unknown) => void;
+    const promesa = new Promise<T>((ok, mal) => { soltar = ok; fallar = mal; });
+    return { promesa, soltar, fallar };
+  }
+  const unTurno = () => new Promise((seguir) => setTimeout(seguir, 0));
+
+  function preparar(token: string | null = 'tok-A') {
+    const armado = almacen({ token, refresh: 'rt-A' });
+    configurarApi({ http: httpFake, tokens: armado.tokens });
+    return { ...armado, entraB: () => armado.entrar('tok-B', 'rt-B') };
+  }
+  const deB = { token: 'tok-B', refresh: 'rt-B', limpiados: 0 };
+  const rutas = () => peticiones.map((p) => p.path);
+  const bearer = (p: PeticionHttp) => p.headers?.Authorization;
+
+  const pedidos: [string, () => Promise<unknown>][] = [
+    ['lectura', () => apiClient.get('/algo')],
+    ['alta', () => apiClient.post('/algo', {})],
+    ['archivo', () => postMultipart('/chat/audio', {}, 'audio', { nombre: 'a.m4a', tipo: 'audio/mp4' } as never)],
+    ['guardarPerfil', () => guardarPerfil({} as never)],
+    ['conectarArca', () => conectarArca({ cuit: '20111111112', usuario: 'u', claveFiscal: 'inventada' })],
+  ];
+
+  describe.each(pedidos)('%s', (_nombre, pedir) => {
+    it.each([401, 200, 500])('(a) otra cuenta entra con el pedido en curso y contesta %i: un envío, no se entrega', async (status) => {
+      const { estado, entraB } = preparar();
+      const vuelo = pendiente();
+      responder = () => vuelo.promesa;
+      const resultado = pedir().catch((e: unknown) => e);
+      await unTurno();
+      entraB();
+      vuelo.soltar(r(status, BUENA));
+      expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+      expect(peticiones).toHaveLength(1);
+      expect(estado).toEqual(deB);
+      expect(avisos).not.toHaveBeenCalled();
+    });
+
+    it('(b) lo mismo si se corta la red', async () => {
+      const { entraB } = preparar();
+      const vuelo = pendiente();
+      responder = () => vuelo.promesa;
+      const resultado = pedir().catch((e: unknown) => e);
+      await unTurno();
+      entraB();
+      vuelo.fallar(new TypeError('sin red'));
+      expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+      expect(peticiones).toHaveLength(1);
+    });
+
+    it('(c) el cambio llega durante la renovación: no se repite ni se guarda lo renovado', async () => {
+      const { estado, entraB } = preparar();
+      const renovacion = pendiente();
+      responder = (p) => (p.path === '/auth/refresh' ? renovacion.promesa : r(401));
+      const resultado = pedir().catch((e: unknown) => e);
+      await unTurno();
+      entraB();
+      renovacion.soltar(r(200, PAR));
+      expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+      expect(peticiones).toHaveLength(2);
+      expect(estado).toEqual(deB);
+    });
+
+    it('(c2) el cambio llega mientras se guarda lo renovado: la repetición no sale', async () => {
+      const { tokens, entraB } = preparar();
+      const guardado = pendiente<void>();
+      const guardar = tokens.guardarToken;
+      tokens.guardarToken = async (t) => { await guardar(t); await guardado.promesa; };
+      responder = (p) => (p.path === '/auth/refresh' ? r(200, PAR) : r(401));
+      const resultado = pedir().catch((e: unknown) => e);
+      await unTurno();
+      entraB();
+      guardado.soltar();
+      expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+      expect(peticiones).toHaveLength(2);
+    });
+
+    it('(c2) el cambio llega mientras se lee el token: el pedido no sale', async () => {
+      const { tokens, entraB } = preparar();
+      const lectura = pendiente<void>();
+      const leer = tokens.leerToken;
+      tokens.leerToken = async () => { const t = await leer(); await lectura.promesa; return t; };
+      const resultado = pedir().catch((e: unknown) => e);
+      await unTurno();
+      entraB();
+      lectura.soltar();
+      expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+      expect(peticiones).toHaveLength(0);
+    });
+
+    it('(d) sin token de acceso y con cambio durante la renovación: el pedido no sale', async () => {
+      const { entraB } = preparar(null);
+      const renovacion = pendiente();
+      responder = () => renovacion.promesa;
+      const resultado = pedir().catch((e: unknown) => e);
+      await unTurno();
+      entraB();
+      renovacion.soltar(r(200, PAR));
+      expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+      expect(rutas()).toEqual(['/auth/refresh']);
+    });
+
+    it('(e) misma sesión con el token vencido: renueva, repite una vez y sale bien', async () => {
+      preparar();
+      responder = (p) => {
+        if (p.path === '/auth/refresh') return r(200, PAR);
+        return bearer(p) === 'Bearer tok-nuevo' ? r(200, BUENA) : r(401);
+      };
+      await expect(pedir()).resolves.toBeDefined();
+      expect(peticiones).toHaveLength(3);
+      expect(bearer(peticiones[2]!)).toBe('Bearer tok-nuevo');
+    });
+  });
+
+  it.each([['primero', true], ['después', false]])(
+    '(f) la sesión nueva renueva por su cuenta aunque haya otra renovación en curso (la vieja contesta %s)',
+    async (_cuando, viejaPrimero) => {
+      const { estado, entraB } = preparar();
+      const vieja = pendiente();
+      const nueva = pendiente();
+      let renovaciones = 0;
+      responder = (p) => {
+        if (p.path === '/auth/refresh') return (renovaciones++ === 0 ? vieja : nueva).promesa;
+        return bearer(p) === 'Bearer tok-nuevo' ? r(200, 'ok') : r(401);
+      };
+      const deA = apiClient.get('/a').catch((e: unknown) => e);
+      await unTurno();
+      entraB();
+      const primero = apiClient.get('/b1');
+      await unTurno();
+      expect(renovaciones).toBe(2);
+      if (viejaPrimero) {
+        vieja.soltar(r(401));
+        expect(await deA).toBeInstanceOf(SesionCambiadaError);
+      }
+      const segundo = apiClient.get('/b2'); // comparte la renovación en curso de su sesión
+      await unTurno();
+      nueva.soltar(r(200, PAR));
+      await expect(primero).resolves.toBe('ok');
+      await expect(segundo).resolves.toBe('ok');
+      if (!viejaPrimero) {
+        vieja.soltar(r(401));
+        expect(await deA).toBeInstanceOf(SesionCambiadaError);
+      }
+      expect(renovaciones).toBe(2);
+      expect(estado).toEqual({ token: 'tok-nuevo', refresh: 'rt-rotado', limpiados: 0 });
+      expect(avisos).not.toHaveBeenCalled();
+    },
+  );
+
+  it('(g) si otro cliente rotó los tokens de la misma sesión, la respuesta se entrega', async () => {
+    const { estado } = preparar();
+    const vuelo = pendiente();
+    responder = () => vuelo.promesa;
+    const resultado = apiClient.get('/algo');
+    await unTurno();
+    estado.token = 'tok-rotado';
+    estado.refresh = 'rt-rotado';
+    vuelo.soltar(r(200, 'ok'));
+    await expect(resultado).resolves.toBe('ok');
+  });
+
+  it.each([['con token de acceso', 'tok-A'], ['sin token de acceso', null]])(
+    '(h) vencimiento real con dos pedidos juntos, %s: los dos «no autorizado» y un solo aviso',
+    async (_caso, token) => {
+      preparar(token);
+      responder = () => r(401);
+      const salidas = await Promise.all([
+        apiClient.get('/a').catch((e: unknown) => e),
+        apiClient.get('/b').catch((e: unknown) => e),
+      ]);
+      for (const salida of salidas) expect(salida).toBeInstanceOf(UnauthorizedError);
+      expect(avisos).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('(h) el que contesta con la sesión ya cerrada no vuelve a avisar', async () => {
+    preparar();
+    const lento = pendiente();
+    responder = (p) => (p.path === '/b' ? lento.promesa : r(401));
+    const segundo = apiClient.get('/b').catch((e: unknown) => e);
+    await expect(apiClient.get('/a')).rejects.toBeInstanceOf(UnauthorizedError);
+    lento.soltar(r(401));
+    expect(await segundo).toBeInstanceOf(SesionCambiadaError);
+    expect(avisos).toHaveBeenCalledTimes(1);
+  });
+
+  it('(i) para quien decide si algo se guardó, el resultado es incierto', () => {
+    expect(esResultadoIncierto(new SesionCambiadaError())).toBe(true);
+  });
+
+  it.each([
+    ['lectura', 200], ['lectura', 500], ['conectarArca', 422],
+  ])('(j) el cambio llega mientras baja el cuerpo (%s, %i)', async (nombre, status) => {
+    const pedir = pedidos.find(([n]) => n === nombre)![1];
+    for (const corta of [false, true]) {
+      const { entraB } = preparar();
+      const cuerpo = pendiente<unknown>();
+      responder = () => ({ ok: status < 300, status, json: () => cuerpo.promesa });
+      const resultado = pedir().catch((e: unknown) => e);
+      await unTurno();
+      entraB();
+      if (corta) cuerpo.fallar(new TypeError('corte'));
+      else cuerpo.soltar({ detail: 'de la sesión anterior' });
+      expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+    }
+  });
+
+  it('(j2) salir mientras se lee el refresh: ni se renueva ni se avisa', async () => {
+    const { tokens } = preparar();
+    const lectura = pendiente<void>();
+    const leer = tokens.leerRefresh;
+    tokens.leerRefresh = async () => { await lectura.promesa; return leer(); };
+    responder = () => r(401);
+    const resultado = apiClient.get('/a').catch((e: unknown) => e);
+    await unTurno();
+    await tokens.limpiar();
+    lectura.soltar();
+    expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+    expect(rutas()).toEqual(['/a']);
+    expect(avisos).not.toHaveBeenCalled();
   });
 });

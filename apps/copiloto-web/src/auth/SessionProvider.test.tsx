@@ -22,6 +22,7 @@ vi.mock('../lib/api', async (importOriginal) => {
 import { api, ApiError, ForbiddenError, UnauthorizedError } from '../lib/api';
 import { getIdentidad, getRefreshToken, getToken, setIdentidad, setRefreshToken, setToken } from './session';
 import { SessionProvider } from './SessionProvider';
+import { apiClient } from '../lib/api/client';
 import { useSession } from './useSession';
 import {
   LEGAL_VERSION,
@@ -731,4 +732,65 @@ describe('SessionProvider — sin red (E1.10)', () => {
 
     estado('authed', 'nueva@x.com');
   });
+});
+
+describe('SessionProvider — salir con pedidos en curso', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    marcarSesionViva();
+    vi.mocked(api.me).mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const r = (status: number) => ({ ok: status < 300, status, json: async () => ({}) }) as Response;
+
+  it.each([['el pedido', false, 0], ['la renovación', true, 1]])(
+    '(ñ) con %s en curso: sin aviso de «se cerró por seguridad» y con el mail de quien salió',
+    async (_que, enRenovacion, renovaciones) => {
+      setToken('tok-A');
+      setRefreshToken('rt-A');
+      vi.mocked(api.me).mockResolvedValueOnce({
+        cliente_id: 'c1',
+        email: 'ana@x.com',
+        mp_connected: false,
+        composio_connected: [],
+        es_admin: false,
+        legal_aceptado: true, legal_version_aceptada: LEGAL_VERSION,
+      });
+      const envios: string[] = [];
+      let soltar!: (respuesta: Response) => void;
+      vi.stubGlobal('fetch', async (url: unknown) => {
+        envios.push(String(url));
+        if (enRenovacion && String(url).endsWith('/algo')) return r(401);
+        return new Promise<Response>((ok) => { soltar = ok; });
+      });
+      const sonda: { aviso?: string } = {};
+      function Aviso() {
+        sonda.aviso = useSession().avisoSesion;
+        return null;
+      }
+      render(
+        <SessionProvider>
+          <Sonda />
+          <Aviso />
+        </SessionProvider>,
+      );
+      await waitFor(() => expect(screen.getByTestId('sonda-email')).toHaveTextContent('ana@x.com'));
+      const resultado = apiClient.get('/algo').catch((e: unknown) => e);
+      await act(async () => { await new Promise((seguir) => setTimeout(seguir, 0)); });
+
+      act(() => screen.getByTestId('sonda-logout').click());
+      await act(async () => {
+        soltar(r(401));
+        await resultado;
+      });
+
+      expect(sonda.aviso).toBeUndefined();
+      expect(screen.getByTestId('sonda-cierre')).toHaveTextContent('ana@x.com');
+      expect(envios.filter((url) => url.includes('/auth/refresh'))).toHaveLength(renovaciones);
+    },
+  );
 });
