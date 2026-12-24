@@ -10,6 +10,7 @@ que `test_actividad_store.py`/`test_inteligencia_queries.py`: conexiones reales 
 """
 from __future__ import annotations
 
+import contextlib
 import datetime
 import os
 import uuid
@@ -18,10 +19,13 @@ from decimal import Decimal
 import pytest
 
 from afip_comprobante_store import ESTADO_ANULADA, ESTADO_EMITIDA, AfipComprobanteStore
-from cliente_store import DOC_CONSUMIDOR_FINAL, DOC_CUIT, DOC_DNI, ClienteDuplicado, ClienteStore
+from cliente_store import (DOC_CONSUMIDOR_FINAL, DOC_CUIT, DOC_DNI, SECCIONES_HISTORIAL,
+                           ClienteDuplicado, ClienteStore)
 from cobro_store import CobroStore
 from gasto_store import hoy_del_negocio
 from inteligencia_queries import InteligenciaQueries
+from paginado import leer_cursor
+from test_indices_de_consultas import _Espia, _nodos
 
 necesita_pg = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
                                  reason="requiere Postgres del VPS (DATABASE_URL)")
@@ -658,3 +662,208 @@ def test_E116_la_voz_no_encuentra_al_archivado(conn_de_tenant, tenants):
     store.archivar(cli, True)
     for limit in (6, 2):      # los dos topes de `tool_catalog`: consultar y completar la factura
         assert store.listar(q="panaderia", limit=limit) == ([], 0)
+
+
+# --- E1.20c: las listas por páginas ----------------------------------------------------------------
+
+def _cartera_con_empates(store) -> None:
+    """23 clientes: 8 homónimos y nombres con tildes, que quedan juntos al normalizar."""
+    nombres = ["Ángela", "Angela", "Bruno", "Ñandú", "Óscar", "Zoe"] + [f"Cliente {i:02d}" for i in range(9)]
+    for nombre in nombres:
+        store.crear(nombre=nombre, forzar=True)
+    for _ in range(8):
+        store.crear(nombre="Juan Pérez", forzar=True)
+
+
+def _bajar_cartera(store, **kw) -> tuple[list[int], list[int], set[int]]:
+    """`(ids, largo de cada página, totales vistos)` siguiendo el cursor hasta el final."""
+    ids, largos, totales, desde = [], [], set(), None
+    for _ in range(20):
+        pagina = store.pagina(limit=7, desde=desde, **kw)
+        ids += [c["id"] for c in pagina["clientes"]]
+        largos.append(len(pagina["clientes"]))
+        totales.add(pagina["total"])
+        if pagina["cursor"] is None:
+            return ids, largos, totales
+        desde = leer_cursor(pagina["cursor"], str)
+    raise AssertionError("la lista no termina")
+
+
+@necesita_pg
+def test_E120c_la_cartera_se_baja_entera_sin_repetir(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = ClienteStore(conn_de_tenant(a), a)
+    assert store.pagina() == {"clientes": [], "total": 0, "cursor": None}
+    _cartera_con_empates(store)
+    enteros = [c["id"] for c in store.listar(limit=200)[0]]
+
+    ids, largos, totales = _bajar_cartera(store)
+    assert (largos, totales) == ([7, 7, 7, 2], {23})
+    assert ids == enteros and len(set(ids)) == 23
+
+    ids, largos, totales = _bajar_cartera(store, q="juan")
+    assert (largos, totales) == ([7, 1], {23}) and len(set(ids)) == 8
+
+    for cliente in enteros:
+        store.archivar(cliente, True)
+    ids, largos, totales = _bajar_cartera(store, archivados=True)
+    assert (ids, largos, totales) == (enteros, [7, 7, 7, 2], {23})
+
+
+def _historial_cargado(conn_de_tenant, cid) -> int:
+    """23 de cada lista, con 8 empatados en la fecha. Una factura sin fecha de emisión."""
+    cli = _cliente(conn_de_tenant, cid)
+    ayer = hoy_del_negocio() - datetime.timedelta(days=1)
+    cobros = CobroStore(conn_de_tenant(cid), cid)
+    for i in range(23):
+        dias = 5 if i < 8 else 10 + i
+        fid = _factura(conn_de_tenant, cid, i + 1, "100", dias_atras=dias)
+        cobros.registrar(fid, monto="10", fecha=ayer - datetime.timedelta(days=dias))
+    conn = conn_de_tenant(cid)()
+    with conn.cursor() as cur:
+        for i in range(23):
+            cur.execute("INSERT INTO uc_factory.copiloto_presupuestos (cliente_id, numero, fecha, total, "
+                        "cliente_ref) VALUES (%s, %s, timestamptz '2026-03-01 12:00:00.123456+00' "
+                        "- make_interval(days => %s), 1, %s)", (cid, i + 1, 0 if i < 8 else i, cli))
+        cur.execute("UPDATE uc_factory.afip_comprobantes SET fecha_emision = NULL "
+                    "WHERE cliente_id = %s AND nro = 23", (cid,))
+    conn.close()
+    return cli
+
+
+@necesita_pg
+def test_E120c_cada_lista_de_la_ficha_se_baja_hasta_lo_mas_viejo(conn_de_tenant, cuentas):
+    a, _ = cuentas
+    cli = _historial_cargado(conn_de_tenant, a)
+    store = ClienteStore(conn_de_tenant(a), a)
+    entera = store.historial(cli, limite=200)
+    assert entera["cursores"] == {"presupuestos": None, "facturas": None, "cobros": None}
+
+    primera = store.historial(cli, limite=7)
+    assert primera["hay_mas"] == {"presupuestos": True, "facturas": True, "cobros": True}
+    for seccion, tipo in SECCIONES_HISTORIAL.items():
+        items, cursor = list(primera[seccion]), primera["cursores"][seccion]
+        assert len(items) == 7 and cursor
+        while cursor:
+            pagina = store.historial_seccion(cli, seccion, limite=7, desde=leer_cursor(cursor, tipo))
+            assert pagina["seccion"] == seccion and pagina["items"]
+            items, cursor = items + pagina["items"], pagina["cursor"]
+        assert items == entera[seccion], seccion
+        assert len({i["id"] for i in items}) == len(items) == 23, seccion
+    # la factura sin fecha de emisión se ubica por el día en que se registró (hoy): va primera
+    assert entera["facturas"][0]["fecha"] is None
+
+
+@necesita_pg
+def test_E120c_justo_el_tope_sin_documento_homonimos_y_otra_cuenta(conn_de_tenant, cuentas):
+    a, b = cuentas
+    store = ClienteStore(conn_de_tenant(a), a)
+    uno = _cliente(conn_de_tenant, a, "Juan Pérez", None, "")
+    otro = store.crear(nombre="Juan Pérez", forzar=True)["id"]
+    cobros = CobroStore(conn_de_tenant(a), a)
+    cobros.registrar_suelto(monto="10", cliente_ref=uno)
+    for i in range(7):
+        _presupuesto(conn_de_tenant, a, uno, i + 1, "1", dias_atras=i)
+
+    h = store.historial(uno, limite=7)
+    assert (len(h["presupuestos"]), h["hay_mas"]["presupuestos"], h["cursores"]["presupuestos"]) == (7, False, None)
+    assert store.historial_seccion(uno, "facturas") == {"seccion": "facturas", "items": [], "cursor": None}
+    assert len(store.historial_seccion(uno, "cobros")["items"]) == 1
+    assert store.historial_seccion(otro, "cobros")["items"] == []
+
+    store.archivar(uno, True)
+    assert len(store.historial_seccion(uno, "presupuestos")["items"]) == 7
+
+    de_b = ClienteStore(conn_de_tenant(b), b)
+    for seccion in SECCIONES_HISTORIAL:
+        assert de_b.historial_seccion(uno, seccion) is None
+    de_b.crear(nombre="Zulema")
+    cursor_de_a = store.pagina(limit=1)["cursor"]
+    assert [c["nombre"] for c in de_b.pagina(desde=leer_cursor(cursor_de_a, str))["clientes"]] == ["Zulema"]
+
+
+@necesita_pg
+def test_E120c_la_pagina_del_historial_no_depende_de_RLS(conn_de_tenant, cuentas):
+    """Como `test_E115_ADVERSARIAL_el_filtro_por_cuenta…`: la ficha declara A y la lista declara B."""
+    a, b = cuentas
+    cli_a = _cliente(conn_de_tenant, a)
+    _presupuesto(conn_de_tenant, b, cli_a, 1, "10")
+    CobroStore(conn_de_tenant(b), b).registrar(_factura(conn_de_tenant, b, 1, "500"), monto="100")
+    for seccion in SECCIONES_HISTORIAL:
+        aperturas = iter([a])
+
+        def conn_cruzada():
+            return conn_de_tenant(next(aperturas, b))()
+
+        assert ClienteStore(conn_cruzada, a).historial_seccion(cli_a, seccion)["items"] == [], seccion
+
+
+@necesita_pg
+def test_E138_lo_facturado_de_la_pagina_es_lo_del_resumen_de_cada_cliente(conn_de_tenant, cuentas):
+    a, b = cuentas
+    store = ClienteStore(conn_de_tenant(a), a)
+    con_cuit = _cliente(conn_de_tenant, a, "A con CUIT")
+    con_dni = _cliente(conn_de_tenant, a, "B con DNI", DOC_DNI, "30111222")
+    otro_tipo = _cliente(conn_de_tenant, a, "C mismo número, otro tipo", DOC_CUIT, "11111111111")
+    _cliente(conn_de_tenant, a, "D sin documento", None, "")
+    _cliente(conn_de_tenant, a, "E sin comprobantes", DOC_DNI, "22222222")
+    conn = conn_de_tenant(a)()
+    with conn.cursor() as cur:     # `crear` saca los guiones y choca con el índice único: va por SQL
+        cur.execute("INSERT INTO uc_factory.copiloto_clientes (cliente_id, nombre, nombre_normalizado, "
+                    "doc_tipo, doc_nro, origen) VALUES (%s, 'F repetido', 'f repetido', %s, %s, 'manual')",
+                    (a, DOC_CUIT, "20-11111111-2"))
+    conn.close()
+    _factura(conn_de_tenant, a, 1, "100")
+    _factura(conn_de_tenant, a, 2, "50", doc_nro="20-11111111-2")
+    _factura(conn_de_tenant, a, 1, "30", tipo_cbte=NC_C)
+    _factura(conn_de_tenant, a, 3, "7", doc_tipo=DOC_DNI, doc_nro="30.111.222")
+    _factura(conn_de_tenant, a, 4, "9", doc_tipo=DOC_DNI, doc_nro="11111111111")
+    _factura(conn_de_tenant, b, 1, "999")
+    _factura(conn_de_tenant, b, 2, "999", doc_tipo=DOC_DNI, doc_nro="30111222")
+
+    filas = {c["id"]: c for c in store.pagina()["clientes"]}
+    assert len(filas) == 6
+    for cliente, fila in filas.items():
+        resumen = store.resumen_operaciones(cliente)
+        assert fila["comprobantes_cantidad"] == resumen["facturas"] + resumen["notas_credito"], fila["nombre"]
+        assert fila["monto_facturado"] == resumen["facturado"], fila["nombre"]
+    assert [filas[c]["monto_facturado"] for c in (con_cuit, con_dni, otro_tipo)] == ["120.00", "7.00", "0.00"]
+
+
+@necesita_pg
+def test_E138_los_comprobantes_se_leen_una_sola_vez(conn_de_tenant, cuentas):
+    """`EXPLAIN ANALYZE` del SQL que ejecuta la función real, con 1 cliente y con 50."""
+    a, _ = cuentas
+    store = ClienteStore(conn_de_tenant(a), a)
+    for i in range(50):
+        doc = f"{30000049 - i}"     # al revés que los nombres: ordenar por documento se nota
+        store.crear(nombre=f"Cliente {i:02d}", doc_tipo=DOC_DNI, doc_nro=doc)
+        _factura(conn_de_tenant, a, i + 1, "1", doc_tipo=DOC_DNI, doc_nro=doc)
+
+    consultas: list[tuple] = []
+    for limite in (1, 50):
+        conn = conn_de_tenant(a)()
+        espia = _Espia(conn)
+        ClienteStore(lambda: contextlib.nullcontext(espia), a).pagina(limit=limite)
+        sql, args = next(q for q in espia.log if "afip_comprobantes" in q[0])
+        consultas.append((sql, args))
+        with conn.cursor() as cur:
+            cur.execute("EXPLAIN (ANALYZE, FORMAT JSON) " + sql, args)
+            plan = cur.fetchone()[0]
+        conn.close()
+        [nodo] = [n for n in _nodos(plan[0]["Plan"]) if n.get("Relation Name") == "afip_comprobantes"]
+        assert nodo["Actual Loops"] == 1, limite
+        propio = f"{nodo.get('Index Cond', '')} {nodo.get('Filter', '')}"
+        assert a in propio, propio
+
+    # sin nested loop el join reordena: el orden tiene que venir de la consulta y no del plan
+    for (sql, args), limite in zip(consultas, (1, 50)):
+        enteros = [c["id"] for c in store.pagina(limit=limite)["clientes"]]
+        for apagado in (("enable_nestloop",), ("enable_nestloop", "enable_hashjoin")):
+            conn = conn_de_tenant(a)()
+            with conn.cursor() as cur:
+                for opcion in apagado:
+                    cur.execute(f"SET {opcion} = off")
+                cur.execute(sql, args)
+                assert [r[0] for r in cur.fetchall()] == enteros, (limite, apagado)
+            conn.close()
