@@ -783,10 +783,11 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     await pasa(3_000);
     primero.unmount();
     olvidarConsultas();
+    vi.mocked(api.getReply).mockImplementationOnce(() => new Promise(() => {})); // la primera queda en camino
     const v = await abrir();
+    expect(v.result.current.sendStatus).toBe('idle');
     await pasa(120_000);
     expect(consultas()).toBe(1);
-    expect(v.result.current.sendStatus).toBe('idle');
   });
 
   it.each(['texto', 'respuesta a una card'])('(k) un envío que falló (%s) no se espera al volver', async (tipo) => {
