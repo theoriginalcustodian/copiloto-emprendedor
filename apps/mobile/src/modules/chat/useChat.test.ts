@@ -924,25 +924,48 @@ describe('useChat -- el polling NO abandona tras el timeout', () => {
 });
 
 describe('useChat — la conversación activa la publica sólo el chat montado (E1.10f)', () => {
-  it('(g) un envío que termina con el chat ya desmontado no publica su conversación', async () => {
+  it('(g) un envío que termina con el chat ya desmontado no publica su conversación ni sigue consultando', async () => {
     jest.mocked(api.getReply).mockResolvedValue({ replies: [], next_id: 0 });
     let contestar!: (v: { wf_id: string; accepted: boolean }) => void;
     jest.mocked(api.sendChat).mockReturnValue(new Promise((r) => (contestar = r)));
 
     const { result, unmount } = await renderHook(() => useChat('cli-test'));
     await waitFor(() => expect(result.current.estado).not.toBeNull());
-    // Hoy el envío que termina tarde deja un intervalo de consulta andando: con reloj falso no sobrevive al test.
-    jest.useFakeTimers();
     expect(conSessionIdActividad({})).not.toEqual({});
+    jest.useFakeTimers();
     await act(async () => {
       void result.current.send('hola copiloto');
     });
     await unmount();
     fijarSessionIdActividad(null); // lo que hace el fin de la sesión
+    jest.mocked(api.getReply).mockClear();
 
     await act(async () => contestar({ wf_id: 'wf-1', accepted: true }));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(120_000);
+    });
 
     expect(conSessionIdActividad({})).toEqual({});
+    expect(api.getReply).not.toHaveBeenCalled();
     jest.useRealTimers();
+  });
+
+  it('(h) al volver a abrir el chat, la respuesta pendiente aparece', async () => {
+    jest.mocked(api.getReply).mockResolvedValue({ replies: [], next_id: 0 });
+    jest.mocked(api.sendChat).mockResolvedValue({ wf_id: 'wf-1', accepted: true });
+    const primero = await renderHook(() => useChat('cli-test'));
+    await waitFor(() => expect(primero.result.current.estado).not.toBeNull());
+    await act(async () => {
+      await primero.result.current.send('hola copiloto');
+    });
+    await primero.unmount();
+
+    jest.mocked(api.getReply).mockResolvedValue({ replies: [{ id: 1, kind: 'reply', text: 'acá está' }], next_id: 1 } as never);
+    const segundo = await renderHook(() => useChat('cli-test'));
+
+    await waitFor(() =>
+      expect(segundo.result.current.estado?.messages).toContainEqual(expect.objectContaining({ text: 'acá está' })),
+    );
+    await segundo.unmount();
   });
 });

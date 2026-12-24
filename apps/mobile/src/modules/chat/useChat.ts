@@ -296,6 +296,9 @@ export function useChat(clienteId: string): UseChatResult {
   }, [clienteId]);
 
   const iniciarEsperaDeRespuesta = useCallback(() => {
+    // Un envío que termina con el chat cerrado no deja un intervalo que nadie corta: al volver, la
+    // hidratación pide la respuesta.
+    if (!montadoRef.current) return;
     pollTimerRef.current = setInterval(() => {
       void poll();
     }, POLL_INTERVAL_MS);
