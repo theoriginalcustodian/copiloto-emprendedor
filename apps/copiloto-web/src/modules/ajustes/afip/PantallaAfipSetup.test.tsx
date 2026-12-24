@@ -1,5 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/** Cuenta común por defecto; los tests de administrador y de `me` ausente la cambian. */
+const sesion = vi.hoisted(() => ({ me: undefined as { es_admin: boolean } | undefined }));
+vi.mock('../../../auth/useSession', () => ({ useSession: () => ({ me: sesion.me }) }));
 
 import { configurarApi, type AlmacenTokens, type HttpPort, type RespuestaHttp } from '@copiloto/core';
 
@@ -17,6 +21,10 @@ const MENSAJE = 'Ese CUIT no está vinculado a tu clave fiscal.';
 function respuesta(status: number, body: unknown): RespuestaHttp {
   return { ok: status >= 200 && status < 300, status, json: async () => body };
 }
+
+beforeEach(() => {
+  sesion.me = { es_admin: false };
+});
 
 const tokens: AlmacenTokens = {
   async leerToken() {
@@ -279,5 +287,192 @@ describe('PantallaAfipSetup — foco inicial recién cuando terminó la precarga
     liberar();
     const cuit = await screen.findByTestId('afip-perfil-cuit');
     await waitFor(() => expect(document.activeElement).toBe(cuit));
+  });
+});
+
+/**
+ * E1.50 — qué ambiente lee la persona y cuál viaja en `POST /afip/conectar`. Por el camino real: `HttpPort`
+ * simulado y `conectarArca` de verdad. CUIT de prueba.
+ */
+describe('PantallaAfipSetup — el ambiente del alta (E1.50)', () => {
+  const CUIT_PRUEBA = '20111111112';
+  type Vinculados = ('dev' | 'prod')[];
+
+  interface Servidor {
+    /** `null` = `GET /afip/estado` en 404. */
+    vinculados: Vinculados | null;
+    onboarding?: { paso: string; terminado: boolean };
+    /** Lo que el estado pasa a decir después de un `POST /afip/conectar`. */
+    despuesDelAlta?: Partial<Servidor>;
+    conectado?: boolean;
+  }
+
+  function montar(inicial: Servidor) {
+    let servidor = inicial;
+    const pedidos: Record<string, unknown>[] = [];
+    const http: HttpPort = {
+      async enviar(p) {
+        if (p.metodo === 'GET' && p.path.startsWith('/afip/estado')) {
+          if (servidor.vinculados == null) return respuesta(404, {});
+          return respuesta(200, {
+            cuit: null,
+            conectado: servidor.conectado ?? servidor.vinculados.length > 0,
+            ambiente: servidor.vinculados[0] ?? null,
+            ambientes_vinculados: servidor.vinculados,
+            ...(servidor.onboarding ? { onboarding: servidor.onboarding } : {}),
+          });
+        }
+        if (p.metodo === 'POST' && p.path === '/afip/conectar') {
+          pedidos.push(p.cuerpoJson as Record<string, unknown>);
+          servidor = { ...servidor, ...servidor.despuesDelAlta };
+          return respuesta(200, { ok: true });
+        }
+        return respuesta(404, {});
+      },
+    };
+    configurarApi({ http, tokens });
+    render(<PantallaAfipSetup />);
+    return pedidos;
+  }
+
+  const FALLIDO = { paso: 'fallido', terminado: true };
+  const paso = (n: 1 | 2) => screen.getByTestId(`afip-arca-paso-${n}`);
+  const lista = () => screen.findByTestId('afip-ambiente-lista');
+  const escribir = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+  const tocar = (id: string) => fireEvent.click(screen.getByTestId(id));
+
+  /** Completa los tres pasos y devuelve lo que se leyó en el 1 y en el 2. */
+  async function completar() {
+    await screen.findByTestId('afip-arca-paso-1');
+    const leido1 = paso(1).textContent ?? '';
+    escribir('afip-arca-cuit', CUIT_PRUEBA);
+    tocar('afip-arca-paso-1-continuar');
+    const leido2 = paso(2).textContent ?? '';
+    tocar('afip-arca-paso-2-confirmar');
+    escribir('afip-arca-usuario', 'usuario-inventado');
+    escribir('afip-arca-clave', 'clave-inventada');
+    tocar('afip-arca-vincular');
+    return { leido1, leido2 };
+  }
+
+  it('(a) cuenta común sin nada vinculado: lee Producción dos veces y manda prod', async () => {
+    const pedidos = montar({ vinculados: [] });
+    await lista();
+    const { leido1, leido2 } = await completar();
+    expect(leido1).toContain('Vas a vincular en Producción.');
+    expect(leido2).toContain('con ARCA en Producción.');
+    await waitFor(() => expect(pedidos).toHaveLength(1));
+    expect(pedidos[0]?.ambiente).toBe('prod');
+  });
+
+  it('(b) cuenta común: «Rehacer» tras un alta fallida vuelve a mandar prod', async () => {
+    const pedidos = montar({ vinculados: [], despuesDelAlta: { onboarding: FALLIDO } });
+    await lista();
+    await completar();
+    fireEvent.click(await screen.findByTestId('afip-arca-rehacer'));
+    await completar();
+    await waitFor(() => expect(pedidos).toHaveLength(2));
+    expect(pedidos[1]?.ambiente).toBe('prod');
+  });
+
+  it('(b) y lo mismo si la pantalla abre con el alta ya fallida', async () => {
+    const pedidos = montar({ vinculados: [], onboarding: FALLIDO });
+    fireEvent.click(await screen.findByTestId('afip-arca-rehacer'));
+    await completar();
+    await waitFor(() => expect(pedidos).toHaveLength(1));
+    expect(pedidos[0]?.ambiente).toBe('prod');
+  });
+
+  it('(c) cuenta común con Producción vinculada: «Vincular otro ambiente» manda prod', async () => {
+    const pedidos = montar({ vinculados: ['prod'] });
+    fireEvent.click(await screen.findByTestId('afip-arca-reconectar'));
+    await completar();
+    await waitFor(() => expect(pedidos).toHaveLength(1));
+    expect(pedidos[0]?.ambiente).toBe('prod');
+  });
+
+  it('(c) con el estado en 404 también manda prod', async () => {
+    const pedidos = montar({ vinculados: null });
+    await screen.findByText('La configuración de ARCA todavía no está disponible.');
+    await completar();
+    await waitFor(() => expect(pedidos).toHaveLength(1));
+    expect(pedidos[0]?.ambiente).toBe('prod');
+  });
+
+  it('(d) cuenta común: no ve Homologación en ningún lado', async () => {
+    montar({ vinculados: [] });
+    await lista();
+    expect(screen.queryByTestId('afip-ambiente-dev')).toBeNull();
+    expect(screen.getByTestId('afip-ambiente-prod')).toBeInTheDocument();
+    expect(screen.queryByText(/Homologación/)).toBeNull();
+  });
+
+  it('(e) sin `me` se comporta como una cuenta común', async () => {
+    sesion.me = undefined;
+    const pedidos = montar({ vinculados: [] });
+    await lista();
+    expect(screen.queryByTestId('afip-ambiente-dev')).toBeNull();
+    const { leido1 } = await completar();
+    expect(leido1).toContain('Producción');
+    await waitFor(() => expect(pedidos).toHaveLength(1));
+    expect(pedidos[0]?.ambiente).toBe('prod');
+  });
+
+  describe('administrador', () => {
+    beforeEach(() => {
+      sesion.me = { es_admin: true };
+    });
+
+    it('(f) sin nada vinculado: ve los dos, lee Homologación y manda dev', async () => {
+      const pedidos = montar({ vinculados: [] });
+      await lista();
+      expect(screen.getByTestId('afip-ambiente-dev')).toBeInTheDocument();
+      expect(screen.getByTestId('afip-ambiente-prod')).toBeInTheDocument();
+      const { leido1 } = await completar();
+      expect(leido1).toContain('Vas a vincular en Homologación.');
+      await waitFor(() => expect(pedidos).toHaveLength(1));
+      expect(pedidos[0]?.ambiente).toBe('dev');
+    });
+
+    it('(g) con Homologación vinculada: «Vincular otro ambiente» lee Producción y manda prod', async () => {
+      const pedidos = montar({ vinculados: ['dev'] });
+      fireEvent.click(await screen.findByTestId('afip-arca-reconectar'));
+      const { leido1, leido2 } = await completar();
+      expect(leido1).toContain('Producción');
+      expect(leido2).toContain('en Producción.');
+      await waitFor(() => expect(pedidos).toHaveLength(1));
+      expect(pedidos[0]?.ambiente).toBe('prod');
+    });
+
+    it('(h) con los dos vinculados: no se afirma ambiente y el pedido no lo lleva', async () => {
+      const pedidos = montar({ vinculados: ['dev', 'prod'] });
+      fireEvent.click(await screen.findByTestId('afip-arca-reconectar'));
+      const { leido1, leido2 } = await completar();
+      expect(leido1).not.toContain('Vas a vincular');
+      expect(leido2).toContain('con ARCA.');
+      await waitFor(() => expect(pedidos).toHaveLength(1));
+      expect(pedidos[0]).not.toHaveProperty('ambiente');
+    });
+
+    it('(i) «Vincular» de Producción en el bloque 3: lee Producción y manda prod', async () => {
+      const pedidos = montar({ vinculados: [] });
+      await lista();
+      tocar('afip-ambiente-prod-vincular');
+      const { leido1 } = await completar();
+      expect(leido1).toContain('Producción');
+      await waitFor(() => expect(pedidos).toHaveLength(1));
+      expect(pedidos[0]?.ambiente).toBe('prod');
+    });
+
+    it('(j) si el alta de Homologación falla con el certificado guardado, «Rehacer» sigue en Homologación', async () => {
+      const pedidos = montar({ vinculados: [], despuesDelAlta: { vinculados: ['dev'], conectado: false, onboarding: FALLIDO } });
+      await lista();
+      await completar();
+      fireEvent.click(await screen.findByTestId('afip-arca-rehacer'));
+      const { leido1 } = await completar();
+      expect(leido1).toContain('Homologación');
+      await waitFor(() => expect(pedidos).toHaveLength(2));
+      expect(pedidos[1]?.ambiente).toBe('dev');
+    });
   });
 });
