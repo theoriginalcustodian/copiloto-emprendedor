@@ -11,6 +11,7 @@ import {
 
 import { CLAVE_CUIT_AFIP } from '../modules/afip/claveCuit';
 import { borrarArchivoDeDatos } from '../modules/misDatos/compartirDatos';
+import { borrarArchivosTemporales } from './archivosTemporales';
 
 /**
  * Almacén clave-valor, async. Un solo adaptador para las dos plataformas: AsyncStorage usa
@@ -98,6 +99,7 @@ export const almacenTokens: Required<AlmacenTokens> = {
       almacenIdentidad.borrar(),
       almacenClave.borrar(CLAVE_CUIT_AFIP),
       borrarArchivoDeDatos(),
+      borrarArchivosTemporales(),
     ]);
   },
 };
