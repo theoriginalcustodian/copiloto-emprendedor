@@ -27,7 +27,7 @@ Por eso todo acá empieza hablando. Dictás como le contarías a alguien, y el c
 ## Qué sabe hacer
 
 ### 🧾 Facturar ante ARCA (ex-AFIP)
-Emite facturas de verdad, con CAE, contra el organismo. Factura A, B y C, notas de crédito y formato PDF listo para enviar. Podés dictar *"facturale a Pérez cincuenta mil"* y revisar la factura antes de que salga — porque emitir es irreversible y eso siempre se confirma.
+Emite facturas de verdad, con CAE, contra el organismo. Factura C, notas de crédito y formato PDF listo para enviar. Podés dictar *"facturale a Pérez cincuenta mil"* y revisar la factura antes de que salga — porque emitir es irreversible y eso siempre se confirma.
 
 ### 💰 Ingresos
 Todo lo que entró, en un solo lugar: lo que dictaste, lo que cobraste de una factura, y lo que vio MercadoPago de forma automática. Cada uno sabe de dónde salió (origen `voz`, `manual`, `mercadopago`, etc.) — no es lo mismo lo que vio el sistema que lo que tipeó alguien apurado.
@@ -55,7 +55,7 @@ El único lugar donde el copiloto **habla primero**. Cada mañana arma las tarje
 Autenticación robusta y directa utilizando el Credential Manager nativo en dispositivos móviles e integración directa en la web.
 
 ### 🔌 Tus apps, conectadas
-Gmail, Drive, Sheets, Docs, Calendar, HubSpot y MercadoPago. El presupuesto se convierte en un Doc, la factura se archiva sola, el mail sale con tu tono. Y lo irreversible (mandar un mail, emitir, cobrar) **siempre te pregunta antes**.
+Gmail, Drive, Sheets, Docs, Calendar y MercadoPago. El presupuesto se convierte en un Doc, la factura se archiva sola, el mail sale con tu tono. Y lo irreversible (mandar un mail, emitir, cobrar) **siempre te pregunta antes**.
 
 ### ⚙️ Apariencia e Identidad (Odobi Skin)
 Cinco temas visuales completos diseñados con relieve y contraste de accesibilidad mejorado (AA). Funciona tanto en el teléfono móvil como en la web (PWA) de forma responsiva.
@@ -92,10 +92,9 @@ Lo que está especificado y decidido, todavía no terminado. Se lista para que s
 
 ## Estado del Proyecto
 
-**Desplegado en producción (BETA-READY).** 
-Toda la lógica core de facturación, presupuestos, clientes, ingresos y gastos está activa y probada de punta a punta en el VPS. Los módulos de Inteligencia, Mi Día y Contabilidad están finalizados. 
+**En construcción: el MVP.** La meta es la app usable entera, compilada y probada en celulares. Todavía no tiene usuarios ajenos al equipo.
 
-Actualmente nos encontramos en fase de preparación de la **Beta sin cobro** (lanzamiento con usuarios reales para recopilación de feedback), implementando mecanismos de feedback in-app, rate-limiting, y finalizando la portabilidad del cliente web responsivo (sprint M-WEB).
+La facturación, los presupuestos, los clientes, los ingresos, los gastos, Inteligencia, Mi Día y Contabilidad ya funcionan en la web y en la app de Android. El cobro de la suscripción, la gestión de suscriptores y el soporte técnico vienen después.
 
 ---
 

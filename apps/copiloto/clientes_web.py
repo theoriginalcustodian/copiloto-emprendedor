@@ -62,6 +62,11 @@ class ClienteBody(BaseModel):
     session_id: str | None = Field(default=None, max_length=SESSION_ID_MAX)
 
 
+class ArchivadoBody(BaseModel):
+    """E1.16: `true` archiva, `false` recupera. Obligatorio: sin él es 422."""
+    archivado: bool
+
+
 def _validar(datos: dict, *, es_alta: bool) -> dict:
     """Las reglas de §7, sobre las claves que VINIERON. En el alta faltar `nombre` es 400; en la
     edición, no mandarlo es simplemente no cambiarlo."""
@@ -120,13 +125,15 @@ def _conflicto(exc: ClienteDuplicado) -> JSONResponse:
     documento ya es de Juan Pérez»*— depende del nombre.
     """
     quien = (exc.duenio or {}).get("nombre") or "otro cliente"
+    # Dar de alta a uno archivado no lo recupera solo: la persona tiene que saber por qué no lo ve.
+    archivado = ", que está archivado" if (exc.duenio or {}).get("archivado_en") else ""
     # ⚠️ El `codigo` va en la RAÍZ y no dentro de `detail`, al revés que los demás conflictos: acá
     # `detail` es un string y la app ya lo consume así. Meterlo adentro obligaría a convertirlo en
     # dict, que es justo el cambio que rompe al cliente en silencio — el mismo modo de fallo que este
     # código viene a cerrar. La app lee `body.detail?.codigo ?? body.codigo` y cubre las dos formas.
     return JSONResponse(status_code=409,
                         content={"codigo": DOCUMENTO_DE_OTRO_CLIENTE,
-                                 "detail": f"ese {exc.por} ya es de {quien}",
+                                 "detail": f"ese {exc.por} ya es de {quien}{archivado}",
                                  "por": exc.por, "cliente": exc.duenio})
 
 
@@ -151,11 +158,12 @@ def create_clientes_app(*, require_tenant: Callable, cliente_store_factory: Call
 
     @app.get("/clientes")
     async def listar_clientes(q: str = "", limit: int = LIMITE_LISTADO_DEFAULT,
+                              archivados: bool = False,
                               cliente_id: str = Depends(require_tenant)) -> dict:
         limit = max(1, min(int(limit), LIMITE_LISTADO_MAX))
         def _leer():
             store = cliente_store_factory(cliente_id)
-            clientes, total = store.listar(q=q, limit=limit)
+            clientes, total = store.listar(q=q, limit=limit, archivados=archivados)
             return clientes, total, store.agregados_este_mes()
         clientes, total, agregados = await asyncio.to_thread(_leer)
         # Cartera vacía → 200 con lista vacía. Nunca 404: «todavía no hay clientes» es una pantalla,
@@ -202,6 +210,16 @@ def create_clientes_app(*, require_tenant: Callable, cliente_store_factory: Call
                 lambda: cliente_store_factory(cliente_id).editar(cliente, datos, forzar=forzar))
         except ClienteDuplicado as exc:
             return _conflicto(exc)
+        if ficha is None:
+            raise HTTPException(status_code=404, detail="cliente no encontrado")
+        return ficha
+
+    @app.put("/clientes/{cliente}/archivado")
+    async def archivar_cliente(cliente: int, body: ArchivadoBody,
+                               cliente_id: str = Depends(require_tenant)) -> dict:
+        """E1.16: archiva o recupera un cliente de la cartera. Idempotente."""
+        ficha = await asyncio.to_thread(
+            lambda: cliente_store_factory(cliente_id).archivar(cliente, body.archivado))
         if ficha is None:
             raise HTTPException(status_code=404, detail="cliente no encontrado")
         return ficha

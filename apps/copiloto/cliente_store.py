@@ -32,7 +32,8 @@ DOC_DNI = 96
 DOC_CONSUMIDOR_FINAL = 99
 
 _COLS = ("id", "nombre", "nombre_normalizado", "doc_tipo", "doc_nro", "condicion_iva",
-         "domicilio", "email", "telefono", "notas", "origen", "created_at")
+         "domicilio", "email", "telefono", "notas", "origen", "created_at",
+         "archivado_en")
 
 # El documento del receptor se compara NORMALIZADO (sólo dígitos) de los dos lados. Hoy `afip_comprobantes`
 # lo guarda sólo con dígitos (medido: 24/24 filas), así que el `regexp_replace` no cambia nada — y está
@@ -368,20 +369,30 @@ class ClienteStore:
             # Dos deletreos del mismo concepto producen el bug silencioso favorito de este repo — el
             # normalizador lee la clave que no vino, cae al default, y el dato desaparece sin error.
             "creado_en": c["created_at"].isoformat() if c["created_at"] else None,
+            # E1.16: null = activo. Archivar es sólo sacarlo de la lista; no borra ni cambia números.
+            "archivado_en": c["archivado_en"].isoformat() if c["archivado_en"] else None,
         }
 
-    def listar(self, *, q: str = "", limit: int = 50) -> tuple[list[dict], int]:
-        """`(pagina, total_del_tenant)`. El total es el conteo completo, NO el largo de la página."""
+    def listar(self, *, q: str = "", limit: int = 50,
+               archivados: bool = False) -> tuple[list[dict], int]:
+        """`(pagina, total_del_tenant)`. El total es el conteo completo, NO el largo de la página.
+
+        `archivados` elige una de las dos listas, activos o archivados, y el total cuenta la misma. Es la
+        única lectura que arma la cartera (pantalla, búsqueda y voz): el filtro va acá y en ningún otro
+        lado, así archivar no le cambia un número al negocio."""
+        estado = "IS NOT NULL" if archivados else "IS NULL"
         patron = f"%{normalizar_nombre(q)}%" if q else None
         with self._conn_factory() as conn, conn.cursor() as cur:
             if patron:
                 cur.execute(f"SELECT {_COLS_CON_FACTURADO} FROM {_TABLE} c {_FACTURADO_DEL_CLIENTE_JOIN} "
-                            f"WHERE c.cliente_id = %s AND c.nombre_normalizado LIKE %s "
+                            f"WHERE c.cliente_id = %s AND c.archivado_en {estado} "
+                            f"AND c.nombre_normalizado LIKE %s "
                             f"ORDER BY c.nombre_normalizado LIMIT %s",
                             (self._cliente_id, patron, limit))
             else:
                 cur.execute(f"SELECT {_COLS_CON_FACTURADO} FROM {_TABLE} c {_FACTURADO_DEL_CLIENTE_JOIN} "
-                            f"WHERE c.cliente_id = %s ORDER BY c.nombre_normalizado LIMIT %s",
+                            f"WHERE c.cliente_id = %s AND c.archivado_en {estado} "
+                            f"ORDER BY c.nombre_normalizado LIMIT %s",
                             (self._cliente_id, limit))
             # `comprobantes_cantidad`, `monto_facturado` y `facturas_atribuibles` van sólo en el listado:
             # en detalle/alta/edición no se calculan, y un `0` allí mentiría. Por eso se agregan acá y no
@@ -395,7 +406,8 @@ class ClienteStore:
                 fila["monto_facturado"] = f"{r[-1]:.2f}"
                 fila["facturas_atribuibles"] = _es_atribuible(fila["doc_tipo"], fila["doc_nro"])
                 filas.append(fila)
-            cur.execute(f"SELECT count(*) FROM {_TABLE} WHERE cliente_id = %s", (self._cliente_id,))
+            cur.execute(f"SELECT count(*) FROM {_TABLE} WHERE cliente_id = %s AND archivado_en {estado}",
+                        (self._cliente_id,))
             return filas, int(cur.fetchone()[0])
 
     def agregados_este_mes(self) -> int:
@@ -408,13 +420,26 @@ class ClienteStore:
         sig = (ini.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
         with self._conn_factory() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT count(*) FROM {_TABLE} WHERE cliente_id = %s AND origen = 'derivado' "
-                        f"AND created_at >= %s AND created_at < %s", (self._cliente_id, ini, sig))
+                        f"AND archivado_en IS NULL AND created_at >= %s AND created_at < %s",
+                        (self._cliente_id, ini, sig))
             return int(cur.fetchone()[0])
 
     def detalle(self, cliente: int) -> dict | None:
         with self._conn_factory() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT {', '.join(_COLS)} FROM {_TABLE} "
                         f"WHERE cliente_id = %s AND id = %s", (self._cliente_id, cliente))
+            row = cur.fetchone()
+            return self._fila(row) if row else None
+
+    def archivar(self, cliente: int, archivado: bool) -> dict | None:
+        """E1.16: archiva o recupera. `None` si no existe **o es de otro tenant**. Repetirlo no cambia
+        nada: la fecha del primer archivado se conserva. No registra evento: es una preferencia de
+        vista, no un hecho del negocio."""
+        valor = "coalesce(archivado_en, now())" if archivado else "NULL"
+        with self._conn_factory() as conn, conn.cursor() as cur:
+            cur.execute(f"UPDATE {_TABLE} SET archivado_en = {valor} "
+                        f"WHERE cliente_id = %s AND id = %s RETURNING {', '.join(_COLS)}",
+                        (self._cliente_id, cliente))
             row = cur.fetchone()
             return self._fila(row) if row else None
 
@@ -432,7 +457,11 @@ class ClienteStore:
                             (self._cliente_id, doc_tipo, doc_nro))
             else:
                 cur.execute(f"SELECT {', '.join(_COLS)} FROM {_TABLE} WHERE cliente_id = %s "
-                            f"AND nombre_normalizado = %s AND (doc_nro IS NULL OR doc_nro = '')",
+                            f"AND nombre_normalizado = %s AND (doc_nro IS NULL OR doc_nro = '') "
+                            # Con homónimos el dueño es siempre el primero, esté archivado o no: sin
+                            # orden, archivar (que reescribe la fila) podía cambiar a quién se le
+                            # enganchan los presupuestos.
+                            f"ORDER BY homonimo LIMIT 1",
                             (self._cliente_id, normalizado))
             row = cur.fetchone()
         return (self._fila(row) if row else None), ("documento" if con_doc else "nombre")
@@ -844,7 +873,7 @@ class ClienteStore:
         """
         with self._conn_factory() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT nombre_normalizado, count(*), array_agg(id ORDER BY id) "
-                        f"FROM {_TABLE} WHERE cliente_id = %s "
+                        f"FROM {_TABLE} WHERE cliente_id = %s AND archivado_en IS NULL "
                         f"GROUP BY nombre_normalizado HAVING count(*) > 1 ORDER BY 2 DESC",
                         (self._cliente_id,))
             return [{"nombre_normalizado": n, "cuantos": c, "ids": list(ids)}

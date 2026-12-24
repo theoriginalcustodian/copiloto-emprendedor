@@ -18,9 +18,10 @@ from decimal import Decimal
 import pytest
 
 from afip_comprobante_store import ESTADO_ANULADA, ESTADO_EMITIDA, AfipComprobanteStore
-from cliente_store import DOC_CONSUMIDOR_FINAL, DOC_CUIT, DOC_DNI, ClienteStore
+from cliente_store import DOC_CONSUMIDOR_FINAL, DOC_CUIT, DOC_DNI, ClienteDuplicado, ClienteStore
 from cobro_store import CobroStore
 from gasto_store import hoy_del_negocio
+from inteligencia_queries import InteligenciaQueries
 
 necesita_pg = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
                                  reason="requiere Postgres del VPS (DATABASE_URL)")
@@ -493,3 +494,167 @@ def test_E115_ADVERSARIAL_el_filtro_por_cuenta_no_depende_de_RLS(conn_de_tenant,
     h = ClienteStore(conn_cruzada, a).historial(cli_a)
     assert h["presupuestos"] == h["facturas"] == h["cobros"] == [] and h["deuda"] == "0.00"
     assert cli_a != cli_b
+
+
+# --- E1.16: archivar y recuperar ------------------------------------------------------------------
+
+def _store(conn_de_tenant, cid) -> ClienteStore:
+    return ClienteStore(conn_de_tenant(cid), cid)
+
+
+@necesita_pg
+def test_E116_el_archivado_sale_de_la_lista_de_la_busqueda_del_total_y_de_los_contadores(
+        conn_de_tenant, tenants):
+    a, b = tenants
+    store = _store(conn_de_tenant, a)
+    ids = [store.crear(nombre=n)["id"] for n in ("Ana", "Beto", "Carla")]
+
+    assert store.archivar(ids[1], True)["archivado_en"] is not None
+
+    filas, total = store.listar()
+    assert [f["id"] for f in filas] == [ids[0], ids[2]] and total == 2
+    assert all(f["archivado_en"] is None for f in filas)
+    assert store.listar(q="beto") == ([], 2)
+    filas, total = store.listar(archivados=True)
+    assert [f["id"] for f in filas] == [ids[1]] and total == 1
+
+    # un derivado de este mes, archivado, deja de contarse
+    otro = _store(conn_de_tenant, b)
+    derivado = otro.crear(nombre="Derivado", origen="derivado")["id"]
+    otro.crear(nombre="Otro derivado", origen="derivado")
+    assert otro.agregados_este_mes() == 2
+    otro.archivar(derivado, True)
+    assert otro.agregados_este_mes() == 1
+    # y uno de dos homónimos deja de ser un duplicado probable
+    primero = otro.crear(nombre="Juan Pérez")["id"]
+    otro.crear(nombre="Juan Pérez", forzar=True)
+    assert [d["cuantos"] for d in otro.duplicados_probables()] == [2]
+    otro.archivar(primero, True)
+    assert otro.duplicados_probables() == []
+
+
+@necesita_pg
+def test_E116_recuperar_lo_devuelve_a_la_lista_y_repetir_no_cambia_la_fecha(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = _store(conn_de_tenant, a)
+    cli = store.crear(nombre="Ana")["id"]
+    assert store.archivar(cli, False)["archivado_en"] is None          # recuperar uno activo
+    primera = store.archivar(cli, True)["archivado_en"]
+    assert store.archivar(cli, True)["archivado_en"] == primera
+    assert store.listar() == ([], 0)                                   # todos archivados
+    assert store.archivar(cli, False)["archivado_en"] is None
+    assert [f["id"] for f in store.listar()[0]] == [cli]
+    assert store.archivar(999999999, True) is None
+
+
+@necesita_pg
+def test_E116_archivar_no_cambia_ningun_numero(conn_de_tenant, cuentas):
+    a, _ = cuentas
+    cli = _cliente(conn_de_tenant, a)
+    _presupuesto(conn_de_tenant, a, cli, 1, "500")
+    fid = _factura(conn_de_tenant, a, 1, "1000")
+    cobros = CobroStore(conn_de_tenant(a), a)
+    cobros.registrar(fid, monto="100")
+    cobros.registrar_suelto(monto=Decimal("70"), cliente_ref=cli)
+    store = _store(conn_de_tenant, a)
+
+    def numeros():
+        resumen = store.resumen_operaciones(cli)
+        resumen["cliente"].pop("archivado_en")
+        return resumen, InteligenciaQueries(conn_de_tenant(a), a).portada(), cobros.impagos()
+
+    antes = numeros()
+    store.archivar(cli, True)
+    assert numeros() == antes
+
+
+@necesita_pg
+def test_E116_el_alta_con_el_documento_de_un_archivado_no_lo_revive_ni_duplica(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = _store(conn_de_tenant, a)
+    cli = store.crear(nombre="Ana", doc_tipo=DOC_CUIT, doc_nro="20111111112")["id"]
+    store.archivar(cli, True)
+    with pytest.raises(ClienteDuplicado) as exc:
+        store.crear(nombre="Otra", doc_tipo=DOC_CUIT, doc_nro="20-11111111-2")
+    assert exc.value.por == "documento" and exc.value.duenio["id"] == cli
+    assert exc.value.duenio["archivado_en"] is not None
+    assert store.detalle(cli)["archivado_en"] is not None and store.listar() == ([], 0)
+
+
+def _presupuesto_sin_vincular(conn_de_tenant, cid, nombre, doc_tipo=None, doc_nro="") -> int:
+    conn = conn_de_tenant(cid)()
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO uc_factory.copiloto_presupuestos (cliente_id, numero, concepto, total, "
+                    "receptor_nombre, receptor_doc_tipo, receptor_doc_nro) "
+                    "VALUES (%s, 1, 'Trabajo', 10, %s, %s, %s) RETURNING id", (cid, nombre, doc_tipo, doc_nro))
+        pid = cur.fetchone()[0]
+    conn.close()
+    return pid
+
+
+def _cliente_ref(conn_de_tenant, cid, presupuesto: int) -> int:
+    conn = conn_de_tenant(cid)()
+    with conn.cursor() as cur:
+        cur.execute("SELECT cliente_ref FROM uc_factory.copiloto_presupuestos WHERE cliente_id = %s "
+                    "AND id = %s", (cid, presupuesto))
+        ref = cur.fetchone()[0]
+    conn.close()
+    return ref
+
+
+@necesita_pg
+def test_E116_el_derivado_engancha_al_archivado_sin_recuperarlo_ni_crear_otro(conn_de_tenant, cuentas):
+    a, _ = cuentas
+    store = _store(conn_de_tenant, a)
+    cli = _cliente(conn_de_tenant, a)
+    store.archivar(cli, True)
+    pid = _presupuesto_sin_vincular(conn_de_tenant, a, "Con documento", DOC_CUIT, CUIT)
+    parte = store.derivar_clientes()
+    assert parte["creados"] == 0 and parte["presupuestos_vinculados"] == 1
+    assert _cliente_ref(conn_de_tenant, a, pid) == cli
+    assert store.detalle(cli)["archivado_en"] is not None
+
+
+@necesita_pg
+def test_E116_con_homonimos_el_duenio_sigue_siendo_el_primero_aunque_este_archivado(conn_de_tenant, cuentas):
+    a, _ = cuentas
+
+    def sin_indices():
+        """El orden no puede depender del plan: sin índices, el `UPDATE` deja la fila al final."""
+        conn = conn_de_tenant(a)()
+        with conn.cursor() as cur:
+            cur.execute("SET enable_indexscan = off")
+            cur.execute("SET enable_bitmapscan = off")
+        return conn
+
+    store = ClienteStore(sin_indices, a)
+    primero = store.crear(nombre="Juan Pérez")["id"]
+    store.crear(nombre="Juan Pérez", forzar=True)
+    pid = _presupuesto_sin_vincular(conn_de_tenant, a, "Juan Pérez")
+    store.derivar_clientes()
+    store.archivar(primero, True)
+    assert store.derivar_clientes()["presupuestos_vinculados"] == 0
+    assert _cliente_ref(conn_de_tenant, a, pid) == primero
+    with pytest.raises(ClienteDuplicado) as exc:
+        store.crear(nombre="Juan Pérez")
+    assert exc.value.duenio["id"] == primero
+
+
+@necesita_pg
+def test_E116_ADVERSARIAL_B_no_archiva_el_cliente_de_A(conn_de_tenant, tenants):
+    a, b = tenants
+    cli = _store(conn_de_tenant, a).crear(nombre="Secreto de A")["id"]
+    assert _store(conn_de_tenant, b).archivar(cli, True) is None
+    # con la conexión declarando la cuenta de A (RLS deja pasar), queda sólo el `WHERE cliente_id`
+    assert ClienteStore(conn_de_tenant(a), b).archivar(cli, True) is None
+    assert _store(conn_de_tenant, a).detalle(cli)["archivado_en"] is None
+
+
+@necesita_pg
+def test_E116_la_voz_no_encuentra_al_archivado(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = _store(conn_de_tenant, a)
+    cli = store.crear(nombre="Panadería Los Tilos")["id"]
+    store.archivar(cli, True)
+    for limit in (6, 2):      # los dos topes de `tool_catalog`: consultar y completar la factura
+        assert store.listar(q="panaderia", limit=limit) == ([], 0)

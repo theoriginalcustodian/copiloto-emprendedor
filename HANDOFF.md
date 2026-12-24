@@ -9,8 +9,8 @@
 ## 0. Qué es (30 segundos)
 
 **Copiloto del Emprendedor** = un **agente conversacional durable multi-tenant** para emprendedores: chatea por
-web/PWA (y voz), conecta sus servicios (MercadoPago, Gmail, Google Calendar/Sheets/Docs/Drive,
-HubSpot) vía gateways, y ejecuta tareas concatenadas con confirmación humana (HITL) sobre un motor **ReAct**
+web/PWA (y voz), conecta sus servicios (MercadoPago, Gmail, Google Calendar/Sheets/Docs/Drive)
+vía gateways, y ejecuta tareas concatenadas con confirmación humana (HITL) sobre un motor **ReAct**
 corriendo en **Temporal** (durable: sobrevive cortes, reintenta, no pierde estado). Tiene memoria conversacional
 (Graphity), auth propia (GoTrue dedicada) y BI básica de pagos.
 
@@ -23,7 +23,7 @@ sí; frontend-pesado-como-producto, no.
 
 ---
 
-## 1. Estado actual (2026-10-08)
+## 1. Estado actual (2026-12-24)
 
 > **Lo vivo está en dos lugares, no en esta tabla:** el estado de cada ficha, en el backlog del sprint
 > (`scripts/sprint-estado.py --pct`); los pedidos entre sesiones, en los issues del repo privado
@@ -31,8 +31,9 @@ sí; frontend-pesado-como-producto, no.
 
 | Frente | Estado |
 |---|---|
-| **🌐 El repo es PÚBLICO** | Desde el **2026-08-06**, por decisión del operador (Actions gratis e ilimitado; el CI se había vuelto cuello de botella). **Cambia el costo de un error, no la regla:** un `.env` mal commiteado es público en el instante del push. Auditoría de toda la historia: **0 secretos**. Ver `CLAUDE.md` §cabecera. |
-| **Sprint BETA + sprint M-WEB** | ✅ **Cerrados el 2026-08-05**, verificados independientemente. Los dos gates de BETA-5 satisfechos. **Lo que bloquea la beta HOY no es esto:** es **Cierre A** (criterio 3 — la paridad de testids web/mobile, medida sobre 7 de 54 ids) + **Cierre B** (los interruptores que sólo toca el operador). Las invitaciones son una consecuencia, no la causa. |
+| **Qué se construye ahora** | **El MVP: la app usable entera, compilada y probada en celulares.** Definición, orden de sprints y qué plan quedó superado: [`2026-12-24-MVP-definicion-y-orden-de-sprints.md`](docs/copiloto-emprendedor/2026-12-24-MVP-definicion-y-orden-de-sprints.md). |
+| **El repo es privado** | Desde el **2026-12-23**. Estuvo abierto desde el 2026-08-06, así que lo que haya en esa historia se trata como expuesto. Ver `CLAUDE.md` §cabecera. |
+| **Sprint BETA + sprint M-WEB** | ✅ **Cerrados el 2026-08-05**, verificados independientemente. |
 | **Beta Odobi — criterio de cierre §13** | ✍️ **CERRADA el 2026-10-08 — `DEC-20`, firmada por el operador** («damos por cerrado el sprint… lo firmo») sobre `4ca28551f96b914d520f75f72c6773eae69f8090`. **No se reabre:** `DEC-18` fijó que un hallazgo nuevo no reabre un punto cerrado. Lo que sigue es el sprint **MOBILE**, que **abre el operador** (`docs/copiloto-emprendedor/2026-10-08-ARRANQUE-sprint-mobile.md`; su ítem cero `M-00` es **instrumental**, no una pantalla). Deuda que la firma **no** cancela: `BL-O8` (rotar token `39decb95` + `DATABASE_URL`, diferido a pre-prod). ⚠️ **Firmar cierra el SPRINT, no congela el runtime:** el día que un commit toque `apps/`, `motor/` o `packages/`, el `39 PASS` sobre `4ca28551f` deja de acreditar lo desplegado. — *Lo de abajo es cómo se llegó, no el estado:* con `DEC-19` fuera los puntos **3** y **5** (matriz mobile 13/54 y tester externo con video → **sprint MOBILE**; cambian de sprint, no de alcance), el criterio vivo son **tres**: **1** ✅ (`§12.bis` del backlog en `main`, `BL-O1`·`BL-O2` con su firma) · **2** ✅ (los **3 falsos** que el muestreo adversarial encontró — `BL-J9`, `BL-J11`, `BL-B1` — corregidos y mergeados: #981, #984, #985) · **4** ✅ (`smoke_beta_e2e.py` → **39 PASS · 0 FAIL sobre `4ca28551`**, con prod desplegado en ese SHA — verificado por `data-build-sha` **y** `/healthz` — y el gate de durabilidad post-restart en **VERDE**). **La fuente única es `docs/copiloto-emprendedor/ALCANCE-CIERRE-BETA.md`** (bloque 🏁 + la tabla declarada «la que mide»); si esta fila la contradice, **gana el doc**. ⚠️ **Esta fila envejeció TRES veces en un mismo día:** dijo «3, 4 y 5 siguen 🔴» con el 4 ya cerrado, después citó el `39 PASS` **sobre `92fd8a06`** cuando prod ya había cambiado de SHA, y dio el punto 2 por «0 filas asignables» cuando tenía tres. **Un número de evidencia sin su SHA al lado no es evidencia: es una fecha.** |
 | **CI propio (ADR-001)** | ✅ **Cerrado 2026-08-06**, ADR `ACCEPTED`. La definición de la suite ya **no vive en GitHub**: `scripts/ci/{backend,core,web,mobile,lint}.sh` + `scripts/gate.sh` (escribe recibo `.ci-recibos/<sha>.json`) + guard `no-drift.sh`. Actions es respaldo/atestación. Nació de un outage `critical` de 5 h con los webhooks al 15%. **Deuda PAGADA el 2026-08-07 por backend**, con control positivo: el bare del VPS existía pero `main` nunca había llegado (`does not have any commits yet`). Tras `setup-vps-mirror.sh main`, verificado por SSH en `8d040e4`, idéntico a `origin/main`. |
 | **Sprint CONSOLA DE OPERADOR** | ✅ **Cerrado el 2026-08-07** (CONS8, 30/30). |
@@ -47,12 +48,10 @@ sí; frontend-pesado-como-producto, no.
 > `docs/copiloto-emprendedor/Auditorias/2026-08-12-DEUDA-diferidos-con-dueno-y-fecha.md`; la ronda
 > de auditorías que lo abrió cerró el 2026-08-12 (`Auditorias/2026-08-12-G8-INFORME-DE-CIERRE-de-la-ronda.md`).
 
-> ⚠️ **Antes de intentar crear un usuario — consecuencia viva de C4.1.** El alta exige
-> **invitación** y el gate es **fail-closed**: sin la env no entra nadie. Prod tiene **un solo email
-> habilitado** (`e2e-device@copiloto.test`, el canónico), y no hay puerta lateral: ni por password ni
-> por Google, porque `ensure-tenant` también quedó detrás de la allow-list
-> (`apps/copiloto/web.py:551-593` + `deploy/copiloto/deploy.sh:236`). Ampliarla es **decisión del
-> operador**, estacionada como `decision_` en el buzón — **no la decidas por él.**
+> **Crear un usuario.** El alta por correo está **abierta** desde el 2026-10-14 (SM-C2, decisión del
+> operador): `POST /auth/signup` ya no pide código. El primer ingreso con **Google** sí pasa por una
+> lista de correos habilitados, que es otra puerta y otra decisión (`apps/copiloto/web.py`,
+> `_email_en_allowlist`). Ampliarla es **decisión del operador**.
 
 > 🔴 **D9 — el flake de `mobile` en el gate.** Causa raíz encontrada y fixeada el 2026-09-22 (#657
 > `076c9a3c`: `useVozComando` corría un `setInterval` **real** de 100 ms; fake timers en ambos
@@ -70,7 +69,7 @@ sí; frontend-pesado-como-producto, no.
 > las herramientas de la rama en la que esté: hooks, slash commands y scripts **de entonces**.
 > **Medilo, no lo cites de memoria:** `git rev-list --left-right --count origin/main...HEAD`.
 >
-> Y el riesgo que de verdad muerde en un repo PÚBLICO no es el drift: si `core.hooksPath` quedó
+> Y el riesgo que de verdad muerde no es el drift: si `core.hooksPath` quedó
 > apuntando al path absoluto de otro worktree, **el pre-push de gitleaks no corre**
 > (`memoria/hookspath-absoluto-apaga-el-pre-push-de-todos-los-worktrees.md`). Detalle y controles en
 > `memoria/el-working-tree-compartido-guarda-trabajo-que-no-esta-en-ninguna-rama.md`.
@@ -93,7 +92,7 @@ cd copiloto-emprendedor
 export UC_FABRICA_PATH="../unreal-copilot"     # checkout de la fábrica; ajustá si está en otro path
 
 # 4) Abrí el repo en Claude Code → la memoria y este HANDOFF cargan solos.
-#    Los tests/deploy corren EN EL VPS (la PC no tiene temporalio/psycopg2): ver §5.
+#    El backend se prueba en la nube o en el VPS (la PC no tiene temporalio/psycopg2): ver §5.
 ```
 
 Requisitos de la PC: `git`, `bash` (Git Bash en Windows), `ssh` con el alias **`unreal-copilot`** configurado
@@ -119,7 +118,7 @@ motor/  (VENDORIZADO)  ── backend/agent (runtime, workflow, activities, rout
       │                   clients/agent (channels/web, providers: llm, composio_gateway,
       │                   mercadopago_gateway, stt, crypto, datetime_resolver)
       ▼
-Servicios: MercadoPago (gateway directo, OAuth) · Composio (Gmail/Calendar/Sheets/Docs/Drive/HubSpot/IG)
+Servicios: MercadoPago (gateway directo, OAuth) · Composio (Gmail/Calendar/Sheets/Docs/Drive)
 Memoria:   Graphity (aislada por tenant) · Persistencia: Postgres (fusion) · STT: Groq Whisper
 ```
 
@@ -165,13 +164,16 @@ copiloto-emprendedor/
 
 ---
 
-## 5. Cómo trabajar (todo server-side; la PC solo edita)
+## 5. Cómo trabajar
 
-> **Regla dura:** los tests corren **EN EL VPS** (`/opt/uc-copiloto-venv`, Python 3.12) — la PC no tiene
-> temporalio/psycopg2. No declarar "verde" sin haberlo corrido en el VPS. `memoria/tests-se-corren-en-vps.md`.
+> **Regla dura:** no se declara "verde" sin haberlo corrido. La PC no tiene `temporalio`/`psycopg2`: el
+> backend se prueba en una sesión en la nube (§5.7) o en el VPS (`/opt/uc-copiloto-venv`, Python 3.12).
 
 ### 5.1 Tests
 ```bash
+# En la nube: Postgres 16 propio y efímero, sin tocar el VPS. Acepta args de pytest.
+bash scripts/ci/backend-nube.sh
+
 # Dev-loop: sincroniza a un STAGE aislado del VPS y corre pytest (NO toca el vivo). Idempotente.
 bash deploy/copiloto/sync-test-backend.sh                 # default: "tests -q"
 bash deploy/copiloto/sync-test-backend.sh tests --co -q   # solo colección (valida imports/mount del motor)
@@ -340,21 +342,15 @@ nunca un sync ciego.
 **La cola viva no vive acá:** está en el backlog del sprint y en los issues abiertos del repo privado
 `copiloto-coordinacion` (`CLAUDE.md` §3.quater). Esto es lo estructural; si discrepan, ganan ellos.
 
-🚩 **ESTA LISTA DE ABAJO ES DEL 2026-09-23 Y ESTÁ VENCIDA EN SU PUNTO 1. Se conserva para que se vea cómo envejeció; el estado vigente está en la tabla de arriba (fila «Beta Odobi — criterio de cierre §13») y en `docs/copiloto-emprendedor/ALCANCE-CIERRE-BETA.md`.** El punto 1 decía «7 de 54 ids»: al 2026-10-08 es **web 54/54 ✅ y mergeado en `main`** · mobile 13/54 (device). ⚠️ **ESE SPRINT ES ESTE (13-10)** — el sprint vigente ES el de mobile y device está DENTRO. **Por qué importa que esto estuviera acá sin anotar:** la corrección se aplicó en la tabla de arriba y **no** en este bloque, así que una sesión que entraba por el final del archivo arrancaba con la foto del 23/09 — el mismo defecto, dos veces en el mismo archivo.
-
-Al **2026-09-23** el sprint vivo es la **beta Odobi**, y la bloquean dos cierres, los dos del operador:
-
-1. **Cierre A — criterio 3 (paridad de testids web/mobile).** Está medido sobre **7 de 54** ids: el
-   generador `scripts/evidencia/criterio3-matriz.mjs` recorre 7 (`SOLO_IDS`), con navegación escrita a
-   mano por id. O se extiende a los 54, o se re-declara el criterio con un acta.
-2. **Cierre B — los interruptores que sólo toca él**: SMTP + Caddy `/auth/v1/verify*` +
-   `API_EXTERNAL_URL`, texto legal final, invitaciones a testers. Listados en el `decision_` del buzón.
+**Ahora, el MVP; después, lo que lo rodea.** Está en
+[`2026-12-24-MVP-definicion-y-orden-de-sprints.md`](docs/copiloto-emprendedor/2026-12-24-MVP-definicion-y-orden-de-sprints.md). La lista del 2026-09-23 que
+estaba acá (cierres A y B de la beta Odobi) quedó superada: la beta se cerró el 2026-10-08 (`DEC-20`).
 
 Diferido, sin dueño hoy:
 
-3. **Fase 3** — infra de prod en 3 nodos dedicados (app+temporal / clon fusion / clon graphity) + load
+1. **Fase 3** — infra de prod en 3 nodos dedicados (app+temporal / clon fusion / clon graphity) + load
    test. `memoria/copiloto-arquitectura-prod-3-nodos.md`.
-4. **Limpieza del VPS** — tras confirmar estabilidad, borrar el backup
+2. **Limpieza del VPS** — tras confirmar estabilidad, borrar el backup
    `/opt/uc-repos/copiloto.bak-pre-graduacion-*`. Pendiente desde el cutover del 2026-07-06.
-5. **Producto** — los frentes del roadmap (voz, automatizaciones recurrentes, trazabilidad/BI):
+3. **Producto** — los frentes del roadmap (voz, automatizaciones recurrentes, trazabilidad/BI):
    `memoria/copiloto-emprendedor-roadmap.md`.
