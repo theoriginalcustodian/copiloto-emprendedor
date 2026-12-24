@@ -713,3 +713,35 @@ describe('gastos.ts', () => {
     });
   });
 });
+
+describe('cambiosDeGasto con `siempre` (E1.11b)', () => {
+  const original: Gasto = {
+    id: 1, monto: '1500.00', montoSugerido: null, fecha: '2026-10-14', categoria: 'transporte',
+    proveedor: 'Proveedor de prueba', medioPago: 'efectivo', descripcion: 'nafta', origen: 'manual',
+    creadoEn: '2026-10-14T01:00:00+00:00', imputacion: null,
+  };
+  const igual = {
+    monto: '1500,00', fecha: '2026-10-14', categoria: 'transporte' as const,
+    proveedor: ' Proveedor de prueba ', medioPago: 'efectivo', descripcion: 'nafta',
+  };
+
+  it.each([
+    ['monto', '1500.00'],
+    ['fecha', '2026-10-14'],
+    ['categoria', 'transporte'],
+    ['proveedor', 'Proveedor de prueba'],
+    ['medioPago', 'efectivo'],
+    ['descripcion', 'nafta'],
+  ] as const)('sin diferencias y con `siempre` de %s va sólo ese campo, normalizado', (campo, valor) => {
+    expect(cambiosDeGasto(original, igual, new Set([campo]))).toEqual({ [campo]: valor });
+  });
+
+  it.each(['proveedor', 'medioPago', 'descripcion'] as const)('un %s vacío que va por `siempre` es null', (campo) => {
+    const vacio = { ...original, [campo]: null };
+    expect(cambiosDeGasto(vacio, { ...igual, [campo]: '  ' }, new Set([campo]))).toEqual({ [campo]: null });
+  });
+
+  it('sin `siempre`, lo que no cambió no va', () => {
+    expect(cambiosDeGasto(original, igual)).toEqual({});
+  });
+});

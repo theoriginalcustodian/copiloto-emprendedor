@@ -74,7 +74,7 @@ const gastoGuardado: Gasto = {
   categoria: 'mercaderia',
   proveedor: 'Distribuidora Sur',
   medioPago: null,
-  descripcion: null,
+  descripcion: 'mercadería',
   origen: 'voz',
   creadoEn: '2026-07-22T02:00:00+00:00',
   imputacion: null,

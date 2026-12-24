@@ -547,7 +547,12 @@ function importeComparable(monto: string): string {
   return n.includes('.') ? n.replace(/0+$/, '').replace(/\.$/, '') : n;
 }
 
-/** Qué cambió entre el gasto y lo que quedó en el formulario. `{}` = no cambió nada. */
+/**
+ * Qué cambió entre el gasto y lo que quedó en el formulario. `{}` = no cambió nada.
+ *
+ * `siempre` son los campos que van aunque sean iguales al original: los de un pedido que salió y no se
+ * sabe cómo terminó, así que lo que hay en el servidor puede no ser `original` (E1.11b).
+ */
 export function cambiosDeGasto(
   original: Gasto,
   editado: {
@@ -558,16 +563,17 @@ export function cambiosDeGasto(
     medioPago: string;
     descripcion: string;
   },
+  siempre: ReadonlySet<keyof CambiosGasto> = new Set(),
 ): CambiosGasto {
   const cambios: CambiosGasto = {};
-  if (importeComparable(editado.monto) !== importeComparable(original.monto)) {
+  if (siempre.has('monto') || importeComparable(editado.monto) !== importeComparable(original.monto)) {
     cambios.monto = normalizarDecimal(editado.monto);
   }
-  if (editado.fecha !== original.fecha) cambios.fecha = editado.fecha;
-  if (editado.categoria !== original.categoria) cambios.categoria = editado.categoria;
+  if (siempre.has('fecha') || editado.fecha !== original.fecha) cambios.fecha = editado.fecha;
+  if (siempre.has('categoria') || editado.categoria !== original.categoria) cambios.categoria = editado.categoria;
   for (const campo of ['proveedor', 'medioPago', 'descripcion'] as const) {
     const nuevo = editado[campo].trim();
-    if (nuevo !== (original[campo] ?? '').trim()) cambios[campo] = nuevo === '' ? null : nuevo;
+    if (siempre.has(campo) || nuevo !== (original[campo] ?? '').trim()) cambios[campo] = nuevo === '' ? null : nuevo;
   }
   return cambios;
 }

@@ -1,4 +1,4 @@
-import { type FormEvent, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import {
   ApiError,
@@ -11,6 +11,7 @@ import {
   esDecimalPositivo,
   esResultadoIncierto,
   normalizarDecimal,
+  type CambiosGasto,
   type CategoriaGasto,
   type Gasto,
   type OrigenGasto,
@@ -43,7 +44,11 @@ export interface ValoresInicialesGasto {
 export interface FormularioGastoProps {
   origen: OrigenGasto;
   iniciales?: ValoresInicialesGasto;
-  onCreado: (gasto: Gasto) => void;
+  /**
+   * `abierto` es falso si la respuesta llegó con este formulario ya cerrado: quien escucha actualiza
+   * los datos y no mueve la pantalla. Se llama igual en los dos casos.
+   */
+  onCreado: (gasto: Gasto, abierto: boolean) => void;
   onCancelar: () => void;
   /**
    * El `id` del `ChatMessage` que trae la card (IDEM-gasto/BL-V33, mismo mecanismo que `mensajeId`
@@ -54,9 +59,17 @@ export interface FormularioGastoProps {
   /** Con un gasto, el formulario lo CORRIGE en vez de dar de alta otro. */
   corrige?: Gasto;
   /** La corrección dio 404: el gasto ya no existe. */
-  onNoEncontrado?: () => void;
-  /** Se cancela después de un resultado incierto: el servidor pudo haber guardado. */
+  onNoEncontrado?: (abierto: boolean) => void;
+  /**
+   * El servidor pudo haber guardado y hay que volver a leer: se cancela después de un resultado
+   * incierto, o el resultado incierto llega con el formulario ya cerrado.
+   */
   onReleer?: () => void;
+  /**
+   * Por `id` de gasto, los campos del último pedido de corrección que salió. Lo comparte quien monta
+   * varios formularios: así, cerrar y volver a «Corregir» no olvida un pedido sin confirmar.
+   */
+  enDuda?: Map<number, Set<keyof CambiosGasto>>;
 }
 
 export function FormularioGasto({
@@ -68,6 +81,7 @@ export function FormularioGasto({
   corrige,
   onNoEncontrado,
   onReleer,
+  enDuda,
 }: FormularioGastoProps) {
   const foco = useFocoAlMontar<HTMLFormElement>();
   const [monto, setMonto] = useState(corrige?.monto ?? iniciales?.monto ?? '');
@@ -84,6 +98,15 @@ export function FormularioGasto({
   // El estado `guardando` llega un redibujo tarde: el candado corta el segundo toque del mismo turno.
   const candado = useRef(false);
   const incierto = useRef(false);
+  // Alta ya guardada cuya corrección todavía no salió: cancelar no puede decir que no se anotó.
+  const yaCreado = useRef<Gasto | null>(null);
+  const [dudasPropias] = useState(() => new Map<number, Set<keyof CambiosGasto>>());
+  const dudas = enDuda ?? dudasPropias;
+  const vivo = useRef(true);
+  useEffect(() => {
+    vivo.current = true;
+    return () => { vivo.current = false; };
+  }, []);
 
   const puedeGuardar = esDecimalPositivo(monto) && !guardando && (corrige == null || fecha !== '');
 
@@ -95,19 +118,57 @@ export function FormularioGasto({
 
   function cancelar() {
     if (incierto.current) onReleer?.();
-    onCancelar();
+    if (yaCreado.current != null) onCreado(yaCreado.current, true);
+    else onCancelar();
+  }
+
+  /** Lo escrito, con la forma que compara `cambiosDeGasto`. */
+  const escrito = (fechaEscrita: string) =>
+    ({ monto, fecha: fechaEscrita, categoria, proveedor, medioPago, descripcion });
+
+  /** Manda la corrección anotando antes sus campos: sin respuesta todavía, ya están en duda. */
+  function mandarCorreccion(id: number, cambios: CambiosGasto) {
+    dudas.set(id, new Set(Object.keys(cambios) as (keyof CambiosGasto)[]));
+    return corregirGasto(id, cambios);
+  }
+
+  /**
+   * El reintento de un alta devolvió el gasto del primer intento y no es lo que está escrito: se
+   * corrige antes de avisar.
+   */
+  async function corregirAlta(creado: Gasto, cambios: CambiosGasto) {
+    yaCreado.current = creado;
+    try {
+      const res = await mandarCorreccion(creado.id, cambios);
+      if (res.status === 'ok') {
+        onCreado(res.gasto, vivo.current);
+        return;
+      }
+      if (res.status === 'no_encontrado') yaCreado.current = null;
+      liberar(res.status === 'no_disponible'
+        ? 'Todavía no se puede corregir gastos en tu copiloto.'
+        : 'No pudimos guardar el gasto.');
+    } catch (err) {
+      if (esResultadoIncierto(err)) {
+        incierto.current = true;
+        liberar('No pudimos confirmar si se guardó. Probá de nuevo.');
+      } else {
+        liberar((err instanceof ApiError && err.detail) || 'No pudimos guardar el gasto.');
+      }
+    }
+    if (!vivo.current) onReleer?.();
   }
 
   async function corregir(original: Gasto) {
-    const cambios = cambiosDeGasto(original, { monto, fecha, categoria, proveedor, medioPago, descripcion });
+    const cambios = cambiosDeGasto(original, escrito(fecha), dudas.get(original.id));
     if (Object.keys(cambios).length === 0) {
-      onCreado(original);
+      onCreado(original, true);
       return;
     }
     try {
-      const res = await corregirGasto(original.id, cambios);
+      const res = await mandarCorreccion(original.id, cambios);
       if (res.status === 'ok') {
-        onCreado(res.gasto);
+        onCreado(res.gasto, vivo.current);
         return;
       }
       if (res.status === 'no_disponible') {
@@ -115,11 +176,12 @@ export function FormularioGasto({
         return;
       }
       liberar(null);
-      onNoEncontrado?.();
+      onNoEncontrado?.(vivo.current);
     } catch (err) {
       if (esResultadoIncierto(err)) {
         incierto.current = true;
         liberar('No pudimos confirmar si se guardó. Probá de nuevo.');
+        if (!vivo.current) onReleer?.();
         return;
       }
       liberar((err instanceof ApiError && err.detail) || 'No pudimos guardar el gasto.');
@@ -152,10 +214,23 @@ export function FormularioGasto({
         liberar('Los gastos todavía no están disponibles en tu copiloto.');
         return;
       }
-      onCreado(res.gasto);
+      // Sólo después de un intento sin confirmar: el `repetido` del servidor no alcanza, porque la
+      // card del chat repite la clave al remontarse y pisaría lo que ya se corrigió en Gastos.
+      if (incierto.current && vivo.current) {
+        const cambios = cambiosDeGasto(res.gasto, escrito(res.gasto.fecha));
+        if (Object.keys(cambios).length > 0) {
+          await corregirAlta(res.gasto, cambios);
+          return;
+        }
+      }
+      onCreado(res.gasto, vivo.current);
     } catch (err) {
       const detalle = err instanceof ApiError ? err.detail : null;
       liberar(detalle != null && detalle !== '' ? detalle : 'No pudimos guardar el gasto.');
+      if (esResultadoIncierto(err)) {
+        incierto.current = true;
+        if (!vivo.current) onReleer?.();
+      }
     }
   }
 

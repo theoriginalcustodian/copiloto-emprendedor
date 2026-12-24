@@ -305,3 +305,39 @@ describe('DetalleGasto · corregir y borrar (E1.11)', () => {
     expect(screen.queryByTestId('detalle-gasto-borrar')).toBeNull();
   });
 });
+
+describe('DetalleGasto — releer sin esconder lo que hay (E1.11b)', () => {
+  const imputacion = (): ImputacionGasto => ({
+    gastoId: 2, presupuestoRef: 4, comprobanteRef: null, cobroRef: null,
+  });
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.click(screen.getByTestId(testID)); });
+  };
+
+  it('(q) con otro objeto del mismo gasto pide una vez más, y mientras tanto sigue todo a la vista', async () => {
+    mockObtener.mockReset();
+    mockObtener.mockResolvedValueOnce({ status: 'ok', gasto: gasto() });
+    mockTrabajos.mockResolvedValue({
+      status: 'ok', trabajos: [{ eslabon: 'presupuesto', ref: 4, etiqueta: 'Trabajo de prueba' }],
+    } as never);
+    mockImputar.mockResolvedValue({ status: 'ok', imputacion: { ...imputacion(), etiqueta: 'Trabajo de prueba' } } as never);
+    const vista = render(<DetalleGasto gasto={gasto()} onCerrar={() => {}} />);
+    await screen.findByTestId('detalle-gasto-imputar');
+    await tocar('detalle-gasto-imputar');
+    await tocar('detalle-gasto-trabajo-presupuesto-4');
+    await tocar('detalle-gasto-borrar');
+    expect(screen.getByTestId('detalle-gasto-trabajo-imputado')).toHaveTextContent('Trabajo de prueba');
+    expect(mockObtener).toHaveBeenCalledTimes(1);
+
+    let contestar: () => void = () => {};
+    mockObtener.mockReturnValue(new Promise((r) => { contestar = () => r({ status: 'no_disponible' }); }));
+    vista.rerender(<DetalleGasto gasto={{ ...gasto(), imputacion: { ...SIN_IMPUTAR } }} onCerrar={() => {}} />);
+    expect(mockObtener).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('detalle-gasto-trabajo-imputado')).toHaveTextContent('Trabajo de prueba');
+    expect(screen.getByTestId('detalle-gasto-confirmar')).toBeInTheDocument();
+
+    await act(async () => { contestar(); });
+    expect(screen.getByTestId('detalle-gasto-no-disponible')).toBeInTheDocument();
+    expect(screen.getByTestId('detalle-gasto-trabajo-imputado')).toHaveTextContent('Trabajo de prueba');
+  });
+});

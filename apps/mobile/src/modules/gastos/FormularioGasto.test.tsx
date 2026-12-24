@@ -161,7 +161,7 @@ describe('FormularioGasto — corregir (E1.11)', () => {
     expect(valor('gasto-fecha-anio')).toBe('2026');
     await tocar('gasto-guardar');
     expect(corregirMock).not.toHaveBeenCalled();
-    expect(onCreado).toHaveBeenCalledWith(original);
+    expect(onCreado).toHaveBeenCalledWith(original, true);
   });
 
   it('manda sólo lo que cambió, con la fecha de otro mes', async () => {
@@ -243,5 +243,160 @@ describe('FormularioGasto — corregir (E1.11)', () => {
     await tocar('gasto-guardar');
     expect(corregirMock).not.toHaveBeenCalled();
     expect(onCreado).not.toHaveBeenCalled();
+  });
+});
+
+describe('FormularioGasto — cortes y respuestas tardías (E1.11b)', () => {
+  const corregirMock = corregirGasto as jest.MockedFunction<typeof corregirGasto>;
+  const base: Gasto = {
+    id: 7, monto: '1500.00', montoSugerido: null, fecha: '2026-10-14', categoria: 'otros',
+    proveedor: null, medioPago: null, descripcion: null, origen: 'manual',
+    creadoEn: '2026-10-14T01:00:00+00:00', imputacion: null,
+  };
+  const corte = () => new TypeError('Network request failed');
+  let props: { onCreado: jest.Mock; onCancelar: jest.Mock; onReleer: jest.Mock; onNoEncontrado: jest.Mock };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    crearMock.mockReset();
+    corregirMock.mockReset();
+    props = { onCreado: jest.fn(), onCancelar: jest.fn(), onReleer: jest.fn(), onNoEncontrado: jest.fn() };
+  });
+
+  const montar = (extra: { corrige?: Gasto; resumido?: boolean } = {}) =>
+    render(
+      <ThemeProvider>
+        <FormularioGasto origen="manual" {...extra} {...props} />
+      </ThemeProvider>,
+    );
+  const escribir = async (testID: string, texto: string) => {
+    await act(async () => { fireEvent.changeText(screen.getByTestId(`${testID}-input`), texto); });
+  };
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  const guardarMonto = async (monto: string) => {
+    await escribir('gasto-monto', monto);
+    await tocar('gasto-guardar');
+  };
+
+  it('(h) tras un corte, volver al valor original manda igual el campo', async () => {
+    corregirMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: base });
+    await montar({ corrige: base });
+    await guardarMonto('15000');
+    await guardarMonto('1500');
+    expect(corregirMock).toHaveBeenLastCalledWith(7, { monto: '1500' });
+  });
+
+  it('(h) y con el proveedor cambiado además, van los dos', async () => {
+    corregirMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: base });
+    await montar({ corrige: base });
+    await guardarMonto('15000');
+    await escribir('gasto-proveedor', 'Otro');
+    await guardarMonto('1500');
+    expect(corregirMock).toHaveBeenLastCalledWith(7, { monto: '1500', proveedor: 'Otro' });
+  });
+
+  it('(i) dos cortes con campos distintos: el tercer pedido lleva los dos', async () => {
+    corregirMock.mockRejectedValueOnce(corte()).mockRejectedValueOnce(corte())
+      .mockResolvedValue({ status: 'ok', gasto: base });
+    await montar({ corrige: base });
+    await guardarMonto('15000');
+    await escribir('gasto-proveedor', 'Otro');
+    await guardarMonto('1500');
+    await escribir('gasto-proveedor', '');
+    await tocar('gasto-guardar');
+    expect(corregirMock).toHaveBeenCalledTimes(3);
+    expect(corregirMock).toHaveBeenLastCalledWith(7, { monto: '1500', proveedor: null });
+  });
+
+  /** Alta por 1.500 que se corta; se cambia a 1.600 y el reintento devuelve la de 1.500. */
+  async function altaConCorte() {
+    crearMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: base });
+    await guardarMonto('1500');
+    await guardarMonto('1600');
+  }
+
+  it('(j) el alta repetida que no es lo escrito se corrige sola', async () => {
+    corregirMock.mockResolvedValue({ status: 'ok', gasto: { ...base, monto: '1600.00' } });
+    await montar();
+    await altaConCorte();
+    expect(corregirMock.mock.calls).toEqual([[7, { monto: '1600' }]]);
+    expect(props.onCreado).toHaveBeenCalledWith({ ...base, monto: '1600.00' }, true);
+  });
+
+  it('(k) si esa corrección se corta se dice, y el reintento repite la clave y corrige', async () => {
+    corregirMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: base });
+    await montar();
+    await altaConCorte();
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('No pudimos confirmar si se guardó. Probá de nuevo.');
+    await tocar('gasto-guardar');
+    expect(crearMock.mock.calls[2]?.[0]?.idemKey).toBe(crearMock.mock.calls[0]?.[0]?.idemKey);
+    expect(corregirMock).toHaveBeenCalledTimes(2);
+    expect(props.onCreado).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('(k2) con la corrección sin salir, «Cancelar» no dice que no se anotó (resumido=%s)', async (resumido) => {
+    corregirMock.mockResolvedValue({ status: 'no_disponible' });
+    await montar({ resumido });
+    // En `resumido` el monto se cierra al perder el foco, no al escribir: el campo sigue abierto.
+    await altaConCorte();
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('Todavía no se puede corregir gastos en tu copiloto.');
+    await tocar('gasto-cancelar');
+    expect(props.onCreado).toHaveBeenCalledWith(base, true);
+    expect(props.onCancelar).not.toHaveBeenCalled();
+  });
+
+  it('(k3) si la corrección da 404, el gasto no está: «Cancelar» cancela y relee', async () => {
+    corregirMock.mockResolvedValue({ status: 'no_encontrado' });
+    await montar();
+    await altaConCorte();
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('No pudimos guardar el gasto.');
+    expect(props.onNoEncontrado).not.toHaveBeenCalled();
+    await tocar('gasto-cancelar');
+    expect(props.onCancelar).toHaveBeenCalledTimes(1);
+    expect(props.onReleer).toHaveBeenCalledTimes(1);
+    expect(props.onCreado).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['corte', corte()],
+    ['error que se sabe', new ApiError(400, 'x')],
+    ['404', { status: 'no_encontrado' as const }],
+  ])('(k4) cerrado con la corrección en curso y falla (%s): relee', async (_nombre, fallo) => {
+    let terminar: () => void = () => {};
+    corregirMock.mockReturnValue(new Promise((ok, mal) => {
+      terminar = () => (fallo instanceof Error ? mal(fallo) : ok(fallo));
+    }));
+    const vista = await montar();
+    await altaConCorte();
+    await vista.unmount();
+    expect(props.onReleer).not.toHaveBeenCalled();
+    await act(async () => { terminar(); });
+    expect(props.onReleer).toHaveBeenCalledTimes(1);
+  });
+
+  it('(l) sin un corte previo no se compara nada, devuelva lo que devuelva el servidor', async () => {
+    crearMock.mockResolvedValue({ status: 'ok', gasto: base });
+    await montar();
+    await guardarMonto('1600');
+    expect(corregirMock).not.toHaveBeenCalled();
+    expect(props.onCreado).toHaveBeenCalledWith(base, true);
+  });
+
+  it('(m) cerrado antes de que conteste: no se escribe nada más y se avisa como cerrado', async () => {
+    let contestar: () => void = () => {};
+    crearMock.mockRejectedValueOnce(corte()).mockReturnValue(new Promise((r) => {
+      contestar = () => r({ status: 'ok', gasto: base });
+    }));
+    const vista = await montar();
+    await guardarMonto('1500');
+    await guardarMonto('1600');
+    await tocar('gasto-cancelar');
+    expect(props.onReleer).toHaveBeenCalledTimes(1);
+    await vista.unmount();
+    await act(async () => { contestar(); });
+    expect(corregirMock).not.toHaveBeenCalled();
+    expect(props.onCreado).toHaveBeenCalledWith(base, false);
   });
 });
