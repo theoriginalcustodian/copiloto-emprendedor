@@ -62,8 +62,8 @@ export type { AlmacenTokens } from './tokens';
 // ⚠️ `DuplicadoProbableError`, `GeneroInvalidoError` y `MotivoDuplicado` se exportaban acá y se
 // BORRARON el 2026-07-22: eran de la app clínica y describían un `409` de `POST /clientes` con otro
 // significado que el de este producto. Ver el epitafio en `errors.ts`.
-export { ApiError, ForbiddenError, UnauthorizedError, codigoDeConflicto, mensajeDeConflicto, esDiferido } from './errors';
-export { TEXTO_ANULACION_FALLO, TEXTO_ANULACION_NO_DISPONIBLE, textoDeFalloDeAnulacion } from './anulacionFallo';
+export { ApiError, ForbiddenError, UnauthorizedError, codigoDeConflicto, mensajeDeConflicto, esDiferido, esResultadoIncierto } from './errors';
+export * from './anulacionFallo';
 // Todo `409` del backend trae `codigo` desde el 2026-07-22 (`errores_web.CODIGOS`). Es lo que permite
 // reconocer cada caso por algo que TRAE, en vez de por lo que le falta — ver el docstring allá.
 export type { CodigoConflicto } from './errors';
@@ -154,9 +154,12 @@ export type {
 
 // `/gastos` — lo que sale: alta, listado, detalle y el resumen del mes. Mismo criterio de plata que
 // presupuestos (STRING, nunca `Number`) y **la fecha la pone el backend en hora de Argentina**: ver
-// el docstring de `gastos.ts` por qué omitir `fecha` importa. Sin `PATCH`/`DELETE` en Fase 1.
+// el docstring de `gastos.ts` por qué omitir `fecha` importa.
 export {
+  borrarGasto,
+  cambiosDeGasto,
   CATEGORIAS_GASTO,
+  corregirGasto,
   crearGasto,
   destinoDeImputacion,
   rotuloDeImputacion,
@@ -169,6 +172,7 @@ export {
   obtenerResumenGastos,
 } from './gastos';
 export type {
+  CambiosGasto,
   CategoriaGasto,
   CategoriaResumen,
   CrearGastoRequest,

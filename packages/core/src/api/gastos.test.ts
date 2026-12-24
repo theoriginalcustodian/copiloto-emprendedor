@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { configurarApi } from './config';
-import { ApiError } from './errors';
+import { ApiError, esResultadoIncierto } from './errors';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
 import type { AlmacenTokens } from './tokens';
 import {
+  borrarGasto,
+  cambiosDeGasto,
   CATEGORIAS_GASTO,
+  corregirGasto,
   crearGasto,
   destinoDeImputacion,
   rotuloDeImputacion,
@@ -14,6 +17,7 @@ import {
   listarGastos,
   obtenerGasto,
   obtenerResumenGastos,
+  type Gasto,
 } from './gastos';
 
 /** Molde: `presupuestos.test.ts` — `HttpPort` FAKE, sin `fetch` real. */
@@ -566,6 +570,146 @@ describe('gastos.ts', () => {
 
         await expect(imputarGasto(2, { eslabon: 'presupuesto', ref: 12 })).rejects.toThrow(ApiError);
       });
+    });
+  });
+
+  describe('cambiosDeGasto', () => {
+    const original: Gasto = {
+      id: 7,
+      monto: '1500.00',
+      montoSugerido: null,
+      fecha: '2026-07-21',
+      categoria: 'mercaderia',
+      proveedor: 'Distribuidora Sur',
+      medioPago: null,
+      descripcion: null,
+      origen: 'manual',
+      creadoEn: '',
+      imputacion: null,
+    };
+    const igual = {
+      monto: '1500,00',
+      fecha: '2026-07-21',
+      categoria: 'mercaderia' as const,
+      proveedor: '  Distribuidora Sur ',
+      medioPago: '',
+      descripcion: '',
+    };
+
+    it.each(['1500', '1500,00', '1500.00', ' 1500 '])('🔴 «%s» contra 1500.00 y lo demás igual → {}', (monto) => {
+      expect(cambiosDeGasto(original, { ...igual, monto })).toEqual({});
+    });
+
+    it('cambiar el monto manda sólo el monto', () => {
+      expect(cambiosDeGasto(original, { ...igual, monto: '15000' })).toEqual({ monto: '15000' });
+    });
+
+    it('un cero a la izquierda del punto no sobra: 150 no es 1500', () => {
+      expect(cambiosDeGasto(original, { ...igual, monto: '150' })).toEqual({ monto: '150' });
+    });
+
+    it('vaciar un opcional lo manda en null', () => {
+      expect(cambiosDeGasto(original, { ...igual, proveedor: '   ' })).toEqual({ proveedor: null });
+    });
+
+    it('fecha, categoría y textos nuevos van recortados', () => {
+      expect(
+        cambiosDeGasto(original, {
+          ...igual,
+          fecha: '2026-06-30',
+          categoria: 'servicios',
+          medioPago: ' efectivo ',
+          descripcion: ' flete ',
+        }),
+      ).toEqual({ fecha: '2026-06-30', categoria: 'servicios', medioPago: 'efectivo', descripcion: 'flete' });
+    });
+  });
+
+  describe('corregirGasto', () => {
+    it('manda PATCH con las claves del servidor y sólo lo que cambió', async () => {
+      responder = () => respuesta(200, gastoCrudo({ id: 7, monto: '15000.00' }));
+      const res = await corregirGasto(7, { monto: '15000', medioPago: null });
+
+      expect(peticiones[0]).toMatchObject({
+        metodo: 'PATCH',
+        path: '/gastos/7',
+        cuerpoJson: { monto: '15000', medio_pago: null },
+      });
+      expect(Object.keys(peticiones[0]?.cuerpoJson as object).sort()).toEqual(['medio_pago', 'monto']);
+      expect(res).toMatchObject({ status: 'ok', gasto: { id: 7, monto: '15000.00', medioPago: 'efectivo' } });
+    });
+
+    it.each([
+      [404, 'no_encontrado'],
+      [405, 'no_disponible'],
+      [501, 'no_disponible'],
+    ])('%s → %s', async (status, esperado) => {
+      responder = () => respuesta(status, {});
+      await expect(corregirGasto(7, { monto: '1' })).resolves.toEqual({ status: esperado });
+    });
+
+    it('400 se lanza con el detail y NO es incierto', async () => {
+      responder = () => respuesta(400, { detail: 'monto inválido' });
+      const err = await corregirGasto(7, { monto: '0' }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiError);
+      expect((err as ApiError).detail).toBe('monto inválido');
+      expect(esResultadoIncierto(err)).toBe(false);
+    });
+
+    it.each<[string, () => RespuestaHttp]>([
+      ['una red caída', () => { throw new TypeError('Network request failed'); }],
+      ['un 200 ilegible', respuestaHtmlDelSpa],
+      ['un 200 con otra forma', () => respuesta(200, {})],
+    ])('🔴 %s se lanza y es incierto (nunca «no disponible»)', async (_nombre, contestar) => {
+      responder = contestar;
+      const err = await corregirGasto(7, { monto: '1' }).then(
+        () => { throw new Error('tenía que lanzar'); },
+        (e: unknown) => e,
+      );
+      expect((err as Error).message).not.toBe('tenía que lanzar');
+      expect(esResultadoIncierto(err)).toBe(true);
+    });
+  });
+
+  describe('borrarGasto', () => {
+    it('200 → ok, por DELETE', async () => {
+      responder = () => respuesta(200, { borrado: 7 });
+      await expect(borrarGasto(7)).resolves.toEqual({ status: 'ok' });
+      expect(peticiones[0]).toMatchObject({ metodo: 'DELETE', path: '/gastos/7' });
+    });
+
+    it.each([
+      [404, 'no_encontrado'],
+      [405, 'no_disponible'],
+    ])('%s → %s', async (status, esperado) => {
+      responder = () => respuesta(status, {});
+      await expect(borrarGasto(7)).resolves.toEqual({ status: esperado });
+    });
+
+    it.each<[string, () => RespuestaHttp]>([
+      ['una red caída', () => { throw new TypeError('Network request failed'); }],
+      ['un 200 sin `borrado`', () => respuesta(200, {})],
+      ['un 200 con otro id', () => respuesta(200, { borrado: 8 })],
+    ])('🔴 %s se lanza y es incierto', async (_nombre, contestar) => {
+      responder = contestar;
+      const err = await borrarGasto(7).then(
+        () => { throw new Error('tenía que lanzar'); },
+        (e: unknown) => e,
+      );
+      expect((err as Error).message).not.toBe('tenía que lanzar');
+      expect(esResultadoIncierto(err)).toBe(true);
+    });
+  });
+
+  describe('esResultadoIncierto', () => {
+    it.each([408, 500, 503])('%s → true', (status) => {
+      expect(esResultadoIncierto(new ApiError(status, 'x'))).toBe(true);
+    });
+    it('la red (no es ApiError) → true', () => {
+      expect(esResultadoIncierto(new TypeError('x'))).toBe(true);
+    });
+    it.each([400, 404, 409])('%s → false', (status) => {
+      expect(esResultadoIncierto(new ApiError(status, 'x'))).toBe(false);
     });
   });
 });
