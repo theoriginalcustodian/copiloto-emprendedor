@@ -60,13 +60,17 @@ class _RutaSinEco(APIRoute):
             try:
                 return await atender(request)
             except RequestValidationError:
-                pass
+                raise _forma_invalida() from None
             except StarletteHTTPException as exc:  # la que lanza el lector del cuerpo
-                if exc.status_code != 400:  # el 400 de FastAPI: no pudo parsear el cuerpo
+                if exc.status_code != 400:  # el 400 de FastAPI: no pudo parsear
                     raise
-            raise HTTPException(status_code=422, detail="forma inválida")
+                raise _forma_invalida() from None
 
         return sin_eco
+
+
+def _forma_invalida() -> HTTPException:
+    return HTTPException(status_code=422, detail="forma inválida")
 
 
 def _no_registrada() -> HTTPException:
