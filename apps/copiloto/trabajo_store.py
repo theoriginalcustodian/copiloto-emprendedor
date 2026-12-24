@@ -33,7 +33,7 @@ from decimal import Decimal
 from typing import Callable
 
 from evento_store import registrar_evento
-from gasto_store import dos_decimales, imputacion_de
+from gasto_store import dos_decimales, hoy_del_negocio, imputacion_de
 from trabajo_etiqueta import etiquetas_de_trabajo
 
 _SCHEMA = "uc_factory"
@@ -49,7 +49,7 @@ _COLUMNA = {"presupuesto": "presupuesto_ref", "comprobante": "comprobante_ref", 
 
 
 def _dias_desde_ultimo_movimiento(*candidatos) -> int | None:
-    """El mínimo de los `(CURRENT_DATE - max(fecha))` de cobros/gastos — el más RECIENTE.
+    """El mínimo de los (día del negocio - `max(fecha)`) de cobros/gastos — el más RECIENTE.
 
     🔴 Función aparte a propósito, para que sea testeable SIN Postgres. `date - date` en Postgres
     devuelve un `int` (días), no un `interval` — psycopg2 lo trae como `int` de punta a punta, sin
@@ -149,15 +149,16 @@ class TrabajoStore:
         dejó nada, y contarla como ingreso convertiría el margen en una promesa.
         """
         cadena = self.resolver(eslabon, ref)
+        hoy = hoy_del_negocio()
         with self._conn_factory() as conn, conn.cursor() as cur:
-            # `(CURRENT_DATE - max(fecha))` — mismo patrón que `CobroStore.impagos()` (`dias` en
+            # El día del negocio menos `max(fecha)` — mismo patrón que `CobroStore.impagos()` (`dias` en
             # SQL, no en Python): el "último movimiento" de la cadena es el más reciente entre sus
             # cobros y sus gastos, y lo que el hito 7 necesita no es la fecha en sí sino "hace
             # cuántos días" (contrato §1.bis: "el umbral es de días desde el último movimiento, no
             # desde que empezó" — para no avisar de un trabajo que sigue EN CURSO).
-            cur.execute(f"SELECT coalesce(sum(monto), 0), (CURRENT_DATE - max(fecha)) FROM {_COBROS} "
+            cur.execute(f"SELECT coalesce(sum(monto), 0), (%s::date - max(fecha)) FROM {_COBROS} "
                         f"WHERE cliente_id=%s AND id = ANY(%s)",
-                        (self._cid, cadena["cobros"] or [0]))
+                        (hoy, self._cid, cadena["cobros"] or [0]))
             cobrado, dias_desde_cobro = cur.fetchone()
             cobrado = Decimal(str(cobrado or 0))
 
@@ -165,12 +166,12 @@ class TrabajoStore:
             # preguntó: se buscan los tres a la vez sobre la MISMA fila, y el check de la tabla
             # garantiza que ninguna tiene dos referencias puestas.
             cur.execute(f"""
-                SELECT count(*), coalesce(sum(monto), 0), (CURRENT_DATE - max(fecha)) FROM {_GASTOS}
+                SELECT count(*), coalesce(sum(monto), 0), (%s::date - max(fecha)) FROM {_GASTOS}
                  WHERE cliente_id = %s
                    AND ( (%s IS NOT NULL AND presupuesto_ref = %s)
                       OR (%s IS NOT NULL AND comprobante_ref = %s)
                       OR (cobro_ref = ANY(%s)) )
-            """, (self._cid, cadena["presupuesto"], cadena["presupuesto"],
+            """, (hoy, self._cid, cadena["presupuesto"], cadena["presupuesto"],
                   cadena["comprobante"], cadena["comprobante"], cadena["cobros"] or [0]))
             cuantos, gastado, dias_desde_gasto = cur.fetchone()
 
