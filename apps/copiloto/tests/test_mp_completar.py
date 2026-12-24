@@ -92,6 +92,11 @@ def ctx(monkeypatch, conn_de_tenant):
         headers = {"Authorization": f"Bearer {quien}"} if quien else {}
         return c.client.post("/mp/complete", json={"vuelta": vuelta}, headers=headers)
 
+    def credencial(cid, seller):
+        declarar_tenant(cid)
+        return MpCredentialStore(cf, cid, crypto).get(seller)
+
+    c.credencial = credencial
     c.filas, c.pedir_enlace, c.volver, c.completar = filas, pedir_enlace, volver, completar
     c.vuelta = lambda quien="A", code="c1": unquote(volver(pedir_enlace(quien), code).headers["location"]
                                                     .partition("#mp_vuelta=")[2])
@@ -131,6 +136,9 @@ def test_la_cuenta_que_lo_pidio_queda_conectada(ctx):
     assert (r.status_code, r.json()) == (200, {"conectado": True})
     assert (ctx.filas(ctx.a)[0], ctx.filas(ctx.b)[0]) == (1, 0)
     assert ctx.refrescos == [(ctx.a, "146")]
+    # `expires_at` es un instante absoluto (ahora + `expires_in`), no la duración que manda MercadoPago.
+    cred = ctx.credencial(ctx.a, "146")
+    assert cred["expires_at"] >= int(time.time()) + 900
 
 
 def test_repetir_con_el_mismo_codigo_contesta_502_y_no_cambia_la_credencial(ctx):
