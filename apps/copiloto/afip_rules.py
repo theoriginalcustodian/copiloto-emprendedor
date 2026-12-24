@@ -1077,3 +1077,23 @@ def fecha_valida_para_afip(fecha: date, *, hoy: date) -> bool:
 def rango_fechas_permitido(hoy: date) -> tuple[date, date]:
     delta = timedelta(days=MARGEN_DIAS_FECHA_COMPROBANTE)
     return hoy - delta, hoy + delta
+
+
+def motivo_de_no_emision(activity_type: str, tipo: str | None, detalle: str, *,
+                         comprobante: str, repetir: str) -> tuple[str, str]:
+    """Código y texto de por qué no se emitió. `rechazo_afip` es sólo lo que ARCA rechazó."""
+    if tipo == "RechazoAfip":
+        return "rechazo_afip", f"ARCA rechazó {comprobante}: {detalle}"
+    if tipo == "FacturaRecuperada":
+        return "factura_recuperada", (
+            f"No emitimos otra: la factura {detalle}, con el mismo documento e importe, ya había salido "
+            "y la agregamos a tus comprobantes. Si igual querés otra, cargala de nuevo.")
+    if tipo == "ComprobantePorRevisar":
+        return "comprobante_por_revisar", (
+            f"No emitimos {comprobante} porque no pudimos asegurar que no exista ya: {detalle}. "
+            "Fijate en ARCA antes de seguir.")
+    if activity_type == "reservar_numero_comprobante":
+        return "emision_no_iniciada", ("No pudimos conectarnos con ARCA y no se emitió nada. "
+                                       "Probá de nuevo en unos minutos.")
+    return "emision_sin_confirmar", (f"ARCA no nos confirmó {comprobante}. {repetir}: si ya salió, la "
+                                     "recuperamos y no se emite otra.")

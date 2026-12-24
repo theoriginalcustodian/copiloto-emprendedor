@@ -34,7 +34,7 @@ class StoreVacio:
         return None            # nunca se registró — la capa 1 no puede ayudar
 
     def nros_sin_registrar(self, *, desde, hasta, tope, **kw):
-        return list(range(hasta, desde - 1, -1))[:tope]
+        return [11] if desde <= 11 <= hasta else []     # del 1 al 10 están en el libro
 
     def get(self, **kw):
         return None
@@ -102,20 +102,19 @@ def test_el_reintento_con_numero_RESERVADO_adopta_en_vez_de_emitir_de_nuevo(monk
     assert store.registrado["nro"] == 11, "hay que registrar el comprobante REAL, no uno nuevo"
 
 
-def test_control_sin_numero_reservado_el_guard_NO_puede_detectarlo(monkeypatch):
-    """CONTROL DIFERENCIAL — este test documenta el bug, no lo arregla.
+def test_sin_numero_reservado_tambien_se_encuentra(monkeypatch):
+    """El camino de las ejecuciones viejas (ver `workflow.patched("reservar-nro-antes-de-emitir")`).
 
-    Sin el número reservado, la activity recalcula `getLastVoucher + 1` = 12, pregunta por el 12
-    (que nunca se emitió), le dicen "no existe", y emite. Es el camino viejo, y se deja verde a
-    propósito: si algún día empezara a fallar, significa que alguien cambió el camino de compatibilidad
-    del que dependen las ejecuciones en vuelo (ver `workflow.patched("reservar-nro-antes-de-emitir")`).
+    Hasta E1.43 emitía el 12: buscaba sólo desde el número siguiente. Ahora mira también los que ARCA
+    tiene y el libro no, y encuentra el 11.
     """
     store, gw = StoreVacio(), GatewayAutorizacionPerdida()
     _cablear(monkeypatch, store, gw)
 
-    act._emitir_sync("t1", CUIT, PAYLOAD, "idem-2", "wf-2", "Juan Pérez")   # sin nro_reservado
+    r = act._emitir_sync("t1", CUIT, PAYLOAD, "idem-2", "wf-2", "Juan Pérez")   # sin nro_reservado
 
-    assert gw.emisiones == [12], "el camino viejo emite el 12: es exactamente la doble emisión"
+    assert gw.emisiones == [], "emitió otra teniendo la 11 sin registrar"
+    assert (r["duplicado"], r["nro"]) == (True, 11)
 
 
 def test_el_numero_reservado_se_usa_tal_cual_aunque_afip_no_lo_tenga(monkeypatch):
