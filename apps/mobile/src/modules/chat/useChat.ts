@@ -297,8 +297,9 @@ export function useChat(clienteId: string): UseChatResult {
 
   const iniciarEsperaDeRespuesta = useCallback(() => {
     // Un envío que termina con el chat cerrado no deja un intervalo que nadie corta: al volver, la
-    // hidratación pide la respuesta.
+    // hidratación pide la respuesta. Y con dos envíos solapados, queda un solo intervalo.
     if (!montadoRef.current) return;
+    detenerPolling();
     pollTimerRef.current = setInterval(() => {
       void poll();
     }, POLL_INTERVAL_MS);
@@ -318,7 +319,7 @@ export function useChat(clienteId: string): UseChatResult {
     }, WAIT_TIMEOUT_MS);
 
     void poll(); // primer intento inmediato — no esperar un intervalo completo para el 1er check.
-  }, [poll, actualizarEstado]);
+  }, [poll, actualizarEstado, detenerPolling]);
 
   // Al volver a primer plano, preguntar YA. Android congela los timers de una app en background:
   // volver tras 10 minutos significaría esperar hasta un intervalo entero más para ver una respuesta

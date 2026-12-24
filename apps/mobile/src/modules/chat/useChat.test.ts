@@ -924,33 +924,69 @@ describe('useChat -- el polling NO abandona tras el timeout', () => {
 });
 
 describe('useChat — la conversación activa la publica sólo el chat montado (E1.10f)', () => {
-  it('(g) un envío que termina con el chat ya desmontado no publica su conversación ni sigue consultando', async () => {
+  /** Monta, deja que `enviar` dispare envíos cuya respuesta HTTP queda en manos del test. */
+  async function montarChat() {
     jest.mocked(api.getReply).mockResolvedValue({ replies: [], next_id: 0 });
-    let contestar!: (v: { wf_id: string; accepted: boolean }) => void;
-    jest.mocked(api.sendChat).mockReturnValue(new Promise((r) => (contestar = r)));
+    const vista = await renderHook(() => useChat('cli-test'));
+    await waitFor(() => expect(vista.result.current.estado).not.toBeNull());
+    return vista;
+  }
 
-    const { result, unmount } = await renderHook(() => useChat('cli-test'));
-    await waitFor(() => expect(result.current.estado).not.toBeNull());
+  async function pasan120Segundos() {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(120_000);
+    });
+  }
+
+  const RESPUESTA = { wf_id: 'wf-1', accepted: true, transcript: 'anotá esto' };
+  const ARCHIVO = { datos: 'file:///cache/x', nombre: 'x', mime: 'application/octet-stream' };
+
+  afterEach(() => jest.useRealTimers());
+
+  it.each([
+    ['texto', api.sendChat, (c: ReturnType<typeof useChat>) => c.send('hola copiloto')],
+    ['audio', api.sendAudio, (c: ReturnType<typeof useChat>) => c.enviarAudio(ARCHIVO, 4)],
+    ['foto', api.sendFoto, (c: ReturnType<typeof useChat>) => c.enviarFoto(ARCHIVO)],
+  ])('(g) %s: termina con el chat desmontado, no publica su conversación ni sigue consultando', async (_tipo, red, enviar) => {
+    let contestar!: (v: never) => void;
+    jest.mocked(red as jest.Mock).mockReturnValue(new Promise((r) => (contestar = r)));
+    const { result, unmount } = await montarChat();
     expect(conSessionIdActividad({})).not.toEqual({});
     jest.useFakeTimers();
     await act(async () => {
-      void result.current.send('hola copiloto');
+      void enviar(result.current);
     });
     await unmount();
     fijarSessionIdActividad(null); // lo que hace el fin de la sesión
     jest.mocked(api.getReply).mockClear();
 
-    await act(async () => contestar({ wf_id: 'wf-1', accepted: true }));
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(120_000);
-    });
+    await act(async () => contestar(RESPUESTA as never));
+    await pasan120Segundos();
 
     expect(conSessionIdActividad({})).toEqual({});
     expect(api.getReply).not.toHaveBeenCalled();
-    jest.useRealTimers();
   });
 
-  it('(h) al volver a abrir el chat, la respuesta pendiente aparece', async () => {
+  it('(h) con dos envíos solapados, al desmontar no queda ninguna consulta andando', async () => {
+    const contestar: ((v: never) => void)[] = [];
+    jest.mocked(api.sendChat).mockImplementation(() => new Promise((r) => contestar.push(r as never)));
+    const { result, unmount } = await montarChat();
+    jest.useFakeTimers();
+    await act(async () => {
+      void result.current.send('uno');
+      void result.current.send('dos');
+    });
+    expect(contestar).toHaveLength(2);
+    await act(async () => contestar.forEach((c) => c(RESPUESTA as never)));
+    await unmount();
+    jest.mocked(api.getReply).mockClear();
+
+    await pasan120Segundos();
+
+    expect(api.getReply).not.toHaveBeenCalled();
+  });
+
+  it('(i) al volver a abrir el chat, la respuesta pendiente aparece', async () => {
     jest.mocked(api.getReply).mockResolvedValue({ replies: [], next_id: 0 });
     jest.mocked(api.sendChat).mockResolvedValue({ wf_id: 'wf-1', accepted: true });
     const primero = await renderHook(() => useChat('cli-test'));
