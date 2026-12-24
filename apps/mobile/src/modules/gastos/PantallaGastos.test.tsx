@@ -1131,3 +1131,116 @@ describe('PantallaGastos — respuestas tardías y cortes (E1.11b)', () => {
     expect(mockCorregir).not.toHaveBeenCalled();
   });
 });
+
+describe('PantallaGastos — «Cargar más» (E1.21a)', () => {
+  const mockCorregir = corregirGasto as jest.MockedFunction<typeof corregirGasto>;
+  const g = (id: number, over: Partial<Gasto> = {}) => gasto({ id, proveedor: null, ...over });
+  const pagina = (gastos: Gasto[], cursor?: string) => ({ status: 'ok' as const, gastos, total: 2, ...(cursor ? { cursor } : {}) });
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  const refrescar = async () => {
+    const onRefresh = screen.getByTestId('gastos-lista').props.refreshControl.props.onRefresh as () => void;
+    await act(async () => { onRefresh(); });
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    [mockListar, mockResumen, mockDetalle, mockCorregir].forEach((m) => m.mockReset());
+    mockListar.mockImplementation(async (p) => (p?.cursor === 'c1' ? pagina([g(1)]) : pagina([g(2)], 'c1')));
+    mockResumen.mockResolvedValue({ status: 'ok', resumen: resumen() });
+  });
+
+  async function montada() {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('gasto-2')).toBeTruthy());
+  }
+
+  it('(j) trae la página siguiente con su cursor, la agrega abajo y el botón se va', async () => {
+    await montada();
+    await tocar('gastos-cargar-mas');
+    expect(mockListar).toHaveBeenLastCalledWith({ cursor: 'c1' });
+    expect(screen.getAllByTestId(/^gasto-\d+$/).map((n) => n.props.testID)).toEqual(['gasto-2', 'gasto-1']);
+    expect(screen.queryByTestId('gastos-cargar-mas')).toBeNull();
+  });
+
+  it('(k) falla la segunda página: la primera sigue a la vista, con el error', async () => {
+    await montada();
+    mockListar.mockResolvedValueOnce({ status: 'no_disponible' });
+    await tocar('gastos-cargar-mas');
+    expect(screen.getByTestId('gasto-2')).toBeTruthy();
+    expect(screen.getByTestId('gastos-cargar-mas-error')).toBeTruthy();
+  });
+
+  it('(l) refrescar con una página en vuelo deja sólo la primera página nueva', async () => {
+    await montada();
+    let soltar!: (v: ReturnType<typeof pagina>) => void;
+    mockListar.mockImplementationOnce(() => new Promise((ok) => { soltar = ok; }));
+    await tocar('gastos-cargar-mas');
+    mockListar.mockResolvedValue(pagina([g(3)], 'c3'));
+    await refrescar();
+    await act(async () => { soltar(pagina([g(1)])); });
+    expect(screen.getByTestId('gasto-3')).toBeTruthy();
+    expect(screen.queryByTestId('gasto-1')).toBeNull();
+    expect(screen.getByTestId('gastos-cargar-mas')).toHaveTextContent('Cargar más');
+  });
+
+  it('con el cursor roto relee desde el principio', async () => {
+    await montada();
+    mockListar.mockRejectedValueOnce(new ApiError(400, 'cursor inválido'));
+    await tocar('gastos-cargar-mas');
+    expect(mockListar).toHaveBeenCalledTimes(3);
+    expect(mockListar).toHaveBeenLastCalledWith();
+    expect(screen.queryByTestId('gastos-cargar-mas-error')).toBeNull();
+  });
+
+  it('(m) un servidor sin cursor no muestra el botón', async () => {
+    mockListar.mockResolvedValue(pagina([g(2)]));
+    await montada();
+    expect(screen.queryByTestId('gastos-cargar-mas')).toBeNull();
+  });
+
+  it.each([['bien', true], ['mal', false]])(
+    '(n) corregir un gasto de la segunda página, con la relectura %s',
+    async (_que, releeBien) => {
+      mockDetalle.mockResolvedValue({ status: 'ok', gasto: g(1) });
+      mockCorregir.mockResolvedValue({ status: 'ok', gasto: g(1, { monto: '99.00' }) });
+      await montada();
+      await tocar('gastos-cargar-mas');
+      await tocar('gasto-1');
+      await waitFor(() => expect(screen.getByTestId('detalle-gasto-corregir')).toBeTruthy());
+      if (!releeBien) mockListar.mockResolvedValue({ status: 'no_disponible' });
+      mockDetalle.mockResolvedValue({ status: 'ok', gasto: g(1, { monto: '99.00' }) });
+      await tocar('detalle-gasto-corregir');
+      await escribir('gasto-monto', '99');
+      await tocar('gasto-guardar');
+
+      if (releeBien) {
+        expect(screen.queryByTestId('gasto-1')).toBeNull();
+        expect(screen.getByTestId('gastos-cargar-mas')).toBeTruthy();
+      } else {
+        expect(screen.getByTestId('gasto-1-monto')).toHaveTextContent('$99,00');
+        expect(screen.getByTestId('gasto-2')).toBeTruthy();
+        // La segunda era la última: sin cursor, no queda botón.
+        expect(screen.queryByTestId('gastos-cargar-mas')).toBeNull();
+      }
+    },
+  );
+
+  it('(n) si la relectura falla, el botón pide con el mismo cursor de antes', async () => {
+    mockListar.mockImplementation(async (p) => (p?.cursor === 'c1' ? pagina([g(1)], 'c2') : pagina([g(2)], 'c1')));
+    mockDetalle.mockResolvedValue({ status: 'ok', gasto: g(1) });
+    mockCorregir.mockResolvedValue({ status: 'ok', gasto: g(1, { monto: '99.00' }) });
+    await montada();
+    await tocar('gastos-cargar-mas');
+    await tocar('gasto-1');
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto-corregir')).toBeTruthy());
+    mockListar.mockResolvedValue({ status: 'no_disponible' });
+    await tocar('detalle-gasto-corregir');
+    await escribir('gasto-monto', '99');
+    await tocar('gasto-guardar');
+    await tocar('detalle-gasto-cerrar');
+    await tocar('gastos-cargar-mas');
+    expect(mockListar).toHaveBeenLastCalledWith({ cursor: 'c2' });
+  });
+});
