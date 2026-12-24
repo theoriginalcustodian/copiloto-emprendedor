@@ -11,7 +11,9 @@ from typing import Callable
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import HTMLResponse
 
+from backend.agent.observabilidad import log_evento
 from cobro_store import ORIGEN_MP, CobroInvalido
+from contexto_tenant import declarar_tenant
 
 
 def create_mp_app(*, gateway, crypto, cred_store_factory: Callable, payment_store_factory: Callable,
@@ -29,6 +31,8 @@ def create_mp_app(*, gateway, crypto, cred_store_factory: Callable, payment_stor
             return Response("state inválido", status_code=400)
         if not code:
             return Response("sin code", status_code=400)
+        # Ruta sin sesión: la cuenta la declara ella, o la base rechaza guardar la credencial.
+        declarar_tenant(cliente_id)
         tok = await asyncio.to_thread(gateway.exchange_code, code)
         seller = str(tok["user_id"])
         await asyncio.to_thread(
@@ -47,9 +51,17 @@ def create_mp_app(*, gateway, crypto, cred_store_factory: Callable, payment_stor
         if not (cid and seller and data_id):
             return Response("ok", status_code=200)      # SIEMPRE 200 (o MercadoPago reintenta)
         if await asyncio.to_thread(gateway.verify_webhook, x_sig, x_rid, data_id):
+            declarar_tenant(cid)    # sólo con la firma verificada: un aviso sin firma no llega a la base
             creds = await asyncio.to_thread(cred_store_factory(cid).get, seller)
-            if creds:
+            if not creds:
+                log_evento("mp_aviso_descartado", {"motivo": "cuenta_sin_mercadopago"})
+            else:
                 payment = await asyncio.to_thread(gateway.get_payment, creds["access_token"], data_id)
+                # `cid` y `seller` viajan en la dirección del aviso, que la firma no cubre.
+                collector = payment.get("collector_id")
+                if collector is not None and str(collector) != seller:
+                    log_evento("mp_aviso_descartado", {"motivo": "pago_de_otro_vendedor"})
+                    return Response("ok", status_code=200)
                 await asyncio.to_thread(payment_store_factory(cid).upsert_from_payment,
                                         payment, seller_user_id=seller)
                 if cobro_store_factory and payment.get("status") == "approved":
