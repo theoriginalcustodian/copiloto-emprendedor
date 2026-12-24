@@ -215,10 +215,12 @@ export function useChat(clienteId: string): UseChatResult {
 
   const actualizarEstado = useCallback((next: EstadoChat) => {
     estadoRef.current = next;
+    // La conversación activa la publica sólo el chat montado: un envío que termina tarde no la repone.
+    if (!montadoRef.current) return;
     // SM-P19 B: los guardados de las funciones (gasto, cobro, factura, presupuesto, cliente) mandan este
     // `session_id` para que su actividad aparezca como turno en ESTE hilo. Cubre hidratación y rotación.
     fijarSessionIdActividad(next.sessionId);
-    if (montadoRef.current) setEstado(next);
+    setEstado(next);
   }, []);
 
   const detenerPolling = useCallback(() => {

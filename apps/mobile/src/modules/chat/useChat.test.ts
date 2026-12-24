@@ -31,7 +31,7 @@ jest.mock('expo-file-system/legacy', () => ({
   deleteAsync: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { apiReal as api } from '@copiloto/core';
+import { apiReal as api, conSessionIdActividad, fijarSessionIdActividad } from '@copiloto/core';
 import { deleteAsync } from 'expo-file-system/legacy';
 
 import { almacenClave } from '../../adapters/almacen';
@@ -920,5 +920,26 @@ describe('useChat -- el polling NO abandona tras el timeout', () => {
     );
 
     unmount();
+  });
+});
+
+describe('useChat — la conversación activa la publica sólo el chat montado (E1.10f)', () => {
+  it('(g) un envío que termina con el chat ya desmontado no publica su conversación', async () => {
+    jest.mocked(api.getReply).mockResolvedValue({ replies: [], next_id: 0 });
+    let contestar!: (v: { wf_id: string; accepted: boolean }) => void;
+    jest.mocked(api.sendChat).mockReturnValue(new Promise((r) => (contestar = r)));
+
+    const { result, unmount } = await renderHook(() => useChat('cli-test'));
+    await waitFor(() => expect(result.current.estado).not.toBeNull());
+    expect(conSessionIdActividad({})).not.toEqual({});
+    await act(async () => {
+      void result.current.send('hola copiloto');
+    });
+    await unmount();
+    fijarSessionIdActividad(null); // lo que hace el fin de la sesión
+
+    await act(async () => contestar({ wf_id: 'wf-1', accepted: true }));
+
+    expect(conSessionIdActividad({})).toEqual({});
   });
 });
