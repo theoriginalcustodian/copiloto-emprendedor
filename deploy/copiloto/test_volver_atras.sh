@@ -461,6 +461,22 @@ PIP=siempre va volver "$id_A"
 lista="$(sed -n 's/.*La lista de lo que había está en //p' <<<"$SALIDA")"
 verificar "(dep i) si tampoco puede reponer, lo dice y conserva la lista" test "$RC" != 0 -a -n "$lista" -a -s "${lista:-/no}"
 
+nuevo_mundo; instalar A; instalar_paquetes --no-deps uc-test-d==1.0; va guardar; id_A="$(ultimo_id)"; instalar B
+va volver "$id_A"
+verificar "(dep j) con un paquete ajeno al que le falta una dependencia, volver anda" test "$RC" = 0
+
+nuevo_mundo srv; instalar A; instalar_paquetes --no-deps uc-test-d==1.0; pedir 2.0 2.0; publicar
+id_A="$(grep -oE 'guardada: [0-9TZ]+-[0-9a-f]{8}' <<<"$SALIDA" | cut -d' ' -f2 || true)"
+va volver "${id_A:-20200101T000000Z-deadbeef}" --aceptar base --aceptar workflows
+verificar "(dep j) publicar con ese paquete y volver repone las versiones" \
+  test "$RC" = 0 -a -n "$(grep 'uc-test-a==1.0' <<<"$(paquetes)")" -a -n "$(grep 'uc_test_b==1.0' <<<"$(paquetes)")"
+
+nuevo_mundo; instalar A; echo 'import no_existe_este_modulo' >> "$R/apps/copiloto/worker_b.py"
+va guardar; id_A="$(ultimo_id)"; instalar_paquetes uc-test-a==2.0 uc_test_b==2.0; instalar_paquetes --no-deps uc-test-d==1.0; instalar B
+va volver "$id_A"
+verificar "(dep j) si no importa, también con ese paquete los de antes quedan como estaban" \
+  test "$RC" = 5 -a -n "$(grep 'quedaron como estaban' <<<"$SALIDA")" -a -n "$(grep 'uc-test-a==2.0' <<<"$(paquetes)")"
+
 # --- candado: dos a la vez ----------------------------------------------------------------------------
 mkdir "$L/.git/uc-deploy.lock"
 va guardar

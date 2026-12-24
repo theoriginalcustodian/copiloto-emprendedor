@@ -39,7 +39,7 @@ al_salir() {
   fi
   # Sin las carpetas cambiadas, corre la versión de antes: sus paquetes vuelven a ser los de antes.
   if [ "$PAQUETES" = 1 ] && [ "$CAMBIADO" = 0 ] && [ "$EXITO" != 1 ]; then
-    if deps_pip "$VENV" install -q -r "$CORRIDA/paquetes-antes.txt" < /dev/null; then
+    if deps_pip "$VENV" install -q --no-deps -r "$CORRIDA/paquetes-antes.txt" < /dev/null; then
       echo "Los paquetes de Python quedaron como estaban." >&2
     else
       echo "No se pudieron reponer los paquetes de Python. La lista de lo que había está en $CORRIDA/paquetes-antes.txt" >&2
@@ -423,9 +423,10 @@ volver() {
   guardar_copia "antes de volver a $ID" "$ID"
   ID_PREVIO="$ID_COPIA"
   deps_foto "$VENV" > "$CORRIDA/paquetes-antes.txt" < /dev/null || morir 1 "no se pudo leer la lista de paquetes; no se cambió nada"
+  # La lista es la foto completa: se repone tal cual, sin volver a resolver dependencias.
   if [ -f "$COPIAS_DIR/$ID.pip" ]; then
     PAQUETES=1
-    deps_pip "$VENV" install -q -r "$COPIAS_DIR/$ID.pip" < /dev/null || morir 1 "no se pudieron reponer los paquetes de la copia $ID"
+    deps_pip "$VENV" install -q --no-deps -r "$COPIAS_DIR/$ID.pip" < /dev/null || morir 1 "no se pudieron reponer los paquetes de la copia $ID"
   else
     echo "AVISO: la copia $ID no tiene la lista de paquetes de Python: quedan como están."
   fi
