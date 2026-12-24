@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, ForbiddenError, UnauthorizedError, type MeResponse } from '../lib/api';
 import { consumeOauthCallback, type OauthTokens } from './oauth';
 import {
+  adoptarCuenta,
   clearIdentidad,
   clearToken,
   getIdentidad,
@@ -149,6 +150,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const meResponse = await api.me();
       if (generacion !== generacionRef.current) return 'vieja';
       cancelarEsperas();
+      adoptarCuenta(meResponse.cliente_id); // antes de `setMe`: el chat lee lo guardado al montarse
       setIdentidad(meResponse);
       quitarAvisoSinConexion();
       setMe(meResponse);
@@ -255,6 +257,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (abierta || !vigente()) return;
         abierta = true;
         if (guardada) {
+          adoptarCuenta(guardada.cliente_id);
           setMe(guardada);
           setStatus('authed');
         } else {
