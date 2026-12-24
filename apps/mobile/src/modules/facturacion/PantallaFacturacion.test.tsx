@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 // Jest (jest-expo) -- describe/it/expect/jest son globales. `render`/`fireEvent` de RNTL 14 son
 // ASYNC acá (devuelven Promise) -- hay que `await`-earlos, mismo criterio que
@@ -445,6 +446,38 @@ describe('PantallaFacturacion', () => {
 
     await waitFor(() => expect(screen.getByTestId('facturacion-rechazada')).toBeTruthy());
     expect(screen.getByText('todavía faltan datos para emitir')).toBeTruthy();
+  });
+
+  it.each([
+    ['rechazo_afip', 'ARCA rechazó la factura', true],
+    ['emision_sin_confirmar', 'No sabemos si la factura salió', false],
+  ])('rechazada con %s: título «%s» y en color de error sólo si fue ARCA', async (motivoCodigo, titulo, peligro) => {
+    jest.mocked(esperarEstadoEstable).mockResolvedValueOnce({
+      estado: estadoMock({ estado: 'rechazada', motivo: 'Motivo del servidor', motivoCodigo, terminado: true }),
+      convergio: true,
+    });
+
+    await montarYEntrarAlWizard();
+
+    await waitFor(() => expect(screen.getByTestId('facturacion-rechazada')).toBeTruthy());
+    expect(screen.getByText('Motivo del servidor')).toBeTruthy();
+    const color = StyleSheet.flatten(screen.getByText(titulo).props.style).color;
+    const colorDeTexto = StyleSheet.flatten(screen.getByTestId('facturacion-rechazada-motivo').props.style).color;
+    expect(color !== colorDeTexto).toBe(peligro);
+    if (!peligro) expect(screen.queryByText(/rechaz/i)).toBeNull();
+  });
+
+  it.each([null, '   '])('rechazada sin motivo (%p): título y «Nueva factura», sin línea vacía', async (motivo) => {
+    jest.mocked(esperarEstadoEstable).mockResolvedValueOnce({
+      estado: estadoMock({ estado: 'rechazada', motivo, motivoCodigo: null, terminado: true }),
+      convergio: true,
+    });
+
+    await montarYEntrarAlWizard();
+
+    await waitFor(() => expect(screen.getByText('La factura no salió')).toBeTruthy());
+    expect(screen.queryByTestId('facturacion-rechazada-motivo')).toBeNull();
+    expect(screen.getByTestId('facturacion-rechazada-nueva')).toBeTruthy();
   });
 
   it('rechazada + motivoCodigo=sin_certificado_afip -- muestra el CTA de configurar, NUNCA "rechazo fiscal"', async () => {

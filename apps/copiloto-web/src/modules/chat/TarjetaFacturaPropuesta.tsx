@@ -5,6 +5,7 @@ import {
   confirmarConTokenFresco,
   estadoFactura,
   etiquetaCondicionIva,
+  tituloDeFacturaNoEmitida,
   type EstadoFacturaResp,
   type FacturaPropuesta,
 } from '@copiloto/core';
@@ -109,6 +110,26 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   const lista = propuesta.faltantes.length === 0;
 
   if (estado === 'emitida') {
+    // `emitida:true` llega apenas el workflow toma la confirmación: ARCA todavía puede rechazarla.
+    if (comprobante?.estado === 'rechazada') {
+      return (
+        <Recibo
+          testId="factura-propuesta-rechazada"
+          titulo={`${tituloDeFacturaNoEmitida(comprobante.motivoCodigo)}.`}
+          nota={comprobante.motivo?.trim() ? { texto: comprobante.motivo } : undefined}
+        />
+      );
+    }
+    // Se agotó el sondeo sin haber visto nunca el CAE: no se puede afirmar que salió.
+    if (sondeoAgotado && comprobante?.resultado == null) {
+      return (
+        <Recibo
+          testId="factura-propuesta-sin-confirmar"
+          titulo={`${tituloDeFacturaNoEmitida('emision_sin_confirmar')}.`}
+          nota={{ texto: 'No pudimos consultar cómo terminó. Fijate en Facturación antes de hacerla de nuevo.' }}
+        />
+      );
+    }
     const resultado = comprobante?.resultado ?? null;
     const link = linkPdf(comprobante);
     const preparando = link == null && comprobante?.terminado !== true && !sondeoAgotado;

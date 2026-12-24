@@ -15,6 +15,7 @@ import {
   quitarItem,
   setCliente,
   setDatosVenta,
+  tituloDeFacturaNoEmitida,
   type ChatMessage,
   type DatosVentaInput,
   type EstadoFacturaResp,
@@ -200,8 +201,8 @@ export function TarjetaFacturaPropuesta({
       <Recibo
         testID={`${testID}-rechazada`}
         tono="tenue"
-        titulo="ARCA rechazó la factura."
-        nota={lectura.motivo != null ? { texto: lectura.motivo } : undefined}
+        titulo={`${tituloDeFacturaNoEmitida(lectura.motivoCodigo)}.`}
+        nota={lectura.motivo?.trim() ? { texto: lectura.motivo } : undefined}
       />
     );
   }

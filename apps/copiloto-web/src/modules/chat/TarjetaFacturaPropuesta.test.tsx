@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: sólo la red. `leerFacturaPropuesta`, REAL — mismo arnés que
@@ -230,5 +230,67 @@ describe('TarjetaFacturaPropuesta', () => {
 
     expect(onCompletarAMano).toHaveBeenCalledWith('presu-12');
     expect(mockConfirmar).not.toHaveBeenCalled();
+  });
+});
+
+describe('TarjetaFacturaPropuesta — factura que no salió (#166)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const EMITIENDO = () => estadoEmitido({ estado: 'emitiendo', resultado: null });
+
+  async function emitirYEsperar(ms: number) {
+    render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
+    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    // Dos `act`: el primero deja correr el efecto que arma el sondeo, el segundo lo adelanta.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  it.each([
+    ['rechazo_afip', 'ARCA rechazó la factura.'],
+    ['emision_sin_confirmar', 'No sabemos si la factura salió.'],
+  ])('se confirmó y terminó en %s: dice «%s», no «emitida»', async (motivoCodigo, titulo) => {
+    vi.useFakeTimers();
+    try {
+      mockConfirmar.mockResolvedValue({ emitida: true, estado: EMITIENDO() });
+      mockEstado.mockResolvedValue(
+        estadoEmitido({ estado: 'rechazada', resultado: null, motivo: 'Motivo del servidor', motivoCodigo, terminado: true }),
+      );
+
+      await emitirYEsperar(1600);
+
+      const recibo = screen.getByTestId('factura-propuesta-rechazada');
+      expect(recibo).toHaveTextContent(titulo);
+      expect(recibo).toHaveTextContent('Motivo del servidor');
+      expect(recibo).not.toHaveTextContent(/emitida|CAE/);
+      if (motivoCodigo !== 'rechazo_afip') expect(recibo).not.toHaveTextContent(/rechaz/i);
+      expect(screen.queryByTestId('factura-propuesta-emitida')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('se agota el sondeo sin ninguna respuesta: no afirma que salió', async () => {
+    vi.useFakeTimers();
+    try {
+      mockConfirmar.mockResolvedValue({ emitida: true, estado: EMITIENDO() });
+      mockEstado.mockRejectedValue(new Error('red'));
+
+      await emitirYEsperar(1500 * 41);
+
+      const recibo = screen.getByTestId('factura-propuesta-sin-confirmar');
+      expect(recibo).toHaveTextContent('No sabemos si la factura salió.');
+      expect(recibo).toHaveTextContent('Fijate en Facturación antes de hacerla de nuevo.');
+      expect(recibo).not.toHaveTextContent(/emitida|CAE/);
+      expect(screen.queryByTestId('factura-propuesta-emitida')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

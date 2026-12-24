@@ -596,3 +596,39 @@ describe('PantallaFacturacion (web) — SM-N44: el gate pregunta SIN CUIT (no ha
     await waitFor(() => expect(screen.getByTestId('facturacion-nueva-factura-pill')).toBeInTheDocument());
   });
 });
+
+describe('PantallaFacturacion (web) — factura que no salió (#166)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockEstadoAfip.mockResolvedValue(estadoAfipMock());
+  });
+
+  async function montarRechazada(over: Partial<EstadoFacturaResp>) {
+    mockEsperarEstadoEstable.mockResolvedValue({
+      convergio: true,
+      estado: estadoMock({ estado: 'rechazada', terminado: true, ...over }),
+    });
+    render(<PantallaFacturacion facturaIdInicial="presu-12" />);
+    return screen.findByTestId('facturacion-rechazada');
+  }
+
+  it.each([
+    ['rechazo_afip', 'ARCA rechazó la factura', true],
+    ['emision_sin_confirmar', 'No sabemos si la factura salió', false],
+  ])('%s: título «%s» y en color de error sólo si fue ARCA', async (motivoCodigo, titulo, peligro) => {
+    const bloque = await montarRechazada({ motivo: 'Motivo del servidor', motivoCodigo });
+
+    const encabezado = screen.getByRole('heading', { name: titulo });
+    expect(encabezado.classList.contains('facturacion-screen__placeholder-titulo--peligro')).toBe(peligro);
+    expect(bloque).toHaveTextContent('Motivo del servidor');
+    if (!peligro) expect(bloque).not.toHaveTextContent(/rechaz/i);
+  });
+
+  it.each([null, '   '])('sin motivo (%j): título y «Nueva factura», sin línea vacía', async (motivo) => {
+    await montarRechazada({ motivo });
+
+    expect(screen.getByRole('heading', { name: 'La factura no salió' })).toBeInTheDocument();
+    expect(screen.queryByTestId('facturacion-rechazada-motivo')).toBeNull();
+    expect(screen.getByTestId('facturacion-rechazada-nueva')).toBeInTheDocument();
+  });
+});

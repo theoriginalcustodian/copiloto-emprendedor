@@ -35,15 +35,16 @@ export type VistaAnulacion =
   | { tipo: 'confirmar' };
 
 /**
- * Códigos de `errores` que aseguran que no se emitió nada **y** que otro intento puede salir. Ante un
- * código que no está acá no se ofrece reintentar. `rechazo_arca` y `emision_no_iniciada` todavía no los
- * manda el servidor: entran ya para no tener que publicar otra app cuando lo haga.
+ * Códigos de `errores` con los que se puede volver a intentar sin riesgo de emitir dos veces: o es seguro
+ * que no salió, o el servidor busca en ARCA antes de emitir (`emision_sin_confirmar`, #128). Ante un
+ * código que no está acá no se ofrece reintentar.
  */
 const CODIGOS_REINTENTABLES: ReadonlySet<string> = new Set([
   'datos_fiscales_no_disponibles',
   'anulacion_desactualizada',
-  'rechazo_arca',
   'emision_no_iniciada',
+  'rechazo_afip',
+  'emision_sin_confirmar',
 ]);
 
 const TEXTO_ESPERA_INICIADO =
@@ -63,7 +64,7 @@ export const TEXTO_CONSULTA_ANULACION_FALLO =
 
 /**
  * Traduce el estado de una anulación a lo que la persona puede hacer. **Nunca** ofrece repetir una que
- * pudo haber salido: `fallida` sin `errores` es `dudosa` (otro intento emitiría una segunda nota de
+ * pudo haber salido sin que el servidor la busque antes: `fallida` sin `errores` es `dudosa` (otro intento emitiría una segunda nota de
  * crédito), y ahí tampoco se muestra `motivo`, que es texto interno.
  */
 export function vistaDeAnulacion(e: EstadoAnulacion): VistaAnulacion {

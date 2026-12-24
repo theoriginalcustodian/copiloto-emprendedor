@@ -23,6 +23,8 @@ import {
   type AmbienteAfip,
   obtenerComprobante,
   type Comprobante,
+  esRechazoDeArca,
+  tituloDeFacturaNoEmitida,
   type ConfirmarResultado,
   type DatosVentaInput,
   type EstadoFacturaResp,
@@ -923,12 +925,20 @@ function PasoActivo({
     case 'rechazada':
       return (
         <View testID="facturacion-rechazada" style={{ gap: tema.espacio.md }}>
-          <Text style={{ color: tema.color.peligro, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.grande }}>
-            Tu factura fue rechazada
+          <Text
+            style={{
+              color: esRechazoDeArca(estado.motivoCodigo) ? tema.color.peligro : tema.color.texto,
+              fontFamily: tema.fuente.uiSemibold,
+              fontSize: tema.tipo.grande,
+            }}
+          >
+            {tituloDeFacturaNoEmitida(estado.motivoCodigo)}
           </Text>
-          <Text testID="facturacion-rechazada-motivo" style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
-            {estado.motivo}
-          </Text>
+          {estado.motivo?.trim() ? (
+            <Text testID="facturacion-rechazada-motivo" style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+              {estado.motivo}
+            </Text>
+          ) : null}
           <FilaBotones
             testID="facturacion-rechazada-botones"
             botones={[{ etiqueta: 'Nueva factura', onPress: onNuevaFactura, testID: 'facturacion-rechazada-nueva' }]}
