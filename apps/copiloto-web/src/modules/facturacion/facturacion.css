@@ -109,18 +109,6 @@
   margin: 8px 0 12px;
 }
 
-/* La comparación es un CHIP sobre el bloque (mockup: `.resumen .comp`), no un renglón suelto. */
-.facturacion-resumen__comp {
-  display: inline-block;
-  align-self: flex-start;
-  font-family: var(--font-body);
-  font-size: 12px;
-  color: var(--bloque-cifra-fg);
-  background: var(--bloque-cifra-chip-bg);
-  border-radius: var(--r-pill);
-  padding: 5px 11px;
-}
-
 .facturacion-resumen__aviso {
   font-family: var(--font-body);
   font-size: 12px;

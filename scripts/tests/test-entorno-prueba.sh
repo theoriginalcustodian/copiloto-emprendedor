@@ -32,6 +32,7 @@ bueno = {
     "COPILOTO_JWT_ISSUER": "https://entorno-prueba.invalid/auth/v1", "AFIP_ACCESS_TOKEN": "PRUEBA-FALSA-arca",
     "MP_CLIENT_ID": "PRUEBA-FALSA-mp", "MP_CLIENT_SECRET": "PRUEBA-FALSA-mp", "MP_WEBHOOK_SECRET": "PRUEBA-FALSA-mp",
     "MP_REDIRECT_URI": "http://127.0.0.1:18099/mp/callback", "MP_WEBHOOK_BASE": "http://127.0.0.1:18099",
+    "COPILOTO_PUBLIC_URL": "http://127.0.0.1:18099",
 }
 # `candado` se importa sin paquetes; la ruta del servidor real se cambia por una que acá no existe.
 PROLOGO = f"import sys; sys.path.insert(0, {aqui!r}); import candado; candado.RUTA_SERVIDOR_REAL = sys.argv[1]; "

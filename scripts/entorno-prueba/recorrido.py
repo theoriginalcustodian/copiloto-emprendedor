@@ -49,6 +49,20 @@ def comprobar_identidad() -> None:
         sys.exit(f"ABORTA: lo que responde en el puerto {PUERTO} no es el entorno de {DIR}")
 
 
+class _SinSeguir(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def destino(url: str) -> str:
+    """El `Location` de un GET, sin seguirlo. Vacío si no redirige."""
+    try:
+        urllib.request.build_opener(urllib.request.ProxyHandler({}), _SinSeguir).open(url, timeout=40).close()
+    except urllib.error.HTTPError as e:
+        return e.headers.get("Location", "")
+    return ""
+
+
 def pedir(met, ruta, tok=None, body=None, crudo=None, tipo="application/json"):
     datos = crudo if crudo is not None else (json.dumps(body).encode() if body is not None else None)
     h = {"Content-Type": tipo, **({"Authorization": f"Bearer {tok}"} if tok else {})}
@@ -213,7 +227,11 @@ def recorrer() -> None:
 
     # MercadoPago: conectar (sin salir) y soporte
     c, r = pedir("GET", "/mp/connect", nuevo); url = (r.get("url") or r.get("connect_url") or "") if isinstance(r, dict) else ""
-    pedir("GET", url[len(BASE):] if url.startswith(BASE) else "/x")
+    # La vuelta no se sigue a ciegas: se lee `Location` y se termina con la sesión que pidió el enlace.
+    ida = destino(url) if url.startswith(BASE) else ""
+    vuelta = destino(ida) if ida.startswith(BASE) else ""
+    c, r = pedir("POST", "/mp/complete", nuevo, {"vuelta": urllib.parse.unquote(vuelta.partition("#mp_vuelta=")[2])})
+    ok("terminar la conexión de MercadoPago", c == 200 and r.get("conectado") is True, r)
     c, r = pedir("GET", "/me", nuevo); ok("conectar MercadoPago", c == 200 and r["mp_connected"] is True, r)
     c, r = pedir("POST", "/soporte/chat", tok, {"session_id": uuid.uuid4().hex, "text": "tengo un error", "funcion": "soporte_tecnico"})
     ss = r.get("session_id"); c, r = pedir("GET", f"/reply?session_id={ss}&wait=20", tok); ok("chat de soporte", bool(r.get("replies")), r)

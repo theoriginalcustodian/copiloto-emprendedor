@@ -33,6 +33,9 @@ class StoreCarreraPerdida:
     def por_idem_key(self, idem_key, *, ambiente=None):
         return None                                   # la capa 1 no la ve: la ganadora se la llevó
 
+    def nros_sin_registrar(self, **kw):
+        return []
+
     def registrar(self, **kw):
         self.llamadas.append(kw)
         if self._primera and kw.get("idem_key") is not None:

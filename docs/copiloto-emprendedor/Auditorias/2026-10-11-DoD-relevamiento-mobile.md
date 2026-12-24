@@ -1,7 +1,7 @@
 # DoD — Relevamiento mobile completo (código · build · plataforma EAS · teléfono)
 
 > **Sujeto (código):** `apps/mobile/` en `C:/gfw-src/wt-relev` @ `41e1d005` (contenido de `apps/mobile` = `6278836a`, el mismo SHA del relevamiento de código ya cerrado).
-> **Sujeto (device):** `SM-M127F` (samsung Galaxy M12), serial `RF8T318RN9T`, Android **13** / API **33**, `arm64-v8a`, conectado por USB y **autorizado** (`adb devices` → `device`, no `unauthorized`), `adb 1.0.41`. Un solo usuario de Android: `0 · David Huck`.
+> **Sujeto (device):** `SM-M127F` (samsung Galaxy M12), serial `RF8T318RN9T`, Android **13** / API **33**, `arm64-v8a`, conectado por USB y **autorizado** (`adb devices` → `device`, no `unauthorized`), `adb 1.0.41`. Un solo usuario de Android: `0 · usuario principal`.
 > **Sujeto (plataforma):** proyecto EAS `@341lin/copiloto-emprendedor`, `projectId 05317fbe-ca0e-4f46-a63e-6f47a1cb118a`, owner `341lin`.
 > **Antecedente:** [`2026-10-09-relevamiento-codigo-cierre.md`](2026-10-09-relevamiento-codigo-cierre.md) — 60 hallazgos, de los cuales **1 cita `apps/mobile`**. Mobile nunca fue su propio lote: entró como capa de cada capacidad de negocio y quedó `REQUIERE_DEVICE` por construcción.
 > **Regla que gobierna este DoD:** un criterio que crece con cada medición no se puede alcanzar. Los denominadores de abajo están **medidos hoy** y se congelan al abrir el relevamiento; un elemento que aparezca después va a una lista de *llegados tarde*, no mueve el denominador.

@@ -1,7 +1,6 @@
 import {
   alExpirarSesion,
   ESPERA_ARRANQUE_MS,
-  LEGAL_VERSION,
   marcarSesionViva,
   MENSAJE_SESION_EXPIRADA,
   MENSAJE_SIN_CONEXION,
@@ -9,8 +8,9 @@ import {
 } from '@copiloto/core';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { api, ApiError, ForbiddenError, UnauthorizedError, type MeResponse } from '../lib/api';
+import { api, ForbiddenError, UnauthorizedError, type MeResponse } from '../lib/api';
 import { consumeOauthCallback, type OauthTokens } from './oauth';
+import { registrarAceptacionSinFrenar } from './registrarAceptacion';
 import {
   adoptarCuenta,
   anunciarSesion,
@@ -43,27 +43,6 @@ type MeOutcome = 'ok' | 'forbidden' | 'failed' | 'red' | 'vieja';
 /** ¿Sigue siendo la sesión para la que se empezó esto? */
 type Vigente = () => boolean;
 
-/** Cuánto espera el ingreso a que se registre la aceptación antes de seguir sin ella. */
-const ESPERA_MAXIMA_ACEPTACION_MS = 4000;
-
-/**
- * Registra la versión de los términos que aceptó una cuenta recién creada con Google. Informa, no
- * bloquea: reintenta una sola vez si falló la red y nunca rechaza.
- */
-async function registrarAceptacion(vigente: Vigente): Promise<void> {
-  for (let intento = 1; intento <= 2; intento += 1) {
-    // El reintento puede llegar cuando ya hay otra cuenta: no se le registra la aceptación ajena.
-    if (intento > 1 && !vigente()) return;
-    try {
-      await api.aceptarLegal(LEGAL_VERSION);
-      return;
-    } catch (err) {
-      const falloDeRed = !(err instanceof ApiError) || err.status === 408;
-      if (!falloDeRed) return;
-    }
-  }
-}
-
 /** Alta del tenant en el primer ingreso con Google. Una cuenta existente no crea ni registra nada. */
 async function provisionarCuentaNueva(vigente: Vigente): Promise<void> {
   try {
@@ -79,15 +58,7 @@ async function provisionarCuentaNueva(vigente: Vigente): Promise<void> {
     return; // sin tenant no hay a quién registrarle la aceptación
   }
   if (!vigente()) return;
-  // Un pedido colgado no puede dejar afuera a nadie: se sigue al vencer el plazo.
-  let temporizador: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([
-    registrarAceptacion(vigente),
-    new Promise<void>((resolve) => {
-      temporizador = setTimeout(resolve, ESPERA_MAXIMA_ACEPTACION_MS);
-    }),
-  ]);
-  clearTimeout(temporizador);
+  await registrarAceptacionSinFrenar(vigente);
   // Hasta acá la cuenta daba 403: otra pestaña que haya preguntado antes tiene que volver a preguntar.
   if (vigente()) anunciarSesion();
 }
@@ -331,7 +302,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [ponerseAlDia]);
 
   const login = useCallback(
-    async (email: string, password: string): Promise<LoginResult> => {
+    async (
+      email: string,
+      password: string,
+      alAbrirSesion?: (vigente: Vigente) => Promise<void>,
+    ): Promise<LoginResult> => {
       // El aviso describe la sesión ANTERIOR: dejarlo puesto mientras se reintenta haría convivir
       // «tu sesión expiró» con el error del intento nuevo, y el usuario no sabría cuál leer.
       setAvisoSesion(undefined);
@@ -349,7 +324,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (err instanceof UnauthorizedError) return { ok: false, error: 'credenciales' };
         return { ok: false, error: 'red' };
       }
-      abrirCuenta(response.access_token, response.refresh_token);
+      const vigente = abrirCuenta(response.access_token, response.refresh_token);
+      if (alAbrirSesion) {
+        // Antes de `/me`, para que la app ya abra con lo que se haya hecho acá. No bloquea el ingreso.
+        await alAbrirSesion(vigente).catch(() => undefined);
+        // Mientras esperaba se entró con otra cuenta o se salió: este ingreso ya no corre.
+        if (!vigente()) return { ok: false, error: 'red' };
+      }
 
       const outcome = await fetchMe(); // rearma el aviso al confirmar sesión viva (ver `fetchMe`)
       if (outcome === 'ok') return { ok: true };

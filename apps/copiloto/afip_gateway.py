@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Protocol
+from urllib.parse import unquote_plus
 
 
 # Claves que `emitir` LEE de la respuesta de `createVoucher`. Son el contrato con el WS: el test
@@ -85,6 +86,9 @@ class ClienteAfip(Protocol):
     ElectronicBilling: Any
 
 
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
+
+
 def _sin_clave(exc: Exception, clave: str) -> str:
     """Devuelve el mensaje del error con la clave fiscal enmascarada.
 
@@ -96,11 +100,29 @@ def _sin_clave(exc: Exception, clave: str) -> str:
     mensaje = str(exc)
     if not clave:
         return mensaje
+    if clave in "***":
+        return "***"    # tapar con asteriscos una clave hecha de asteriscos no termina nunca
     # El cuerpo que se refleja suele venir en JSON: con comillas, barras o no-ASCII la clave aparece
     # escapada y el literal no la encuentra.
     for forma in (clave, json.dumps(clave)[1:-1], json.dumps(clave, ensure_ascii=False)[1:-1]):
         mensaje = mensaje.replace(forma, "***")
+    # El proveedor puede codificarlo otra vez (JSON dentro de JSON, dirección web): en vez de listar formas,
+    # se decodifica y se vuelve a buscar. Si aparece, se devuelve el texto ya decodificado y tapado.
+    vistos, pendientes = {mensaje}, [mensaje]
+    for _ in range(4):
+        pendientes = [d for m in pendientes for d in (_sin_escapes(m), unquote_plus(m)) if d not in vistos]
+        vistos.update(pendientes)
+        for decodificado in pendientes:
+            if clave in decodificado:
+                return _sin_clave(Exception(decodificado.replace(clave, "***")), clave)
     return mensaje
+
+
+def _sin_escapes(texto: str) -> str:
+    """Saca un nivel de escapes de JSON, también en un texto que no es JSON entero."""
+    sin = re.sub(r"\\(u[0-9a-fA-F]{4}|.)",
+                 lambda m: chr(int(m[1][1:], 16)) if len(m[1]) == 5 else _ESCAPES.get(m[1], m[1]), texto)
+    return sin.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
 def _parse_fecha_iso(valor: str) -> date:

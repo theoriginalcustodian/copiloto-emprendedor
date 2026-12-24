@@ -62,7 +62,7 @@ export type { AlmacenTokens } from './tokens';
 // ⚠️ `DuplicadoProbableError`, `GeneroInvalidoError` y `MotivoDuplicado` se exportaban acá y se
 // BORRARON el 2026-07-22: eran de la app clínica y describían un `409` de `POST /clientes` con otro
 // significado que el de este producto. Ver el epitafio en `errors.ts`.
-export { ApiError, ForbiddenError, UnauthorizedError, codigoDeConflicto, mensajeDeConflicto, esDiferido, esResultadoIncierto } from './errors';
+export { ApiError, ForbiddenError, UnauthorizedError, codigoDeConflicto, mensajeDeConflicto, esDiferido, esResultadoIncierto, esSesionCambiada } from './errors';
 export * from './anulacionFallo';
 export * from './facturaFallo';
 export * from './paginas';
@@ -279,8 +279,11 @@ export {
   TEXTO_FACTURACION_MOTIVO_DESCONOCIDO,
   cancelarFactura,
   conectarArca,
+  confirmacionTomada,
   confirmarAnulacion,
   confirmarConTokenFresco,
+  MOTIVO_CANCELADA,
+  MOTIVO_EN_DUDA,
   confirmarFactura,
   crearFactura,
   estadoAfip,
@@ -288,6 +291,8 @@ export {
   estadoFactura,
   ErrorValidacionFiscal,
   esperarEcoDelSignal,
+  guardarItem,
+  itemEnLaLista,
   firmaDeEstado,
   esperarEstadoEstable,
   guardarAjustesAfip,
@@ -296,6 +301,8 @@ export {
   listarComprobantes,
   obtenerComprobante,
   quitarItem,
+  quitarItemPorClave,
+  quitarItemYLeer,
   setCliente,
   setDatosVenta,
   SinCertificadoError,

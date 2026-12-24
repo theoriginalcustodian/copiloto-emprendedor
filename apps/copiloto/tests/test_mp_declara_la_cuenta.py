@@ -10,14 +10,18 @@ import asyncio
 import os
 import time
 import uuid
+from urllib.parse import unquote
 
 import httpx
 import psycopg2
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 import mp_web
 import serve
+import web as web_module
+from clients.agent.channels.web import WebChannelAdapter
 from clients.agent.providers.crypto import FernetCrypto
 from cobro_store import CobroStore
 from contexto_tenant import declarar_tenant
@@ -69,7 +73,11 @@ class _Mp:
         return n
 
     def conectar(self, cid: str):
-        return self.client.get("/mp/callback", params={"code": "c", "state": self.crypto.encrypt(cid)})
+        """Los dos pasos: la vuelta de MercadoPago y, con la sesión de esa cuenta, terminar la conexión."""
+        vuelta = self.client.get("/mp/callback", follow_redirects=False,
+                                 params={"code": "c", "state": mp_web.armar_state(self.crypto, cid)})
+        return self.web.post("/mp/complete", headers={"x-cuenta": cid},
+                             json={"vuelta": unquote(vuelta.headers["location"].partition("#mp_vuelta=")[2])})
 
     def avisar(self, cid: str, pid: str = "P1", firma: dict = FIRMA):
         return self.client.post("/mp/webhook", params={"cid": cid, "seller": VENDEDOR, "data.id": pid},
@@ -93,6 +101,16 @@ def mp(monkeypatch, conn_de_tenant):
         payment_store_factory=lambda c: MpPaymentStore(cf, c),
         cobro_store_factory=lambda c: CobroStore(cf, c))
     ctx = _Mp(app, crypto, gateway, conn_de_tenant)
+    monkeypatch.setenv("COPILOTO_PUBLIC_URL", "https://app.prueba.invalid")
+
+    async def require_tenant(request: Request) -> str:
+        declarar_tenant(request.headers["x-cuenta"])
+        return request.headers["x-cuenta"]
+
+    ctx.web = TestClient(web_module.create_web_app(
+        temporal_client=None, adapter=WebChannelAdapter(reply_sink=lambda *x: None), conn_factory=cf,
+        require_tenant=require_tenant, mp_app=app, gotrue=None, mp_gateway=gateway, composio_gateway=None),
+        raise_server_exceptions=False)
 
     def declarar(cid):
         ctx.declaradas.append(cid)
@@ -208,3 +226,35 @@ def test_diez_avisos_a_la_vez_de_dos_cuentas_quedan_cada_uno_en_la_suya(mp):
     assert [r.status_code for r in asyncio.run(todos())] == [200] * 10
     assert (mp.filas("copiloto_cobros", mp.a), mp.filas("copiloto_cobros", mp.b)) == (5, 5)
     assert (mp.filas("mp_payments", mp.a), mp.filas("mp_payments", mp.b)) == (5, 5)
+
+
+@pytest.mark.parametrize("cid", ["no-es-una-cuenta", "x\x00y", "1234"])
+def test_un_aviso_con_una_cuenta_mal_formada_se_contesta_y_no_toca_la_base(mp, cid):
+    assert mp.avisar(cid).status_code == 200
+    assert mp.registro == _descartado("cuenta_mal_formada")
+    assert (mp.declaradas, mp.conexiones) == ([], 0)
+
+
+@pytest.mark.parametrize("cid", ["no-es-una-cuenta", "1234"])
+def test_con_firma_mala_una_cuenta_mal_formada_no_anota_nada(mp, cid):
+    assert mp.avisar(cid, firma=FIRMA_MALA).status_code == 200
+    assert (mp.registro, mp.declaradas, mp.conexiones) == ([], [], 0)
+
+
+@pytest.mark.parametrize("seller", ["1\x0046", "146\n", "１４６", "vendedor-ñ"],
+                         ids=["byte_nulo", "salto_de_linea", "cifras_anchas", "no_ascii"])
+def test_un_aviso_con_un_vendedor_mal_formado_se_contesta_y_no_toca_la_base(mp, seller):
+    r = mp.client.post("/mp/webhook", params={"cid": mp.a, "seller": seller, "data.id": "P1"}, headers=FIRMA)
+
+    assert r.status_code == 200
+    assert mp.registro == _descartado("vendedor_mal_formado")
+    assert (mp.declaradas, mp.conexiones) == ([], 0)
+    assert (mp.filas("mp_payments", mp.a), mp.filas("copiloto_cobros", mp.a)) == (0, 0)
+
+
+def test_un_vendedor_con_letras_y_guiones_sigue_entrando(mp):
+    r = mp.client.post("/mp/webhook", params={"cid": mp.a, "seller": "seed-midia-mp", "data.id": "P1"},
+                       headers=FIRMA)
+
+    assert r.status_code == 200
+    assert mp.registro == _descartado("cuenta_sin_mercadopago")

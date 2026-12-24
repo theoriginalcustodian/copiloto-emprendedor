@@ -15,9 +15,14 @@ import {
   estadoAnulacion,
   estadoFactura,
   guardarAjustesAfip,
+  guardarItem,
+  itemEnLaLista,
+  quitarItemYLeer,
   guardarPerfil,
   leerPerfil,
   listarComprobantes,
+  MOTIVO_CANCELADA,
+  MOTIVO_EN_DUDA,
   obtenerComprobante,
   SinCertificadoError,
 } from './afip';
@@ -563,7 +568,7 @@ describe('afip.ts', () => {
       expect(result).toEqual({
         estado: 'entregada',
         faltantes: [],
-        items: [{ descripcion: 'Consultoría', cantidad: '2', precioUnitario: '100.00', subtotal: '200.00' }],
+        items: [{ clave: null, descripcion: 'Consultoría', cantidad: '2', precioUnitario: '100.00', subtotal: '200.00' }],
         total: '200.00',
         tokenConfirmacion: null,
         resultado: { ok: true, duplicado: false, cae: '75304012345678', caeVto: '2026-08-01', nro: 5, tipoCbte: 11, puntoVenta: 1, id: null, alertaDobleEmision: false },
@@ -1020,15 +1025,14 @@ describe('afip.ts', () => {
       await expect(confirmarConTokenFresco('f-1')).rejects.toBeInstanceOf(ApiError);
     });
 
-    it('un error que NO es 409 se repropaga — un 503 no es "no se tomó", es un fallo', async () => {
-      // Control diferencial: sin esto, tragar todo error convertiría una caída del backend en un
-      // "revisá el resumen" y el usuario reintentaría un resumen que está perfecto.
-      responder = secuencia(
-        respuesta(200, estadoFacturaCruda({ estado: 'esperando_confirmacion', token_confirmacion: 'tok' })),
-        respuesta(503, { detail: 'no se pudo confirmar la factura' }),
-      );
+    it('un 503 al confirmar no dice si entró: queda en duda', async () => {
+      // Contrato E1.55: con un 503 no se sabe; antes este caso lanzaba.
+      const esperando = respuesta(200, estadoFacturaCruda({ estado: 'esperando_confirmacion', token_confirmacion: 'tok' }));
+      responder = secuencia(esperando, respuesta(503, { detail: 'no se pudo confirmar la factura' }), esperando);
 
-      await expect(confirmarConTokenFresco('f-1')).rejects.toBeInstanceOf(ApiError);
+      const result = await confirmarConTokenFresco('f-1');
+
+      expect(result).toMatchObject({ emitida: false, enDuda: true, motivo: MOTIVO_EN_DUDA });
     });
 
     it('token_confirmacion null -> NO llama al backend (ni confirmar ni un 2º estado)', async () => {
@@ -1058,6 +1062,107 @@ describe('afip.ts', () => {
         },
       });
       expect(peticiones).toHaveLength(1); // sólo el estadoFactura() inicial, nada más.
+    });
+  });
+
+  describe('confirmarConTokenFresco — qué se sabe cuando algo falla (E1.55)', () => {
+    type Paso = RespuestaHttp | Error;
+    /** Cada pedido consume un paso; un `Error` es un corte. */
+    const pasos = (...lista: Paso[]) => {
+      let i = 0;
+      return () => {
+        const paso = lista[Math.min(i++, lista.length - 1)]!;
+        if (paso instanceof Error) throw paso;
+        return paso;
+      };
+    };
+    const lee = (estado: string, extra: Record<string, unknown> = {}) =>
+      respuesta(200, estadoFacturaCruda({ estado, ...extra }));
+    const lista = () => lee('esperando_confirmacion', { token_confirmacion: 'tok' });
+    const corte = () => new TypeError('Failed to fetch');
+    const aceptada = () => respuesta(200, { ok: true, aceptado: true });
+    const conflicto = () =>
+      respuesta(409, { detail: { codigo: 'confirmacion_no_tomada', mensaje: 'revisá el resumen' } });
+    const confirmaciones = () => peticiones.filter((p) => p.path.endsWith('/confirmar'));
+
+    it('(a) falla la primera lectura: lanza y no confirma', async () => {
+      responder = pasos(corte());
+      await expect(confirmarConTokenFresco('f-1')).rejects.toBeDefined();
+      expect(confirmaciones()).toHaveLength(0);
+    });
+
+    it('(b) confirma y falla la lectura: emitida, sin estado', async () => {
+      responder = pasos(lista(), aceptada(), corte());
+      expect(await confirmarConTokenFresco('f-1')).toEqual({ emitida: true });
+    });
+
+    it('(c) la confirmación se corta y la lectura dice `emitiendo`: emitida', async () => {
+      responder = pasos(lista(), corte(), lee('emitiendo'));
+      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: true, estado: { estado: 'emitiendo' } });
+    });
+
+    it.each([
+      ['sigue esperando', () => lista()],
+      ['la lectura también se corta', () => corte()],
+    ])('(c2) se corta y %s: en duda', async (_caso, despues) => {
+      responder = pasos(lista(), corte(), despues());
+      expect(await confirmarConTokenFresco('f-1')).toMatchObject({
+        emitida: false,
+        enDuda: true,
+        motivo: MOTIVO_EN_DUDA,
+      });
+    });
+
+    it.each([
+      ['el motivo del servidor', 'la canceló otra persona', 'la canceló otra persona'],
+      ['el texto propio', null, MOTIVO_CANCELADA],
+    ])('(c3) se corta y está cancelada: %s', async (_caso, motivo, esperado) => {
+      responder = pasos(lista(), corte(), lee('cancelada', { motivo }));
+      const result = await confirmarConTokenFresco('f-1');
+      expect(result).toMatchObject({ emitida: false, motivo: esperado });
+      expect(result.enDuda).toBeUndefined();
+    });
+
+    it.each(['emitiendo', 'entregada', 'rechazada'])('(d) ya está `%s`: no confirma otra vez', async (estado) => {
+      responder = pasos(lee(estado));
+      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: true, estado: { estado } });
+      expect(confirmaciones()).toHaveLength(0);
+    });
+
+    it('(e) `aceptado` y la lectura atrasada: se le cree al `aceptado`', async () => {
+      responder = pasos(lista(), aceptada(), lista());
+      expect(await confirmarConTokenFresco('f-1')).toEqual({ emitida: true });
+    });
+
+    it('(e) sin `aceptado`: como antes', async () => {
+      responder = pasos(lista(), respuesta(200, { ok: true }), lista());
+      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: false });
+    });
+
+    it('(f) 409 y falla la lectura que sigue: su motivo, sin estado', async () => {
+      responder = pasos(lista(), conflicto(), corte());
+      const result = await confirmarConTokenFresco('f-1');
+      expect(result).toEqual({ emitida: false, motivo: 'revisá el resumen' });
+    });
+
+    it('(f) 404 al confirmar: lanza', async () => {
+      responder = pasos(lista(), respuesta(404, { detail: 'no existe' }), lista());
+      await expect(confirmarConTokenFresco('f-1')).rejects.toBeInstanceOf(ApiError);
+    });
+
+    it('(f3) 409 y la lectura dice `entregada`: emitida', async () => {
+      responder = pasos(lista(), conflicto(), lee('entregada'));
+      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: true });
+    });
+
+    it.each<[string, () => Paso[]]>([
+      ['la primera lectura', () => [new SesionCambiadaError()]],
+      ['la confirmación', () => [lista(), new SesionCambiadaError(), lee('emitiendo')]],
+      ['la segunda lectura', () => [lista(), aceptada(), new SesionCambiadaError()]],
+      ['la lectura que sigue a un corte', () => [lista(), corte(), new SesionCambiadaError()]],
+    ])('(f2) cambio de sesión en %s: sale', async (_caso, armar) => {
+      responder = pasos(...armar());
+      await expect(confirmarConTokenFresco('f-1')).rejects.toMatchObject({ name: 'SesionCambiadaError' });
     });
   });
 
@@ -1232,5 +1337,144 @@ describe('esperas de la factura: se cortan si cambia la sesión', () => {
     await vi.advanceTimersByTimeAsync(5000);
     await expect(eco).resolves.toMatchObject({ cambio: true });
     expect(peticiones).toHaveLength(2);
+  });
+});
+
+describe('ítems de factura — repetir no duplica, y no se afirma lo que no se vio (E1.47b)', () => {
+  let peticiones: PeticionHttp[];
+  let responder: (p: PeticionHttp) => RespuestaHttp;
+  let marca: string;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    peticiones = [];
+    marca = 'a';
+    const http: HttpPort = {
+      async enviar(p) {
+        peticiones.push(p);
+        return responder(p);
+      },
+    };
+    configurarApi({ http, tokens: { ...crearTokensFake(), marca: () => marca } });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const ITEM = { clave: 'c-1', descripcion: 'Cable', cantidad: '1', precioUnitario: '2500' };
+  const crudo = (over: Record<string, unknown> = {}) => ({
+    clave: 'c-1', descripcion: 'Cable', cantidad: '1', precio_unitario: '2500', subtotal: '2500.00', ...over,
+  });
+  const lista = (items: unknown[], estado = 'items_ok') => respuesta(200, estadoFacturaCruda({ estado, items }));
+  const leer = async (r: RespuestaHttp) => {
+    responder = () => r;
+    const e = await estadoFactura('f-1');
+    peticiones.length = 0;
+    return e;
+  };
+  /** El primer pedido contesta `alMandar`; las lecturas, en orden. */
+  const red = (lecturas: (() => RespuestaHttp)[], alMandar: () => RespuestaHttp = () => respuesta(200, { ok: true })) => {
+    let i = 0;
+    responder = (p) =>
+      p.metodo === 'GET' ? lecturas[Math.min(i++, lecturas.length - 1)]!() : alMandar();
+  };
+  const corte = (): never => {
+    throw new TypeError('Network request failed');
+  };
+  const lecturas = () => peticiones.filter((p) => p.metodo === 'GET').length;
+  const terminar = async <T,>(promesa: Promise<T>) => {
+    const final = promesa.then((v) => ({ v }), (e: unknown) => ({ e }));
+    await vi.advanceTimersByTimeAsync(5000);
+    return final;
+  };
+
+  it('(a) entra y falla la lectura → `null`, sin lanzar', async () => {
+    const previo = await leer(lista([]));
+    red([corte]);
+    expect(await terminar(guardarItem('f-1', ITEM, previo))).toEqual({ v: null });
+  });
+
+  it('(a2) falla el pedido → lanza y no lee', async () => {
+    const previo = await leer(lista([]));
+    red([() => lista([])], () => respuesta(400, { detail: 'no' }));
+    expect(await terminar(guardarItem('f-1', ITEM, previo))).toHaveProperty('e');
+    expect(lecturas()).toBe(0);
+  });
+
+  it('(a3) con la clave y el precio viejo sigue esperando', async () => {
+    const previo = await leer(lista([crudo({ precio_unitario: '1000' })]));
+    red([() => lista([crudo({ precio_unitario: '1000' })]), () => lista([crudo()])]);
+    const r = (await terminar(guardarItem('f-1', ITEM, previo))) as { v: { items: { precioUnitario: string }[] } };
+    expect(r.v.items[0]!.precioUnitario).toBe('2500');
+    expect(lecturas()).toBe(2);
+  });
+
+  it('(a3b) el mismo número escrito de otra forma es el mismo ítem', async () => {
+    const previo = await leer(lista([]));
+    red([() => lista([crudo({ precio_unitario: '1E-7' })])]);
+    const item = { ...ITEM, precioUnitario: '0.0000001' };
+    expect((await terminar(guardarItem('f-1', item, previo))) as { v: unknown }).not.toEqual({ v: null });
+    expect(lecturas()).toBe(1);
+  });
+
+  it('(a4) sin clave quita por posición; con clave usa la ruta por clave', async () => {
+    const previo = await leer(lista([crudo({ clave: null }), crudo({ clave: null })]));
+    red([() => lista([crudo({ clave: null })])]);
+    expect(await terminar(quitarItemYLeer('f-1', previo.items[1]!, 1, previo))).toHaveProperty('v.items');
+    expect(peticiones[0]!.metodo).toBe('DELETE');
+    expect(peticiones[0]!.path).toMatch(/\/afip\/facturas\/f-1\/items\/1$/);
+
+    const conClave = await leer(lista([crudo()]));
+    red([() => lista([])]);
+    expect(await terminar(quitarItemYLeer('f-1', conClave.items[0]!, 0, conClave))).toHaveProperty('v.items');
+    expect(peticiones[0]!.path).toMatch(/\/afip\/facturas\/f-1\/items\/clave\/c-1$/);
+  });
+
+  it('(a5) no aparece nunca → `null`', async () => {
+    const previo = await leer(lista([]));
+    red([() => lista([])]);
+    expect(await terminar(guardarItem('f-1', ITEM, previo))).toEqual({ v: null });
+  });
+
+  it.each(['emitiendo', 'cancelada'])('(a6) la factura está %s → ese estado, con una lectura', async (estado) => {
+    const previo = await leer(lista([]));
+    red([() => lista([], estado)]);
+    expect(await terminar(guardarItem('f-1', ITEM, previo))).toHaveProperty('v.estado', estado);
+    expect(lecturas()).toBe(1);
+  });
+
+  it('(a7) servidor sin claves → espera a que cambie', async () => {
+    const previo = await leer(lista([]));
+    red([() => lista([]), () => lista([crudo({ clave: null })])]);
+    expect(await terminar(guardarItem('f-1', ITEM, previo))).toHaveProperty('v.items.0.descripcion', 'Cable');
+    expect(lecturas()).toBe(2);
+  });
+
+  it('(a8) la sesión cambia durante la lectura → sale', async () => {
+    const previo = await leer(lista([]));
+    red([
+      () => {
+        marca = 'b';
+        return lista([]);
+      },
+    ]);
+    const r = (await terminar(guardarItem('f-1', ITEM, previo))) as { e?: Error };
+    expect(r.e?.name).toBe('SesionCambiadaError');
+  });
+
+  it('(a9) el pedido lleva la clave y no manda un código vacío', async () => {
+    const previo = await leer(lista([]));
+    red([() => lista([crudo()])]);
+    await terminar(guardarItem('f-1', ITEM, previo));
+    expect(JSON.stringify(peticiones[0])).toContain('c-1');
+    expect(JSON.stringify(peticiones[0])).not.toContain('codigo');
+  });
+
+  it('itemEnLaLista compara clave, descripción e importes', async () => {
+    const estado = await leer(lista([crudo()]));
+    expect(itemEnLaLista(estado, ITEM)).toBe(true);
+    expect(itemEnLaLista(estado, { ...ITEM, clave: 'c-2' })).toBe(false);
+    expect(itemEnLaLista(estado, { ...ITEM, descripcion: 'Otra' })).toBe(false);
+    expect(itemEnLaLista(estado, { ...ITEM, cantidad: '2' })).toBe(false);
   });
 });

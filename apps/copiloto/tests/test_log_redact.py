@@ -8,6 +8,12 @@ def test_enmascara_cuit_y_conserva_el_resto():
     assert redactar("/afip/estado?x=1&CUIT=27111111113") == "/afip/estado?x=1&CUIT=***"
 
 
+def test_tapa_los_parametros_de_vuelta_y_de_aviso():
+    assert redactar("/mp/callback?code=abc&state=xyz") == "/mp/callback?code=***&state=***"
+    assert redactar("/mp/webhook?cid=c1&seller=146&data.id=P1") == "/mp/webhook?cid=***&seller=***&data.id=P1"
+    assert redactar("/afip/estado?cuit=20111111112") == "/afip/estado?cuit=***"
+
+
 def test_sin_query_sensible_no_cambia():
     assert redactar("/health") == "/health"
 

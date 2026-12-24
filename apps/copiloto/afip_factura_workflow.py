@@ -15,11 +15,13 @@ toca el mundo está en activities.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError, ApplicationError
 
 with workflow.unsafe.imports_passed_through():
     # Puros: sin red, sin DB, sin reloj. Pasan el sandbox sin riesgo de no-determinismo.
@@ -40,6 +42,7 @@ with workflow.unsafe.imports_passed_through():
         calcular_totales,
         condicion_emisor_soportada,
         determinar_tipo_comprobante,
+        motivo_de_no_emision,
         perfil_desde_dict,
         puede_emitir,
         receptor_desde_payload,
@@ -91,6 +94,9 @@ class FacturaWorkflow:
         # perfil que existe — medido en prod 2026-11-02: 2 de 6 dictados idénticos (SM-N1).
         self._contexto_cargado = False
         self._borrador = BorradorFactura()
+        # Una clave quitada no vuelve: un alta que llega tarde o repetida no resucita el ítem.
+        self._claves_quitadas: set[str] = set()
+        self._ultima_clave_srv = 0
         self._estado = EstadoFactura.BORRADOR
         self._errores: list[dict] = []
         self._cancelado = False
@@ -160,19 +166,23 @@ class FacturaWorkflow:
 
     @workflow.signal
     def agregar_item(self, payload: dict) -> None:
+        """Alta o corrección. Con una `clave` ya presente reemplaza ese ítem: repetirla no duplica."""
         if self._confirmado:        # lo confirmado ya no cambia
             return
         try:
-            self._borrador.items.append(Item(
+            item = Item(
                 descripcion=str(payload.get("descripcion", "")),
                 cantidad=leer_decimal(payload.get("cantidad", "1"), "la cantidad",
                                       maximo=CANTIDAD_MAXIMA),
                 precio_unitario=leer_decimal(payload.get("precio_unitario", "0"), "el precio"),
                 codigo=str(payload.get("codigo", "")),
-            ))
+            )
+            clave = str(payload.get("clave") or "")
         except (ValueError, TypeError) as exc:
             self._motivo = f"ítem inválido: {exc}"
             self._motivo_codigo = "item_invalido"
+        else:
+            self._poner_item(item, clave)
         self._recalcular()
 
     @workflow.signal
@@ -180,7 +190,16 @@ class FacturaWorkflow:
         if self._confirmado:        # lo confirmado ya no cambia
             return
         if 0 <= indice < len(self._borrador.items):
-            self._borrador.items.pop(indice)
+            self._claves_quitadas.add(self._borrador.items.pop(indice).clave)
+        self._recalcular()
+
+    @workflow.signal
+    def quitar_item_por_clave(self, clave: str) -> None:
+        """Idempotente. La clave queda anotada aunque el ítem todavía no haya llegado."""
+        if self._confirmado:        # lo confirmado ya no cambia
+            return
+        self._claves_quitadas.add(clave)
+        self._borrador.items = [i for i in self._borrador.items if i.clave != clave]
         self._recalcular()
 
     @workflow.signal
@@ -362,10 +381,12 @@ class FacturaWorkflow:
                           receptor],
                     start_to_close_timeout=TIMEOUT_EMISION, retry_policy=REINTENTO_EMISION,
                     heartbeat_timeout=HEARTBEAT_TIMEOUT)
-        except Exception as exc:  # noqa: BLE001 — un rechazo de AFIP es un final, no un error a propagar
+        except ActivityError as exc:  # que no se haya emitido es un final, no un error a propagar
+            causa = exc.cause if isinstance(exc.cause, ApplicationError) else None
             self._estado = EstadoFactura.RECHAZADA
-            self._motivo = str(exc)
-            self._motivo_codigo = "rechazo_afip"
+            self._motivo_codigo, self._motivo = motivo_de_no_emision(
+                exc.activity_type, causa.type if causa else None, causa.message if causa else "",
+                comprobante="la factura", repetir="Cargala de nuevo con el mismo cliente e importe")
             self._fin = True
             return self.estado()
 
@@ -434,6 +455,29 @@ class FacturaWorkflow:
             return hoy_del_negocio(workflow.now())
         return workflow.now().date()
 
+    def _poner_item(self, item: Item, clave: str) -> None:
+        items = self._borrador.items
+        if not clave:
+            items.append(replace(item, clave=self._clave_nueva()))
+            return
+        if clave in self._claves_quitadas:
+            return
+        for i, previo in enumerate(items):
+            if previo.clave == clave:
+                # La app manda `codigo` vacío al corregir: el que ya tenía se conserva.
+                items[i] = replace(item, clave=clave, codigo=item.codigo or previo.codigo)
+                return
+        items.append(replace(item, clave=clave))
+
+    def _clave_nueva(self) -> str:
+        """Para quien no manda clave. Sale del historial (un contador), así que el replay la repite."""
+        usadas = self._claves_quitadas | {i.clave for i in self._borrador.items}
+        while True:
+            self._ultima_clave_srv += 1
+            clave = f"srv-{self._ultima_clave_srv}"
+            if clave not in usadas:
+                return clave
+
     def _recalcular(self) -> None:
         """El estado se DERIVA de los slots. Si el usuario borra un ítem, retrocede solo."""
         if self._estado in (EstadoFactura.EMITIENDO, EstadoFactura.EMITIDA,
@@ -471,7 +515,8 @@ class FacturaWorkflow:
     @staticmethod
     def _item_dict(item: Item) -> dict:
         return {"descripcion": item.descripcion, "cantidad": str(item.cantidad),
-                "precio_unitario": str(item.precio_unitario), "subtotal": str(item.subtotal)}
+                "precio_unitario": str(item.precio_unitario), "subtotal": str(item.subtotal),
+                "clave": item.clave}
 
     @staticmethod
     def _receptor_dict(r: Receptor | None) -> dict | None:

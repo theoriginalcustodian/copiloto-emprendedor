@@ -481,7 +481,7 @@ def test_el_conteo_de_cobertura_coincide_con_lo_que_cita_el_buzon():
     cobertura = _cobertura_adversarial(rutas_reales)
     assert cobertura.plantillas == {
         "/mi-dia/calendario", "/mi-dia/vencimientos", "/reply", "/me", "/catalog", "/mp/connection",
-        "/me/onboarding/completar", "/me/legal/aceptar", "/feedback",
+        "/me/onboarding/completar", "/me/legal/aceptar", "/feedback", "/mp/complete",
         "/afip/facturas", "/afip/facturas/{factura_id}", "/afip/comprobantes/anular",
         "/soporte/tickets", "/soporte/tickets/{ticket_id}", "/soporte/tickets/{ticket_id}/adjuntos",
         # RATCHET 2026-10-14
@@ -518,6 +518,7 @@ def test_el_conteo_de_cobertura_coincide_con_lo_que_cita_el_buzon():
         "/afip/facturas/{factura_id}/datos-venta",
         "/afip/facturas/{factura_id}/items",
         "/afip/facturas/{factura_id}/items/{indice}",
+        "/afip/facturas/{factura_id}/items/clave/{clave}",
         "/afip/perfil",
         "/auth/cambiar-contrasena",
         "/auth/cambiar-email",

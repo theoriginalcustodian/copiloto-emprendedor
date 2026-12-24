@@ -132,8 +132,8 @@ del borrador de presupuesto para no duplicar ítems (`web.py:230-258`), y el loc
 
 ### 2.4 🟠 MEDIO — Secretos en claro dentro del árbol del repo (no trackeados, pero presentes)
 
-- **Evidencia:** en la raíz del working dir: `Openai apikeyp grafity backup 341.txt`,
-  `Usuario y clave fiscal David Huck Afip.txt`, `afip sdk tincho toc.txt`. Verificado con
+- **Evidencia:** en la raíz del working dir: `Openai apikey ….txt`,
+  `Usuario y clave fiscal ….txt`, `afip sdk ….txt`. Verificado con
   `git ls-files`: **no están trackeados** y `.gitignore` los lista por nombre (`.gitignore:11-13`).
   El `.gitignore` sí está commiteado, o sea el repo publica la *existencia* de un archivo con la
   clave fiscal del operador (no su contenido).

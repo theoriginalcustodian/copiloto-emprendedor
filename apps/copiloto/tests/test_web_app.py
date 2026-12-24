@@ -28,7 +28,7 @@ from fastapi.testclient import TestClient
 import web as web_module
 from clients.agent.channels.web import WebChannelAdapter
 from clients.agent.providers.crypto import FernetCrypto
-from mp_web import create_mp_app
+from mp_web import armar_state, create_mp_app
 
 
 # --- fakes compartidos --------------------------------------------------------
@@ -485,12 +485,12 @@ def test_mp_webhook_accessible_without_token():
     assert r.status_code == 200          # NO 401: /mp/* no depende de require_tenant
 
 
-def test_mp_callback_accessible_without_token():
+def test_mp_callback_accessible_without_token(monkeypatch):
+    monkeypatch.setenv("COPILOTO_PUBLIC_URL", "https://app.prueba.invalid")
     app, _ = _build_app(require_tenant=_require_tenant_401())
-    crypto = FernetCrypto()
-    state = crypto.encrypt("cid-A")
-    r = TestClient(app).get(f"/mp/callback?code=abc&state={state}")
-    assert r.status_code == 200
+    state = armar_state(FernetCrypto(), "cid-A")
+    r = TestClient(app).get(f"/mp/callback?code=abc&state={state}", follow_redirects=False)
+    assert r.status_code == 302          # NO 401: la vuelta no tiene sesión
 
 
 # --- /healthz --------------------------------------------------------------------

@@ -25,22 +25,22 @@ import sys
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Literal
 
 from _paths import ensure_paths
 ensure_paths()
 
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from temporalio.common import WorkflowIDConflictPolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from afip_factura_workflow import MOTIVO_CODIGO_CANCELADA, MOTIVO_CODIGO_YA_EMITIDA
 from backend.agent.inbound_router import route_inbound
 from app_version_web import create_app_version_app
-from fallas_app_web import create_fallas_app
+from fallas_app_web import _RutaSinEco, create_fallas_app
 from afip_credential_store import AMBIENTES
 from auth import es_admin
 from catalog import build_catalog
@@ -67,8 +67,9 @@ from feedback_store import FeedbackStore
 from gasto_desde_foto import construir_gasto_desde_foto
 from gasto_store import CATEGORIAS as _CATEGORIAS_GASTO
 from mp_credential_store import MpCredentialStore
+from mp_web import abrir_vuelta, armar_state, conectar_cuenta, url_publica
 from errores_web import (EMAIL_YA_REGISTRADO, LEGAL_VERSION_DESACTUALIZADA, PERFIL_MINIMO_INCOMPLETO,
-                         conflicto)
+                         MP_OTRA_CUENTA, conflicto)
 from onboarding import GoTrueUserError, InvalidCredentials, provision_oauth_tenant, signup_and_provision
 from reply_store import read_replies as _read_replies
 from soporte_store import CANALES_VALIDOS as SOPORTE_FUNCIONES_VALIDAS
@@ -516,7 +517,12 @@ def make_confirmar_anulacion(temporal_client) -> Callable:
 def make_signal_factura(temporal_client) -> Callable:
     async def signal_factura(cliente_id: str, factura_id: str, nombre: str, payload) -> None:
         handle = temporal_client.get_workflow_handle(_wf_id_factura(cliente_id, factura_id))
-        await handle.signal(nombre, payload) if payload is not None else await handle.signal(nombre)
+        try:
+            await handle.signal(nombre, payload) if payload is not None else await handle.signal(nombre)
+        except Exception as exc:
+            if _no_existe(exc):       # de otra cuenta, inexistente o ya terminada
+                raise HTTPException(404, detail="Esa factura no está abierta.") from exc
+            raise
 
     return signal_factura
 
@@ -857,6 +863,11 @@ class LegalAceptarIn(BaseModel):
     version: str
 
 
+class MpCompleteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    vuelta: str
+
+
 def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_tenant: Callable,
                    mp_app: FastAPI, gotrue, mp_gateway, composio_gateway,
                    afip_app: FastAPI | None = None,
@@ -875,6 +886,7 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
                    extraer_ticket: Callable[[bytes, str], dict] | None = None,
                    warm_fn: Callable[[str], bool] | None = None,
                    asegurar_tareas: Callable | None = None,
+                   mp_start_refresh: Callable | None = None,
                    jwt_secret: str | None = None, jwt_issuer: str | None = None) -> FastAPI:
     """Composition root del front-door (spec §3). `read_replies_fn(cliente_id, session_id, after_id)
     -> list`; si no se inyecta, usa el default de producción (`reply_store.read_replies` atado al
@@ -882,7 +894,8 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
     env, mismo patrón que `mp_web.py`/`context_factory.py`).
 
     `mp_gateway` (`MercadoPagoGateway`, Task 7 spec §7): arma la URL de conexión OAuth per-tenant en
-    `/mp/connect` (mismo patrón que `mp_connect.py` CLI, `state = crypto.encrypt(cliente_id)`).
+    `/mp/connect` (mismo `armar_state` que el CLI `mp_connect.py`) y canjea el código en `/mp/complete`;
+    `mp_start_refresh(cliente_id, seller)` (`make_start_refresh`) arranca el refresco al conectar.
     `composio_gateway` (`ComposioGateway`): habilita `/composio/connect?service=<toolkit>` (onboarding
     per-tenant, `user_id=cliente_id`) y alimenta `composio_connected` en `/me`. Ambos inyectados desde
     el composition root (Task 11) — cero hardcoding, testeables con fakes.
@@ -1474,11 +1487,36 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
     # -> threadpool, mismo criterio que /reply,/me,/auth/signup.
 
     @app.get("/mp/connect")
-    def mp_connect(cliente_id: str = Depends(require_tenant)) -> dict:
-        """URL de conexión OAuth de MercadoPago para ESTE tenant (mismo patrón que `mp_connect.py`
-        CLI): el `state` cifra el `cliente_id` del token -> `/mp/callback` lo descifra y ata las
-        credenciales a ESE tenant, nunca a otro (spec §7)."""
-        return {"url": mp_gateway.connect_url(crypto.encrypt(cliente_id))}
+    def mp_connect(origen: Literal["app", "web"] = "web",
+                   cliente_id: str = Depends(require_tenant)) -> dict:
+        """URL de conexión OAuth de MercadoPago para ESTE tenant. El `state` cifrado lleva la cuenta y
+        adónde volver; `/mp/complete` sólo conecta si la sesión es de esa misma cuenta."""
+        if not url_publica():
+            raise HTTPException(status_code=503, detail="falta configurar la dirección pública")
+        return {"url": mp_gateway.connect_url(armar_state(crypto, cliente_id, origen))}
+
+    # `_RutaSinEco`: un cuerpo roto da 422 sin copiar lo recibido.
+    mp_rutas = APIRouter(route_class=_RutaSinEco)
+
+    @mp_rutas.post("/mp/complete")
+    async def mp_complete(body: MpCompleteIn, cliente_id: str = Depends(require_tenant)):
+        datos = abrir_vuelta(crypto, body.vuelta)
+        if datos is None:
+            # Respuesta y no `HTTPException`: `_RutaSinEco` convierte todo 400 lanzado en 422.
+            return JSONResponse(status_code=400, content={"detail": {
+                "codigo": "mp_enlace_vencido", "mensaje": "El enlace venció. Tocá Conectar otra vez."}})
+        # La cuenta se compara antes del canje.
+        if datos["c"] != cliente_id:
+            raise conflicto(MP_OTRA_CUENTA, "Ese enlace se pidió desde otra cuenta.")
+        conectada = await conectar_cuenta(
+            gateway=mp_gateway, cred_store=MpCredentialStore(conn_factory, cliente_id, crypto),
+            start_refresh=mp_start_refresh, cliente_id=cliente_id, code=datos["code"])
+        if not conectada:
+            raise HTTPException(status_code=502, detail={
+                "codigo": "mp_no_respondio", "mensaje": "MercadoPago no contestó. Probá de nuevo."})
+        return {"conectado": True}
+
+    app.include_router(mp_rutas)
 
     @app.get("/composio/connect")
     def composio_connect(service: str = "", cliente_id: str = Depends(require_tenant)) -> dict:

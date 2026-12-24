@@ -8,7 +8,7 @@ lado: ni en la base, ni en el event history, ni en su salida.
 haga falta sin emitir un comprobante real. `--ambiente prod` está deliberadamente ausente.
 
 Corre EN EL VPS:
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/setup_tenant_pruebas.py
+    AFIP_CLAVE_FILE=<ruta> /opt/uc-copiloto-venv/bin/python deploy/copiloto/setup_tenant_pruebas.py
 
 IDEMPOTENTE: si el usuario ya existe lo reusa, y si ya tiene certificado no vuelve a pedir el alta.
 La password se genera una sola vez y queda en `/root/.secrets/` con permisos 600 — nunca en el repo,
@@ -29,18 +29,17 @@ from pathlib import Path
 BASE = os.environ.get("COPILOTO_SMOKE_BASE", "http://127.0.0.1:8099")
 UNIT = "uc-copiloto-web.service"
 EMAIL = os.environ.get("COPILOTO_TENANT_PRUEBAS_EMAIL", "pruebas-facturacion@copiloto.test")
-ARCHIVO_CLAVE_FISCAL = Path(os.environ.get("AFIP_CLAVE_FILE", "/root/.secrets/afip-david.txt"))
+ARCHIVO_CLAVE_FISCAL = Path(os.environ.get("AFIP_CLAVE_FILE", "/root/.secrets/afip-pruebas.txt"))
 ARCHIVO_PASSWORD = Path("/root/.secrets/tenant-pruebas-facturacion.txt")
 AMBIENTE = "dev"   # homologación. No parametrizable a propósito.
 
-# Perfil fiscal real del operador (monotributo cat. A, punto de venta 6). No es secreto: figura en
-# cualquier factura que emita. La clave fiscal, que sí lo es, no vive acá.
+# Perfil de ejemplo: sólo se imprime en el PDF de homologación. El CUIT y la clave fiscal salen del archivo del VPS.
 PERFIL = {
-    "razon_social": "HUCK DAVID",
-    "domicilio_comercial": "Leandro N. Alem 1101 P5 D B - Rosario, Santa Fe",
+    "razon_social": "PERSONA DE PRUEBA",
+    "domicilio_comercial": "Calle Falsa 123",
     "condicion_iva": "monotributo",
-    "ingresos_brutos": "Régimen Simplificado",
-    "inicio_actividades": "2020-06-01",
+    "ingresos_brutos": "Exento",
+    "inicio_actividades": "2020-01-01",
     "punto_venta": 6,
 }
 
@@ -69,7 +68,7 @@ from onboarding import GoTrueAdmin, signup_and_provision  # noqa: E402
 def _leer_credenciales_afip() -> tuple[str, str]:
     """`Usuario:` y `Clave:` del archivo del VPS. Se devuelven para usarlas UNA vez."""
     if not ARCHIVO_CLAVE_FISCAL.exists():
-        sys.exit(f"falta {ARCHIVO_CLAVE_FISCAL}")
+        sys.exit(f"falta {ARCHIVO_CLAVE_FISCAL}: indicá dónde está con AFIP_CLAVE_FILE")
     datos = {}
     for linea in ARCHIVO_CLAVE_FISCAL.read_text(encoding="utf-8", errors="replace").splitlines():
         if ":" in linea:
@@ -130,11 +129,18 @@ def main() -> int:
     token = _token(tenant["auth_user_id"])
 
     print(f"2) perfil fiscal (CUIT {cuit}, punto de venta {PERFIL['punto_venta']})…")
-    codigo, cuerpo = call(token, "POST", "/afip/perfil", {"cuit": cuit, **PERFIL})
+    codigo, cuerpo = call(token, "GET", f"/afip/estado?cuit={cuit}")
     if codigo != 200:
         print(f"   FALLA {codigo}: {cuerpo[:300]}")
         return 1
-    print("   OK")
+    if json.loads(cuerpo).get("perfil_completo"):
+        print("   ya tiene perfil: no se pisa")
+    else:
+        codigo, cuerpo = call(token, "POST", "/afip/perfil", {"cuit": cuit, **PERFIL})
+        if codigo != 200:
+            print(f"   FALLA {codigo}: {cuerpo[:300]}")
+            return 1
+        print("   OK")
 
     codigo, cuerpo = call(token, "GET", f"/afip/estado?cuit={cuit}")
     estado = json.loads(cuerpo)

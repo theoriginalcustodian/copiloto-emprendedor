@@ -6,8 +6,8 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { RefreshControl } from 'react-native-gesture-handler';
 
 import {
-  agregarItem,
   cancelarFactura,
+  confirmacionTomada,
   confirmarConTokenFresco,
   crearFactura,
   estadoAfip,
@@ -15,9 +15,10 @@ import {
   TEXTO_FACTURACION_MOTIVO_DESCONOCIDO,
   type MotivoNoPuedeFacturar,
   esperarEcoDelSignal,
+  guardarItem,
   esperarEstadoEstable,
   estadoFactura as consultarEstadoFactura,
-  quitarItem,
+  quitarItemYLeer,
   setCliente,
   setDatosVenta,
   type AmbienteAfip,
@@ -28,8 +29,11 @@ import {
   type ConfirmarResultado,
   type DatosVentaInput,
   type EstadoFacturaResp,
+  type ItemFactura,
   type NuevoItem,
   type ReceptorInput,
+  esSesionCambiada,
+  MOTIVO_EN_DUDA,
 } from '@copiloto/core';
 
 import { almacenClave } from '../../adapters/almacen';
@@ -58,6 +62,8 @@ import { SeccionMisComprobantes, type SeccionMisComprobantesHandle } from './Sec
 import { TarjetaComprobante } from './TarjetaComprobante';
 
 const INTERVALO_POLL_EMISION_MS = 1500;
+/** Sin saber si la confirmación entró, cada cuánto se vuelve a mirar. */
+const INTERVALO_EN_DUDA_MS = 5000;
 
 export const CLAVE_IDEM_STORAGE_KEY = 'copiloto-facturacion-idem-key';
 const CLAVE_IDEM_TTL_MS = 10 * 60 * 1000;
@@ -245,6 +251,11 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   const [pasoEdicion, setPasoEdicion] = useState<PasoEditable | null>(null);
 
   const vivo = useRef(true);
+  // La factura de la que no se sabe si la confirmación entró; vale sólo mientras sea la que se muestra.
+  const [facturaEnDuda, setFacturaEnDuda] = useState<string | null>(null);
+  const enDuda = facturaId !== null && facturaEnDuda === facturaId;
+  const facturaALaVista = useRef(facturaId);
+  facturaALaVista.current = facturaId;
   useEffect(() => () => {
     vivo.current = false;
   }, []);
@@ -436,23 +447,30 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   useEffect(() => {
     if (!facturaId) return;
     const emitiendo = estadoFacturaActual?.estado === 'emitiendo' || estadoFacturaActual?.estado === 'emitida';
-    if (!emitiendo || estadoFacturaActual?.terminado === true) return;
+    const mirandoDuda =
+      enDuda &&
+      estadoFacturaActual !== null &&
+      !confirmacionTomada(estadoFacturaActual) &&
+      estadoFacturaActual.estado !== 'cancelada';
+    if (!mirandoDuda && (!emitiendo || estadoFacturaActual?.terminado === true)) return;
     let detenido = false;
     const intervalo = setInterval(() => {
       consultarEstadoFactura(facturaId)
         .then((nuevo) => {
           if (detenido || !vivo.current) return;
+          // En duda la persona puede estar editando: una lectura atrasada no le pisa lo que ve.
+          if (mirandoDuda && !confirmacionTomada(nuevo) && nuevo.estado !== 'cancelada') return;
           setEstadoFacturaActual(nuevo);
         })
         .catch(() => {
           // Un fallo de red puntual no aborta el polling -- el próximo tick reintenta.
         });
-    }, INTERVALO_POLL_EMISION_MS);
+    }, mirandoDuda ? INTERVALO_EN_DUDA_MS : INTERVALO_POLL_EMISION_MS);
     return () => {
       detenido = true;
       clearInterval(intervalo);
     };
-  }, [facturaId, estadoFacturaActual?.estado, estadoFacturaActual?.terminado]);
+  }, [facturaId, enDuda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado]);
 
   /**
    * 6. La factura recién emitida entra en "Mis comprobantes".
@@ -498,9 +516,10 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
 
   /** Relectura simple, sin esperar nada. Para refrescos que NO siguen a un signal. */
   const actualizarEstado = useCallback(async () => {
-    if (!facturaId) return;
+    if (!facturaId) throw new Error('no hay una factura activa');
     const nuevo = await consultarEstadoFactura(facturaId);
     if (vivo.current) setEstadoFacturaActual(nuevo);
+    return nuevo;
   }, [facturaId]);
 
   /**
@@ -533,22 +552,22 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
 
   const agregarItemYActualizar = useCallback(
     async (item: NuevoItem) => {
-      if (!facturaId) return;
-      const previo = estadoFacturaActual;
-      await agregarItem(facturaId, item);
-      await actualizarEstadoTrasSignal(previo);
+      if (!facturaId || !estadoFacturaActual) throw new Error('no hay una factura activa');
+      const leido = await guardarItem(facturaId, item, estadoFacturaActual);
+      if (leido && vivo.current) setEstadoFacturaActual(leido);
+      return leido;
     },
-    [facturaId, actualizarEstadoTrasSignal, estadoFacturaActual],
+    [facturaId, estadoFacturaActual],
   );
 
   const quitarItemYActualizar = useCallback(
-    async (indice: number) => {
-      if (!facturaId) return;
-      const previo = estadoFacturaActual;
-      await quitarItem(facturaId, indice);
-      await actualizarEstadoTrasSignal(previo);
+    async (item: ItemFactura, indice: number) => {
+      if (!facturaId || !estadoFacturaActual) throw new Error('no hay una factura activa');
+      const leido = await quitarItemYLeer(facturaId, item, indice, estadoFacturaActual);
+      if (leido && vivo.current) setEstadoFacturaActual(leido);
+      return leido;
     },
-    [facturaId, actualizarEstadoTrasSignal, estadoFacturaActual],
+    [facturaId, estadoFacturaActual],
   );
 
   const guardarClienteYActualizar = useCallback(
@@ -564,10 +583,25 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
 
   const confirmarYEmitir = useCallback(async (): Promise<ConfirmarResultado> => {
     if (!facturaId) return { emitida: false, motivo: 'no hay una factura activa' };
-    const resultado = await confirmarConTokenFresco(facturaId);
-    if (resultado.estado && vivo.current) setEstadoFacturaActual(resultado.estado);
+    let resultado: ConfirmarResultado;
+    try {
+      resultado = await confirmarConTokenFresco(facturaId);
+    } catch (error) {
+      if (esSesionCambiada(error)) throw error;
+      return { emitida: false, motivo: enDuda ? MOTIVO_EN_DUDA : 'No pudimos emitirla. Probá de nuevo.' };
+    }
+    // «Nueva factura» está a la vista mientras se confirma: si ya se muestra otra, no se toca nada.
+    if (!vivo.current || facturaALaVista.current !== facturaId) return resultado;
+    if (resultado.enDuda) setFacturaEnDuda(facturaId);
+    if (resultado.estado) {
+      setEstadoFacturaActual(resultado.estado);
+    } else if (resultado.emitida) {
+      setEstadoFacturaActual((actual) =>
+        actual && !confirmacionTomada(actual) ? { ...actual, estado: 'emitiendo', tokenConfirmacion: null } : actual,
+      );
+    }
     return resultado;
-  }, [facturaId]);
+  }, [facturaId, enDuda]);
 
   const cancelarYActualizar = useCallback(async () => {
     if (!facturaId) return;
@@ -685,6 +719,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
             onGuardarDatosVenta={guardarDatosVenta}
             onAgregarItem={agregarItemYActualizar}
             onQuitarItem={quitarItemYActualizar}
+            onActualizarItems={actualizarEstado}
             onGuardarCliente={guardarClienteYActualizar}
             onConfirmar={confirmarYEmitir}
             onCancelar={cancelarYActualizar}
@@ -831,8 +866,9 @@ interface PasoActivoProps {
   datosVentaLocal: DatosVentaInput | null;
   clienteLocal: ReceptorInput | null;
   onGuardarDatosVenta: (datos: DatosVentaInput) => Promise<void>;
-  onAgregarItem: (item: NuevoItem) => Promise<void>;
-  onQuitarItem: (indice: number) => Promise<void>;
+  onAgregarItem: (item: NuevoItem) => Promise<EstadoFacturaResp | null>;
+  onQuitarItem: (item: ItemFactura, indice: number) => Promise<EstadoFacturaResp | null>;
+  onActualizarItems: () => Promise<EstadoFacturaResp>;
   onGuardarCliente: (receptor: ReceptorInput) => Promise<void>;
   onConfirmar: () => Promise<ConfirmarResultado>;
   onCancelar: () => Promise<void>;
@@ -857,6 +893,7 @@ function PasoActivo({
   onGuardarDatosVenta,
   onAgregarItem,
   onQuitarItem,
+  onActualizarItems,
   onGuardarCliente,
   onConfirmar,
   onCancelar,
@@ -885,6 +922,7 @@ function PasoActivo({
           estado={estado}
           onAgregar={onAgregarItem}
           onQuitar={onQuitarItem}
+          onActualizar={onActualizarItems}
           modoEdicion={enEdicionDesdeResumen}
           onVolverResumen={onVolverResumen}
         />
