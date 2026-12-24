@@ -11,6 +11,7 @@ jest.mock('@copiloto/core', () => {
     crearCliente: jest.fn(),
     editarCliente: jest.fn(),
     transcribir: jest.fn(),
+    archivarCliente: jest.fn(),
   };
 });
 
@@ -49,7 +50,7 @@ const mockVoz = {
 };
 jest.mock('../chat/useVozComando', () => ({ useVozComando: () => mockVoz }));
 
-import { crearCliente, editarCliente, listarClientes, obtenerCliente, transcribir } from '@copiloto/core';
+import { archivarCliente, crearCliente, editarCliente, listarClientes, obtenerCliente, transcribir } from '@copiloto/core';
 import type { Cliente, FichaCliente } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
@@ -59,6 +60,7 @@ const mockListar = listarClientes as jest.MockedFunction<typeof listarClientes>;
 const mockFicha = obtenerCliente as jest.MockedFunction<typeof obtenerCliente>;
 const mockCrear = crearCliente as jest.MockedFunction<typeof crearCliente>;
 const mockEditar = editarCliente as jest.MockedFunction<typeof editarCliente>;
+const mockArchivar = archivarCliente as jest.MockedFunction<typeof archivarCliente>;
 const mockTranscribir = transcribir as jest.MockedFunction<typeof transcribir>;
 
 /** Dispara el ciclo completo del gesto de `BotonVoz` (apretar `MIN_HOLD_MS` y soltar) — mismo
@@ -790,5 +792,162 @@ describe('PantallaClientes — dictado por chat (contrato 2026-10-13)', () => {
 
     await waitFor(() => expect(screen.getByTestId('clientes-dictado-ocupado')).toBeTruthy());
     expect(screen.queryByTestId('formulario-cliente-nombre-input')).toBeNull();
+  });
+});
+
+describe('PantallaClientes — vista de archivados', () => {
+  type Lista = Awaited<ReturnType<typeof listarClientes>>;
+
+  const lista = (clientes: Cliente[], total = clientes.length): Lista => ({
+    status: 'ok',
+    clientes,
+    total,
+    agregadosEsteMes: null,
+  });
+  const ana = (archivadoEn: string | null = null) => cliente({ id: 4, nombre: 'Ana', archivadoEn });
+  const vieja = () => cliente({ id: 8, nombre: 'Vieja', archivadoEn: '2026-12-01' });
+  const fichaDe = (c: Cliente) => ({ status: 'ok' as const, ficha: ficha({ cliente: c }) });
+
+  /** Cinco en la cartera (Ana es la que se ve) y uno archivado. */
+  function servidor() {
+    let recuperado = false;
+    mockListar.mockImplementation(async (p = {}) =>
+      p.archivados === true ? lista(recuperado ? [] : [vieja()]) : lista([ana()], 5),
+    );
+    return { recuperar: () => { recuperado = true; } };
+  }
+
+  async function tocar(testID: string) {
+    await fireEvent.press(screen.getByTestId(testID));
+  }
+
+  async function escribir(testID: string, valor: string) {
+    await fireEvent.changeText(screen.getByTestId(testID), valor);
+  }
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('en archivados no hay resumen ni alta, y la vista vacía lo dice', async () => {
+    mockListar.mockImplementation(async (p = {}) => (p.archivados === true ? lista([]) : lista([ana()])));
+    await montar();
+    await screen.findByTestId('cliente-4');
+
+    await tocar('clientes-ver-archivados');
+
+    expect(await screen.findByTestId('clientes-vacio')).toHaveTextContent('No tenés clientes archivados.');
+    expect(screen.queryByTestId('clientes-resumen')).toBeNull();
+    expect(screen.queryByTestId('clientes-nuevo')).toBeNull();
+    expect(screen.getByTestId('clientes-ver-archivados')).toHaveTextContent('Ver tu cartera');
+  });
+
+  it('(o) mirar y buscar en archivados no cambia el tamaño de la cartera', async () => {
+    servidor();
+    await montar();
+    await screen.findByTestId('cliente-4');
+    await tocar('clientes-ver-archivados');
+    await screen.findByTestId('cliente-8');
+    expect(mockListar).toHaveBeenLastCalledWith({ archivados: true });
+
+    await escribir('clientes-buscar-input', 'ana');
+    await waitFor(() => expect(mockListar).toHaveBeenLastCalledWith({ q: 'ana', archivados: true }));
+    await tocar('clientes-ver-archivados');
+
+    expect(await screen.findByTestId('clientes-resumen-cifra')).toHaveTextContent('5 clientes');
+    expect(mockListar).toHaveBeenLastCalledWith({ q: 'ana' });
+    expect(screen.getByTestId('clientes-buscar-input').props.value).toBe('ana');
+  });
+
+  it('(p) recuperar desde la ficha relee los archivados y ese cliente ya no está', async () => {
+    const srv = servidor();
+    mockFicha.mockResolvedValue(fichaDe(vieja()));
+    mockArchivar.mockImplementation(async () => {
+      srv.recuperar();
+      return { status: 'ok', cliente: { ...vieja(), archivadoEn: null } };
+    });
+    await montar();
+    await screen.findByTestId('cliente-4');
+    await tocar('clientes-ver-archivados');
+    await screen.findByTestId('cliente-8');
+    await tocar('cliente-8');
+    await screen.findByTestId('ficha-cliente-recuperar');
+
+    await tocar('ficha-cliente-recuperar');
+
+    expect(await screen.findByTestId('clientes-vacio')).toHaveTextContent('No tenés clientes archivados.');
+    expect(mockArchivar).toHaveBeenCalledWith(8, false);
+  });
+
+  it('(q) una relectura vieja que contesta tarde no pisa la vista nueva', async () => {
+    servidor();
+    mockFicha.mockResolvedValue(fichaDe(ana()));
+    mockArchivar.mockResolvedValue({ status: 'ok', cliente: ana('2026-12-24') });
+    await montar();
+    await screen.findByTestId('cliente-4');
+    await tocar('cliente-4');
+    await screen.findByTestId('ficha-cliente-archivar');
+    let contestar!: (v: Lista) => void;
+    mockListar.mockImplementationOnce(() => new Promise((r) => { contestar = r; }));
+    await tocar('ficha-cliente-archivar');
+    await waitFor(() => expect(mockListar).toHaveBeenCalledTimes(2));
+
+    await tocar('ficha-cliente-cerrar');
+    await tocar('clientes-ver-archivados');
+    await screen.findByTestId('cliente-8');
+    await act(async () => contestar(lista([ana()], 5)));
+
+    expect(screen.getByTestId('cliente-8')).toBeTruthy();
+    expect(screen.queryByTestId('cliente-4')).toBeNull();
+  });
+
+  it('(s) si la vista cambió antes de que conteste el archivado, relee la nueva', async () => {
+    servidor();
+    mockFicha.mockResolvedValue(fichaDe(ana()));
+    let contestar!: (v: Awaited<ReturnType<typeof archivarCliente>>) => void;
+    mockArchivar.mockImplementation(() => new Promise((r) => { contestar = r; }));
+    await montar();
+    await screen.findByTestId('cliente-4');
+    await tocar('cliente-4');
+    await screen.findByTestId('ficha-cliente-archivar');
+    await tocar('ficha-cliente-archivar');
+    await tocar('ficha-cliente-cerrar');
+    await tocar('clientes-ver-archivados');
+    await screen.findByTestId('cliente-8');
+    const antes = mockListar.mock.calls.length;
+
+    await act(async () => contestar({ status: 'ok', cliente: ana('2026-12-24') }));
+
+    expect(mockListar).toHaveBeenCalledTimes(antes + 1);
+    expect(mockListar).toHaveBeenLastCalledWith({ archivados: true });
+    expect(screen.getByTestId('cliente-8')).toBeTruthy();
+  });
+
+  async function altaDeAna() {
+    await montar();
+    await screen.findByTestId('clientes-nuevo');
+    await tocar('clientes-nuevo');
+    await escribir('formulario-cliente-nombre-input', 'Ana');
+    await tocar('formulario-cliente-guardar');
+  }
+
+  it('(r) 409 con dueño archivado: lo dice y «Abrir ese cliente» abre su ficha', async () => {
+    mockListar.mockResolvedValue(lista([]));
+    mockCrear.mockResolvedValue({ status: 'duplicado', duplicado: { por: 'documento', dueno: ana('2026-12-01') } });
+    mockFicha.mockResolvedValue(fichaDe(ana('2026-12-01')));
+    await altaDeAna();
+
+    expect(await screen.findByTestId('clientes-duplicado')).toHaveTextContent(/de Ana, que está archivado\./);
+    await tocar('clientes-duplicado-abrir');
+
+    expect(await screen.findByTestId('ficha-cliente-recuperar')).toBeTruthy();
+  });
+
+  it('homónimo archivado: el formulario lo dice', async () => {
+    mockListar.mockResolvedValue(lista([]));
+    mockCrear.mockResolvedValue({ status: 'duplicado', duplicado: { por: 'nombre', dueno: ana('2026-12-01') } });
+    await altaDeAna();
+
+    expect(await screen.findByTestId('formulario-cliente-homonimo-texto')).toHaveTextContent(
+      /se llama Ana, que está archivado\./,
+    );
   });
 });

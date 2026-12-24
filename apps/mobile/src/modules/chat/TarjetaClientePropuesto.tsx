@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import type { ChatMessage, Cliente, DatosCliente, DuplicadoCliente } from '@copiloto/core';
+import { sufijoArchivado, type ChatMessage, type Cliente, type DatosCliente, type DuplicadoCliente } from '@copiloto/core';
 
 import { FormularioCliente } from '../clientes/FormularioCliente';
 import { empujarUnaVez } from '../../navegacion/empujarUnaVez';
@@ -123,7 +123,7 @@ export function TarjetaClientePropuesto({
             style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}
           >
             {dueno != null
-              ? `Ese cliente ya está en tu cartera: ${dueno.nombre}.`
+              ? `Ese cliente ya está en tu cartera: ${dueno.nombre}${dueno.nombre !== '' ? sufijoArchivado(dueno) : ''}.`
               : 'Ese cliente ya está en tu cartera.'}
           </Text>
           {/* Sin dueño reconocible NO hay botón: inventar un id llevaría a la ficha equivocada, que

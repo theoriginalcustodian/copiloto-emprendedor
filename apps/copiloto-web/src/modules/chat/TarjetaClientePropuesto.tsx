@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import type { DatosCliente, DuplicadoCliente } from '@copiloto/core';
+import { sufijoArchivado, type DatosCliente, type DuplicadoCliente } from '@copiloto/core';
 
 import { Recibo, Surface } from '../../design-system';
 import { FormularioCliente } from '../clientes/FormularioCliente';
@@ -141,7 +141,9 @@ export function TarjetaClientePropuesto({
   const dicho = texto?.trim();
 
   function onDuplicado(duplicado: DuplicadoCliente) {
-    const duenoNombre = duplicado.dueno?.nombre ?? null;
+    const nombre = duplicado.dueno?.nombre;
+    // El agregado viaja dentro del nombre: el formato guardado de la resolución no cambia.
+    const duenoNombre = nombre ? `${nombre}${sufijoArchivado(duplicado.dueno)}` : null;
     const duenoId = duplicado.dueno?.id ?? null;
     guardarResolucion(mensajeId, { estado: 'ya_existe', duenoNombre, duenoId });
     setEstado({ fase: 'ya_existe', duenoNombre, duenoId });

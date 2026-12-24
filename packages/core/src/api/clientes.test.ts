@@ -4,6 +4,13 @@ import { configurarApi } from './config';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
 import type { AlmacenTokens } from './tokens';
 import {
+  archivarCliente,
+  deudaDeCliente,
+  enlaceMail,
+  enlaceTelefono,
+  importeDeOperacion,
+  sufijoArchivado,
+  textoDeuda,
   cambiosDeCliente,
   crearCliente,
   editarCliente,
@@ -653,5 +660,135 @@ describe('subtituloDeCliente — el renglón de identificación, en UN lugar par
     expect(subtituloDeCliente({ ...base, telefono: '11 5555-1234', email: 'a@b.c' })).toBe('11 5555-1234');
     expect(subtituloDeCliente({ ...base, telefono: '  ', email: 'a@b.c' })).toBe('a@b.c');
     expect(subtituloDeCliente({ ...base })).toBeNull();
+  });
+});
+
+describe('clientes.ts — ficha con deuda, cobros y archivo (E1.17)', () => {
+  let peticiones: PeticionHttp[];
+  let responder: (p: PeticionHttp) => RespuestaHttp;
+
+  beforeEach(() => {
+    peticiones = [];
+    responder = () => respuesta(200, {});
+    configurarApi({
+      http: {
+        async enviar(p) {
+          peticiones.push(p);
+          return responder(p);
+        },
+      },
+      tokens: crearTokensFake(),
+    });
+  });
+
+  it('deuda: sin documento se dice, y nunca es un cero ni un importe', () => {
+    const texto = textoDeuda(deudaDeCliente({ deuda: null }));
+    expect(texto).toBe('Cargale el CUIT o el DNI para saber cuánto te debe.');
+    expect(texto).not.toMatch(/[$0]/);
+  });
+
+  it('deuda: cero, con saldo, ausente y algo que no es un decimal', () => {
+    expect(textoDeuda(deudaDeCliente({ deuda: '0.00' }))).toBe('No te debe nada.');
+    expect(textoDeuda(deudaDeCliente({ deuda: '1250.50' }))).toBe('Te debe $1.250,50');
+    expect(textoDeuda(deudaDeCliente({}))).toBeNull();
+    expect(textoDeuda(deudaDeCliente({ deuda: 'abc' }))).toBeNull();
+  });
+
+  it('obtenerCliente conserva cobros, deuda, hay_mas, tipo y archivado_en', async () => {
+    responder = () =>
+      respuesta(200, {
+        cliente: { id: 4, nombre: 'Ana', archivado_en: '2026-12-01T00:00:00Z' },
+        presupuestos: [],
+        facturas: [{ id: 1, fecha: '2026-11-01', total: '100.00', detalle: 'Nota de crédito 1-2', tipo: 'nota_credito' }],
+        cobros: [{ id: 2, fecha: '2026-11-02', total: '50.00', detalle: 'Cobro' }],
+        deuda: '50.00',
+        hay_mas: { presupuestos: false, facturas: false, cobros: true },
+      });
+    const res = await obtenerCliente(4);
+    if (res.status !== 'ok') throw new Error('se esperaba ok');
+    expect(res.ficha.cliente.archivadoEn).toBe('2026-12-01T00:00:00Z');
+    expect(res.ficha.facturas[0]!.tipo).toBe('nota_credito');
+    expect(res.ficha.cobros).toHaveLength(1);
+    expect(res.ficha.deuda).toBe('50.00');
+    expect(res.ficha.hayMas).toEqual({ presupuestos: false, facturas: false, cobros: true });
+  });
+
+  it('obtenerCliente con la respuesta de antes: los cinco faltan y nada falla', async () => {
+    responder = () =>
+      respuesta(200, {
+        cliente: { id: 4, nombre: 'Ana' },
+        presupuestos: [],
+        facturas: [{ id: 1, total: '10.00', detalle: 'Factura' }],
+      });
+    const res = await obtenerCliente(4);
+    if (res.status !== 'ok') throw new Error('se esperaba ok');
+    expect(res.ficha).not.toHaveProperty('cobros');
+    expect(res.ficha).not.toHaveProperty('deuda');
+    expect(res.ficha).not.toHaveProperty('hayMas');
+    expect(res.ficha.facturas[0]).not.toHaveProperty('tipo');
+    expect(res.ficha.cliente).not.toHaveProperty('archivadoEn');
+  });
+
+  it('archivarCliente manda el PUT y devuelve la ficha del cliente', async () => {
+    responder = () => respuesta(200, { id: 4, nombre: 'Ana', archivado_en: '2026-12-01T00:00:00Z' });
+    const res = await archivarCliente(4, true);
+    expect(res).toMatchObject({ status: 'ok', cliente: { id: 4, archivadoEn: '2026-12-01T00:00:00Z' } });
+    expect(peticiones[0]!.metodo).toBe('PUT');
+    expect(peticiones[0]!.path).toContain('/clientes/4/archivado');
+    expect(JSON.parse(JSON.stringify(peticiones[0]!.cuerpoJson))).toEqual({ archivado: true });
+  });
+
+  it('archivarCliente: 404, sin ruta, red caída y 200 sin cliente', async () => {
+    responder = () => respuesta(404, { detail: 'cliente no encontrado' });
+    expect(await archivarCliente(4, true)).toEqual({ status: 'no_encontrado' });
+    responder = () => respuesta(405, {});
+    expect(await archivarCliente(4, true)).toEqual({ status: 'no_disponible' });
+    responder = () => {
+      throw new TypeError('Network request failed');
+    };
+    await expect(archivarCliente(4, true)).rejects.toThrow();
+    responder = () => respuestaHtmlDelSpa();
+    await expect(archivarCliente(4, true)).rejects.toThrow();
+    responder = () => respuesta(200, {});
+    await expect(archivarCliente(4, true)).rejects.toThrow();
+  });
+
+  it('listarClientes archivados manda los dos parámetros; sin ellos el pedido es el de antes', async () => {
+    responder = () => respuesta(200, { clientes: [], total: 0 });
+    await listarClientes({ archivados: true, q: 'ana' });
+    expect(peticiones[0]!.path).toContain('q=ana');
+    expect(peticiones[0]!.path).toContain('archivados=true');
+    await listarClientes();
+    await listarClientes({ archivados: false });
+    expect(peticiones[1]!.path).toMatch(/\/clientes$/);
+    expect(peticiones[2]!.path).toMatch(/\/clientes$/);
+  });
+
+  it('archivados contra un servidor de antes (filas sin fecha): lista vacía, nunca un activo', async () => {
+    responder = () => respuesta(200, { clientes: [{ id: 1, nombre: 'Activo' }], total: 5, agregados_este_mes: 2 });
+    expect(await listarClientes({ archivados: true })).toEqual({
+      status: 'ok',
+      clientes: [],
+      total: 0,
+      agregadosEsteMes: null,
+    });
+  });
+
+  it('enlaces de contacto', () => {
+    expect(enlaceTelefono('+54 9 11 5555-0000')).toBe('tel:+5491155550000');
+    expect(enlaceTelefono('sin teléfono')).toBeNull();
+    expect(enlaceTelefono(null)).toBeNull();
+    expect(enlaceMail('a?b@c.com')).toBe('mailto:a%3Fb@c.com');
+    expect(enlaceMail('  ')).toBeNull();
+  });
+
+  it('la nota de crédito se muestra en negativo, y el sufijo de archivado sólo con fecha', () => {
+    const o = { id: 1, fecha: '', total: '100.00', detalle: '' };
+    expect(importeDeOperacion({ ...o, tipo: 'nota_credito' })).toBe('-$100,00');
+    expect(importeDeOperacion({ ...o, tipo: 'factura' })).toBe('$100,00');
+    expect(sufijoArchivado({ archivadoEn: '2026-12-01' })).toBe(', que está archivado');
+    expect(sufijoArchivado({ archivadoEn: null })).toBe('');
+    expect(sufijoArchivado({})).toBe('');
+    expect(sufijoArchivado(null)).toBe('');
   });
 });

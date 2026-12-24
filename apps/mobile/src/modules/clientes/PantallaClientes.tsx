@@ -7,6 +7,7 @@ import { RefreshControl } from 'react-native-gesture-handler';
 import {
   listarClientes,
   obtenerCliente,
+  sufijoArchivado,
   type Cliente,
   type DatosCliente,
   type DuplicadoCliente,
@@ -109,6 +110,9 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
   const [inicialesDictado, setInicialesDictado] = useState<DatosCliente | undefined>(undefined);
   const [errorMic, setErrorMic] = useState<string | null>(null);
   const dictado = useDictadoPorFuncion('cliente');
+  const [verArchivados, setVerArchivados] = useState(false);
+  /** Numera las cargas: sólo la respuesta (o el error) de la última llega a la pantalla. */
+  const ultimaCarga = useRef(0);
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
 
@@ -121,9 +125,13 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
   const cargar = useCallback(
     (silencioso = false): Promise<void> => {
       if (!silencioso) setEstado('cargando');
-      return listarClientes(busquedaAplicada !== '' ? { q: busquedaAplicada } : {})
+      const carga = ++ultimaCarga.current;
+      return listarClientes({
+        ...(busquedaAplicada !== '' ? { q: busquedaAplicada } : {}),
+        ...(verArchivados ? { archivados: true } : {}),
+      })
         .then((res) => {
-          if (!vivo.current) return;
+          if (!vivo.current || carga !== ultimaCarga.current) return;
           if (res.status === 'no_disponible') {
             setEstado('no_disponible');
             setClientes([]);
@@ -132,7 +140,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
           setClientes(res.clientes);
           setTotal(res.total);
           setEstado('ok');
-          if (busquedaAplicada === '') {
+          if (busquedaAplicada === '' && !verArchivados) {
             setCarteraBase({
               total: res.total,
               agregadosEsteMes: res.agregadosEsteMes,
@@ -140,13 +148,16 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
           }
         })
         .catch(() => {
-          if (vivo.current) setEstado('error');
+          if (vivo.current && carga === ultimaCarga.current) setEstado('error');
         });
     },
-    [busquedaAplicada],
+    [busquedaAplicada, verArchivados],
   );
 
+  // La ficha avisa cambios cuando quizás ya se cambió de vista: hay que releer la de AHORA.
+  const cargarActual = useRef(cargar);
   useEffect(() => {
+    cargarActual.current = cargar;
     void cargar();
   }, [cargar]);
 
@@ -223,18 +234,19 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
    * app se equivocó. Sin nombre se cae a lo genérico, que es feo y cierto.
    */
   function textoDuplicado(d: DuplicadoCliente): string {
-    const quien = d.dueno?.nombre;
+    const nombre = d.dueno?.nombre;
+    const quien = nombre != null && nombre !== '' ? `${nombre}${sufijoArchivado(d.dueno)}` : '';
     if (d.por === 'nombre') {
-      return quien != null && quien !== ''
+      return quien !== ''
         ? `Ya tenés un cliente con ese nombre: ${quien}.`
         : 'Ya tenés un cliente con ese nombre.';
     }
     if (d.por === 'documento') {
-      return quien != null && quien !== ''
+      return quien !== ''
         ? `Ese documento ya es de ${quien}.`
         : 'Ese documento ya es de un cliente que tenés en la cartera.';
     }
-    return quien != null && quien !== ''
+    return quien !== ''
       ? `Ese cliente ya está en tu cartera: ${quien}.`
       : 'Ese cliente ya está en tu cartera.';
   }
@@ -315,6 +327,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
               {/* El bloque de esta pantalla: acá la cifra NO es plata, es el TAMAÑO de la cartera.
                   Y el chip no es decoración — el mapa de pantallas lo marca esencial: «si el usuario
                   no sabe que la cartera se arma sola, ver nombres que no cargó se lee como error». */}
+              {!verArchivados && (
               <BloqueCifra
                 testID="clientes-resumen"
                 rotulo="Le vendiste a"
@@ -327,10 +340,12 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
                       : `${carteraBase.agregadosEsteMes} se agregaron solos este mes`
                 }
               />
+              )}
 
               {/* BL-J7/K-10 — ver el mismo comentario en `PantallaGastos.tsx`: dictar acá abre el
                   alta con `nombre` prellenado (K-10, `/transcribir`, sin sesión de chat). */}
               {/* Mismo criterio que Gastos (Martin 14/11, ver `BotonAcceso`). */}
+              {!verArchivados && (
               <View testID="clientes-acciones">
                 <BotonAcceso
                   testID="clientes-nuevo"
@@ -339,6 +354,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
                   etiqueta="Nuevo cliente"
                 />
               </View>
+              )}
 
               {errorMic != null && (
                 <Text testID="clientes-mic-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
@@ -386,12 +402,32 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
                 />
               )}
 
+              <FilaBotones
+                testID="clientes-archivados-fila"
+                compacto
+                botones={[
+                  {
+                    etiqueta: verArchivados ? 'Ver tu cartera' : 'Ver archivados',
+                    onPress: () => {
+                      setAvisoDuplicado(null);
+                      setVerArchivados((v) => !v);
+                    },
+                    testID: 'clientes-ver-archivados',
+                  },
+                ]}
+              />
+
               {!hayClientes && buscando && (
                 <Text testID="clientes-vacio" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
                   No encontramos ningún cliente con ese nombre.
                 </Text>
               )}
-              {!hayClientes && !buscando && (
+              {!hayClientes && !buscando && verArchivados && (
+                <Text testID="clientes-vacio" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
+                  No tenés clientes archivados.
+                </Text>
+              )}
+              {!hayClientes && !buscando && !verArchivados && (
                 <VacioFuncion
                   testID="clientes-vacio"
                   dibujo={DIBUJO_CLIENTE}
@@ -438,6 +474,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
           cliente={ficha}
           onCerrar={() => setFicha(null)}
           onEditar={(c) => { setFicha(null); setFormulario({ edita: c }); }}
+          onCambio={() => void cargarActual.current(true)}
         />
       )}
     </MarcoGlass>

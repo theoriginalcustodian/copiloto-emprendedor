@@ -405,6 +405,17 @@
   justify-content: flex-end;
 }
 
+.clientes-screen__buscar-fila {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.clientes-screen__buscar-fila .clientes-screen__buscar {
+  flex: 1;
+  min-width: 0;
+}
+
 /* ---------- FichaCliente ---------- */
 .ficha-cliente {
   position: absolute;
@@ -521,4 +532,39 @@
   justify-content: flex-end;
   margin-top: auto;
   padding-top: 8px;
+}
+
+.ficha-cliente__contacto {
+  display: flex;
+  gap: 12px;
+}
+
+.ficha-cliente__contacto-boton {
+  flex: 1;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  background: var(--card-bg);
+  box-shadow: var(--card-shadow);
+  color: var(--core);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.ficha-cliente__deuda {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--heading);
+  margin: 0;
+}
+
+.ficha-cliente__archivo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
