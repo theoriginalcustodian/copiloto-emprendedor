@@ -225,9 +225,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const generacion = nuevaGeneracion();
       setMeData(null);
       setEstado((actual) => (actual === 'autenticado' ? 'anon' : actual));
-      await almacenTokens.limpiar();
-      await almacenTokens.guardarToken(access);
-      if (refresh) await almacenTokens.guardarRefresh(refresh);
+      // Sin `await` entre medio: las escrituras salen juntas, así que un logout posterior queda detrás.
+      await Promise.all([
+        almacenTokens.limpiar(),
+        almacenTokens.guardarToken(access),
+        refresh ? almacenTokens.guardarRefresh(refresh) : undefined,
+      ]);
       return () => generacion === generacionRef.current;
     },
     [nuevaGeneracion],

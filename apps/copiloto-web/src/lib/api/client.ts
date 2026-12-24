@@ -1,4 +1,4 @@
-import { marcarSesionViva, notificarSesionExpirada } from '@copiloto/core';
+import { marcarSesionViva, notificarSesionExpirada, TIMEOUT_HTTP_MS } from '@copiloto/core';
 
 import { clearToken, getRefreshToken, getToken, setRefreshToken, setToken } from '../../auth/session';
 
@@ -44,14 +44,41 @@ interface RequestOptions {
   body?: unknown;
   /** Default true: inyecta `Authorization: Bearer <token>` si hay token persistido. */
   auth?: boolean;
+  /** Tope de cada envío. Ausente → sin tope (hoy sólo lo pasa `me()`). */
+  timeoutMs?: number;
+}
+
+/**
+ * Resultado de renovar. «Rechazada» es el servidor diciendo que la credencial no vale (401) o que no
+ * hay con qué renovar; «sin confirmar» es todo lo demás, y NO autoriza a borrar nada.
+ */
+type Renovacion = { tipo: 'renovada' } | { tipo: 'rechazada' } | { tipo: 'sin_confirmar'; error: unknown };
+
+function sinConfirmar(
+  error: unknown = new ApiError(502, 'no pudimos renovar la sesión; probá de nuevo'),
+): Renovacion {
+  return { tipo: 'sin_confirmar', error };
+}
+
+/** ¿Es el aborto de `AbortSignal.timeout`, y no otro fallo? (algunos navegadores tiran `AbortError`) */
+function esCorteDeTiempo(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('name' in error)) return false;
+  const { name } = error as { name?: unknown };
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+/** El corte por tiempo como error del cliente; cualquier otro fallo sale tal cual. */
+function traducirCorte(error: unknown): unknown {
+  if (!esCorteDeTiempo(error)) return error;
+  return new ApiError(408, 'la conexión tardó demasiado; probá de nuevo', 'timeout');
 }
 
 // Single-flight: si varias requests dan 401 a la vez, un SOLO refresh corre (GoTrue ROTA el
 // refresh en cada uso -> dos refresh concurrentes = el 2º falla por token ya rotado = logout
 // espurio). Los 401 concurrentes esperan la MISMA promesa.
-let refreshInFlight: Promise<boolean> | null = null;
+let refreshInFlight: Promise<Renovacion> | null = null;
 
-function refreshSession(): Promise<boolean> {
+function refreshSession(): Promise<Renovacion> {
   if (!refreshInFlight) {
     refreshInFlight = doRefresh().finally(() => {
       refreshInFlight = null;
@@ -60,26 +87,44 @@ function refreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
-async function doRefresh(): Promise<boolean> {
-  const refreshToken = getRefreshToken();
-  if (!refreshToken) return false; // sesión legacy sin refresh token -> no se puede renovar
+async function doRefresh(): Promise<Renovacion> {
+  const enviado = getRefreshToken();
+  if (!enviado) return { tipo: 'rechazada' }; // sesión legacy sin refresh token -> no se puede renovar
+
+  let res: Response;
+  let data: Partial<Record<string, unknown>> | null | undefined;
   try {
     // fetch CRUDO (no via `request`) para no recursar el interceptor de 401.
-    const res = await fetch(`${API_BASE}/auth/refresh`, {
+    res = await fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
+      body: JSON.stringify({ refresh_token: enviado }),
+      signal: AbortSignal.timeout(TIMEOUT_HTTP_MS),
     });
-    if (!res.ok) return false;
-    const data = (await res.json()) as { access_token: string; refresh_token: string };
-    setToken(data.access_token);
-    setRefreshToken(data.refresh_token); // GoTrue ROTA -> persistir el nuevo
-    // Hay sesión viva otra vez: rearma el aviso para que una muerte POSTERIOR no salga muda (CTA5).
-    marcarSesionViva();
-    return true;
-  } catch {
-    return false; // error de red/parseo -> tratar como refresh fallido
+    if (res.status === 200) {
+      data = (await res.json().catch((error: unknown) => {
+        if (esCorteDeTiempo(error)) throw error;
+        return undefined; // cuerpo ilegible
+      })) as typeof data;
+    }
+  } catch (error) {
+    return sinConfirmar(traducirCorte(error));
   }
+
+  // Antes que el código de la respuesta: si mientras tanto la persona salió, entró otra cuenta u otra
+  // pestaña ya renovó, la respuesta habla de una sesión que no es la guardada.
+  if (getRefreshToken() !== enviado) return sinConfirmar();
+  if (res.status === 401) return { tipo: 'rechazada' };
+
+  const access = data?.access_token;
+  const refresh = data?.refresh_token;
+  if (typeof access !== 'string' || !access || typeof refresh !== 'string' || !refresh) return sinConfirmar();
+
+  setToken(access);
+  setRefreshToken(refresh); // GoTrue ROTA -> persistir el nuevo
+  // Hay sesión viva otra vez: rearma el aviso para que una muerte POSTERIOR no salga muda (CTA5).
+  marcarSesionViva();
+  return { tipo: 'renovada' };
 }
 
 /**
@@ -90,14 +135,17 @@ async function doRefresh(): Promise<boolean> {
  * se verificó en el navegador — con el access borrado a mano, la app terminaba en el login.
  *
  * `sesionMuerta` separa tres situaciones que antes se confundían: hay token (o se renovó) · no hay
- * NADA guardado (nunca hubo sesión: nada que borrar) · hay refresh y no renovó (ahí sí murió).
+ * NADA guardado (nunca hubo sesión: nada que borrar) · la renovación fue rechazada (ahí sí murió).
+ * Si no se pudo confirmar, LANZA: el pedido no sale sin credencial y nada se borra.
  */
 async function bearerVigente(): Promise<{ token: string | null; sesionMuerta: boolean }> {
   const token = getToken();
   if (token) return { token, sesionMuerta: false };
   if (!getRefreshToken()) return { token: null, sesionMuerta: false };
-  const ok = await refreshSession(); // single-flight: N requests sin token = UN solo /auth/refresh
-  return { token: ok ? getToken() : null, sesionMuerta: !ok };
+  const renovacion = await refreshSession(); // single-flight: N requests sin token = UN solo /auth/refresh
+  if (renovacion.tipo === 'sin_confirmar') throw renovacion.error;
+  const renovada = renovacion.tipo === 'renovada';
+  return { token: renovada ? getToken() : null, sesionMuerta: !renovada };
 }
 
 interface ErrorDetail {
@@ -132,8 +180,18 @@ async function readErrorDetail(res: Response): Promise<ErrorDetail> {
   return {};
 }
 
+/** Un envío con su propio tope: cada intento (el original y el reintento) arranca un plazo nuevo. */
+async function enviar(url: string, init: RequestInit, timeoutMs: number | undefined): Promise<Response> {
+  if (timeoutMs === undefined) return fetch(url, init);
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (error) {
+    throw traducirCorte(error);
+  }
+}
+
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, auth = true } = opts;
+  const { method = 'GET', body, auth = true, timeoutMs } = opts;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 
   // Sólo `sesionMuerta` autoriza a borrar los tokens (ver `bearerVigente`).
@@ -154,18 +212,19 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   // definitivo (no logueado) y reintentar sería inútil.
   const sentBearer = auth && headers.Authorization !== undefined;
 
-  let res = await fetch(`${API_BASE}${path}`, init);
+  let res = await enviar(`${API_BASE}${path}`, init, timeoutMs);
 
   // Refresh-on-401: si una request CON sesión da 401 (token vencido), renovamos en silencio y
   // reintentamos con el token nuevo. El usuario nunca ve un logout por expiración. Si el refresh
-  // falla de verdad (refresh token muerto), `res` sigue 401 y cae al manejo de 401 de abajo
-  // (clearToken + throw) = logout real. NO cubre auth-service caído (refresh también fallaría).
+  // es rechazada (refresh token muerto), `res` sigue 401 y cae al manejo de 401 de abajo
+  // (clearToken + throw) = logout real. Si no se pudo confirmar (sin red, 5xx), no se borra nada.
   if (res.status === 401 && sentBearer) {
-    const refreshed = await refreshSession();
-    if (refreshed) {
+    const renovacion = await refreshSession();
+    if (renovacion.tipo === 'sin_confirmar') throw renovacion.error;
+    if (renovacion.tipo === 'renovada') {
       const fresh = getToken();
       if (fresh) headers.Authorization = `Bearer ${fresh}`;
-      res = await fetch(`${API_BASE}${path}`, init);
+      res = await enviar(`${API_BASE}${path}`, init, timeoutMs);
     } else {
       sesionMuerta = true; // había sesión y no se pudo renovar: esto SÍ es logout
     }
@@ -173,7 +232,11 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 
   if (res.ok) {
     if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+    try {
+      return (await res.json()) as T;
+    } catch (error) {
+      throw traducirCorte(error); // el tope también puede vencer mientras baja el cuerpo
+    }
   }
 
   const { mensaje, extra } = await readErrorDetail(res);
@@ -233,8 +296,9 @@ export async function postMultipart<T>(path: string, form: FormData): Promise<T>
   let res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers, body: form });
 
   if (res.status === 401 && sentBearer) {
-    const refreshed = await refreshSession();
-    if (refreshed) {
+    const renovacion = await refreshSession();
+    if (renovacion.tipo === 'sin_confirmar') throw renovacion.error;
+    if (renovacion.tipo === 'renovada') {
       const fresh = getToken();
       if (fresh) headers.Authorization = `Bearer ${fresh}`;
       res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers, body: form });
