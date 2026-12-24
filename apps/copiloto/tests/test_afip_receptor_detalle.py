@@ -25,6 +25,9 @@ class StoreEspia:
     def por_idem_key(self, idem_key):
         return self.dedup
 
+    def nros_sin_registrar(self, *, desde, hasta, tope, **kw):
+        return list(range(hasta, desde - 1, -1))[:tope]
+
     def registrar(self, **kw):
         self.registrado = kw
         # El real devuelve el `id` de fila (fresco o el que ya estaba); la activity lo expone en su
@@ -35,9 +38,6 @@ class StoreEspia:
 class GatewayFake:
     def ultimo_comprobante(self, *, punto_venta, tipo_cbte):
         return 7
-
-    def existe_comprobante(self, *, numero, punto_venta, tipo_cbte):
-        return False
 
     def emitir(self, payload):
         class Res:
@@ -142,8 +142,8 @@ class GatewayYaAutorizado(GatewayFake):
         self._info = info
         self.emitio = False
 
-    def existe_comprobante(self, *, numero, punto_venta, tipo_cbte):
-        return True
+    def ultimo_comprobante(self, *, punto_venta, tipo_cbte):
+        return 8
 
     def info_comprobante(self, *, numero, punto_venta, tipo_cbte):
         return self._info
@@ -170,7 +170,7 @@ def test_se_adopta_el_comprobante_venga_el_cae_en_el_campo_que_venga(monkeypatch
     _cablear(monkeypatch, store)
     monkeypatch.setattr(act, "_gateway_factory", lambda *a, **k: gw)
 
-    resultado = act._emitir_sync("t1", CUIT, PAYLOAD, "idem-adopta", "wf-1", "Juan Pérez")
+    resultado = act._emitir_sync("t1", CUIT, PAYLOAD, "idem-adopta", "wf-1", "Juan Pérez", nro_reservado=8)
 
     assert gw.emitio is False, "se reemitió sobre un comprobante que AFIP ya tenía autorizado"
     assert resultado["duplicado"] is True

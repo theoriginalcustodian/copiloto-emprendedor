@@ -14,6 +14,7 @@ from datetime import date, timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError, ApplicationError
 
 with workflow.unsafe.imports_passed_through():
     from gasto_store import hoy_del_negocio
@@ -39,6 +40,22 @@ TIMEOUT_CORTO = timedelta(seconds=60)
 REINTENTO_EMISION = RetryPolicy(maximum_attempts=3,
                                 non_retryable_error_types=["RechazoAfip", "SinCertificado"])
 REINTENTO_LECTURA = RetryPolicy(maximum_attempts=3)
+
+
+def _por_que_no_salio(activity_type: str, causa: ApplicationError | None) -> tuple[str, str]:
+    tipo = causa.type if causa else None
+    if tipo == "RechazoAfip":
+        return "rechazo_afip", f"ARCA rechazó la nota de crédito: {causa.message}"
+    if tipo == "ComprobantePorRevisar":
+        return "comprobante_por_revisar", (
+            f"No emitimos la nota de crédito porque no pudimos asegurar que no exista ya: "
+            f"{causa.message}. Fijate en ARCA antes de seguir.")
+    if activity_type == "reservar_numero_comprobante":
+        return "emision_no_iniciada", ("No pudimos conectarnos con ARCA y no se emitió nada. "
+                                       "Probá de nuevo en unos minutos.")
+    return "emision_sin_confirmar", (
+        "ARCA no nos confirmó la nota de crédito. Probá de nuevo: si ya salió, la recuperamos y no "
+        "se emite otra.")
 
 
 @workflow.defn
@@ -97,12 +114,23 @@ class AnulacionWorkflow:
     def cancelar(self) -> None:
         self._cancelado = True
 
+    def _fallar(self, codigo: str, mensaje: str) -> dict:
+        self._errores = [{"codigo": codigo, "campo": "comprobante", "mensaje": mensaje}]
+        self._motivo = mensaje
+        self._paso = "fallida"
+        return self.estado()
+
     @workflow.run
     async def run(self, cliente_id: str, cuit: str, tipo_cbte: int, punto_venta: int,
                   nro: int, idem_key: str) -> dict:
-        self._original = await workflow.execute_activity(
-            "buscar_comprobante", args=[cliente_id, cuit, tipo_cbte, punto_venta, nro],
-            start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_LECTURA)
+        try:
+            self._original = await workflow.execute_activity(
+                "buscar_comprobante", args=[cliente_id, cuit, tipo_cbte, punto_venta, nro],
+                start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_LECTURA)
+        except ActivityError:
+            return self._fallar("datos_fiscales_no_disponibles",
+                                "No pudimos leer la factura, así que no emitimos la nota de crédito. "
+                                "Probá de nuevo en unos minutos.")
 
         errores = validar_anulacion(self._original)
         if errores:
@@ -174,10 +202,9 @@ class AnulacionWorkflow:
                     args=[cliente_id, cuit, payload, idem_key, workflow.info().workflow_id],
                     start_to_close_timeout=TIMEOUT_EMISION, retry_policy=REINTENTO_EMISION,
                     heartbeat_timeout=HEARTBEAT_TIMEOUT)
-        except Exception as exc:  # noqa: BLE001
-            self._paso = "fallida"
-            self._motivo = str(exc)
-            return self.estado()
+        except ActivityError as exc:
+            causa = exc.cause if isinstance(exc.cause, ApplicationError) else None
+            return self._fallar(*_por_que_no_salio(exc.activity_type, causa))
 
         self._resultado = nc
 

@@ -269,12 +269,15 @@ def test_la_nota_de_credito_registra_a_QUIEN_anula(monkeypatch):
             registros.append(kw)
             return 1
 
+        def get(self, **kw):
+            return None
+
+        def nros_sin_registrar(self, **kw):
+            return []
+
     class Gateway:
         def ultimo_comprobante(self, **kw):
             return 6
-
-        def existe_comprobante(self, **kw):
-            return False
 
         def emitir(self, payload):
             return type("R", (), {"cae": "CAE-NC-7", "numero": 7, "resultado": "A",
@@ -309,12 +312,15 @@ def test_control_una_factura_comun_no_queda_asociada_a_nada(monkeypatch):
             registros.append(kw)
             return 1
 
+        def get(self, **kw):
+            return None
+
+        def nros_sin_registrar(self, **kw):
+            return []
+
     class Gateway:
         def ultimo_comprobante(self, **kw):
             return 10
-
-        def existe_comprobante(self, **kw):
-            return False
 
         def emitir(self, payload):
             return type("R", (), {"cae": "CAE-11", "numero": 11, "resultado": "A",

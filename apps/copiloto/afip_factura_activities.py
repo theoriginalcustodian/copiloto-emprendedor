@@ -11,12 +11,13 @@ from __future__ import annotations
 
 from latido import con_latido
 import asyncio
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import psycopg2
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from afip_credential_store import autorizado_para_facturar
 from afip_rules import datos_fiscales_original, validar_anulacion
 
 # Máximo de la lectura en ARCA antes de anular. Por debajo de los 60 s del `start_to_close` de
@@ -67,7 +68,7 @@ def _gateway_con_certificado(cliente_id: str, cuit: str):
 
 def _cargar_contexto_sync(cliente_id: str, cuit: str) -> dict:
     perfil = _perfil_store_factory(cliente_id).get(cuit)
-    tiene_cert = _cred_store_factory(cliente_id).get(cuit) is not None
+    tiene_cert = autorizado_para_facturar(_cred_store_factory(cliente_id).get(cuit))
     if perfil and isinstance(perfil.get("inicio_actividades"), date):
         perfil = {**perfil, "inicio_actividades": perfil["inicio_actividades"].isoformat()}
     return {"perfil": perfil, "tiene_certificado": tiene_cert}
@@ -75,7 +76,7 @@ def _cargar_contexto_sync(cliente_id: str, cuit: str) -> dict:
 
 @activity.defn
 async def cargar_contexto_factura(cliente_id: str, cuit: str) -> dict:
-    """Perfil fiscal + si hay certificado. El workflow lo necesita para validar antes de emitir."""
+    """Perfil fiscal + si el certificado ya puede facturar. El workflow lo necesita para validar antes de emitir."""
     return await asyncio.to_thread(_cargar_contexto_sync, cliente_id, cuit)
 
 
@@ -111,6 +112,79 @@ def _registrar_con_defensa_idem(store, *, idem_key: str, workflow_id: str, **cam
         return store.registrar(idem_key=None, workflow_id=workflow_id, **campos), True
 
 
+# Cuántos comprobantes de ARCA que no están en el libro se miran, como mucho, antes de emitir.
+MAX_SIN_REGISTRAR = 30
+# Una factura puede llevar fecha de hasta 10 días después del día en que se emitió.
+MARGEN_FECHA = timedelta(days=10)
+
+
+def _cae(info: dict) -> str:
+    # `FECompConsultar` lo devuelve en `CodAutorizacion`; `FECAESolicitar`, en `CAE`.
+    return str(info.get("CodAutorizacion") or info.get("CAE") or "")
+
+
+def _asociados(info: dict) -> list[tuple[int, int, int]]:
+    """`CbtesAsoc` de una consulta: `{"CbteAsoc": [...]}`, un objeto solo, o la lista directa."""
+    valor = info.get("CbtesAsoc") or []
+    if isinstance(valor, dict):
+        valor = valor.get("CbteAsoc", valor)
+    if isinstance(valor, dict):
+        valor = [valor]
+    return [(int(a["Tipo"]), int(a["PtoVta"]), int(a["Nro"])) for a in valor or []]
+
+
+def _mismos_datos(info: dict, payload: dict, campos: tuple[str, ...]) -> bool:
+    """Compara sólo lo que ARCA mandó: un campo ausente no contradice."""
+    return all(info.get(c) in (None, "") or float(info[c]) == float(payload.get(c) or 0)
+               for c in campos)
+
+
+def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int,
+                        desde: int) -> tuple[int, dict] | None:
+    """El comprobante de este mismo pedido que ARCA autorizó y el libro no tiene, o `None`.
+
+    Una factura se busca desde el número que reservó el workflow. Una nota de crédito, desde la fecha
+    de la factura que anula: la que quedó sin registrar puede ser de una anulación anterior.
+    """
+    pv, tipo = int(payload["PtoVta"]), int(payload["CbteTipo"])
+    asoc = _asociados(payload)
+    limite = None
+    if asoc:
+        tipo_o, pv_o, nro_o = asoc[0]
+        original = store.get(cuit=cuit, tipo_cbte=tipo_o, punto_venta=pv_o, nro=nro_o) or {}
+        limite = _fecha(original.get("fecha_emision"))
+        limite = limite - MARGEN_FECHA if limite else None
+        desde = 1
+    if ultimo < desde:
+        return None
+    faltan = store.nros_sin_registrar(cuit=cuit, tipo_cbte=tipo, punto_venta=pv, desde=desde,
+                                      hasta=ultimo, despues_de=limite, tope=MAX_SIN_REGISTRAR + 1)
+    for vistos, nro in enumerate(faltan):
+        if vistos == MAX_SIN_REGISTRAR:
+            raise _por_revisar(f"hay más de {MAX_SIN_REGISTRAR} comprobantes que Odobi no registró")
+        info = gateway.info_comprobante(numero=nro, punto_venta=pv, tipo_cbte=tipo)
+        if not _cae(info):
+            raise RuntimeError(f"ARCA no devolvió el comprobante {pv}-{nro}")
+        fecha = _fecha(info.get("CbteFch"))
+        if limite and fecha and fecha < limite:
+            return None
+        if asoc:
+            de_quien = _asociados(info)
+            if asoc[0] in de_quien:
+                if not _mismos_datos(info, payload, ("ImpTotal",)):
+                    raise _por_revisar(f"la nota de crédito {nro} es de esta factura por otro importe")
+                return nro, info
+            if not de_quien and _mismos_datos(info, payload, ("DocTipo", "DocNro", "ImpTotal")):
+                raise _por_revisar(f"la nota de crédito {nro} no dice qué factura anula")
+        elif _mismos_datos(info, payload, ("DocTipo", "DocNro", "ImpTotal", "CbteFch")):
+            return nro, info
+    return None
+
+
+def _por_revisar(detalle: str) -> ApplicationError:
+    return ApplicationError(detalle, type="ComprobantePorRevisar", non_retryable=True)
+
+
 def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                  workflow_id: str, receptor_nombre: str = "",
                  nro_reservado: int | None = None) -> dict:
@@ -119,18 +193,14 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
     Capa 1 — la base: si `idem_key` ya tiene un comprobante registrado, se devuelve ese sin volver a
     emitir. Cubre el reintento después de un éxito completo.
 
-    Capa 2 — AFIP: antes de emitir se pregunta si el número **que vamos a usar** ya fue autorizado.
-    Cubre la ventana fea: AFIP autorizó, el proceso se cayó antes de registrar, y el reintento estaría
-    por emitir una SEGUNDA factura. Una factura duplicada sólo se arregla con una nota de crédito.
+    Capa 2 — ARCA: antes de emitir se busca el comprobante de este pedido entre los que ARCA autorizó
+    y el libro no tiene (`_ya_emitido_en_arca`). Cubre la respuesta perdida, también la de una
+    anulación anterior. Si no se puede saber, no se emite. El número va fijo en el pedido, así que un
+    pedido que llega tarde y su reintento no pueden salir los dos.
 
-    ⚠️ **Por qué `nro_reservado` viene de afuera.** Calcular el número acá (`ultimo_autorizado + 1`)
-    hacía que la capa 2 fuera inútil justo en el caso que dice cubrir: si AFIP autorizó el 11 y la
-    respuesta se perdió, el reintento consulta `getLastVoucher` → ya devuelve **11** → pregunta por el
-    **12**, que por construcción nunca se emitió → "no existe" → **emite el 12**. Dos CAE por un
-    pedido. Con el número reservado por el workflow —que es durable y no recalcula— el reintento
-    interroga el **mismo** número que intentó, que es la única pregunta que puede detectar la
-    autorización perdida. Default `None` para no romper el replay de las ejecuciones que arrancaron
-    con 6 argumentos (mismo criterio que `receptor_nombre`).
+    `nro_reservado` lo decide el workflow y es desde dónde se busca una factura; no se recalcula en un
+    reintento. Default `None` para no romper el replay de las ejecuciones que arrancaron con 6
+    argumentos (mismo criterio que `receptor_nombre`).
     """
     store = _comprobante_store_factory(cliente_id)
     ya = store.por_idem_key(idem_key)
@@ -149,55 +219,42 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
     cbte_asoc_nro = (int(_asoc["Nro"])
                      if isinstance(_asoc, dict) and _asoc.get("Nro") is not None else None)
 
-    siguiente = (nro_reservado if nro_reservado is not None
-                 else gateway.ultimo_comprobante(punto_venta=punto_venta, tipo_cbte=tipo_cbte) + 1)
-    if gateway.existe_comprobante(numero=siguiente, punto_venta=punto_venta, tipo_cbte=tipo_cbte):
-        info = gateway.info_comprobante(numero=siguiente, punto_venta=punto_venta, tipo_cbte=tipo_cbte)
-        activity.logger.warning(
-            "el comprobante %s-%s ya estaba autorizado en ARCA: se adopta en vez de reemitir",
-            punto_venta, siguiente)
-        # El campo del código de autorización CAMBIA según la operación del WS: `FECompConsultar`
-        # lo devuelve en `CodAutorizacion`/`FchVto`, mientras que `FECAESolicitar` usa `CAE`/`CAEFchVto`.
-        # Leer sólo uno hace que un comprobante REAL se lea como inexistente y se reemita. La suite
-        # ARCA pagó exactamente este caso contra AFIP real (`mot07-consulta-fe.ts:151-155`, FIX smoke
-        # 2026-06-15: "antes buscaba det.CAE → devolvía found:false pese a que AFIP traía el
-        # comprobante real"). Se aceptan ambos.
-        cae = str(info.get("CodAutorizacion") or info.get("CAE") or "")
-        if cae:
-            cae_vto = _fecha(info.get("FchVto") or info.get("CAEFchVto"))
-            comprobante_id, hubo_alerta = _registrar_con_defensa_idem(
-                store, idem_key=idem_key, workflow_id=workflow_id,
-                cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=siguiente, cae=cae,
-                cae_vto=cae_vto,
-                fecha_emision=_fecha(info.get("CbteFch")),
-                doc_tipo=payload.get("DocTipo"), doc_nro=str(payload.get("DocNro") or ""),
-                receptor_nombre=receptor_nombre or None, cbte_asoc_nro=cbte_asoc_nro,
-                total=payload.get("ImpTotal"))
-            return {"ok": True, "duplicado": True, "id": comprobante_id, "cae": cae, "nro": siguiente,
-                    "cae_vto": cae_vto.isoformat() if cae_vto else None,
-                    "tipo_cbte": tipo_cbte, "punto_venta": punto_venta,
-                    "alerta_doble_emision": hubo_alerta}
+    ultimo = gateway.ultimo_comprobante(punto_venta=punto_venta, tipo_cbte=tipo_cbte)
+    previo = _ya_emitido_en_arca(gateway, store, cuit, payload, ultimo=ultimo,
+                                 desde=nro_reservado if nro_reservado is not None else ultimo + 1)
+    if previo is not None:
+        nro, info = previo
+        activity.logger.warning("el comprobante %s-%s ya estaba autorizado en ARCA: se adopta en vez "
+                                "de reemitir", punto_venta, nro)
+        cae_vto = _fecha(info.get("FchVto") or info.get("CAEFchVto"))
+        cae, resultado, fecha = _cae(info), "A", _fecha(info.get("CbteFch"))
+    else:
+        from afip_gateway import RechazoAfip
 
-    from afip_gateway import RechazoAfip
-
-    try:
-        res = gateway.emitir(payload)
-    except RechazoAfip as exc:
-        # Rechazo de negocio: NO se reintenta. Es un resultado, no una falla.
-        raise ApplicationError(str(exc), type="RechazoAfip", non_retryable=True) from None
+        # El intento anterior de este pedido puede seguir vivo y haber registrado mientras mirábamos.
+        ya = store.por_idem_key(idem_key)
+        if ya:
+            return {"ok": True, "duplicado": True, **ya}
+        try:
+            # El número va fijo: si otro pedido lo ocupó, ARCA rechaza éste en vez de dar el siguiente.
+            res = gateway.emitir({**payload, "CbteDesde": ultimo + 1, "CbteHasta": ultimo + 1})
+        except RechazoAfip as exc:
+            # Rechazo de negocio: NO se reintenta. Es un resultado, no una falla.
+            raise ApplicationError(str(exc), type="RechazoAfip", non_retryable=True) from None
+        nro, cae, cae_vto, resultado = res.numero, res.cae, res.cae_vto, res.resultado
+        fecha = _fecha(payload.get("CbteFch"))
 
     comprobante_id, hubo_alerta = _registrar_con_defensa_idem(
         store, idem_key=idem_key, workflow_id=workflow_id,
-        cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=res.numero, cae=res.cae,
-        cae_vto=res.cae_vto, fecha_emision=_fecha(payload.get("CbteFch")),
+        cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro, cae=cae,
+        cae_vto=cae_vto, fecha_emision=fecha,
         doc_tipo=payload.get("DocTipo"), doc_nro=str(payload.get("DocNro") or ""),
         receptor_nombre=receptor_nombre or None, cbte_asoc_nro=cbte_asoc_nro,
         total=payload.get("ImpTotal"))
-
-    return {"ok": True, "duplicado": False, "id": comprobante_id, "cae": res.cae,
-            "cae_vto": res.cae_vto.isoformat(),
-            "nro": res.numero, "tipo_cbte": tipo_cbte, "punto_venta": punto_venta,
-            "resultado": res.resultado, "alerta_doble_emision": hubo_alerta}
+    return {"ok": True, "duplicado": previo is not None, "id": comprobante_id, "cae": cae,
+            "cae_vto": cae_vto.isoformat() if cae_vto else None,
+            "nro": nro, "tipo_cbte": tipo_cbte, "punto_venta": punto_venta,
+            "resultado": resultado, "alerta_doble_emision": hubo_alerta}
 
 
 @activity.defn
@@ -229,8 +286,8 @@ async def emitir_comprobante(cliente_id: str, cuit: str, payload: dict, idem_key
     comprobante — pero es lo primero que una persona busca al abrir una factura vieja."""
     # `con_latido` (item #12): la emisión bloquea el hilo hasta ~3 min contra el WS de AFIP. Latir deja
     # que Temporal distinga "lento" de "muerto" en segundos en vez de esperar el start_to_close entero.
-    # ⚠️ Latir NO cambia la semántica de reintento: el guard anti-doble-emisión sigue siendo el número
-    # reservado por el workflow + `FECompConsultar`. Esto sólo acelera la DETECCIÓN de un worker caído.
+    # ⚠️ Latir NO cambia la semántica de reintento: el guard anti-doble-emisión sigue siendo mirar en
+    # ARCA antes de emitir, con el número fijo. Esto sólo acelera la DETECCIÓN de un worker caído.
     return await con_latido(
         asyncio.to_thread(_emitir_sync, cliente_id, cuit, payload, idem_key, workflow_id,
                           receptor_nombre, nro_reservado))

@@ -137,9 +137,12 @@ async def test_el_comprobante_adoptado_devuelve_su_vencimiento_de_cae(monkeypatc
         def registrar(self, **kw):
             return 1
 
+        def nros_sin_registrar(self, **kw):
+            return [7]
+
     class Gateway:
-        def existe_comprobante(self, **kw):
-            return True
+        def ultimo_comprobante(self, **kw):
+            return 7
 
         def info_comprobante(self, **kw):
             return campos
@@ -400,15 +403,18 @@ async def test_una_historia_con_un_confirmar_temprano_se_repite(grabado_con):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cambio", [("agregar_item", {**ITEM, "precio_unitario": "999"}),
-                                    ("quitar_item", 0)])
+                                    ("quitar_item", 0),
+                                    ("cargar_cliente", {"tipo_doc": 96, "nro_doc": "30111222"}),
+                                    ("cargar_datos_venta", "otra fecha")],
+                         ids=["agregar", "quitar", "cliente", "datos_venta"])
 async def test_un_cambio_pegado_a_la_confirmacion_no_altera_lo_confirmado(cambio):
     emisiones: list = []
-    importes: list = []
+    pedidos: list = []
 
     @activity.defn(name="emitir_comprobante")
     async def emitir(cliente_id: str, cuit: str, payload: dict, idem_key: str, workflow_id: str,
                      receptor_nombre: str = "", nro_reservado: int | None = None) -> dict:
-        importes.append(payload["ImpTotal"])
+        pedidos.append(payload)
         return {"ok": True, "cae": "CAE-11", "nro": 11, "tipo_cbte": 11, "punto_venta": 1}
 
     actividades = [*_sin(_actividades(emisiones), "emitir_comprobante"), emitir]
@@ -420,11 +426,16 @@ async def test_un_cambio_pegado_a_la_confirmacion_no_altera_lo_confirmado(cambio
     async with await WorkflowEnvironment.start_time_skipping() as env:
         async with worker(env):
             h, estado = await _factura(env)
+            hoy = await _hoy(env)
+        nombre, valor = cambio
+        if nombre == "cargar_datos_venta":
+            valor = _venta(hoy - timedelta(days=3))
         await h.signal("confirmar", estado["token_confirmacion"])
-        await h.signal(*cambio)
+        await h.signal(nombre, valor)
         async with worker(env):
             await asyncio.wait_for(h.result(), 30)
-    assert importes == [100.0]
+    assert [(p["ImpTotal"], p["DocTipo"], int(p["DocNro"]), str(p["CbteFch"])) for p in pedidos] == [
+        (100.0, 99, 0, hoy.strftime("%Y%m%d"))]
 
 
 # -- (o) un documento que Python no puede convertir ---------------------------------------------
