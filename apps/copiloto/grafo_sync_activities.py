@@ -35,6 +35,9 @@ LOTE_EVENTOS = 200
 #: Las novedades más nuevas que esto quedan para la vuelta siguiente (ver `_leer_eventos_nuevos`).
 MARGEN_SEGUNDOS = 60
 
+#: Cuentas que mira cada llamada de la búsqueda (E1.24b).
+LOTE_CUENTAS = 500
+
 _conn_factory: Callable | None = None
 
 
@@ -123,7 +126,12 @@ def sincronizar_tenant(conn_factory: Callable, cliente_id: str, *, negocio_nombr
     """La función SYNC real (testeable sin Temporal ni red: inyectar `client` con un
     `httpx.MockTransport`, mismo patrón que `test_graphity_structured_client.py`). `negocio_nombre` es
     el rótulo legible que va en los `fact_template` (§ ontología) — sale de `perfil_negocio`, no de
-    acá; el caller lo resuelve. Sin `client`, `from_env()` es el composition root real."""
+    acá; el caller lo resuelve. Sin `client`, `from_env()` es el composition root real.
+
+    Si un tramo se repite (corte entre marcar lo vigente y avanzar el cursor, o una pasada vieja que
+    termina tarde), el orden guardado evita invalidar lo que el mismo tramo escribe. Límite: si la
+    pasada vieja todavía escribe en la memoria después de que otra más larga terminó, puede revivir una
+    versión anterior."""
     with tenant(cliente_id):
         conn_tenant = conexion_con_tenant(conn_factory)
         store = GrafoSyncStore(conn_tenant, cliente_id)
@@ -161,11 +169,22 @@ def sincronizar_tenant(conn_factory: Callable, cliente_id: str, *, negocio_nombr
             primera_vez = clave not in ultimo_edge_por_clave and clave not in revisado_en_batch
             if primera_vez:
                 vigente_db = store.vigente(*clave)
-                if vigente_db is not None:
+                orden_db = store.vigente_orden(*clave) if vigente_db is not None else None
+                if orden_db is not None and orden_db >= ev.orden:
+                    # Este tramo se repite: una corrida anterior lo marcó y se cortó antes de avanzar
+                    # el cursor. Lo vigente es de este mismo tramo, así que no es «lo anterior».
+                    # El alta del mismo tramo se vuelve a escribir: hay que invalidarla otra vez.
+                    alta = altas_del_batch.get((ev.entidad_tipo, ev.entidad_id))
+                    if alta is not None and ev.campo == CAMPO_REGISTRO:
+                        for uuid_alta in edge_uuids_del_alta(alta, group_logico=group,
+                                                             negocio_key=cliente_id,
+                                                             negocio_nombre=negocio_nombre):
+                            invalidaciones.append(Invalidacion(edge_uuid=uuid_alta,
+                                                               invalid_at=ev.ocurrido_en.isoformat()))
+                elif vigente_db is not None:
                     ultimo_edge_por_clave[clave] = vigente_db
                     # los segundos saltos de esa transición (AL_TRABAJO / DE_CONCEPTO) no están en la
                     # fila durable: se recalculan desde su evento.
-                    orden_db = store.vigente_orden(*clave)
                     ev_db = _leer_evento(conn_tenant, cliente_id, orden_db) if orden_db else None
                     if ev_db is not None:
                         acomp = [u for u in edge_uuids_de_transicion(
@@ -230,6 +249,51 @@ def sincronizar_tenant(conn_factory: Callable, cliente_id: str, *, negocio_nombr
             "invalidadas": rep.invalidadas, "quedan": quedan}
 
 
+def buscar_cuentas_con_novedades(conn_factory: Callable, desde: str | None, *,
+                                 limite: int = LOTE_CUENTAS) -> dict:
+    """Las cuentas activas con novedades asentadas sin sincronizar, mirando hasta `limite` cuentas
+    desde `desde` (sin incluirla). `siguiente` es desde dónde seguir, o `None` si no quedan.
+
+    `tenants` se lee sin cuenta declarada (es la única tabla sin `FORCE`); lo demás, una cuenta por
+    vez con la suya, así que ninguna pregunta ve datos de otra."""
+    conectar = conexion_con_tenant(conn_factory)
+    with conectar() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT cliente_id::text FROM uc_factory.tenants WHERE status='active' "
+            "AND (%s::uuid IS NULL OR cliente_id > %s::uuid) ORDER BY cliente_id LIMIT %s",
+            (desde, desde, limite))
+        candidatas = [r[0] for r in cur.fetchall()]
+
+    cuentas = []
+    for cliente_id in candidatas:
+        with tenant(cliente_id):
+            with conectar() as conn, conn.cursor() as cur:
+                # La próxima novedad después del cursor. Si es de recién, se espera: las que siguen
+                # tampoco se leerían (ver `_leer_eventos_nuevos`).
+                cur.execute(
+                    f"SELECT created_at >= now() - interval '{MARGEN_SEGUNDOS} seconds' "
+                    "FROM uc_factory.copiloto_eventos WHERE cliente_id=%s AND id > COALESCE("
+                    "(SELECT ultimo_evento_id FROM uc_factory.copiloto_grafo_cursor "
+                    "WHERE cliente_id=%s), 0) ORDER BY id LIMIT 1", (cliente_id, cliente_id))
+                fila = cur.fetchone()
+        if fila is not None and not fila[0]:
+            cuentas.append(cliente_id)
+    return {"cuentas": cuentas, "siguiente": candidatas[-1] if len(candidatas) == limite else None}
+
+
+def cuenta_activa(conn_factory: Callable, cliente_id: str) -> bool:
+    with conexion_con_tenant(conn_factory)() as conn, conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM uc_factory.tenants WHERE cliente_id=%s AND status='active'",
+                    (cliente_id,))
+        return cur.fetchone() is not None
+
+
+@activity.defn
+async def cuentas_con_novedades(desde: str | None = None) -> dict:
+    assert _conn_factory is not None, "set_grafo_sync_deps() no se llamó — ver worker_b.py"
+    return await asyncio.to_thread(buscar_cuentas_con_novedades, _conn_factory, desde)
+
+
 @activity.defn
 async def sincronizar_grafo_negocio(cliente_id: str) -> dict:
     """Wrapper delgado de Temporal sobre `sincronizar_tenant`. `negocio_nombre` sale del perfil real
@@ -239,6 +303,9 @@ async def sincronizar_grafo_negocio(cliente_id: str) -> dict:
     assert _conn_factory is not None, "set_grafo_sync_deps() no se llamó — ver worker_b.py"
 
     def _resolver_y_sincronizar():
+        # La cuenta pudo borrarse o suspenderse después de la búsqueda.
+        if not cuenta_activa(_conn_factory, cliente_id):
+            return {"sincronizados": 0, "quedan": False, "omitida": "cuenta_inactiva"}
         perfil = PerfilNegocioStore(_conn_factory, cliente_id).get()
         # Nunca el `cliente_id`: un UUID dentro de un fact es ruido que el LLM repite al usuario.
         nombre = (perfil or {}).get("nombre_comercial") or NEGOCIO_SIN_NOMBRE

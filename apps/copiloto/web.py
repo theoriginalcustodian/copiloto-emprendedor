@@ -165,7 +165,7 @@ TIMEOUT_ASEGURAR_TAREAS_S = 10.0
 
 
 def make_asegurar_tareas(temporal_client, *, task_queue: str = AGENT_B_TASK_QUEUE) -> Callable:
-    """Fábrica de `asegurar_tareas` (alta): crea "Mi día" y la memoria del negocio de UNA cuenta.
+    """Fábrica de `asegurar_tareas` (alta): crea la tarea de "Mi día" de UNA cuenta.
 
     Nunca lanza: el alta ya respondió y un fallo acá no la puede deshacer. Queda en el log con la cuenta.
     """
