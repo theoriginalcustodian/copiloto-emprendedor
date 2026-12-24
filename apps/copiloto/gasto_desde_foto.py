@@ -7,9 +7,8 @@ campo del modelo es señal suficiente para auto-confirmar un monto. Lo que el mo
 en `monto_sugerido`, que la card ofrece como sugerencia TOCABLE, nunca como valor ya cargado."""
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
-
-from gasto_store import CATEGORIAS, LIMITES, dos_decimales, hoy_del_negocio
+from gasto_store import CATEGORIAS, LIMITES, hoy_del_negocio
+from importes import ImporteInvalido, leer_monto
 
 
 def _fecha_leida(valor, *, ahora=None) -> str:
@@ -32,10 +31,9 @@ def _monto_leido(valor) -> str | None:
     if valor is None:
         return None
     try:
-        Decimal(str(valor))
-    except (InvalidOperation, ValueError, TypeError):
+        return str(leer_monto(valor, "monto"))
+    except ImporteInvalido:
         return None       # el modelo leyó basura donde iba el monto -> None, no un 500 del endpoint
-    return dos_decimales(valor)
 
 
 def _texto(valor, limite: int | None = None) -> str | None:
