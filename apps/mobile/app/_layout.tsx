@@ -23,6 +23,7 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 // única vez que se ejecuta en toda la app.
 import '../src/adapters/plataforma';
 import { AvisoActualizacion } from '../src/modules/actualizacion/AvisoActualizacion';
+import { useVueltaMercadoPago } from '../src/modules/apps/vueltaMercadoPago';
 import { EntradaSesion, SessionProvider, useSession } from '../src/modules/auth';
 import { olvidarMemoriaDeSesion } from '../src/modules/auth/memoriaDeSesion';
 import { EnviadorDeFallas } from '../src/modules/fallas/EnviadorDeFallas';
@@ -85,6 +86,13 @@ function Splash() {
       <ActivityIndicator color={tema.color.acento} />
     </View>
   );
+}
+
+/** Va dentro de la sesión y por encima de `Guard`, para que también ande durante la bienvenida. */
+function VueltaMercadoPago() {
+  const { estado } = useSession();
+  useVueltaMercadoPago(estado);
+  return null;
 }
 
 /** Rutas alcanzables sin sesión. Hoy no hay ninguna: toda la app vive detrás del guard de sesión. */
@@ -168,6 +176,7 @@ export default function LayoutRaiz() {
           {fuentesListas ? (
             <SessionProvider>
               <EnviadorDeFallas />
+              <VueltaMercadoPago />
               <Guard>
                 <Stack screenOptions={{ headerShown: false }}>
                   <Stack.Screen name="index" />

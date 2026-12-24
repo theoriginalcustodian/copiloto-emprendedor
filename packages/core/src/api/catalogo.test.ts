@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  completarMercadoPago,
   desconectarServicio,
   estadoDeConexion,
   estadoDeServicio,
@@ -8,6 +9,7 @@ import {
   KEY_GOOGLE_CALENDAR,
   listarCatalogo,
   pedirLinkDeVinculacion,
+  textoDeVueltaMercadoPago,
   type ServicioCatalogo,
   verbosDeAcciones,
 } from './catalogo';
@@ -307,5 +309,57 @@ describe('estadoDeServicio (BL-W11: panel de agenda de Mi día por conexión)', 
   it('key ausente del catálogo -> null, no se inventa un estado', () => {
     expect(estadoDeServicio([{ key: 'gmail', estado: 'conectado' as const }], KEY_GOOGLE_CALENDAR)).toBeNull();
     expect(estadoDeServicio([], KEY_GOOGLE_CALENDAR)).toBeNull();
+  });
+});
+
+describe('MercadoPago: pedir el link y terminar la conexión (E1.7c)', () => {
+  let pedidos: PeticionHttp[] = [];
+  const conHttp = (enviar: HttpPort['enviar']) => configurarApi({ http: { enviar }, tokens: crearTokensFake() });
+  const conRespuesta = (status: number, body: unknown) => {
+    pedidos = [];
+    conHttp(async (peticion) => {
+      pedidos.push(peticion);
+      return respuesta(status, body);
+    });
+  };
+
+  it.each([
+    ['/mp/connect', { origen: 'app' as const }, '/mp/connect?origen=app'],
+    ['/mp/connect', undefined, '/mp/connect'],
+    ['/composio/connect?service=gmail', { origen: 'app' as const }, '/composio/connect?service=gmail'],
+  ])('(f) %s con %o pide %s', async (path, opciones, url) => {
+    conRespuesta(200, { url: 'https://proveedor.test' });
+    await pedirLinkDeVinculacion(path, opciones);
+    expect(pedidos.map((p) => p.path)).toEqual([url]);
+  });
+
+  it('manda la vuelta tal cual y con la sesión', async () => {
+    conRespuesta(200, { conectado: true });
+    await expect(completarMercadoPago('abc=')).resolves.toEqual({ status: 'ok' });
+    expect(pedidos).toHaveLength(1);
+    expect(pedidos[0]).toMatchObject({ path: '/mp/complete', metodo: 'POST' });
+    expect(pedidos[0]!.cuerpoJson).toEqual({ vuelta: 'abc=' });
+    expect(pedidos[0]!.headers?.Authorization).toBe('Bearer tok-123');
+  });
+
+  it.each([
+    [409, 'mp_otra_cuenta', 'otra_cuenta', 'Ese enlace se pidió desde otra cuenta'],
+    [400, 'mp_enlace_vencido', 'vencido', 'El enlace venció. Tocá Conectar otra vez'],
+    [502, 'mp_no_respondio', 'no_respondio', 'MercadoPago no contestó. Probá de nuevo'],
+    [502, undefined, 'no_respondio', 'MercadoPago no contestó. Probá de nuevo'],
+    [409, undefined, 'no_respondio', 'MercadoPago no contestó. Probá de nuevo'],
+  ])('(d) %i %s → %s', async (status, codigo, esperado, texto) => {
+    conRespuesta(status, codigo ? { detail: { codigo, mensaje: 'x' } } : {});
+    const res = await completarMercadoPago('v');
+    expect(res.status).toBe(esperado);
+    expect(textoDeVueltaMercadoPago(res.status)).toBe(texto);
+  });
+
+  it('sin conexión: no rechaza; y con `ok` no hay aviso', async () => {
+    conHttp(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(completarMercadoPago('v')).resolves.toEqual({ status: 'no_respondio' });
+    expect(textoDeVueltaMercadoPago('ok')).toBeNull();
   });
 });
