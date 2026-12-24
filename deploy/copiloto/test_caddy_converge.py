@@ -267,6 +267,12 @@ class SnippetVsVivo(unittest.TestCase):
 
 class _Destino(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/no-disponible"):
+            self.send_response(503)
+            self.send_header("Content-Length", "14")
+            self.end_headers()
+            self.wfile.write(b"cuerpo propio.")
+            return
         self.send_response(302)
         self.send_header("Location", "https://ejemplo.invalid/vuelta?code=secretoDeSalida&state=otroDeSalida")
         self.send_header("Content-Length", "0")
@@ -345,13 +351,17 @@ class RegistroDeCaddy(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as fallo:
             abrir(f"http://127.0.0.1:{puerto_caido}/mp/callback?{consulta}", timeout=30)
         self.assertEqual((fallo.exception.code, fallo.exception.read()), (502, b""))
+        # Un error que manda la aplicación llega como lo mandó.
+        with self.assertRaises(urllib.error.HTTPError) as propio:
+            abrir(f"http://127.0.0.1:{puerto}/no-disponible", timeout=30)
+        self.assertEqual((propio.exception.code, propio.exception.read()), (503, b"cuerpo propio."))
         for _ in range(100):
             registro = _docker("logs", caja).stderr
             lineas = [json.loads(x) for x in registro.splitlines() if '"handled request"' in x]
-            if len(lineas) == 2:
+            if len(lineas) == 3:
                 break
             time.sleep(0.1)
-        self.assertEqual([x["status"] for x in lineas], [302, 502], "Caddy no registró los dos pedidos")
+        self.assertEqual([x["status"] for x in lineas], [302, 502, 503], "Caddy no registró los tres pedidos")
         time.sleep(0.5)    # la línea de error, si la hubiera, se escribe aparte de la del pedido
         registro = _docker("logs", caja).stderr
         self.assertNotIn("secreto", registro)
