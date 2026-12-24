@@ -1516,14 +1516,15 @@ def _run_marcar_factura_cobrada(arguments, ctx, idem_key, now_iso_provider, cobr
                                                        "receptor": c["receptor_nombre"]}
                                                       for c in candidatos[:6]]})
 
-    # Sin monto se cobra el saldo. Con un monto que no se entendió, no: este camino guarda sin tarjeta.
-    bruto = arguments.get("monto")
-    sin_monto = bruto is None or str(bruto).strip() == ""
-    monto = None if sin_monto else _monto_dictado(bruto)
-    if monto is None and not sin_monto:
+    # `None` en `registrar` es «el saldo completo»: sólo vale si NO dijo un monto. Uno que no se entendió
+    # se vuelve a preguntar; si no, cobraría la factura entera.
+    dicho = str(arguments.get("monto") if arguments.get("monto") is not None else "").strip()
+    monto = _monto_dictado(dicho)
+    if dicho and monto is None:
         return ToolResult(tool_call_id=idem_key, is_write=False, status="ok",
-                          observation={"result": "No registré ningún cobro: no entendí el monto. "
-                                                 "Preguntale cuánto le pagaron."})
+                          observation={"result": "No registré nada: no me quedó claro cuánto le pagaron. "
+                                                 "Preguntale el monto. No vuelvas a llamarme sin "
+                                                 "monto, salvo que haya dicho que le pagaron todo."})
     fecha, fecha_ok = _fecha_dictada(arguments.get("fecha_raw"), now_iso_provider)
     cobro, resumen = store.registrar(
         factura["id"], monto=monto, medio=str(arguments.get("medio_pago") or "").strip()[:40],
