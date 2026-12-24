@@ -1,6 +1,6 @@
 ﻿import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { listarClientes, obtenerCliente, type Cliente, type DatosCliente, type DuplicadoCliente } from '@copiloto/core';
+import { listarClientes, obtenerCliente, sufijoArchivado, type Cliente, type DatosCliente, type DuplicadoCliente } from '@copiloto/core';
 
 import { Button, Skeleton, Surface } from '../../design-system';
 import { DockDictadoFuncion, useDictadoFuncion } from '../voz';
@@ -45,6 +45,7 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
   const [total, setTotal] = useState(0);
   const [busqueda, setBusqueda] = useState('');
   const [busquedaAplicada, setBusquedaAplicada] = useState('');
+  const [verArchivados, setVerArchivados] = useState(false);
   const [actualizando, setActualizando] = useState(false);
   const [ficha, setFicha] = useState<Cliente | null>(null);
   const [formulario, setFormulario] = useState<{ edita: Cliente | null; iniciales?: DatosCliente; clave?: number } | null>(null);
@@ -84,13 +85,20 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
     return () => clearTimeout(t);
   }, [busqueda]);
 
+  /** Sólo la última carga pedida puede escribir: una vieja que contesta tarde no pisa la vista nueva. */
+  const ultimaCarga = useRef(0);
+
   const cargar = useCallback(
     (silencioso = false): Promise<void> => {
+      const carga = ++ultimaCarga.current;
       if (!silencioso) setEstado('cargando');
       const qActual = busquedaAplicada;
-      return listarClientes(qActual !== '' ? { q: qActual } : {})
+      return listarClientes({
+        ...(qActual !== '' ? { q: qActual } : {}),
+        ...(verArchivados ? { archivados: true } : {}),
+      })
         .then((res) => {
-          if (!vivo.current) return;
+          if (!vivo.current || carga !== ultimaCarga.current) return;
           if (res.status === 'no_disponible') {
             setEstado('no_disponible');
             setClientes([]);
@@ -99,7 +107,7 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
           setClientes(res.clientes);
           setTotal(res.total);
           setEstado('ok');
-          if (qActual === '') {
+          if (qActual === '' && !verArchivados) {
             setCarteraBase({
               total: res.total,
               agregadosEsteMes: res.agregadosEsteMes,
@@ -107,13 +115,17 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
           }
         })
         .catch(() => {
-          if (vivo.current) setEstado('error');
+          if (vivo.current && carga === ultimaCarga.current) setEstado('error');
         });
     },
-    [busquedaAplicada],
+    [busquedaAplicada, verArchivados],
   );
 
+  /** El último `cargar`: la ficha avisa un cambio cuando la vista ya puede ser otra. */
+  const cargarRef = useRef(cargar);
+
   useEffect(() => {
+    cargarRef.current = cargar;
     void cargar();
   }, [cargar]);
 
@@ -121,6 +133,12 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
     setActualizando(true);
     await cargar(true);
     if (vivo.current) setActualizando(false);
+  }
+
+  function cambiarVista() {
+    setAvisoDuplicado(null);
+    setEstado('cargando');
+    setVerArchivados((v) => !v);
   }
 
   function alGuardar(cliente: Cliente) {
@@ -142,18 +160,19 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
 
   function textoDuplicado(d: DuplicadoCliente): string {
     const quien = d.dueno?.nombre;
+    const archivado = sufijoArchivado(d.dueno);
     if (d.por === 'nombre') {
       return quien != null && quien !== ''
-        ? `Ya tenés un cliente con ese nombre: ${quien}.`
+        ? `Ya tenés un cliente con ese nombre: ${quien}${archivado}.`
         : 'Ya tenés un cliente con ese nombre.';
     }
     if (d.por === 'documento') {
       return quien != null && quien !== ''
-        ? `Ese documento ya es de ${quien}.`
+        ? `Ese documento ya es de ${quien}${archivado}.`
         : 'Ese documento ya es de un cliente que tenés en la cartera.';
     }
     return quien != null && quien !== ''
-      ? `Ese cliente ya está en tu cartera: ${quien}.`
+      ? `Ese cliente ya está en tu cartera: ${quien}${archivado}.`
       : 'Ese cliente ya está en tu cartera.';
   }
 
@@ -238,22 +257,24 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
                   cartera (mockup: `.cli-n`) — "Le vendiste a" + N clientes + cuántos se agregaron
                   solos este mes (detectados al facturar/presupuestar, sin alta manual). Ver el
                   comentario de `carteraBase` sobre por qué esto se congela mientras se busca. */}
-              <Surface variant="bloque" className="clientes-resumen" data-testid="clientes-resumen">
-                <p className="clientes-resumen__label">Le vendiste a</p>
-                <p className="clientes-resumen__cifra" data-testid="clientes-resumen-cifra">
-                  {carteraBase?.total ?? total}
-                  <span className="clientes-resumen__unidad">
-                    {(carteraBase?.total ?? total) === 1 ? 'cliente' : 'clientes'}
-                  </span>
-                </p>
-                {carteraBase?.agregadosEsteMes != null && (
-                  <span className="clientes-resumen__chip" data-testid="clientes-resumen-chip">
-                    {carteraBase.agregadosEsteMes === 1
-                      ? '1 se agregó solo este mes'
-                      : `${carteraBase.agregadosEsteMes} se agregaron solos este mes`}
-                  </span>
-                )}
-              </Surface>
+              {!verArchivados && (
+                <Surface variant="bloque" className="clientes-resumen" data-testid="clientes-resumen">
+                  <p className="clientes-resumen__label">Le vendiste a</p>
+                  <p className="clientes-resumen__cifra" data-testid="clientes-resumen-cifra">
+                    {carteraBase?.total ?? total}
+                    <span className="clientes-resumen__unidad">
+                      {(carteraBase?.total ?? total) === 1 ? 'cliente' : 'clientes'}
+                    </span>
+                  </p>
+                  {carteraBase?.agregadosEsteMes != null && (
+                    <span className="clientes-resumen__chip" data-testid="clientes-resumen-chip">
+                      {carteraBase.agregadosEsteMes === 1
+                        ? '1 se agregó solo este mes'
+                        : `${carteraBase.agregadosEsteMes} se agregaron solos este mes`}
+                    </span>
+                  )}
+                </Surface>
+              )}
 
               {avisoDuplicado != null && (
                 <div className="clientes-screen__duplicado" data-testid="clientes-duplicado">
@@ -270,36 +291,43 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
                 </div>
               )}
 
-              <label className="clientes-screen__buscar">
-                <span>Buscar</span>
-                <input
-                  data-testid="clientes-buscar"
-                  type="text"
-                  value={busqueda}
-                  onChange={(e) => setBusqueda(e.target.value)}
-                  placeholder="Nombre del cliente"
-                  autoCapitalize="none"
-                />
-              </label>
+              <div className="clientes-screen__buscar-fila">
+                <label className="clientes-screen__buscar">
+                  <span>Buscar</span>
+                  <input
+                    data-testid="clientes-buscar"
+                    type="text"
+                    value={busqueda}
+                    onChange={(e) => setBusqueda(e.target.value)}
+                    placeholder="Nombre del cliente"
+                    autoCapitalize="none"
+                  />
+                </label>
+                <Button variant="ghost" onClick={cambiarVista} data-testid="clientes-ver-archivados">
+                  {verArchivados ? 'Ver tu cartera' : 'Ver archivados'}
+                </Button>
+              </div>
 
               {/* Rótulo de sección + alta, en la misma fila (CLAUDE.md §5): el pill NUNCA es un
                   FAB — compite con el dock. "Con movimiento" y "Nuevo cliente" son el rótulo y el
                   verbo textuales del mockup (`.fila-lbl`/`.nuevo`), no genéricos inventados.
                   El campo y el mic viven en el dock del pie (`DockFuncion`, SM-P7). */}
               <div className="clientes-screen__fila-lbl">
-                <span className="clientes-screen__lista-lbl">Con movimiento</span>
+                <span className="clientes-screen__lista-lbl">{verArchivados ? 'Archivados' : 'Con movimiento'}</span>
                 <div className="clientes-screen__fila-lbl-acciones">
-                  <button
-                    type="button"
-                    className="clientes-screen__pill-nuevo"
-                    onClick={abrirFormularioEnBlanco}
-                    data-testid="clientes-nuevo"
-                  >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                      <path d="M12 5v14M5 12h14" />
-                    </svg>
-                    Nuevo cliente
-                  </button>
+                  {!verArchivados && (
+                    <button
+                      type="button"
+                      className="clientes-screen__pill-nuevo"
+                      onClick={abrirFormularioEnBlanco}
+                      data-testid="clientes-nuevo"
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                      Nuevo cliente
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -307,6 +335,8 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
                 <p className="clientes-screen__empty" data-testid="clientes-vacio">
                   {buscando
                     ? 'No encontramos ningún cliente con ese nombre.'
+                    : verArchivados
+                    ? 'No tenés clientes archivados.'
                     : 'Tu cartera se va a armar sola con lo que factures y presupuestes — y mientras tanto podés cargar el primero a mano.'}
                 </p>
               )}
@@ -331,6 +361,7 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
         <FichaCliente
           cliente={ficha}
           onCerrar={() => setFicha(null)}
+          onCambio={() => void cargarRef.current(true)}
           onEditar={(c) => { setFicha(null); setFormulario({ edita: c }); }}
         />
       )}

@@ -188,6 +188,23 @@ describe('TarjetaClientePropuesto', () => {
     expect(screen.queryByTestId('cliente-propuesto-formulario-guardar')).toBeNull();
   });
 
+  it.each([
+    ['archivado', '2026-12-01', 'Ese cliente ya está en tu cartera: Ana, que está archivado.'],
+    ['sin archivar', null, 'Ese cliente ya está en tu cartera: Ana.'],
+    ['de un servidor de antes', undefined, 'Ese cliente ya está en tu cartera: Ana.'],
+  ])('el 409 por documento con dueño %s', async (_caso, archivadoEn, texto) => {
+    mockCrear.mockResolvedValue({
+      status: 'duplicado',
+      duplicado: { por: 'documento', dueno: { ...clienteGuardado('Ana', 42), archivadoEn } },
+    });
+    await montar();
+
+    await fireEvent.press(screen.getByTestId('cliente-propuesto-formulario-guardar'));
+
+    await waitFor(() => expect(screen.getByTestId('cliente-propuesto-ya-existe')).toBeTruthy());
+    expect(screen.getByTestId('cliente-propuesto-ya-existe-texto')).toHaveTextContent(texto);
+  });
+
   it('🔴 el 409 por DOCUMENTO cierra el formulario y ofrece abrir al que ya existe', async () => {
     // Es el mismo cliente: no hay nada que editar. Dejar el formulario abierto invitaría a insistir.
     mockCrear.mockResolvedValue({

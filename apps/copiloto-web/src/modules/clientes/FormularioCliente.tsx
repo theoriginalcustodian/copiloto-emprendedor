@@ -5,6 +5,7 @@ import {
   cambiosDeCliente,
   crearCliente,
   editarCliente,
+  sufijoArchivado,
   type Cliente,
   type DatosCliente,
   type DuplicadoCliente,
@@ -90,10 +91,11 @@ export function FormularioCliente({
   function textoHomonimo(d: DuplicadoCliente): string {
     const quien = d.dueno?.nombre;
     const tieneNombre = quien != null && quien !== '';
+    const archivado = sufijoArchivado(d.dueno);
     if (d.por === 'nombre') {
-      return tieneNombre ? `Ya tenés un cliente que se llama ${quien}.` : 'Ya tenés un cliente con ese nombre.';
+      return tieneNombre ? `Ya tenés un cliente que se llama ${quien}${archivado}.` : 'Ya tenés un cliente con ese nombre.';
     }
-    return tieneNombre ? `Ya tenés un cliente parecido: ${quien}.` : 'Ya tenés un cliente parecido en la cartera.';
+    return tieneNombre ? `Ya tenés un cliente parecido: ${quien}${archivado}.` : 'Ya tenés un cliente parecido en la cartera.';
   }
 
   const quedaraIndistinguible =

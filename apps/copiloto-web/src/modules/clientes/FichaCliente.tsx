@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 
 import {
-  formatearImporte,
+  archivarCliente,
+  deudaDeCliente,
+  enlaceMail,
+  enlaceTelefono,
+  importeDeOperacion,
   obtenerCliente,
+  textoDeuda,
   type Cliente,
   type FichaCliente as Ficha,
   type OperacionCliente,
@@ -23,6 +28,39 @@ export interface FichaClienteProps {
   cliente: Cliente;
   onCerrar: () => void;
   onEditar?: (cliente: Cliente) => void;
+  /** Se archivó, se recuperó o el cliente ya no está: la lista de atrás tiene que releerse. */
+  onCambio?: () => void;
+}
+
+/** Llamar y mandar mail: enlaces del navegador. Un dato sin enlace posible no muestra botón. */
+function Contacto({ cliente }: { cliente: Cliente }) {
+  const tel = enlaceTelefono(cliente.telefono);
+  const mail = enlaceMail(cliente.email);
+  if (tel == null && mail == null) return null;
+  return (
+    <div className="ficha-cliente__contacto" data-testid="ficha-cliente-contacto">
+      {tel != null && (
+        <a
+          className="ficha-cliente__contacto-boton"
+          data-testid="ficha-cliente-llamar"
+          href={tel}
+          aria-label={`Llamar a ${cliente.nombre}`}
+        >
+          Llamar
+        </a>
+      )}
+      {mail != null && (
+        <a
+          className="ficha-cliente__contacto-boton"
+          data-testid="ficha-cliente-mail"
+          href={mail}
+          aria-label={`Escribirle un mail a ${cliente.nombre}`}
+        >
+          Mandar mail
+        </a>
+      )}
+    </div>
+  );
 }
 
 function Seccion({ titulo, items, testID }: { titulo: string; items: OperacionCliente[]; testID: string }) {
@@ -37,7 +75,7 @@ function Seccion({ titulo, items, testID }: { titulo: string; items: OperacionCl
         items.map((o) => (
           <div key={o.id} className="ficha-cliente__operacion" data-testid={`${testID}-${o.id}`}>
             <span className="ficha-cliente__operacion-detalle">{o.detalle}</span>
-            <span className="ficha-cliente__operacion-total">{formatearImporte(o.total)}</span>
+            <span className="ficha-cliente__operacion-total">{importeDeOperacion(o)}</span>
           </div>
         ))
       )}
@@ -45,7 +83,7 @@ function Seccion({ titulo, items, testID }: { titulo: string; items: OperacionCl
   );
 }
 
-export function FichaCliente({ cliente, onCerrar, onEditar }: FichaClienteProps) {
+export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaClienteProps) {
   const [estado, setEstado] = useState<Estado>('cargando');
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const vivo = useRef(true);
@@ -72,7 +110,37 @@ export function FichaCliente({ cliente, onCerrar, onEditar }: FichaClienteProps)
     return () => { cancelado = true; };
   }, [cliente.id]);
 
+  const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
+  const archivando = useRef(false);
+
+  async function archivar(archivado: boolean) {
+    if (archivando.current) return;
+    archivando.current = true;
+    setErrorArchivo(null);
+    try {
+      const res = await archivarCliente(cliente.id, archivado);
+      if (res.status === 'no_disponible') {
+        if (vivo.current) setErrorArchivo('Todavía no se puede archivar clientes en tu copiloto.');
+        return;
+      }
+      // Antes del control de `vivo`: la lista se relee aunque la ficha ya se haya cerrado.
+      onCambio?.();
+      if (!vivo.current) return;
+      if (res.status === 'no_encontrado') {
+        setEstado('no_encontrado');
+        return;
+      }
+      setFicha((f) => (f == null ? f : { ...f, cliente: res.cliente }));
+    } catch {
+      if (vivo.current) setErrorArchivo('No pudimos confirmar el cambio. Probá de nuevo.');
+    } finally {
+      archivando.current = false;
+    }
+  }
+
   const datos = ficha?.cliente ?? cliente;
+  const deuda = ficha != null ? textoDeuda(deudaDeCliente(ficha)) : null;
+  const hayMas = ficha?.hayMas;
 
   return (
     <div className="ficha-cliente" data-testid="ficha-cliente">
@@ -80,6 +148,14 @@ export function FichaCliente({ cliente, onCerrar, onEditar }: FichaClienteProps)
         <p className="ficha-cliente__nombre" data-testid="ficha-cliente-nombre">
           {datos.nombre}
         </p>
+
+        {estado === 'ok' && datos.archivadoEn != null && (
+          <p className="ficha-cliente__aviso" data-testid="ficha-cliente-archivado">
+            Este cliente está archivado. No aparece en tu lista.
+          </p>
+        )}
+
+        {estado !== 'no_encontrado' && <Contacto cliente={datos} />}
 
         {estado === 'cargando' && (
           <div data-testid="ficha-cliente-cargando" className="ficha-cliente__loading">
@@ -109,6 +185,12 @@ export function FichaCliente({ cliente, onCerrar, onEditar }: FichaClienteProps)
 
         {estado === 'ok' && ficha != null && (
           <>
+            {deuda != null && (
+              <p className="ficha-cliente__deuda" data-testid="ficha-cliente-deuda">
+                {deuda}
+              </p>
+            )}
+
             {(datos.docNro != null || datos.domicilio != null || datos.email != null || datos.telefono != null) && (
               <div className="ficha-cliente__datos" data-testid="ficha-cliente-datos">
                 {datos.docNro != null && (
@@ -128,6 +210,29 @@ export function FichaCliente({ cliente, onCerrar, onEditar }: FichaClienteProps)
 
             <Seccion titulo="Presupuestos" items={ficha.presupuestos} testID="ficha-presupuestos" />
             <Seccion titulo="Facturas" items={ficha.facturas} testID="ficha-facturas" />
+            {ficha.cobros != null && <Seccion titulo="Cobros" items={ficha.cobros} testID="ficha-cobros" />}
+
+            {hayMas != null && (hayMas.presupuestos || hayMas.facturas || hayMas.cobros) && (
+              <p className="ficha-cliente__aviso" data-testid="ficha-historial-hay-mas">
+                Hay movimientos más viejos que todavía no se ven acá.
+              </p>
+            )}
+
+            {datos.archivadoEn === null && (
+              <Button variant="ghost" onClick={() => void archivar(true)} data-testid="ficha-cliente-archivar">
+                Archivar cliente
+              </Button>
+            )}
+            {datos.archivadoEn != null && (
+              <Button variant="ghost" onClick={() => void archivar(false)} data-testid="ficha-cliente-recuperar">
+                Recuperar cliente
+              </Button>
+            )}
+            {errorArchivo != null && (
+              <p className="ficha-cliente__error" data-testid="ficha-cliente-archivar-error" role="alert">
+                {errorArchivo}
+              </p>
+            )}
           </>
         )}
 
