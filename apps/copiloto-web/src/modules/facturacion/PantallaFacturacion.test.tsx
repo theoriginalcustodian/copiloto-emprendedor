@@ -115,7 +115,7 @@ describe('PantallaFacturacion (web) — adoptar un borrador ya creado (facturaId
       convergio: true,
       estado: estadoMock({
         estado: 'esperando_confirmacion',
-        items: [{ descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
+        items: [{ clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
         total: '30000.00',
         tokenConfirmacion: 'tok-confirmar',
         receptor: {
@@ -146,7 +146,7 @@ describe('PantallaFacturacion (web) — adoptar un borrador ya creado (facturaId
       convergio: true,
       estado: estadoMock({
         estado: 'esperando_confirmacion',
-        items: [{ descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
+        items: [{ clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
         total: '30000.00',
         tokenConfirmacion: 'tok-confirmar',
         receptor: {
@@ -184,7 +184,7 @@ describe('PantallaFacturacion (web) — adoptar un borrador ya creado (facturaId
       convergio: true,
       estado: estadoMock({
         estado: 'esperando_confirmacion',
-        items: [{ descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
+        items: [{ clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
         total: '30000.00',
         tokenConfirmacion: 'tok-confirmar',
         receptor: { condicionIva: 5, tipoDoc: 99, nroDoc: '0', nombre: 'Doña Repuestos SRL', domicilio: 'Av. Siempre Viva 742' },
@@ -227,7 +227,7 @@ describe('PantallaFacturacion (web) — adoptar un borrador ya creado (facturaId
       convergio: true,
       estado: estadoMock({
         estado: 'esperando_confirmacion',
-        items: [{ descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
+        items: [{ clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' }],
         total: '30000.00',
         tokenConfirmacion: 'tok-confirmar',
       }),
@@ -640,7 +640,7 @@ describe('PantallaFacturacion (web) — factura que no salió (#166)', () => {
 
 describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   const EN_DUDA = { emitida: false, enDuda: true as const, motivo: MOTIVO_EN_DUDA };
-  const ITEM = { descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' };
+  const ITEM = { clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' };
   const enResumen = () =>
     estadoMock({ estado: 'esperando_confirmacion', items: [ITEM], total: '30000.00', tokenConfirmacion: 'tok' });
   const conCae = () =>

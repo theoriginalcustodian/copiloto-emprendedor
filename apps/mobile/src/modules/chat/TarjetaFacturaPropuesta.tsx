@@ -26,7 +26,6 @@ import {
   type DatosVentaInput,
   type EstadoFacturaResp,
   type FacturaPropuesta,
-  type NuevoItem,
   type ReceptorInput,
 } from '@copiloto/core';
 
