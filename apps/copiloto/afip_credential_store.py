@@ -242,6 +242,11 @@ class AfipCredentialStore:
         return self.get(cuit) is not None
 
 
+def autorizado_para_facturar(creds: dict | None) -> bool:
+    """¿La credencial sirve para facturar? Tener el certificado no alcanza: falta `wsfe` autorizado."""
+    return bool(creds) and "wsfe" in (creds.get("ws_autorizados") or [])
+
+
 class AfipPerfilStore:
     """Perfil fiscal del emisor. Sin perfil completo no se habilita emitir (regla R7)."""
 

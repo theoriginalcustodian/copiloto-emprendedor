@@ -18,7 +18,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 
 from actividad_al_hilo import SESSION_ID_MAX
-from afip_credential_store import ClaveFiscal
+from afip_credential_store import ClaveFiscal, autorizado_para_facturar
 from afip_rules import (CODIGO_CONDICION_NO_SOPORTADA, CondicionEmisor, PerfilFiscal,
                         condicion_emisor_soportada, rango_fechas_permitido,
                         validar_cuit, validar_perfil)
@@ -370,7 +370,7 @@ def create_afip_app(
             raise HTTPException(503, detail="facturación no disponible")
 
         creds = await asyncio.to_thread(cred_store_factory(cliente_id).get, body.cuit)
-        if not creds:
+        if not autorizado_para_facturar(creds):
             raise conflicto(SIN_CERTIFICADO_AFIP, "Todavía no vinculaste tu cuenta de ARCA.")
 
         factura_id = await _maybe_async(iniciar_factura, cliente_id, body.cuit, body.idem_key)
@@ -775,12 +775,12 @@ def create_afip_app(
         cuit_vinculado = None if (creds or vinculados) else await asyncio.to_thread(cred_store.primer_cuit)
         return {
             "cuit": cuit,
-            "conectado": bool(creds),
+            "conectado": autorizado_para_facturar(creds),
             "ws_autorizados": (creds or {}).get("ws_autorizados") or [],
             "ambiente": (creds or {}).get("ambiente"),
             "ambientes_vinculados": vinculados,
             "perfil_completo": bool(perfil),
-            "puede_facturar": bool(creds) and bool(perfil) and condicion_soportada,
+            "puede_facturar": autorizado_para_facturar(creds) and bool(perfil) and condicion_soportada,
             "motivo_no_puede_facturar": None if condicion_soportada else CODIGO_CONDICION_NO_SOPORTADA,
             "onboarding": progreso,
             # TRES estados, no dos: True / False / None. `None` es "no pude averiguarlo" (Composio no
