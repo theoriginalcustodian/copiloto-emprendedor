@@ -2,7 +2,7 @@
 """Controles del veredicto del smoke de la beta (deploy/copiloto/smoke_beta_e2e.py).
 
 Tres cosas, en este orden:
-  1. `veredicto()` por AST (el script hace HTTP al importarse, no se importa): casos con los 43 reales.
+  1. `veredicto()` por AST (el script hace HTTP al importarse, no se importa): casos con los 44 reales.
   2. El denominador MEDIDO: el script completo corre contra un httpx de mentira (sin red, sin prod)
      y tiene que emitir exactamente EXPECTED_TOTAL checks en la ruta feliz. Incluye el set de /me
      (MECLAVESRUNTIME), el de /auth/login y los de /chat /reply /catalog /warm (MECLAVESRESTO) en las
@@ -43,7 +43,7 @@ keep = [n for n in tree.body
 ns = {}
 exec(compile(ast.Module(body=keep, type_ignores=[]), SMOKE, "exec"), ns)
 veredicto, CRIT, EXPECTED = ns["veredicto"], ns["CRIT"], ns["EXPECTED_TOTAL"]
-chk("AST: CRIT tiene 11 nombres y EXPECTED_TOTAL = 43", len(CRIT) == 11 and EXPECTED == 43, f"{len(CRIT)} / {EXPECTED}")
+chk("AST: CRIT tiene 11 nombres y EXPECTED_TOTAL = 44", len(CRIT) == 11 and EXPECTED == 44, f"{len(CRIT)} / {EXPECTED}")
 
 
 def caso(mutar):
@@ -56,16 +56,16 @@ def run(res):
 
 
 lin, cod = run(caso(lambda r: r))
-chk("43 en verde ⇒ exit 0, BETA-READY, '11/11 críticos · 32/32 no-críticos'",
-    cod == 0 and "BETA-READY" in " ".join(lin) and "11/11 críticos · 32/32 no-críticos" in lin[1], f"{cod} {lin}")
+chk("44 en verde ⇒ exit 0, BETA-READY, '11/11 críticos · 33/33 no-críticos'",
+    cod == 0 and "BETA-READY" in " ".join(lin) and "11/11 críticos · 33/33 no-críticos" in lin[1], f"{cod} {lin}")
 
 lin, cod = run(caso(lambda r: [(s, ok and s != "login (/auth/login)", d) for s, ok, d in r]))
 chk("crítico login rojo ⇒ exit 1, BLOQUEA",
     cod == 1 and "BLOQUEA" in " ".join(lin) and "login (/auth/login)" in " ".join(lin), f"{cod} {lin}")
 
 lin, cod = run(caso(lambda r: [(s, ok and not s.startswith("no-critico-"), d) for s, ok, d in r]))
-chk("32 no-críticos rojos ⇒ exit 0 (política), contadores lo dicen y nombra los rojos",
-    cod == 0 and "11/11 críticos · 0/32 no-críticos" in lin[1] and "no-critico-0" in " ".join(lin)
+chk("33 no-críticos rojos ⇒ exit 0 (política), contadores lo dicen y nombra los rojos",
+    cod == 0 and "11/11 críticos · 0/33 no-críticos" in lin[1] and "no-critico-0" in " ".join(lin)
     and "BETA-READY" in " ".join(lin), f"{cod} {lin}")
 
 lin, cod = run(caso(lambda r: [x for x in r if x[0] != "no-critico-7"]))
@@ -77,7 +77,7 @@ chk("un crítico ausente ⇒ exit 1, AUSENTE",
     cod == 1 and "AUSENTE: login (/auth/login)" in " ".join(lin), f"{cod} {lin}")
 
 ultima = lin[-1]
-chk("la última línea nunca dice que 'los 42 pasaron'", "pasaron" not in ultima.lower(), ultima)
+chk("la última línea nunca dice que 'los 43 pasaron'", "pasaron" not in ultima.lower(), ultima)
 
 
 # --- 2) denominador MEDIDO con el script completo y un httpx de mentira -----------------------
@@ -148,6 +148,14 @@ class Client:
         if path == "/chat": return _R(data=_forma("chat", {"accepted": True, "wf_id": "w1"}))
         return _R(data=BODY)
 def get(url, headers=None, params=None, timeout=None, follow_redirects=None):
+    if "rag.test" in url:
+        # 200 sólo con la ruta exacta y el corte de 15 s; STUB_RAG_MODE simula las fallas.
+        if url != "https://rag.test/healthz" or timeout != 15: return _R(404)
+        modo = _os.environ.get("STUB_RAG_MODE")
+        if modo == "CAIDO": return _R(503)
+        if modo == "EXCEPCION": raise RuntimeError("servicio de ayuda inalcanzable")
+        if modo == "EXIGE_SIN_TOKEN" and any(k.lower() == "authorization" for k in (headers or {})): return _R(401)
+        return _R(200)
     if "/auth/v1/authorize" in url: return _R(302, text="", headers={"location": "https://accounts.google.com/o"})
     return _R(data={"users": [{"id": "u1", "email": (params or {}).get("filter", "")}]})
 def put(url, headers=None, json=None, timeout=None): return _R()
@@ -189,7 +197,8 @@ def correr_script(smoke_path, env_extra=None):
         open(os.path.join(d, "temporalio", "__init__.py"), "w", encoding="utf-8").write("")
         open(os.path.join(d, "temporalio", "client.py"), "w", encoding="utf-8").write(
             STUB_TEMPORALIO_CLIENT)
-        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": d, "SUPABASE_URL": "https://sup.test", "SERVICE_ROLE_KEY": "k-de-prueba"}
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": d, "SUPABASE_URL": "https://sup.test", "SERVICE_ROLE_KEY": "k-de-prueba",
+               "RAG_ORQUESTADOR_BASE_URL": "https://rag.test/"}  # barra final a propósito
         env.update(env_extra or {})
         p = subprocess.run([sys.executable, smoke_path], capture_output=True, encoding="utf-8", env=env, timeout=120)
         return p.returncode, p.stdout + p.stderr
@@ -198,7 +207,7 @@ def correr_script(smoke_path, env_extra=None):
 
 
 rc, out = correr_script(SMOKE)
-chk("ruta feliz medida: 43 checks ejecutados y exit 0",
+chk("ruta feliz medida: 44 checks ejecutados y exit 0",
     f"checks ejecutados: {EXPECTED} de {EXPECTED}" in out and rc == 0, f"rc={rc}\n{out[-1500:]}")
 # Sólo el conteo: el stub no reproduce los 403 ni el trauma, así que los no-críticos quedan rojos a propósito
 # y nombrados. Lo que se mide acá es el DENOMINADOR, no el estado de cada check.
@@ -240,15 +249,32 @@ chk("SM-C2 control: la sonda del alta devuelve 403 ⇒ exit 1 y nombra la sonda"
     rcg == 1 and "FAIL] alta sin invite-token llega a validación, ya no es 403 (SM-C2)" in outg
     and "status=403" in outg, f"rc={rcg}\n{outg[-800:]}")
 
-# --- 2b) recuento FIJO: una rama que falla NO cambia el denominador (43), la falla sale roja con nombre
+# --- 2a.quinquies) E0.4: el servicio de ayuda se consulta en el smoke, y no es crítico -------------
+RAG = "ayuda: el servicio de consulta responde /healthz"
+chk("E0.4: con la dirección configurada la comprobación sale en verde", f"[PASS] {RAG}" in out, out[-800:])
+for nombre, env_rag, motivo in (
+        ("503", {"STUB_RAG_MODE": "CAIDO"}, "status=503"),
+        ("excepción de red", {"STUB_RAG_MODE": "EXCEPCION"}, "servicio de ayuda inalcanzable"),
+        ("sin RAG_ORQUESTADOR_BASE_URL", {"RAG_ORQUESTADOR_BASE_URL": ""},
+         "falta RAG_ORQUESTADOR_BASE_URL en el env")):
+    rcr, outr = correr_script(SMOKE, env_rag)
+    linea = next((x for x in outr.splitlines() if f"FAIL] {RAG}" in x), "")
+    chk(f"E0.4 control: {nombre} ⇒ rojo con su motivo, 44 de 44 y exit 0 (no-crítico)",
+        rcr == 0 and motivo in linea and f"checks ejecutados: {EXPECTED} de {EXPECTED}" in outr,
+        f"rc={rcr}\n{outr[-800:]}")
+rct, outt = correr_script(SMOKE, {"STUB_RAG_MODE": "EXIGE_SIN_TOKEN"})
+chk("E0.4: el pedido a /healthz no lleva encabezado de autorización",
+    rct == 0 and f"[PASS] {RAG}" in outt, f"rc={rct}\n{outt[-800:]}")
+
+# --- 2b) recuento FIJO: una rama que falla NO cambia el denominador (44), la falla sale roja con nombre
 rc3, out3 = correr_script(SMOKE, {"SUPABASE_URL": ""})  # grant admin sin credenciales => rama de falla
-chk("grant admin falla: sigue 43 de 43 (recuento fijo), exit 0 (no-crítico)",
+chk("grant admin falla: sigue 44 de 44 (recuento fijo), exit 0 (no-crítico)",
     f"checks ejecutados: {EXPECTED} de {EXPECTED}" in out3 and rc3 == 0, f"rc={rc3}\n{out3[-600:]}")
 chk("grant admin falla: el rojo sale NOMBRADO (grant y re-login)",
     "FAIL] consola: otorgar claim admin" in out3 and "FAIL] consola: re-login post-grant" in out3, out3[-600:])
 
 rc4, out4 = correr_script(SMOKE, {"STUB_MODE": "INDEX_SIN_SCRIPT"})  # artefacto sin <script>
-chk("artefacto sin <script>: sigue 43 de 43 (no baja a 41)",
+chk("artefacto sin <script>: sigue 44 de 44 (no baja a 42)",
     f"checks ejecutados: {EXPECTED} de {EXPECTED}" in out4 and rc4 == 0, f"rc={rc4}\n{out4[-600:]}")
 chk("artefacto sin <script>: index, bundle y control negativo salen rojos con nombre",
     all(f"FAIL] {n}" in out4 for n in ("artefacto: index.html sirve un <script> de /assets",
@@ -275,7 +301,7 @@ try:
     open(mutado, "w", encoding="utf-8").write(src.replace(LINEA + "\n", ""))
     rc2, out2 = correr_script(mutado)
     chk("control positivo: borrar un rec() del script real ⇒ exit 1 y DENOMINADOR",
-        rc2 == 1 and "DENOMINADOR" in out2 and "checks ejecutados: 42 de 43" in out2, f"rc={rc2}\n{out2[-800:]}")
+        rc2 == 1 and "DENOMINADOR" in out2 and "checks ejecutados: 43 de 44" in out2, f"rc={rc2}\n{out2[-800:]}")
 finally:
     shutil.rmtree(tmpd, ignore_errors=True)
 
