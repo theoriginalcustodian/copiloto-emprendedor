@@ -32,7 +32,7 @@ sí; frontend-pesado-como-producto, no.
 | Frente | Estado |
 |---|---|
 | **Qué se construye ahora** | **El MVP: la app usable entera, compilada y probada en celulares.** Definición, orden de sprints y qué plan quedó superado: [`2026-12-24-MVP-definicion-y-orden-de-sprints.md`](docs/copiloto-emprendedor/2026-12-24-MVP-definicion-y-orden-de-sprints.md). |
-| **El repo es privado** | Desde el **2026-12-23**. Estuvo abierto desde el 2026-08-06, así que lo que haya en esa historia se trata como expuesto. Ver `CLAUDE.md` §cabecera. |
+| **El repo es público** | Desde el **2026-12-24**. Lo que haya en la historia se trata como expuesto. Ver `CLAUDE.md` §cabecera. |
 | **Sprint BETA + sprint M-WEB** | ✅ **Cerrados el 2026-08-05**, verificados independientemente. |
 | **Beta Odobi — criterio de cierre §13** | ✍️ **CERRADA el 2026-10-08 — `DEC-20`, firmada por el operador** («damos por cerrado el sprint… lo firmo») sobre `4ca28551f96b914d520f75f72c6773eae69f8090`. **No se reabre:** `DEC-18` fijó que un hallazgo nuevo no reabre un punto cerrado. Lo que sigue es el sprint **MOBILE**, que **abre el operador** (`docs/copiloto-emprendedor/2026-10-08-ARRANQUE-sprint-mobile.md`; su ítem cero `M-00` es **instrumental**, no una pantalla). Deuda que la firma **no** cancela: `BL-O8` (rotar token `39decb95` + `DATABASE_URL`, diferido a pre-prod). ⚠️ **Firmar cierra el SPRINT, no congela el runtime:** el día que un commit toque `apps/`, `motor/` o `packages/`, el `39 PASS` sobre `4ca28551f` deja de acreditar lo desplegado. — *Lo de abajo es cómo se llegó, no el estado:* con `DEC-19` fuera los puntos **3** y **5** (matriz mobile 13/54 y tester externo con video → **sprint MOBILE**; cambian de sprint, no de alcance), el criterio vivo son **tres**: **1** ✅ (`§12.bis` del backlog en `main`, `BL-O1`·`BL-O2` con su firma) · **2** ✅ (los **3 falsos** que el muestreo adversarial encontró — `BL-J9`, `BL-J11`, `BL-B1` — corregidos y mergeados: #981, #984, #985) · **4** ✅ (`smoke_beta_e2e.py` → **39 PASS · 0 FAIL sobre `4ca28551`**, con prod desplegado en ese SHA — verificado por `data-build-sha` **y** `/healthz` — y el gate de durabilidad post-restart en **VERDE**). **La fuente única es `docs/copiloto-emprendedor/ALCANCE-CIERRE-BETA.md`** (bloque 🏁 + la tabla declarada «la que mide»); si esta fila la contradice, **gana el doc**. ⚠️ **Esta fila envejeció TRES veces en un mismo día:** dijo «3, 4 y 5 siguen 🔴» con el 4 ya cerrado, después citó el `39 PASS` **sobre `92fd8a06`** cuando prod ya había cambiado de SHA, y dio el punto 2 por «0 filas asignables» cuando tenía tres. **Un número de evidencia sin su SHA al lado no es evidencia: es una fecha.** |
 | **CI propio (ADR-001)** | ✅ **Cerrado 2026-08-06**, ADR `ACCEPTED`. La definición de la suite ya **no vive en GitHub**: `scripts/ci/{backend,core,web,mobile,lint}.sh` + `scripts/gate.sh` (escribe recibo `.ci-recibos/<sha>.json`) + guard `no-drift.sh`. Actions es respaldo/atestación. Nació de un outage `critical` de 5 h con los webhooks al 15%. **Deuda PAGADA el 2026-08-07 por backend**, con control positivo: el bare del VPS existía pero `main` nunca había llegado (`does not have any commits yet`). Tras `setup-vps-mirror.sh main`, verificado por SSH en `8d040e4`, idéntico a `origin/main`. |
@@ -226,13 +226,13 @@ ssh unreal-copilot "cp -a /opt/uc-repos/copiloto /opt/uc-repos/copiloto.bak-pre-
 # 1) deploy desde este repo al mismo path vivo (units ya apuntan a motor/, verificado por spike)
 bash deploy/copiloto/deploy.sh
 # 2) smoke E2E extendido (evidencia real)
-ssh unreal-copilot "/opt/uc-copiloto-venv/bin/python /opt/uc-repos/copiloto/deploy/copiloto/smoke_beta_e2e.py"
+bash scripts/run-smoke-prod.sh
 # ROLLBACK si algo falla: `bash deploy/copiloto/volver-atras.sh volver <ID>` (§5.2); el .bak manual era de este cutover.
 ```
 
 ### 5.4 Smoke / verificación
 ```bash
-ssh unreal-copilot "/opt/uc-copiloto-venv/bin/python /opt/uc-repos/copiloto/deploy/copiloto/smoke_beta_e2e.py"  # el veredicto es la linea final, no el numero
+bash scripts/run-smoke-prod.sh  # el veredicto es la linea final, no el numero
 ```
 
 > **El veredicto es la línea final (`BETA-READY` / `BLOQUEA BETA`), no el total.** Acá decía `10/10`,
