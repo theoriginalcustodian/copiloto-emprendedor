@@ -16,6 +16,7 @@ from psycopg2.extras import Json
 from afip_rules import NOTAS_CREDITO, facturado_filtro_sql, facturado_monto_sql
 from evento_store import registrar_evento
 from gasto_store import dos_decimales, hoy_del_negocio
+from paginado import cursor_siguiente
 from presupuesto_store import presupuesto_de_workflow
 
 _TABLE = "uc_factory.afip_comprobantes"
@@ -179,16 +180,29 @@ class AfipComprobanteStore:
         return self._fila(row, con_id=True)
 
     def listar(self, *, cuit: str, limite: int = 50) -> list[dict]:
+        return self.pagina(cuit=cuit, limite=limite)["comprobantes"]
+
+    def pagina(self, *, cuit: str, limite: int = 50,
+               desde: tuple[datetime, int] | None = None) -> dict:
+        """`{"comprobantes", "cursor"}`, de lo más nuevo a lo más viejo. El `id` desempata: varios
+        pueden compartir `created_at`, y sin él la página siguiente los saltearía."""
+        limite = int(limite)
+        filtro, params = "", [self._cid, cuit]
+        if desde is not None:
+            filtro = "AND (created_at, id) < (%s, %s) "
+            params.extend(desde)
         conn = self._conn_factory()
         with conn.cursor() as cur:
             cur.execute(
                 f"SELECT id, cuit, tipo_cbte, punto_venta, nro, cae, cae_vto, fecha_emision, total, "
                 f"estado, pdf_url, cbte_asoc_nro, drive_file_id, drive_link, "
-                f"doc_tipo, doc_nro, receptor_nombre FROM {_TABLE} "
-                f"WHERE cliente_id=%s AND cuit=%s ORDER BY created_at DESC LIMIT %s",
-                (self._cid, cuit, int(limite)))
+                f"doc_tipo, doc_nro, receptor_nombre, created_at FROM {_TABLE} "
+                f"WHERE cliente_id=%s AND cuit=%s {filtro}ORDER BY created_at DESC, id DESC LIMIT %s",
+                (*params, limite))
             filas = cur.fetchall()
-        return [self._fila(f, con_id=True) for f in filas if f]
+        # `created_at` viene última sólo para armar el cursor: no sale en la respuesta.
+        return {"comprobantes": [self._fila(f[:-1], con_id=True) for f in filas],
+                "cursor": cursor_siguiente([(f[-1], f[0]) for f in filas], limite)}
 
     def total_periodo(self, periodo: str | None = None) -> dict:
         """Facturado del período + acumulado de los ÚLTIMOS 12 MESES contando hacia atrás desde el

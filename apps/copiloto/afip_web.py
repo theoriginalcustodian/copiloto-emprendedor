@@ -27,6 +27,7 @@ from gasto_store import hoy_del_negocio
 from errores_web import (AMBIENTE_NO_VINCULADO, CUIT_NO_VINCULADO, CONFIRMACION_NO_TOMADA, INGRESO_DUPLICADO_PROBABLE,
                          SIN_CERTIFICADO_AFIP, SIN_PERFIL_FISCAL, conflicto)
 from cobro_store import CobroInvalido
+from paginado import leer_cursor
 
 
 class CobroBody(BaseModel):
@@ -468,14 +469,15 @@ def create_afip_app(
         return {"ok": True, "aceptado": True}
 
     @app.get("/afip/comprobantes")
-    async def listar(cuit: str, limite: int = 50,
+    async def listar(cuit: str, limite: int = 50, cursor: str | None = None,
                      cliente_id: str = Depends(require_tenant)) -> dict:
         """"Mis facturas". ⚠️ `pdf_url` expira a las 24 h de emitida y NO se re-hostea."""
+        desde = leer_cursor(cursor, datetime)
         if comprobante_store_factory is None:
-            return {"comprobantes": []}
-        filas = await asyncio.to_thread(
-            comprobante_store_factory(cliente_id).listar, cuit=cuit, limite=min(int(limite), 200))
-        return {"comprobantes": filas}
+            return {"comprobantes": [], "cursor": None}
+        return await asyncio.to_thread(
+            comprobante_store_factory(cliente_id).pagina,
+            cuit=cuit, limite=max(1, min(int(limite), 200)), desde=desde)
 
     # ── COBROS ───────────────────────────────────────────────────────────────────────────────────
     #
@@ -526,10 +528,12 @@ def create_afip_app(
         return await asyncio.to_thread(_cobros(cliente_id).total_periodo, periodo)
 
     @app.get("/ingresos")
-    async def listar_ingresos(limite: int = 100,
+    async def listar_ingresos(limite: int = 100, cursor: str | None = None,
                               cliente_id: str = Depends(require_tenant)) -> dict:
         """TODO lo que entró: facturas cobradas, MercadoPago y lo dictado, **distinguible por origen**."""
-        return await asyncio.to_thread(lambda: _cobros(cliente_id).listar_ingresos(limite=limite))
+        desde = leer_cursor(cursor, date)
+        return await asyncio.to_thread(
+            lambda: _cobros(cliente_id).listar_ingresos(limite=limite, desde=desde))
 
     @app.delete("/ingresos/{ingreso_id}")
     async def borrar_ingreso(ingreso_id: int, cliente_id: str = Depends(require_tenant)) -> dict:

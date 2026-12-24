@@ -6,6 +6,7 @@ verdad y no una imitación: si el router dejara pasar un id ajeno, el fake se lo
 """
 from __future__ import annotations
 
+import datetime
 import os
 import uuid
 
@@ -14,6 +15,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from presupuesto_store import (APROBADO, DESESTIMADO, PENDIENTE, TRANSICIONES, TransicionInvalida)
+from paginado import formatear_cursor
 from presupuestos_web import create_presupuestos_app
 from trauma_store import TraumaStore
 
@@ -705,3 +707,18 @@ def test_el_limite_sigue_recortado_a_200():
     r = cli.get("/presupuestos?limit=999")
     assert r.status_code == 200
     assert len(r.json()["presupuestos"]) == 200 and r.json()["total"] == 201
+
+
+def test_el_cursor_de_presupuestos_llega_al_store(monkeypatch):
+    recibido = []
+
+    def pagina(self, *, limit=50, incluir_reemplazados=False, desde=None):
+        recibido.append(desde)
+        return {"presupuestos": [], "total": 0, "cursor": None}
+
+    monkeypatch.setattr(_FakePresupuestoStore, "pagina", pagina)
+    cli, _, _, _ = _app()
+    par = (datetime.datetime(2026, 7, 21, 10, 30, 15, 123456, tzinfo=datetime.timezone.utc), 42)
+    r = cli.get("/presupuestos", params={"cursor": formatear_cursor(*par)})
+    assert r.status_code == 200, r.text
+    assert recibido == [par]

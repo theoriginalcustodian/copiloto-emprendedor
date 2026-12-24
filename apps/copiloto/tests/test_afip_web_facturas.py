@@ -5,6 +5,7 @@ alcance para tocar la factura de otro tenant.
 """
 from __future__ import annotations
 
+import datetime
 import os
 import uuid
 
@@ -13,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from afip_web import create_afip_app
+from paginado import formatear_cursor
 from web import _wf_id_anulacion, _wf_id_factura
 
 CUIT = "20409378472"
@@ -81,9 +83,23 @@ class Espia:
 class ComprobanteStoreFake:
     def __init__(self, filas=None):
         self._filas = filas or []
+        self.pedidos: list[dict] = []
 
     def listar(self, *, cuit, limite=50):
         return self._filas[:limite]
+
+    def pagina(self, *, cuit, limite=50, desde=None):
+        self.pedidos.append({"cuit": cuit, "limite": limite, "desde": desde})
+        return {"comprobantes": self.listar(cuit=cuit, limite=limite), "cursor": None}
+
+
+class CobroStoreFake:
+    def __init__(self):
+        self.pedidos: list[dict] = []
+
+    def listar_ingresos(self, *, limite=100, desde=None):
+        self.pedidos.append({"limite": limite, "desde": desde})
+        return {"ingresos": [], "total": "0.00", "cursor": None}
 
 
 class CredStoreConCertificado:
@@ -94,7 +110,7 @@ class CredStoreConCertificado:
 
 
 def armar(tenant=TENANT_A, comprobantes=None, *, espia=None, raise_server_exceptions=True,
-         comprobante_store_factory=None, cobro_store_factory=None):
+         comprobante_store_factory=None, cobro_store_factory=None, sin_comprobantes=False):
     """`comprobante_store_factory`/`cobro_store_factory`: `None` usa el fake de siempre (comprobante)
     o deja `/afip/comprobantes/{id}/cobros`+`/ingresos/*` en 503 (cobro, igual que produción sin
     inyectarlo) -- los tests RATCH Parte B los pasan bindeados a Postgres real (`conn_de_tenant`),
@@ -108,7 +124,8 @@ def armar(tenant=TENANT_A, comprobantes=None, *, espia=None, raise_server_except
         cred_store_factory=lambda cid: CredStoreConCertificado(),
         handoff_factory=lambda cid: None,
         start_onboarding=lambda *a: "wf",
-        comprobante_store_factory=comprobante_store_factory or (lambda cid: store),
+        comprobante_store_factory=(
+            None if sin_comprobantes else comprobante_store_factory or (lambda cid: store)),
         cobro_store_factory=cobro_store_factory,
         iniciar_factura=espia.iniciar_factura,
         consultar_factura=espia.consultar_factura,
@@ -314,6 +331,75 @@ def test_anular_valida_el_cuit(cuit):
     r = client.post("/afip/comprobantes/anular",
                     json={"cuit": cuit, "tipo_cbte": 11, "punto_venta": 6, "nro": 9})
     assert r.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# E1.20b: listas por páginas
+# ---------------------------------------------------------------------------
+
+
+def test_sin_cursor_las_filas_son_las_de_siempre_y_se_suma_cursor():
+    filas = [{"nro": 2}, {"nro": 1}]
+    client, _ = armar(comprobantes=filas)
+    r = client.get(f"/afip/comprobantes?cuit={CUIT}")
+    assert r.status_code == 200
+    assert r.json() == {"comprobantes": filas, "cursor": None}
+
+
+@pytest.mark.parametrize("ruta", [f"/afip/comprobantes?cuit={CUIT}&cursor=basura",
+                                  "/ingresos?cursor=basura"])
+def test_un_cursor_roto_es_400(ruta):
+    cobros = CobroStoreFake()
+    client, _ = armar(cobro_store_factory=lambda cid: cobros)
+    r = client.get(ruta)
+    assert r.status_code == 400, r.text
+    assert "cursor inválido" in r.json()["detail"]
+    assert cobros.pedidos == []
+
+
+@pytest.mark.parametrize("limite", [-5, 0])
+def test_un_limite_negativo_o_cero_no_llega_asi_a_la_base(limite):
+    client, _ = armar(comprobantes=[{"nro": 2}, {"nro": 1}])
+    r = client.get(f"/afip/comprobantes?cuit={CUIT}&limite={limite}")
+    assert r.status_code == 200
+    assert len(r.json()["comprobantes"]) == 1
+
+
+def test_sin_store_de_comprobantes_la_lista_es_vacia_y_sin_cursor():
+    client, _ = armar(sin_comprobantes=True)
+    r = client.get(f"/afip/comprobantes?cuit={CUIT}")
+    assert r.status_code == 200
+    assert r.json() == {"comprobantes": [], "cursor": None}
+
+
+def test_el_cursor_de_comprobantes_llega_al_store():
+    store = ComprobanteStoreFake()
+    client, _ = armar(comprobante_store_factory=lambda cid: store)
+    par = (datetime.datetime(2026, 7, 21, 10, 30, 15, 123456, tzinfo=datetime.timezone.utc), 42)
+    r = client.get("/afip/comprobantes", params={"cuit": CUIT, "cursor": formatear_cursor(*par)})
+    assert r.status_code == 200, r.text
+    assert store.pedidos[0]["desde"] == par
+
+
+def test_el_cursor_de_ingresos_llega_al_store():
+    store = CobroStoreFake()
+    client, _ = armar(cobro_store_factory=lambda cid: store)
+    par = (datetime.date(2026, 7, 21), 42)
+    r = client.get("/ingresos", params={"cursor": formatear_cursor(*par)})
+    assert r.status_code == 200, r.text
+    assert store.pedidos[0]["desde"] == par
+
+
+@necesita_pg
+def test_ingresos_con_limite_negativo_da_una_fila_como_maximo(conn_de_tenant, tenants_pg):
+    a, _ = tenants_pg
+    store = CobroStore(conn_de_tenant(a), a)
+    store.registrar_suelto(monto="10.00", idem_key="uno")
+    store.registrar_suelto(monto="20.00", idem_key="dos")
+    client, _ = _armar_pg(a, conn_de_tenant)
+    r = client.get("/ingresos?limite=-5")
+    assert r.status_code == 200
+    assert len(r.json()["ingresos"]) == 1
 
 
 # ---------------------------------------------------------------------------
