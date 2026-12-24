@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { configurarApi } from '../api/config';
+import { SesionCambiadaError } from '../api/errors';
 import type { ChatRequest, ChatResponse, ReplyResponse } from '../api/types';
 import { dictarPorChat, kindDictado, type PuertosDictado } from './dictadoPorChat';
 
@@ -201,5 +203,82 @@ describe('dictarPorChat — factura (SM-P13)', () => {
     // 🔴 lee desde el cursor del turno anterior: sin él releería la pregunta vieja y la tomaría por la respuesta de ahora.
     expect(turno2.leer).toHaveBeenCalledWith(EFECTIVA, 2);
     expect(r2.status).toBe('ok');
+  });
+});
+
+/** Al final del archivo: `configurarApi` no se puede deshacer y los de arriba corren sin API. */
+describe('dictarPorChat — si cambia la sesión, termina ahí', () => {
+  let marca: string;
+  let token: string;
+  const CORTADO = { status: 'sin_propuesta', motivo: 'error_envio' };
+  const PEDIDO = { destino: 'gasto', texto: 'x', sessionId: 's' } as const;
+
+  beforeEach(() => {
+    marca = 'a';
+    token = 'tok-1';
+    configurarApi({
+      http: { enviar: async () => ({ ok: true, status: 200, json: async () => ({}) }) },
+      tokens: {
+        leerToken: async () => token,
+        guardarToken: async () => {},
+        leerRefresh: async () => null,
+        guardarRefresh: async () => {},
+        limpiar: async () => {},
+        marca: () => marca,
+      },
+    });
+  });
+
+  it('cambia durante la pausa: no lee otra vez ni espera al plazo', async () => {
+    const { p, leer } = puertos([]);
+    let pausas = 0;
+    p.esperar = async () => {
+      pausas += 1;
+      if (pausas === 2) marca = 'b';
+    };
+
+    await expect(dictarPorChat(PEDIDO, p)).resolves.toEqual(CORTADO);
+    expect(leer).toHaveBeenCalledTimes(1);
+    expect(pausas).toBe(2);
+  });
+
+  it.each([
+    ['de core', new SesionCambiadaError()],
+    ['de la web (por su nombre)', Object.assign(new Error('x'), { name: 'SesionCambiadaError' })],
+  ])('leer lanza el error %s: termina con una sola lectura', async (_cual, error) => {
+    const { p, leer } = puertos([error]);
+
+    await expect(dictarPorChat(PEDIDO, p)).resolves.toEqual(CORTADO);
+    expect(leer).toHaveBeenCalledTimes(1);
+  });
+
+  it('un error de red no corta', async () => {
+    const { p, leer } = puertos([new Error('red'), respuesta(6, { id: 6, card: CARD_GASTO })]);
+
+    await expect(dictarPorChat(PEDIDO, p)).resolves.toMatchObject({ status: 'ok' });
+    expect(leer).toHaveBeenCalledTimes(2);
+  });
+
+  it('cambia mientras se envía: no lee ni hace la primera pausa', async () => {
+    const { p, enviar, leer } = puertos([respuesta(6, { id: 6, card: CARD_GASTO })]);
+    enviar.mockImplementation(async () => {
+      marca = 'b';
+      return ACEPTADO;
+    });
+    const esperar = vi.fn(async () => {});
+    p.esperar = esperar;
+
+    await expect(dictarPorChat(PEDIDO, p)).resolves.toEqual(CORTADO);
+    expect(leer).not.toHaveBeenCalled();
+    expect(esperar).not.toHaveBeenCalled();
+  });
+
+  it('si sólo rota el token, sigue', async () => {
+    const { p } = puertos([respuesta(1), respuesta(6, { id: 6, card: CARD_GASTO })]);
+    p.esperar = async () => {
+      token = 'tok-2';
+    };
+
+    await expect(dictarPorChat(PEDIDO, p)).resolves.toMatchObject({ status: 'ok' });
   });
 });
