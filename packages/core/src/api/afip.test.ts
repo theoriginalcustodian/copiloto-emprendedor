@@ -22,7 +22,7 @@ import {
   SinCertificadoError,
 } from './afip';
 import { configurarApi } from './config';
-import { ApiError } from './errors';
+import { ApiError, SesionCambiadaError } from './errors';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
 import type { AlmacenTokens } from './tokens';
 
@@ -1143,5 +1143,74 @@ describe('afip.ts', () => {
       expect(r.motivoCodigo).toBe('emitida_sin_pdf');
       expect(r.motivo).toContain('CAE 123');
     });
+  });
+});
+
+describe('esperas de la factura: se cortan si cambia la sesión', () => {
+  let peticiones: PeticionHttp[];
+  let marca: string;
+  let token: string;
+  let estados: Array<Record<string, unknown>>;
+
+  const SIN_PERFIL = { faltantes: [{ codigo: 'perfil_ausente', campo: 'perfil', mensaje: 'x' }] };
+
+  beforeEach(() => {
+    peticiones = [];
+    marca = 'a';
+    token = 'tok-1';
+    estados = [SIN_PERFIL];
+    configurarApi({
+      http: {
+        async enviar(p) {
+          peticiones.push(p);
+          return respuesta(200, estadoFacturaCruda(estados[Math.min(peticiones.length, estados.length) - 1]));
+        },
+      },
+      tokens: { ...crearTokensFake(), leerToken: async () => token, marca: () => marca },
+    });
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function cambiarEnLaPausa(promesa: Promise<unknown>) {
+    const rechazo = expect(promesa).rejects.toBeInstanceOf(SesionCambiadaError);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(peticiones).toHaveLength(1);
+    marca = 'b';
+    await vi.advanceTimersByTimeAsync(5000);
+    await rechazo;
+    expect(peticiones).toHaveLength(1);
+  }
+
+  it('esperarEstadoEstable lanza y no vuelve a consultar', async () => {
+    await cambiarEnLaPausa(esperarEstadoEstable('f-1'));
+  });
+
+  it('esperarEcoDelSignal lanza y no vuelve a consultar', async () => {
+    const previo = await estadoFactura('f-1');
+    peticiones.length = 0;
+    await cambiarEnLaPausa(esperarEcoDelSignal('f-1', previo));
+  });
+
+  it('si sólo rota el token, las dos siguen', async () => {
+    estados = [SIN_PERFIL, {}];
+    const estable = esperarEstadoEstable('f-1');
+    await vi.advanceTimersByTimeAsync(0);
+    token = 'tok-2';
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(estable).resolves.toMatchObject({ convergio: true });
+
+    peticiones.length = 0;
+    estados = [{}, { estado: 'datos_venta_ok' }];
+    const previo = { ...(await estable).estado };
+    const eco = esperarEcoDelSignal('f-1', previo);
+    await vi.advanceTimersByTimeAsync(0);
+    token = 'tok-3';
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(eco).resolves.toMatchObject({ cambio: true });
+    expect(peticiones).toHaveLength(2);
   });
 });
