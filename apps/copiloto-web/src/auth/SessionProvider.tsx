@@ -1,14 +1,26 @@
 import {
   alExpirarSesion,
+  ESPERA_ARRANQUE_MS,
   LEGAL_VERSION,
   marcarSesionViva,
   MENSAJE_SESION_EXPIRADA,
+  MENSAJE_SIN_CONEXION,
+  REINTENTO_SESION_MS,
 } from '@copiloto/core';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { api, ApiError, ForbiddenError, UnauthorizedError, type MeResponse } from '../lib/api';
-import { consumeOauthCallback } from './oauth';
-import { clearToken, getRefreshToken, getToken, setRefreshToken, setToken } from './session';
+import { consumeOauthCallback, type OauthTokens } from './oauth';
+import {
+  clearIdentidad,
+  clearToken,
+  getIdentidad,
+  getRefreshToken,
+  getToken,
+  setIdentidad,
+  setRefreshToken,
+  setToken,
+} from './session';
 import {
   SessionContext,
   type LoginResult,
@@ -17,7 +29,14 @@ import {
   type UseSessionResult,
 } from './useSession';
 
-type MeOutcome = 'ok' | 'forbidden' | 'failed';
+/**
+ * `failed` = 401, sesión cerrada · `red` = no se pudo confirmar, nada cambió · `vieja` = mientras
+ * esperaba se salió o se entró de nuevo, y la respuesta no se aplica.
+ */
+type MeOutcome = 'ok' | 'forbidden' | 'failed' | 'red' | 'vieja';
+
+/** ¿Sigue siendo la sesión para la que se empezó esto? */
+type Vigente = () => boolean;
 
 /** Cuánto espera el ingreso a que se registre la aceptación antes de seguir sin ella. */
 const ESPERA_MAXIMA_ACEPTACION_MS = 4000;
@@ -26,8 +45,10 @@ const ESPERA_MAXIMA_ACEPTACION_MS = 4000;
  * Registra la versión de los términos que aceptó una cuenta recién creada con Google. Informa, no
  * bloquea: reintenta una sola vez si falló la red y nunca rechaza.
  */
-async function registrarAceptacion(): Promise<void> {
+async function registrarAceptacion(vigente: Vigente): Promise<void> {
   for (let intento = 1; intento <= 2; intento += 1) {
+    // El reintento puede llegar cuando ya hay otra cuenta: no se le registra la aceptación ajena.
+    if (intento > 1 && !vigente()) return;
     try {
       await api.aceptarLegal(LEGAL_VERSION);
       return;
@@ -39,22 +60,24 @@ async function registrarAceptacion(): Promise<void> {
 }
 
 /** Alta del tenant en el primer ingreso con Google. Una cuenta existente no crea ni registra nada. */
-async function provisionarCuentaNueva(): Promise<void> {
+async function provisionarCuentaNueva(vigente: Vigente): Promise<void> {
   try {
     await api.me();
     return; // cuenta existente
   } catch (err) {
     if (!(err instanceof ForbiddenError)) return; // el estado lo decide `fetchMe`
   }
+  if (!vigente()) return;
   try {
     await api.ensureOauthTenant();
   } catch {
     return; // sin tenant no hay a quién registrarle la aceptación
   }
+  if (!vigente()) return;
   // Un pedido colgado no puede dejar afuera a nadie: se sigue al vencer el plazo.
   let temporizador: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
-    registrarAceptacion(),
+    registrarAceptacion(vigente),
     new Promise<void>((resolve) => {
       temporizador = setTimeout(resolve, ESPERA_MAXIMA_ACEPTACION_MS);
     }),
@@ -94,11 +117,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const cierreVoluntarioRef = useRef<{ email: string | null } | undefined>(undefined);
   cierreVoluntarioRef.current = cierreVoluntario;
 
+  // Sube al entrar, al salir, al vencer la sesión y al desmontar. Una respuesta pedida en una
+  // generación anterior se ignora, también para guardar la identidad.
+  const generacionRef = useRef(0);
+  const plazoRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const reintentoRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // El fragment del callback se consume una sola vez: si el efecto de montaje se repite (StrictMode),
+  // la segunda pasada retoma el mismo regreso de Google en vez de tratarlo como un arranque común.
+  const regresoOauthRef = useRef<OauthTokens | null>(null);
+
+  const cancelarEsperas = useCallback(() => {
+    clearTimeout(plazoRef.current);
+    clearTimeout(reintentoRef.current);
+  }, []);
+
+  const nuevaGeneracion = useCallback((): number => {
+    cancelarEsperas();
+    generacionRef.current += 1;
+    return generacionRef.current;
+  }, [cancelarEsperas]);
+
+  const quitarAvisoSinConexion = useCallback(() => {
+    setAvisoSesion((aviso) => (aviso === MENSAJE_SIN_CONEXION ? undefined : aviso));
+  }, []);
+
   // Valida el token actual contra /me y deja el estado consistente. Se reusa en el chequeo de
   // montaje y después de un login exitoso.
   const fetchMe = useCallback(async (): Promise<MeOutcome> => {
+    const generacion = generacionRef.current;
     try {
       const meResponse = await api.me();
+      if (generacion !== generacionRef.current) return 'vieja';
+      cancelarEsperas();
+      setIdentidad(meResponse);
+      quitarAvisoSinConexion();
       setMe(meResponse);
       // Volvió a entrar: ni el cierre voluntario ni el primer-arranque describen ya nada (si luego se
       // cae la sesión sola, no es «volver» ni «primera vez»). Va en el MISMO batch que `authed` y NO
@@ -114,19 +166,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       marcarSesionViva();
       return 'ok';
     } catch (err) {
+      if (generacion !== generacionRef.current) return 'vieja';
+      // Un corte de red o un 5xx no dice nada de la sesión: no se toca ni el estado ni lo guardado.
+      if (!(err instanceof ForbiddenError) && !(err instanceof UnauthorizedError)) return 'red';
+      cancelarEsperas();
+      quitarAvisoSinConexion();
+      setMe(undefined);
       if (err instanceof ForbiddenError) {
+        clearIdentidad();
         setStatus('no-habilitada');
         return 'forbidden';
       }
-      // Degradar a anónimo, sí; **borrar la sesión, sólo si el 401 la mató de verdad** (CTA7).
-      // `client.ts` ya limpia en ese caso; limpiar acá ante CUALQUIER error convertía un corte de
-      // red en un logout permanente, llevándose el refresh token que podía recuperarla.
-      if (err instanceof UnauthorizedError) clearToken();
-      setMe(undefined);
+      clearToken();
       setStatus('anon');
       return 'failed';
     }
-  }, []);
+  }, [cancelarEsperas, quitarAvisoSinConexion]);
 
   // CTA5 — la sesión murió sola: el core ya limpió los tokens, y sin esto nadie se enteraba. La app
   // quedaba SIN sesión pero MOSTRÁNDOSE logueada, y el usuario seguía tocando botones que fallaban
@@ -138,27 +193,49 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       alExpirarSesion(() => {
+        nuevaGeneracion();
         setMe(undefined);
         setStatus('anon');
         setAvisoSesion(MENSAJE_SESION_EXPIRADA);
       }),
-    [],
+    [nuevaGeneracion],
+  );
+
+  /**
+   * Guarda los tokens de una cuenta que acaba de entrar, sin nada de la anterior (ni su identidad en
+   * pantalla ni en disco). Se llama sólo con la credencial ya aceptada: un intento que falla deja la
+   * sesión previa y sus reintentos como estaban.
+   */
+  const abrirCuenta = useCallback(
+    (access: string, refresh: string | null | undefined): Vigente => {
+      const generacion = nuevaGeneracion();
+      setMe(undefined);
+      setStatus((actual) => (actual === 'authed' ? 'anon' : actual));
+      clearToken();
+      setToken(access);
+      if (refresh) setRefreshToken(refresh);
+      return () => generacion === generacionRef.current;
+    },
+    [nuevaGeneracion],
   );
 
   useEffect(() => {
     // 1) ¿Volvemos de un callback OAuth (Google)? GoTrue deja los tokens en el fragment de la URL.
-    const oauth = consumeOauthCallback();
+    regresoOauthRef.current ??= consumeOauthCallback();
+    const oauth = regresoOauthRef.current;
     if (oauth) {
       setOrigenSesion('recien-autenticada'); // BL-X10: callback OAuth = ingreso recién ocurrido
-      setToken(oauth.access_token);
-      if (oauth.refresh_token) setRefreshToken(oauth.refresh_token);
+      const vigente = abrirCuenta(oauth.access_token, oauth.refresh_token);
       void (async () => {
         // First-login OAuth: el 403 de `/me` marca la cuenta nueva. El status sigue 'checking'
-        // hasta `fetchMe`, que decide (authed / no-habilitada / anon) aunque algo de esto falle.
-        await provisionarCuentaNueva();
-        await fetchMe();
+        // hasta `fetchMe`, que decide (authed / no-habilitada) aunque algo de esto falle.
+        await provisionarCuentaNueva(vigente);
+        if (!vigente()) return;
+        if ((await fetchMe()) === 'red') setStatus('anon');
       })();
-      return;
+      return () => {
+        nuevaGeneracion();
+      };
     }
 
     // 2) Sesión normal: validar contra /me. "Sin access token" NO es "sin sesión" (CTA7): con
@@ -168,10 +245,38 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!getToken() && !getRefreshToken()) {
       setPrimeraVez(true); // BL-X10: nunca hubo sesión acá -> reveal de primer ingreso, no el formulario
       setStatus('anon');
-      return;
+    } else {
+      const generacion = generacionRef.current;
+      const vigente = () => generacion === generacionRef.current;
+      // Se lee ANTES de pedir `/me`: leerla al vencer el plazo podría pisar una respuesta ya llegada.
+      const guardada = getIdentidad();
+      let abierta = false;
+      const abrirSinConfirmar = () => {
+        if (abierta || !vigente()) return;
+        abierta = true;
+        if (guardada) {
+          setMe(guardada);
+          setStatus('authed');
+        } else {
+          setAvisoSesion(MENSAJE_SIN_CONEXION);
+          setStatus('anon');
+        }
+      };
+      // Un intento por vez; el siguiente se programa recién cuando el anterior terminó.
+      const intentar = async () => {
+        const resultado = await fetchMe();
+        if (resultado !== 'red' || !vigente()) return;
+        clearTimeout(plazoRef.current);
+        abrirSinConfirmar();
+        reintentoRef.current = setTimeout(() => void intentar(), REINTENTO_SESION_MS);
+      };
+      plazoRef.current = setTimeout(abrirSinConfirmar, ESPERA_ARRANQUE_MS);
+      void intentar();
     }
-    void fetchMe();
-  }, [fetchMe]);
+    return () => {
+      nuevaGeneracion();
+    };
+  }, [fetchMe, abrirCuenta, nuevaGeneracion]);
 
   const login = useCallback(
     async (email: string, password: string): Promise<LoginResult> => {
@@ -185,34 +290,36 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!primeraVezRef.current && cierreVoluntarioRef.current == null) {
         setOrigenSesion('recien-autenticada');
       }
+      let response: Awaited<ReturnType<typeof api.login>>;
       try {
-        const response = await api.login(email, password);
-        setToken(response.access_token);
-        setRefreshToken(response.refresh_token);
+        response = await api.login(email, password);
       } catch (err) {
         if (err instanceof UnauthorizedError) return { ok: false, error: 'credenciales' };
         return { ok: false, error: 'red' };
       }
+      abrirCuenta(response.access_token, response.refresh_token);
 
       const outcome = await fetchMe(); // rearma el aviso al confirmar sesión viva (ver `fetchMe`)
       if (outcome === 'ok') return { ok: true };
       if (outcome === 'forbidden') return { ok: false, error: 'no-habilitada' };
+      if (outcome === 'red') setStatus('anon');
       return { ok: false, error: 'red' };
     },
-    [fetchMe],
+    [abrirCuenta, fetchMe],
   );
 
   const emailRef = useRef<string | null>(null);
   emailRef.current = me?.email ?? null;
 
   const logout = useCallback(() => {
+    nuevaGeneracion();
     clearToken();
     setCierreVoluntario({ email: emailRef.current });
     setMe(undefined);
     setStatus('anon');
     // Salir a propósito no es que se te haya caído la sesión: el aviso no corresponde.
     setAvisoSesion(undefined);
-  }, []);
+  }, [nuevaGeneracion]);
 
   const value: UseSessionResult = {
     status,
