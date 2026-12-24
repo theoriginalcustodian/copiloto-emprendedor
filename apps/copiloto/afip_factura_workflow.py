@@ -20,6 +20,7 @@ from decimal import Decimal
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError, ApplicationError
 
 with workflow.unsafe.imports_passed_through():
     # Puros: sin red, sin DB, sin reloj. Pasan el sandbox sin riesgo de no-determinismo.
@@ -40,6 +41,7 @@ with workflow.unsafe.imports_passed_through():
         calcular_totales,
         condicion_emisor_soportada,
         determinar_tipo_comprobante,
+        motivo_de_no_emision,
         perfil_desde_dict,
         puede_emitir,
         receptor_desde_payload,
@@ -362,10 +364,12 @@ class FacturaWorkflow:
                           receptor],
                     start_to_close_timeout=TIMEOUT_EMISION, retry_policy=REINTENTO_EMISION,
                     heartbeat_timeout=HEARTBEAT_TIMEOUT)
-        except Exception as exc:  # noqa: BLE001 — un rechazo de AFIP es un final, no un error a propagar
+        except ActivityError as exc:  # que no se haya emitido es un final, no un error a propagar
+            causa = exc.cause if isinstance(exc.cause, ApplicationError) else None
             self._estado = EstadoFactura.RECHAZADA
-            self._motivo = str(exc)
-            self._motivo_codigo = "rechazo_afip"
+            self._motivo_codigo, self._motivo = motivo_de_no_emision(
+                exc.activity_type, causa.type if causa else None, causa.message if causa else "",
+                comprobante="la factura", repetir="Cargala de nuevo con el mismo cliente e importe")
             self._fin = True
             return self.estado()
 

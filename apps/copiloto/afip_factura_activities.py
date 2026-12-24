@@ -133,6 +133,9 @@ def _registrar_con_defensa_idem(store, *, idem_key: str, workflow_id: str, adopt
 MAX_SIN_REGISTRAR = 30
 # Una factura puede llevar fecha de hasta 10 días después del día en que se emitió.
 MARGEN_FECHA = timedelta(days=10)
+# La que quedó en duda y la que se carga de nuevo pueden llevar cada una 10 días, para lados opuestos.
+MARGEN_FACTURA = timedelta(days=20)
+SIN_DOCUMENTO = 99
 
 
 def _cae(info: dict) -> str:
@@ -160,8 +163,11 @@ def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int
                         desde: int, ambiente: str) -> tuple[int, dict] | None:
     """El comprobante de este mismo pedido que ARCA autorizó y Odobi no registró, o `None`.
 
-    Una factura se busca desde el número que reservó el workflow. Una nota de crédito, desde la fecha
-    de la factura que anula: la que quedó sin registrar puede ser de una anulación anterior.
+    Puede ser de un pedido anterior que terminó en duda: una nota de crédito se busca desde la fecha de
+    la factura que anula, y una factura, desde unos días antes de la suya.
+
+    De las facturas anteriores al número reservado se adopta la que coincide sólo si es una: con dos no
+    se sabe cuál es la de esta cuenta y cuál la de otro sistema.
 
     Desde el reservado se pregunta siempre en ARCA. Más atrás ahorran consultas sólo las filas de este
     ambiente: de las que no dicen el suyo no se sabe si son estos números o los del otro.
@@ -170,7 +176,8 @@ def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int
         raise RuntimeError(f"ARCA iba por el {desde - 1} al reservar y ahora va por el {ultimo}")
     pv, tipo = int(payload["PtoVta"]), int(payload["CbteTipo"])
     asoc = _asociados(payload)
-    limite = None
+    limite = _fecha(payload.get("CbteFch"))
+    limite = limite - MARGEN_FACTURA if limite else None
     if asoc:
         tipo_o, pv_o, nro_o = asoc[0]
         original = store.get(cuit=cuit, tipo_cbte=tipo_o, punto_venta=pv_o, nro=nro_o,
@@ -180,13 +187,16 @@ def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int
     tope = MAX_SIN_REGISTRAR + 1
     if asoc:
         mirar = list(range(ultimo, desde - 1, -1)[:tope])
-        mirar += store.nros_sin_registrar(cuit=cuit, tipo_cbte=tipo, punto_venta=pv, desde=1,
-                                          hasta=desde - 1, despues_de=limite, tope=tope - len(mirar),
-                                          ambiente=ambiente)
     else:
         # De menor a mayor: si dos ventas iguales quedaron sin registrar, cada una toma la suya.
         mirar = list(range(desde, ultimo + 1)[:tope])
+    mirar += store.nros_sin_registrar(cuit=cuit, tipo_cbte=tipo, punto_venta=pv, desde=1,
+                                      hasta=desde - 1, despues_de=limite, tope=tope - len(mirar),
+                                      ambiente=ambiente)
+    anteriores = []
     for vistos, nro in enumerate(mirar):
+        if vistos == MAX_SIN_REGISTRAR and not asoc and nro < desde:
+            break                                       # otro sistema usa el punto de venta: no se frena
         if vistos == MAX_SIN_REGISTRAR:
             raise _por_revisar(f"hay más de {MAX_SIN_REGISTRAR} comprobantes para comparar")
         info = gateway.info_comprobante(numero=nro, punto_venta=pv, tipo_cbte=tipo)
@@ -194,7 +204,7 @@ def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int
             raise RuntimeError(f"ARCA no devolvió el comprobante {pv}-{nro}")
         fecha = _fecha(info.get("CbteFch"))
         if limite and fecha and fecha < limite:
-            return None
+            break
         if asoc:
             de_quien = _asociados(info)
             if asoc[0] in de_quien:
@@ -209,13 +219,37 @@ def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int
         if asoc:
             if not de_quien and _mismos_datos(info, payload, ("DocTipo", "DocNro", "ImpTotal")):
                 raise _por_revisar(f"la nota de crédito {nro} no dice qué factura anula")
-        elif _mismos_datos(info, payload, ("DocTipo", "DocNro", "ImpTotal", "CbteFch")):
-            return nro, info
-    return None
+        elif _mismos_datos(info, payload, ("DocTipo", "DocNro", "ImpTotal")):
+            if nro >= desde:
+                return nro, info
+            anteriores.append((nro, info))
+    return anteriores[0] if len(anteriores) == 1 else None
 
 
 def _por_revisar(detalle: str) -> ApplicationError:
     return ApplicationError(detalle, type="ComprobantePorRevisar", non_retryable=True)
+
+
+def _avisar_si_es_recuperada(payload: dict, punto_venta: int, nro: int, fecha: date | None, desde: int) -> None:
+    """Si la factura que se devuelve es una anterior y no la que se pidió, la persona tiene que saberlo.
+
+    Se llama con ella ya en el libro: si igual quiere otra, el próximo borrador la emite. Con el mismo
+    documento, importe y fecha es la misma venta y no hace falta avisar.
+    """
+    if _asociados(payload):
+        return
+    otra_fecha = fecha is not None and fecha != _fecha(payload.get("CbteFch"))
+    sin_documento = int(payload.get("DocTipo") or SIN_DOCUMENTO) == SIN_DOCUMENTO
+    if otra_fecha or (sin_documento and nro < desde):
+        raise ApplicationError(f"{punto_venta}-{nro}" + (f" del {fecha:%d/%m/%Y}" if fecha else ""),
+                               type="FacturaRecuperada", non_retryable=True)
+
+
+def _devolver_registrado(ya: dict, payload: dict, nro_reservado: int | None) -> dict:
+    # Puede ser la que recuperó un intento que se cortó antes de avisar.
+    _avisar_si_es_recuperada(payload, ya["punto_venta"], ya["nro"], _fecha(ya.get("fecha_emision")),
+                             nro_reservado or 0)
+    return {"ok": True, "duplicado": True, **ya}
 
 
 def _ya_registrado(gateway, store, cuit: str, idem_key: str, ambiente: str) -> dict | None:
@@ -266,7 +300,7 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
         raise _por_revisar("la factura que se anula es del otro ambiente de ARCA")
     ya = _ya_registrado(gateway, store, cuit, idem_key, ambiente)
     if ya:
-        return {"ok": True, "duplicado": True, **ya}
+        return _devolver_registrado(ya, payload, nro_reservado)
 
     punto_venta = int(payload["PtoVta"])
     tipo_cbte = int(payload["CbteTipo"])
@@ -280,8 +314,8 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                      if isinstance(_asoc, dict) and _asoc.get("Nro") is not None else None)
 
     ultimo = gateway.ultimo_comprobante(punto_venta=punto_venta, tipo_cbte=tipo_cbte)
-    previo = _ya_emitido_en_arca(gateway, store, cuit, payload, ultimo=ultimo,
-                                 desde=nro_reservado if nro_reservado is not None else ultimo + 1,
+    desde = nro_reservado if nro_reservado is not None else ultimo + 1
+    previo = _ya_emitido_en_arca(gateway, store, cuit, payload, ultimo=ultimo, desde=desde,
                                  ambiente=ambiente)
     if previo is not None:
         nro, info = previo
@@ -298,7 +332,7 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
         # El intento anterior de este pedido puede seguir vivo y haber registrado mientras mirábamos.
         ya = _ya_registrado(gateway, store, cuit, idem_key, ambiente)
         if ya:
-            return {"ok": True, "duplicado": True, **ya}
+            return _devolver_registrado(ya, payload, nro_reservado)
         try:
             # El número va fijo: si otro pedido lo ocupó, ARCA rechaza éste en vez de dar el siguiente.
             res = gateway.emitir({**payload, "CbteDesde": ultimo + 1, "CbteHasta": ultimo + 1})
@@ -316,6 +350,8 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
         doc_tipo=payload.get("DocTipo"), doc_nro=str(payload.get("DocNro") or ""),
         receptor_nombre=receptor_nombre or None, cbte_asoc_nro=cbte_asoc_nro,
         total=payload.get("ImpTotal"), ambiente=ambiente)
+    if previo is not None:
+        _avisar_si_es_recuperada(payload, punto_venta, nro, fecha, desde)
     return {"ok": True, "duplicado": previo is not None, "id": comprobante_id, "cae": cae,
             "cae_vto": cae_vto.isoformat() if cae_vto else None,
             "nro": nro, "tipo_cbte": tipo_cbte, "punto_venta": punto_venta,

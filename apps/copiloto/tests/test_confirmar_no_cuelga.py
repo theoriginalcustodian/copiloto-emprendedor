@@ -137,6 +137,9 @@ async def test_el_comprobante_adoptado_devuelve_su_vencimiento_de_cae(monkeypatc
         def registrar(self, **kw):
             return 1
 
+        def nros_sin_registrar(self, **kw):
+            return []
+
         def get(self, **kw):
             return None
 

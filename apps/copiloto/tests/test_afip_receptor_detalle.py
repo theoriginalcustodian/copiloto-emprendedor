@@ -25,8 +25,8 @@ class StoreEspia:
     def por_idem_key(self, idem_key, *, ambiente=None):
         return self.dedup
 
-    def nros_sin_registrar(self, *, desde, hasta, tope, **kw):
-        return list(range(hasta, desde - 1, -1))[:tope]
+    def nros_sin_registrar(self, **kw):
+        return []
 
     def get(self, **kw):
         return None

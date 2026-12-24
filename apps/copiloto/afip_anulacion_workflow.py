@@ -23,6 +23,7 @@ with workflow.unsafe.imports_passed_through():
         TipoComprobante,
         armar_params_pdf_nota_credito,
         armar_payload_nota_credito,
+        motivo_de_no_emision,
         tipo_nota_credito,
         validar_anulacion,
     )
@@ -40,22 +41,6 @@ TIMEOUT_CORTO = timedelta(seconds=60)
 REINTENTO_EMISION = RetryPolicy(maximum_attempts=3,
                                 non_retryable_error_types=["RechazoAfip", "SinCertificado"])
 REINTENTO_LECTURA = RetryPolicy(maximum_attempts=3)
-
-
-def _por_que_no_salio(activity_type: str, causa: ApplicationError | None) -> tuple[str, str]:
-    tipo = causa.type if causa else None
-    if tipo == "RechazoAfip":
-        return "rechazo_afip", f"ARCA rechazó la nota de crédito: {causa.message}"
-    if tipo == "ComprobantePorRevisar":
-        return "comprobante_por_revisar", (
-            f"No emitimos la nota de crédito porque no pudimos asegurar que no exista ya: "
-            f"{causa.message}. Fijate en ARCA antes de seguir.")
-    if activity_type == "reservar_numero_comprobante":
-        return "emision_no_iniciada", ("No pudimos conectarnos con ARCA y no se emitió nada. "
-                                       "Probá de nuevo en unos minutos.")
-    return "emision_sin_confirmar", (
-        "ARCA no nos confirmó la nota de crédito. Probá de nuevo: si ya salió, la recuperamos y no "
-        "se emite otra.")
 
 
 @workflow.defn
@@ -206,7 +191,9 @@ class AnulacionWorkflow:
         except ActivityError as exc:
             # No se traga: la anulación termina en `fallida` con el código y el texto de esa causa.
             causa = exc.cause if isinstance(exc.cause, ApplicationError) else None
-            return self._fallar(*_por_que_no_salio(exc.activity_type, causa))
+            return self._fallar(*motivo_de_no_emision(
+                exc.activity_type, causa.type if causa else None, causa.message if causa else "",
+                comprobante="la nota de crédito", repetir="Probá de nuevo"))
 
         self._resultado = nc
 
