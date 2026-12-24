@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { esRechazoDeArca, tituloDeFacturaNoEmitida } from './facturaFallo';
+import type { EstadoFacturaResp } from './afip';
+import { esRechazoDeArca, facturaSalio, tituloDeFacturaNoEmitida } from './facturaFallo';
 
 describe('tituloDeFacturaNoEmitida', () => {
   it.each([
@@ -21,5 +22,20 @@ describe('tituloDeFacturaNoEmitida', () => {
     for (const codigo of ['emision_sin_confirmar', 'faltan_datos', 'codigo_nuevo', null]) {
       expect(esRechazoDeArca(codigo)).toBe(false);
     }
+  });
+});
+
+describe('facturaSalio', () => {
+  const lectura = (estado: string, resultado: unknown = null) => ({ estado, resultado }) as unknown as EstadoFacturaResp;
+
+  it('sin lectura, o sin nada que diga que salió, es `false`', () => {
+    expect(facturaSalio(null)).toBe(false);
+    for (const estado of ['emitiendo', 'rechazada', 'cancelada']) expect(facturaSalio(lectura(estado))).toBe(false);
+  });
+
+  it('`emitida`, `entregada` o cualquiera con resultado es `true`', () => {
+    expect(facturaSalio(lectura('emitida'))).toBe(true);
+    expect(facturaSalio(lectura('entregada'))).toBe(true);
+    expect(facturaSalio(lectura('emitiendo', { cae: '74123456789012' }))).toBe(true);
   });
 });
