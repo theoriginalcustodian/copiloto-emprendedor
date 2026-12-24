@@ -234,9 +234,9 @@ export const apiClient = {
   patch<T>(path: string, body?: unknown, opts?: Omit<RequestOptions, 'method' | 'body'>): Promise<T> {
     return request<T>(path, { ...opts, method: 'PATCH', body });
   },
-  /** `DELETE` — hoy sólo lo usa `quitarItem` de facturación. Sin body: el recurso a borrar viaja en
-   * el path (`/afip/facturas/{id}/items/{indice}`), que es lo que el backend expone. */
-  del<T>(path: string, opts?: Omit<RequestOptions, 'method' | 'body'>): Promise<T> {
+  /** `DELETE`. El recurso viaja en el path (`/afip/facturas/{id}/items/{indice}`); el único con body es
+   * `DELETE /cuenta`, que exige el texto de confirmación. */
+  del<T>(path: string, opts?: Omit<RequestOptions, 'method'>): Promise<T> {
     return request<T>(path, { ...opts, method: 'DELETE' });
   },
 };
