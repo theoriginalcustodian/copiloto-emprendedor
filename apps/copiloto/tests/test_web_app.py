@@ -541,20 +541,19 @@ def alta_habilitada(monkeypatch):
     return INVITE_TOKEN_TEST
 
 
-def test_signup_sin_bearer_crea_tenant_y_devuelve_cliente_id(alta_habilitada):
+def test_signup_sin_bearer_crea_tenant(alta_habilitada):
     """Camino feliz: sin Bearer (todavía no hay tenant) pero CON invite-token válido."""
     gotrue = _FakeGoTrue({"a@test.com": "auth-user-A"})
     app, db = _build_app(require_tenant=_require_tenant_401(), gotrue=gotrue)
     r = TestClient(app).post("/auth/signup", json={"email": "a@test.com", "password": "pw",
                                                   "invite_token": alta_habilitada})
     assert r.status_code == 200
-    body = r.json()
-    assert body["auth_user_id"] == "auth-user-A"
-    assert body["cliente_id"]
-    assert db.tenants["auth-user-A"]["composio_user_id"] == body["cliente_id"]
+    assert r.json() == {"email": "a@test.com", "cuenta_nueva": True}
+    fila = db.tenants["auth-user-A"]
+    assert fila["composio_user_id"] == fila["cliente_id"]
 
 
-def test_signup_idempotent_same_email_returns_same_cliente_id(alta_habilitada):
+def test_signup_repetido_con_el_mismo_email_no_crea_otra_cuenta(alta_habilitada):
     gotrue = _FakeGoTrue({"b@test.com": "auth-user-B"})
     app, db = _build_app(require_tenant=_require_tenant_401(), gotrue=gotrue)
     client = TestClient(app)
@@ -562,17 +561,15 @@ def test_signup_idempotent_same_email_returns_same_cliente_id(alta_habilitada):
     r1 = client.post("/auth/signup", json=cuerpo)
     r2 = client.post("/auth/signup", json=cuerpo)
     assert (r1.status_code, r2.status_code) == (200, 200)
-    assert r1.json()["cliente_id"] == r2.json()["cliente_id"]
     assert (r1.json()["cuenta_nueva"], r2.json()["cuenta_nueva"]) == (True, False)
     assert len(db.tenants) == 1
 
 
-def test_signup_suma_cuenta_nueva_y_no_cambia_los_tres_campos_de_siempre(alta_habilitada):
+def test_signup_devuelve_solo_email_y_cuenta_nueva(alta_habilitada):
     app, db = _build_app(require_tenant=_require_tenant_401(),
                          gotrue=_FakeGoTrue({"a@test.com": "auth-user-A"}))
     body = TestClient(app).post("/auth/signup", json={"email": "a@test.com", "password": "pw"}).json()
-    assert body == {"cliente_id": db.tenants["auth-user-A"]["cliente_id"],
-                    "auth_user_id": "auth-user-A", "email": "a@test.com", "cuenta_nueva": True}
+    assert body == {"email": "a@test.com", "cuenta_nueva": True}
     assert body["cuenta_nueva"] is True
 
 
@@ -589,7 +586,6 @@ def test_signup_sin_invite_token_crea_el_tenant(alta_habilitada):
     app, db = _build_app(require_tenant=_require_tenant_401(), gotrue=gotrue)
     r = TestClient(app).post("/auth/signup", json={"email": "nuevo@test.com", "password": "pw"})
     assert r.status_code == 200, r.text
-    assert r.json()["cliente_id"]
     assert len(db.tenants) == 1, "el alta debe haber creado la fila de tenant"
 
 
@@ -944,7 +940,8 @@ def test_sync_routes_still_respond_correctly(monkeypatch, alta_habilitada):
                                         "composio_connected": [], "es_admin": False, "cuenta_google": False,
                                         "onboarding_completado": False, "legal_aceptado": False, "legal_version_aceptada": None, "fecha_alta": None}
     assert client.post("/auth/signup", json={"email": "x@test.com", "password": "pw",
-                                             "invite_token": alta_habilitada}).json()["auth_user_id"] == "auth-user-X"
+                                             "invite_token": alta_habilitada}).json() == {
+        "email": "x@test.com", "cuenta_nueva": True}
 
 
 # --- /auth/oauth/ensure-tenant (Fase 5: first-login Google, self-provisioning del tenant) ------

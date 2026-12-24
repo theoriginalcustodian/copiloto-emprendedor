@@ -88,7 +88,7 @@ from cobro_store import CobroStore
 from inteligencia_queries import InteligenciaQueries
 from presupuesto_store import PresupuestoStore
 from afip_onboarding_activities import (
-    dar_de_alta_afip, purgar_secretos_vencidos, set_onboarding_deps, verificar_habilitacion_afip)
+    dar_de_alta_afip, set_onboarding_deps, verificar_habilitacion_afip)
 from afip_onboarding_workflow import AfipOnboardingWorkflow
 from calendar_policy import CALENDAR_POLICY
 from context_factory import make_context_factory
@@ -447,7 +447,7 @@ def build_worker_config(env: Mapping[str, str], conn_factory: Callable, client=N
                           AutosanacionWorkflow, GrafoSyncWorkflow, SoporteFeedbackWorkflow,
                           TenantErasureWorkflow, GrafoBarridoWorkflow],
             "activities": _ACTIVITIES + [refresh_credential, dar_de_alta_afip,
-                                         verificar_habilitacion_afip, purgar_secretos_vencidos,
+                                         verificar_habilitacion_afip,
                                          cargar_contexto_factura, reservar_numero_comprobante,
                                          emitir_comprobante,
                                          generar_pdf_comprobante, buscar_comprobante,

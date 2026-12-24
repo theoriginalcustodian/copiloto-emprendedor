@@ -48,6 +48,9 @@ class HandoffFake:
     def purgar_vencidos(self) -> int:
         return 0
 
+    def descartar(self, handle) -> None:
+        self.guardados.pop(handle, None)
+
 
 class PerfilStoreFake:
     def __init__(self):

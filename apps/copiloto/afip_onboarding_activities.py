@@ -165,13 +165,3 @@ def _verificar_habilitacion_sync(cliente_id: str, cuit: str, ambiente: str = "de
 @activity.defn
 async def verificar_habilitacion_afip(cliente_id: str, cuit: str, ambiente: str = "dev") -> dict:
     return await asyncio.to_thread(_verificar_habilitacion_sync, cliente_id, cuit, ambiente)
-
-
-def _purgar_secretos_sync(cliente_id: str) -> int:
-    return _handoff_factory(cliente_id).purgar_vencidos()
-
-
-@activity.defn
-async def purgar_secretos_vencidos(cliente_id: str) -> int:
-    """Higiene: un secreto que nadie consumió no puede quedar esperando en la tabla."""
-    return await asyncio.to_thread(_purgar_secretos_sync, cliente_id)

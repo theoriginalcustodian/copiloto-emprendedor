@@ -99,8 +99,7 @@ def test_SMC2_alta_por_email_de_punta_a_punta_signup_login_me(alta_real):
 
     r = cli.post("/auth/signup", json={"email": email, "password": password})   # sin invite_token
     assert r.status_code == 200, r.text
-    cliente_id = r.json()["cliente_id"]
-    assert cliente_id
+    assert r.json() == {"email": email, "cuenta_nueva": True}
 
     r = cli.post("/auth/login", json={"email": email, "password": password})
     assert r.status_code == 200, r.text
@@ -108,7 +107,7 @@ def test_SMC2_alta_por_email_de_punta_a_punta_signup_login_me(alta_real):
 
     me = cli.get("/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200, me.text           # el require_tenant REAL resolvió la fila que creó el alta
-    assert me.json()["cliente_id"] == cliente_id
+    assert me.json()["cliente_id"]
     assert me.json()["email"] == email
     assert me.json()["onboarding_completado"] is False   # cuenta nueva: el hilo de bienvenida le toca
 
@@ -159,8 +158,7 @@ def test_E127a_ADVERSARIAL_alta_con_el_correo_de_otro_no_cambia_su_clave(alta_re
     segunda = cli.post("/auth/signup", json={"email": email, "password": "clave-de-otro-2"})
 
     assert segunda.status_code == 200, segunda.text
-    assert segunda.json()["cuenta_nueva"] is False
-    assert segunda.json()["cliente_id"] == primera.json()["cliente_id"]
+    assert segunda.json() == {"email": email, "cuenta_nueva": False}      # sin ningún identificador
     assert admin.password_grant(email, "clave-del-dueno-1")
     with pytest.raises(InvalidCredentials):
         admin.password_grant(email, "clave-de-otro-2")
