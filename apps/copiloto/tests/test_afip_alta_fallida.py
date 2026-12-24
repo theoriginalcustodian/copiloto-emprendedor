@@ -64,7 +64,7 @@ class HandleFake:
         return self._progreso
 
     async def describe(self):
-        return type("D", (), {"status": _Status(self._status)})()
+        return type("D", (), {"status": _Status(self._status), "start_time": 0})()
 
 
 class ClientFake:
