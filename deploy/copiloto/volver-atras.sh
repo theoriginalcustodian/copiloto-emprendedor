@@ -72,7 +72,7 @@ if [ "$MODO" != listar ] && [ "${UC_CANDADO_TOMADO:-}" != 1 ]; then
 fi
 
 if [ "$MODO" = volver ]; then
-  echo "Esto repone el código, la web y los servicios. No vuelve atrás: los datos y las tablas de la base, las conversaciones que ya avanzaron, las tareas programadas, los paquetes de Python, la configuración (.env), Caddy, los términos que la gente ya aceptó ni la app instalada en los teléfonos."
+  echo "Esto repone el código, la web y los servicios. No vuelve atrás: los datos y las tablas de la base, las conversaciones que ya avanzaron, las tareas programadas, la configuración (.env), Caddy, los términos que la gente ya aceptó ni la app instalada en los teléfonos."
 fi
 
 # ssh junta los argumentos en un solo texto y el servidor los vuelve a partir: cada uno viaja con %q, y
@@ -85,4 +85,4 @@ for a in "${argumentos[@]}"; do
   citados+=("$(printf '%q' "$a")")
 done
 # Sin `exec`: el `trap` del candado tiene que correr al salir. `set -e` propaga el código remoto.
-ssh "$HOST" bash -s -- "${citados[@]}" < "$HERE/volver_atras_remoto.sh"
+cat "$HERE/dependencias.sh" "$HERE/volver_atras_remoto.sh" | ssh "$HOST" bash -s -- "${citados[@]}"
