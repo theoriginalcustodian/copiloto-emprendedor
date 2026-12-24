@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.testclient import TestClient
 
 from gastos_web import create_gastos_app
+from paginado import formatear_cursor
 
 
 def _require_tenant_fixed(cliente_id: str):
@@ -383,3 +384,18 @@ def test_el_limite_sigue_recortado_a_200():
         assert cli.post("/gastos", json=_BODY).status_code == 201
     r = cli.get("/gastos?limit=999")
     assert r.status_code == 200 and len(r.json()["gastos"]) == 200 and r.json()["total"] == 201
+
+
+def test_el_cursor_de_gastos_llega_al_store(monkeypatch):
+    recibido = []
+
+    def pagina(self, *, limit=50, desde=None):
+        recibido.append(desde)
+        return {"gastos": [], "total": 0, "cursor": None}
+
+    monkeypatch.setattr(_FakeGastoStore, "pagina", pagina)
+    cli, _ = _app()
+    par = (datetime.date(2026, 7, 21), 42)
+    r = cli.get("/gastos", params={"cursor": formatear_cursor(*par)})
+    assert r.status_code == 200, r.text
+    assert recibido == [par]
