@@ -13,13 +13,15 @@ El 422 REAL contra GoTrue no se prueba acá (se valida en el go-live smoke, Task
 ejercita la LÓGICA de tolerancia con un transport fake, que es lo verificable en sesión."""
 from __future__ import annotations
 
+import json
 import os
+import threading
 
 import httpx
 import psycopg2
 import pytest
 
-from onboarding import GoTrueAdmin, signup_and_provision
+from onboarding import GoTrueAdmin, provision_oauth_tenant, signup_and_provision
 
 _db_required = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
                                   reason="requiere Postgres del VPS (DATABASE_URL)")
@@ -28,7 +30,8 @@ _db_required = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
 TEST_AUTH_USER_A = "00000000-0000-0000-0000-000000000031"
 TEST_AUTH_USER_B = "00000000-0000-0000-0000-000000000032"
 TEST_AUTH_USER_C = "00000000-0000-0000-0000-000000000033"
-_ALL_TEST_AUTH_USERS = (TEST_AUTH_USER_A, TEST_AUTH_USER_B, TEST_AUTH_USER_C)
+TEST_AUTH_USER_D = "00000000-0000-0000-0000-000000000034"
+_ALL_TEST_AUTH_USERS = (TEST_AUTH_USER_A, TEST_AUTH_USER_B, TEST_AUTH_USER_C, TEST_AUTH_USER_D)
 
 
 def _conn_factory():
@@ -119,6 +122,7 @@ def test_signup_and_provision_idempotent_same_auth_user_no_duplicate(cleanup_ten
     r2 = signup_and_provision(email="b@test.com", password="pw", gotrue=gotrue, conn_factory=conn_factory)
 
     assert r1["cliente_id"] == r2["cliente_id"]      # 2da llamada NO genera un cliente_id nuevo
+    assert (r1["cuenta_nueva"], r2["cuenta_nueva"]) == (True, False)
     assert _count_tenant_rows(conn_factory, TEST_AUTH_USER_B) == 1   # no duplica
     assert gotrue.lookups == 1   # la 2da signup tomó el camino "email existente → lookup" (re-signup real)
 
@@ -229,3 +233,116 @@ def test_find_user_by_email_sin_match_devuelve_none():
 
     admin = _admin_with_transport(handler)
     assert admin.find_user_by_email("nadie@test.com") is None
+
+
+# --- E1.27a: `cuenta_nueva` -------------------------------------------------------------------
+
+def _gotrue_que_ya_tiene(auth_user_id: str, email: str, pedidos: list) -> GoTrueAdmin:
+    """`GoTrueAdmin` de verdad sobre un transporte que contesta como con un correo ya registrado."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        pedidos.append(request)
+        if request.method == "POST":
+            return httpx.Response(422, json={"error_code": "email_exists"})
+        if request.method == "GET":
+            return httpx.Response(200, json={"users": [{"id": auth_user_id, "email": email}]})
+        return httpx.Response(200, json={"id": auth_user_id})
+
+    return _admin_with_transport(handler)
+
+
+def _fila_entera(conn_factory, auth_user_id: str) -> str:
+    with conn_factory().cursor() as cur:
+        cur.execute("SELECT t::text FROM uc_factory.tenants t WHERE auth_user_id=%s", (auth_user_id,))
+        return cur.fetchone()[0]
+
+
+@_db_required
+def test_usuario_en_gotrue_sin_fila_de_cuenta_es_cuenta_nueva(cleanup_tenants):
+    """Alta cortada a mitad: GoTrue contesta 422, pero la cuenta todavía no existe."""
+    pedidos: list = []
+    admin = _gotrue_que_ya_tiene(TEST_AUTH_USER_D, "d@test.com", pedidos)
+
+    r = signup_and_provision(email="d@test.com", password="pw", gotrue=admin, conn_factory=_conn_factory())
+
+    assert r["cuenta_nueva"] is True
+    assert [p.method for p in pedidos] == ["POST", "GET", "PUT"]
+
+
+@_db_required
+def test_dos_altas_a_la_vez_una_sola_es_cuenta_nueva(cleanup_tenants):
+    conn_factory = _conn_factory()
+    juntas = threading.Barrier(2, timeout=10)
+
+    class _LasDosALaVez(_FakeGoTrue):
+        def admin_create_user(self, email, password):
+            juntas.wait()                       # las dos llegan juntas al INSERT
+            return {"id": TEST_AUTH_USER_D, "email": email}
+
+    gotrue = _LasDosALaVez({})
+    for _ in range(10):                         # una carrera no se prueba con un solo intento
+        resultados: list = []
+        hilos = [threading.Thread(target=lambda: resultados.append(signup_and_provision(
+            email="d@test.com", password="pw", gotrue=gotrue, conn_factory=conn_factory)))
+            for _ in range(2)]
+        for h in hilos:
+            h.start()
+        for h in hilos:
+            h.join(timeout=30)
+
+        assert sorted(r["cuenta_nueva"] for r in resultados) == [False, True]
+        assert resultados[0]["cliente_id"] == resultados[1]["cliente_id"]
+        assert _count_tenant_rows(conn_factory, TEST_AUTH_USER_D) == 1
+        with conn_factory().cursor() as cur:
+            cur.execute("DELETE FROM uc_factory.tenants WHERE auth_user_id=%s", (TEST_AUTH_USER_D,))
+
+
+@_db_required
+def test_ADVERSARIAL_alta_con_el_correo_de_otro_no_toca_su_cuenta_ni_su_clave(cleanup_tenants):
+    conn_factory = _conn_factory()
+    dueno = _FakeGoTrue({"d@test.com": TEST_AUTH_USER_D})
+    original = signup_and_provision(email="d@test.com", password="clave-del-dueno", gotrue=dueno,
+                                    conn_factory=conn_factory)
+    fila_antes = _fila_entera(conn_factory, TEST_AUTH_USER_D)
+
+    pedidos: list = []
+    r = signup_and_provision(
+        email="d@test.com", password="clave-de-otro", conn_factory=conn_factory,
+        gotrue=_gotrue_que_ya_tiene(TEST_AUTH_USER_D, "d@test.com", pedidos))
+
+    assert r["cuenta_nueva"] is False
+    assert _fila_entera(conn_factory, TEST_AUTH_USER_D) == fila_antes
+    assert [p.method for p in pedidos] == ["POST", "GET", "PUT"]
+    # El único cambio que se le pide a GoTrue es el claim: la clave nueva no viaja.
+    assert json.loads(pedidos[-1].content) == {"app_metadata": {"cliente_id": original["cliente_id"]}}
+
+
+@_db_required
+def test_si_falla_el_claim_despues_de_crear_la_cuenta_el_reintento_da_False(cleanup_tenants):
+    """Límite conocido y aceptado: la cuenta ya quedó creada, así que el reintento no es «nueva»."""
+    conn_factory = _conn_factory()
+
+    class _FallaElPrimerClaim(_FakeGoTrue):
+        fallar = True
+
+        def admin_set_claim(self, user_id, cliente_id):
+            if self.fallar:
+                self.fallar = False
+                raise httpx.ConnectError("corte")
+            super().admin_set_claim(user_id, cliente_id)
+
+    gotrue = _FallaElPrimerClaim({"d@test.com": TEST_AUTH_USER_D})
+    with pytest.raises(httpx.ConnectError):
+        signup_and_provision(email="d@test.com", password="pw", gotrue=gotrue, conn_factory=conn_factory)
+
+    r = signup_and_provision(email="d@test.com", password="pw", gotrue=gotrue, conn_factory=conn_factory)
+
+    assert r["cuenta_nueva"] is False
+
+
+@_db_required
+def test_el_alta_con_google_no_suma_cuenta_nueva(cleanup_tenants):
+    r = provision_oauth_tenant(auth_user_id=TEST_AUTH_USER_D, email="d@test.com",
+                               gotrue=_FakeGoTrue({}), conn_factory=_conn_factory())
+
+    assert set(r) == {"cliente_id", "auth_user_id", "email"}
+    assert type(r["cliente_id"]) is str

@@ -45,6 +45,7 @@ apps.copiloto.tests.test_sheets::test_append_no_pisa_y_update_puntual_real
 apps.copiloto.tests.test_arca_sin_afip_visible::test_la_kb_de_usuario_no_dice_AFIP_suelta
 
 ## ENTORNO-GITHUB · dueño manejo-de-errores · GoTrue de test: GitHub no la levanta; la corre gate.sh:209 en el VPS
+apps.copiloto.tests.test_alta_email_camino_real::test_E127a_ADVERSARIAL_alta_con_el_correo_de_otro_no_cambia_su_clave
 apps.copiloto.tests.test_alta_email_camino_real::test_SMC2_INVERTIDO_sin_env_del_invite_el_alta_funciona
 apps.copiloto.tests.test_alta_email_camino_real::test_SMC2_INVERTIDO_sin_invite_o_con_uno_equivocado_se_registra_igual[]
 apps.copiloto.tests.test_alta_email_camino_real::test_SMC2_INVERTIDO_sin_invite_o_con_uno_equivocado_se_registra_igual[otro-token]
