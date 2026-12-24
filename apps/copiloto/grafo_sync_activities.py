@@ -16,6 +16,7 @@ arma su propio loop evento-a-evento reusando `MapeadorEstado.procesar`/`edge_uui
 from __future__ import annotations
 
 import asyncio
+import itertools
 from dataclasses import dataclass
 from typing import Callable
 
@@ -27,6 +28,12 @@ from grafo_mapeo import (CAMPO_REGISTRO, NEGOCIO_SIN_NOMBRE, REVISABLES, Mapeado
 from grafo_sync_store import GrafoSyncStore
 from grafo_writer import GrafoWriter, Invalidacion
 from graphity_structured_client import GraphityStructuredClient
+
+#: Novedades que lee y escribe cada llamada: acota memoria y tiempo de la activity.
+LOTE_EVENTOS = 200
+
+#: Las novedades más nuevas que esto quedan para la vuelta siguiente (ver `_leer_eventos_nuevos`).
+MARGEN_SEGUNDOS = 60
 
 _conn_factory: Callable | None = None
 
@@ -50,20 +57,31 @@ class _EventoRow:
     datos: dict
 
 
-def _leer_eventos_nuevos(conn_tenant: Callable, cliente_id: str, desde_id: int) -> list[_EventoRow]:
-    """`valor_a` es OBLIGATORIO acá aunque `MapeadorEvento` (mitad EVENTO) no lo use: `MapeadorEstado`
+def _leer_eventos_nuevos(conn_tenant: Callable, cliente_id: str, desde_id: int,
+                         limite: int = LOTE_EVENTOS) -> tuple[list[_EventoRow], bool]:
+    """Hasta `limite` novedades después de `desde_id`, y si quedan más para leer ya.
+
+    `valor_a` es OBLIGATORIO acá aunque `MapeadorEvento` (mitad EVENTO) no lo use: `MapeadorEstado`
     (mitad ESTADO) lee `ev.valor_a` para `_estado_generico`/`_precio`/`_imputacion` — sin esta columna
     en el SELECT, cada transición de estado revienta con `AttributeError` (cazado por
-    `test_grafo_sync_activities.py` antes de tocar producción, no en producción)."""
+    `test_grafo_sync_activities.py` antes de tocar producción, no en producción).
+
+    Se corta en la primera novedad de menos de `MARGEN_SEGUNDOS`: el `id` se asigna al escribir y no
+    al confirmar, así que un `id` menor todavía sin confirmar quedaría detrás del cursor para siempre.
+    Límite: una escritura que tarde más que el margen en confirmar todavía se puede saltear, y la
+    memoria llega hasta ese margen más tarde. Sin `created_at`, la fila cuenta como vieja."""
     conn = conn_tenant()
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT id, entidad_tipo, entidad_id, evento, campo, valor_a, datos, ocurrido_en "
-            "FROM uc_factory.copiloto_eventos WHERE cliente_id=%s AND id > %s ORDER BY id",
-            (cliente_id, desde_id))
+            "SELECT id, entidad_tipo, entidad_id, evento, campo, valor_a, datos, ocurrido_en, "
+            f"created_at >= now() - interval '{MARGEN_SEGUNDOS} seconds' "
+            "FROM uc_factory.copiloto_eventos WHERE cliente_id=%s AND id > %s ORDER BY id LIMIT %s",
+            (cliente_id, desde_id, limite))
         rows = cur.fetchall()
-    return [_EventoRow(orden=r[0], entidad_tipo=r[1], entidad_id=r[2], evento=r[3], campo=r[4],
-                       valor_a=r[5], datos=r[6] or {}, ocurrido_en=r[7]) for r in rows]
+    asentadas = list(itertools.takewhile(lambda r: not r[8], rows))
+    eventos = [_EventoRow(orden=r[0], entidad_tipo=r[1], entidad_id=r[2], evento=r[3], campo=r[4],
+                          valor_a=r[5], datos=r[6] or {}, ocurrido_en=r[7]) for r in asentadas]
+    return eventos, len(asentadas) == limite
 
 
 def _leer_alta(conn_tenant: Callable, cliente_id: str, entidad_tipo: str,
@@ -110,9 +128,9 @@ def sincronizar_tenant(conn_factory: Callable, cliente_id: str, *, negocio_nombr
         conn_tenant = conexion_con_tenant(conn_factory)
         store = GrafoSyncStore(conn_tenant, cliente_id)
         desde = store.cursor()
-        eventos = _leer_eventos_nuevos(conn_tenant, cliente_id, desde)
+        eventos, quedan = _leer_eventos_nuevos(conn_tenant, cliente_id, desde)
         if not eventos:
-            return {"sincronizados": 0, "cursor": desde}
+            return {"sincronizados": 0, "cursor": desde, "quedan": quedan}
 
         group = f"negocio-{cliente_id}"
 
@@ -209,7 +227,7 @@ def sincronizar_tenant(conn_factory: Callable, cliente_id: str, *, negocio_nombr
         store.avanzar_cursor(max_id)
 
     return {"sincronizados": len(eventos), "cursor": max_id, "migraciones": rep.migration_ids,
-            "invalidadas": rep.invalidadas}
+            "invalidadas": rep.invalidadas, "quedan": quedan}
 
 
 @activity.defn
