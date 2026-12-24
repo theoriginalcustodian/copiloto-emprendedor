@@ -144,48 +144,54 @@ def _certificado(cuit: str, dias: int = 700) -> tuple[str, str]:
             k.private_bytes(s.Encoding.PEM, s.PrivateFormat.TraditionalOpenSSL, s.NoEncryption()).decode())
 
 
-class _Facturacion:
-    def __init__(self, cuit: str):
-        self.cuit = cuit
+def _facturacion(afip):
+    from afip.electronic_billing import ElectronicBilling
 
-    def _clave(self, pv, tipo):
-        return f"{self.cuit}|{int(pv)}|{int(tipo)}"
+    class FacturacionDePrueba(ElectronicBilling):
+        """La clase real: arma y lee los pedidos con el código de la biblioteca; sólo finge lo que sale a la red."""
 
-    def getServerStatus(self):
-        return {"AppServer": "OK", "DbServer": "OK", "AuthServer": "OK"}
+        def executeRequest(self, operation, params={}):
+            if operation == "FEDummy":
+                return {"AppServer": "OK", "DbServer": "OK", "AuthServer": "OK"}
+            if operation == "FECAESolicitar":
+                return self._autorizar(**params["FeCAEReq"])
+            p = params.get("FeCompConsReq", params)
+            with _Libro() as d:
+                c = d.get(f"{self.afip.CUIT}|{int(p['PtoVta'])}|{int(p['CbteTipo'])}", {"ultimo": 0, "cbtes": {}})
+            if operation == "FECompUltimoAutorizado":
+                return {"CbteNro": c["ultimo"]}
+            if operation == "FECompConsultar":
+                return {"ResultGet": c["cbtes"].get(str(int(p["CbteNro"])))}
+            raise NotImplementedError(f"el ARCA de prueba no atiende {operation}")
 
-    def getLastVoucher(self, pv, tipo):
-        with _Libro() as d:
-            return d.get(self._clave(pv, tipo), {}).get("ultimo", 0)
+        def _autorizar(self, FeCabReq, FeDetReq):
+            if _leer("arca_falla.txt", "") == "rechazo":
+                raise Exception("(10016) rechazo fingido por el entorno de prueba")
+            if _leer("arca_falla.txt", "") == "caida":
+                raise Exception("ARCA no responde (caída fingida)")
+            data, tipo = FeDetReq["FECAEDetRequest"], int(FeCabReq["CbteTipo"])
+            n = int(data["CbteDesde"])
+            with _Libro() as d:
+                c = d.setdefault(f"{self.afip.CUIT}|{int(FeCabReq['PtoVta'])}|{tipo}", {"ultimo": 0, "cbtes": {}})
+                if n != c["ultimo"] + 1:
+                    raise Exception("(10016) El numero o fecha del comprobante no se corresponde con el proximo a autorizar")
+                c["ultimo"], cae = n, f"99{tipo:03d}{n:09d}"      # 14 dígitos; 99… = inventado
+                vto = (_hoy() + dt.timedelta(days=10)).strftime("%Y%m%d")
+                c["cbtes"][str(n)] = {**data, "PtoVta": FeCabReq["PtoVta"], "CbteTipo": tipo, "CodAutorizacion": cae,
+                                      "FchVto": vto, "Resultado": "A"}
+            return {"FeDetResp": {"FECAEDetResponse": {"CAE": cae, "CAEFchVto": vto, "Resultado": "A"}}}
 
-    def getVoucherInfo(self, nro, pv, tipo):
-        with _Libro() as d:
-            v = d.get(self._clave(pv, tipo), {}).get("cbtes", {}).get(str(int(nro)))
-        return {"ResultGet": v} if v else None
+        def createPDF(self, cuerpo):
+            return {"file": f"{PUB}/_prueba/pdf/{cuerpo['file_name']}.pdf", "file_name": cuerpo["file_name"],
+                    "file_expiration": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=24)).isoformat()}
 
-    def createNextVoucher(self, p):
-        if _leer("arca_falla.txt", "") == "rechazo":
-            raise Exception("(10016) rechazo fingido por el entorno de prueba")
-        if _leer("arca_falla.txt", "") == "caida":
-            raise Exception("ARCA no responde (caída fingida)")
-        with _Libro() as d:
-            c = d.setdefault(self._clave(p["PtoVta"], p["CbteTipo"]), {"ultimo": 0, "cbtes": {}})
-            c["ultimo"] += 1
-            n = c["ultimo"]
-            cae = f"99{int(p['CbteTipo']):03d}{n:09d}"      # 14 dígitos; 99… = inventado
-            vto = _hoy() + dt.timedelta(days=10)
-            c["cbtes"][str(n)] = {**p, "CodAutorizacion": cae, "FchVto": vto.strftime("%Y%m%d"),
-                                  "CbteDesde": n, "CbteHasta": n, "Resultado": "A"}
-        return {"voucherNumber": n, "CAE": cae, "CAEFchVto": vto.isoformat()}
-
-    def createPDF(self, cuerpo):
-        return {"file": f"{PUB}/_prueba/pdf/{cuerpo['file_name']}.pdf", "file_name": cuerpo["file_name"],
-                "file_expiration": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=24)).isoformat()}
+    return FacturacionDePrueba(afip)
 
 
 class ArcaDePrueba:
     def __init__(self, cuit: str):
-        self.cuit, self.ElectronicBilling = cuit, _Facturacion(cuit)
+        self.cuit = self.CUIT = cuit
+        self.ElectronicBilling = _facturacion(self)
 
     def createCert(self, usuario, clave, alias):
         cert, key = _certificado(self.cuit)

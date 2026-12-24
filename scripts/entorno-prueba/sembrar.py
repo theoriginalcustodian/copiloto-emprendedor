@@ -64,7 +64,7 @@ def main() -> list[str]:
             cb.registrar_suelto(monto=3000 + i * 11, medio="efectivo", fecha=dia, cliente_ref=fila["id"],
                                 cliente_nombre=quien, concepto=f"Cobro de prueba {i}", idem_key=f"ep-i-{i}")
             total = 10000 + i * 50
-            r = arca.createNextVoucher({"PtoVta": 1, "CbteTipo": 11, "Concepto": 1, "DocTipo": 99, "DocNro": 0, "ImpTotal": total,
+            r = arca.createNextVoucher({"CantReg": 1, "PtoVta": 1, "CbteTipo": 11, "Concepto": 1, "DocTipo": 99, "DocNro": 0, "ImpTotal": total,
                                         "CbteFch": int(dia.strftime("%Y%m%d")), "CondicionIVAReceptorId": 5})
             cbtes.registrar(cuit=CUIT, tipo_cbte=11, punto_venta=1, nro=r["voucherNumber"], cae=r["CAE"],
                             cae_vto=dt.date.fromisoformat(r["CAEFchVto"]), fecha_emision=dia, doc_tipo=99, doc_nro="0",
