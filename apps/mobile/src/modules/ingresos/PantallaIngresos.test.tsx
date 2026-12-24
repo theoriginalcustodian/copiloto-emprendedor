@@ -58,6 +58,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { Gesture } from 'react-native-gesture-handler';
 
 import {
+  ApiError,
   borrarIngreso,
   completarIngreso,
   listarIngresos,
@@ -524,5 +525,100 @@ describe('PantallaIngresos — período junto al título y rótulo «Últimos»'
 
     await waitFor(() => expect(screen.getByTestId('ingresos-busqueda-rotulo')).toBeTruthy());
     expect(screen.getByTestId('ingresos-busqueda-rotulo')).toHaveTextContent('Últimos');
+  });
+});
+
+describe('PantallaIngresos — «Cargar más» (E1.21a)', () => {
+  const ing = (id: number): Ingreso => ({ ...DICTADO, id });
+  const pagina = (ingresos: Ingreso[], cursor?: string) => ({
+    status: 'ok' as const,
+    ingresos,
+    total: '1.00',
+    ...(cursor ? { cursor } : {}),
+  });
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  const refrescar = async () => {
+    const onRefresh = screen.getByTestId('ingresos-lista').props.refreshControl.props.onRefresh as () => void;
+    await act(async () => { onRefresh(); });
+  };
+  const fila = (id: number) => screen.queryByTestId(`ingresos-fila-${id}`);
+
+  beforeEach(() => {
+    [listarMock, resumenMock, borrarMock].forEach((m) => m.mockReset());
+    listarMock.mockImplementation(async (p) => (p?.cursor === 'c1' ? pagina([ing(1)]) : pagina([ing(2)], 'c1')));
+    resumenMock.mockResolvedValue({ status: 'no_disponible' });
+    borrarMock.mockResolvedValue({ status: 'ok' });
+  });
+
+  async function montada() {
+    await render(
+      <ThemeProvider>
+        <PantallaIngresos />
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(fila(2)).toBeTruthy());
+  }
+
+  it('(j) trae la página siguiente con su cursor, la agrega abajo y el botón se va', async () => {
+    await montada();
+    await tocar('ingresos-cargar-mas');
+    expect(listarMock).toHaveBeenLastCalledWith({ cursor: 'c1' });
+    expect(fila(2)).toBeTruthy();
+    expect(fila(1)).toBeTruthy();
+    expect(screen.queryByTestId('ingresos-cargar-mas')).toBeNull();
+  });
+
+  it('(k) falla la segunda página: la primera sigue a la vista, con el error', async () => {
+    await montada();
+    listarMock.mockResolvedValueOnce({ status: 'no_disponible' });
+    await tocar('ingresos-cargar-mas');
+    expect(fila(2)).toBeTruthy();
+    expect(screen.getByTestId('ingresos-cargar-mas-error')).toBeTruthy();
+  });
+
+  it('(l) refrescar con una página en vuelo deja sólo la primera página nueva', async () => {
+    await montada();
+    let soltar!: (v: ReturnType<typeof pagina>) => void;
+    listarMock.mockImplementationOnce(() => new Promise((ok) => { soltar = ok; }));
+    await tocar('ingresos-cargar-mas');
+    listarMock.mockResolvedValue(pagina([ing(3)], 'c3'));
+    await refrescar();
+    await act(async () => { soltar(pagina([ing(1)])); });
+    expect(fila(3)).toBeTruthy();
+    expect(fila(1)).toBeNull();
+  });
+
+  it.each([['contesta', false], ['falla', true]])(
+    '(l2) una recarga vieja que %s después de borrar no pisa la nueva',
+    async (_que, falla) => {
+      await montada();
+      let soltar!: () => void;
+      listarMock.mockImplementationOnce(
+        () => new Promise((ok, mal) => { soltar = () => (falla ? mal(new Error('sin red')) : ok(pagina([ing(9)]))); }),
+      );
+      await refrescar();
+      listarMock.mockResolvedValue(pagina([ing(3)]));
+      await tocar('ingresos-borrar-2');
+      await act(async () => { soltar(); });
+      expect(fila(3)).toBeTruthy();
+      expect(fila(9)).toBeNull();
+      expect(screen.queryByTestId('ingresos-no-disponible')).toBeNull();
+    },
+  );
+
+  it('(m) un servidor sin cursor no muestra el botón', async () => {
+    listarMock.mockResolvedValue(pagina([ing(2)]));
+    await montada();
+    expect(screen.queryByTestId('ingresos-cargar-mas')).toBeNull();
+  });
+
+  it('con el cursor roto relee desde el principio', async () => {
+    await montada();
+    listarMock.mockRejectedValueOnce(new ApiError(400, 'cursor inválido'));
+    await tocar('ingresos-cargar-mas');
+    expect(listarMock).toHaveBeenLastCalledWith();
+    expect(screen.queryByTestId('ingresos-cargar-mas-error')).toBeNull();
   });
 });

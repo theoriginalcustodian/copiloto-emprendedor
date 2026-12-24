@@ -292,8 +292,10 @@ export function listadoTruncado(
 }
 
 export interface ListarPresupuestosParams {
-  /** Default 50, máximo 200 del lado del backend. Sin cursor por ahora. */
+  /** Default 50, máximo 200 del lado del backend. */
   limit?: number;
+  /** El `cursor` de la página anterior. Opaco. */
+  cursor?: string;
   /**
    * `true` trae también los que ya fueron reemplazados — el historial.
    *
@@ -311,13 +313,14 @@ export interface ListarPresupuestosParams {
  */
 export async function listarPresupuestos(
   params: ListarPresupuestosParams = {},
-): Promise<ConDisponibilidad<{ presupuestos: Presupuesto[]; total?: number }>> {
+): Promise<ConDisponibilidad<{ presupuestos: Presupuesto[]; total?: number; cursor?: string }>> {
   const query = new URLSearchParams();
   if (params.limit !== undefined) query.set('limit', String(params.limit));
   if (params.incluirReemplazados === true) query.set('incluir_reemplazados', 'true');
+  if (params.cursor !== undefined) query.set('cursor', params.cursor);
   const qs = query.toString();
   try {
-    const raw = await apiClient.get<{ presupuestos: PresupuestoCrudo[]; total?: unknown }>(
+    const raw = await apiClient.get<{ presupuestos: PresupuestoCrudo[]; total?: unknown; cursor?: unknown }>(
       qs ? `/presupuestos?${qs}` : '/presupuestos',
     );
     if (!esRespuestaDelEndpoint(raw, 'presupuestos')) return { status: 'no_disponible' };
@@ -328,6 +331,7 @@ export async function listarPresupuestos(
       status: 'ok',
       presupuestos: (raw.presupuestos ?? []).map(normalizar),
       ...(total !== undefined ? { total } : {}),
+      ...(typeof raw.cursor === 'string' && raw.cursor !== '' ? { cursor: raw.cursor } : {}),
     };
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };

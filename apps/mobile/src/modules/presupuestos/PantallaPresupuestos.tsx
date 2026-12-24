@@ -7,7 +7,7 @@ import { RefreshControl } from 'react-native-gesture-handler';
 import {
   formatearImporte,
   LIMITE_LISTADO_PRESUPUESTOS,
-  listadoLlegoAlTope,
+  listadoTruncado,
   listarPresupuestos,
   obtenerPresupuesto,
   type Presupuesto,
@@ -18,6 +18,8 @@ import { DetallePresupuesto } from './DetallePresupuesto';
 import { FormularioPresupuesto, type ValoresInicialesPresupuesto } from './FormularioPresupuesto';
 import { TarjetaPresupuesto } from './TarjetaPresupuesto';
 import { BuscadorActividad } from '../actividad/BuscadorActividad';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 import { BloqueCifra, elevacion } from '../../theme/BloqueCifra';
 import { centavosADecimal, chipResumenEspera, resumenEspera } from './resumenEspera';
 import { DIBUJO_PRESUPUESTO } from './dibujoPresupuesto';
@@ -78,6 +80,7 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
   const tema = useTema();
   const [estado, setEstado] = useState<EstadoLista>('cargando');
   const [presupuestos, setPresupuestos] = useState<Presupuesto[]>([]);
+  const [total, setTotal] = useState<number | undefined>(undefined);
   const [vista, setVista] = useState<Vista>('listado');
   const [corrigiendo, setCorrigiendo] = useState<Presupuesto | null>(null);
   const [detalle, setDetalle] = useState<Presupuesto | null>(null);
@@ -92,6 +95,16 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
   const dictado = useDictadoPorFuncion('presupuesto');
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
+  // La primera página y las siguientes se piden con lo mismo.
+  const filtro = { limit: LIMITE_LISTADO_PRESUPUESTOS, ...(verHistorial ? { incluirReemplazados: true } : {}) };
+  const { cortar, empezar, cargarMas, hayMas, cargando, error: errorAlCargarMas } = usePaginas<Presupuesto>({
+    pedir: async (cursor) => {
+      const res = await listarPresupuestos({ ...filtro, cursor });
+      return res.status === 'ok' ? { status: 'ok', filas: res.presupuestos, cursor: res.cursor } : res;
+    },
+    alSumar: (filas) => setPresupuestos((prev) => [...prev, ...filas]),
+    alCursorRoto: () => void cargar(true),
+  });
 
   /**
    * `silencioso` = no pasar por `cargando`. Una RE-carga ocurre sobre una lista que el usuario está
@@ -101,22 +114,26 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
   const cargar = useCallback(
     (silencioso = false): Promise<void> => {
       if (!silencioso) setEstado('cargando');
+      const sigue = cortar();
+      const vigente = () => vivo.current && sigue();
       return listarPresupuestos({ limit: LIMITE_LISTADO_PRESUPUESTOS, ...(verHistorial ? { incluirReemplazados: true } : {}) })
         .then((res) => {
-          if (!vivo.current) return;
+          if (!vigente()) return;
           if (res.status === 'no_disponible') {
             setEstado('no_disponible');
             setPresupuestos([]);
             return;
           }
           setPresupuestos(res.presupuestos);
+          setTotal(res.total);
           setEstado('ok');
+          empezar(res.cursor);
         })
         .catch(() => {
-          if (vivo.current) setEstado('error');
+          if (vigente()) setEstado('error');
         });
     },
-    [verHistorial],
+    [verHistorial, cortar, empezar],
   );
 
   useEffect(() => {
@@ -189,8 +206,8 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
   const hayPresupuestos = presupuestos.length > 0;
 
   const resumen = resumenEspera(presupuestos);
-  // SM-D2 (3): la cifra sale de la página pedida. Si llegó al tope puede haber más — se declara parcial.
-  const resumenParcial = listadoLlegoAlTope(presupuestos.length);
+  // SM-D2 (3): la cifra sale de lo cargado. Mientras falte traer, se declara parcial.
+  const resumenParcial = listadoTruncado(presupuestos.length, total);
 
   return (
     <MarcoGlass titulo="Presupuestos" icono="presupuestos" sinIcono testID="pantalla-presupuestos">
@@ -269,7 +286,7 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
                       accessibilityRole="alert"
                       style={{ color: tema.color.bloqueApoyo, fontSize: tema.tipo.chico }}
                     >
-                      {`Mostrando los últimos ${LIMITE_LISTADO_PRESUPUESTOS} presupuestos: la cifra puede ser mayor.`}
+                      {`Mostrando los últimos ${presupuestos.length} presupuestos: la cifra puede ser mayor.`}
                     </Text>
                   )}
                 </BloqueCifra>
@@ -322,6 +339,13 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
                 ))}
               </View>
 
+              <CargarMas
+                testID="presupuestos-cargar-mas"
+                hayMas={hayMas}
+                cargando={cargando}
+                error={errorAlCargarMas}
+                onCargarMas={() => void cargarMas()}
+              />
               </BuscadorActividad>
               )}
 
