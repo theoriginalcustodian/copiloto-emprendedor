@@ -9,7 +9,8 @@ from __future__ import annotations
 import logging
 import re
 
-_SENSIBLES = ("cuit", "cuil", "cuit_emisor", "token", "access_token", "refresh_token", "password", "api_key")
+_SENSIBLES = ("cuit", "cuil", "cuit_emisor", "token", "access_token", "refresh_token", "password", "api_key",
+              "code", "state", "cid", "seller")
 _RE = re.compile(r"(?i)([?&](?:%s)=)[^&\s\"]*" % "|".join(_SENSIBLES))
 
 

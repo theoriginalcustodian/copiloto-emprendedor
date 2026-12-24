@@ -40,6 +40,33 @@ BLOQUEO_DOCS_API = [
 ]
 
 
+# Los mismos parámetros que `log_redact.py` tapa en la app (un test comprueba que las listas sean iguales:
+# este script se copia solo al servidor y no puede importarlo).
+PARAMETROS_TAPADOS = ("cuit", "cuil", "cuit_emisor", "token", "access_token", "refresh_token", "password",
+                      "api_key", "code", "state", "cid", "seller")
+REGISTRO = [
+    "    log {",
+    "        format filter {",
+    "            wrap json",
+    "            request>uri query {",
+    *[f"                replace {p} ***" for p in PARAMETROS_TAPADOS],
+    "            }",
+    "            request>headers>Referer delete",
+    "            resp_headers>Location delete",
+    "        }",
+    "    }",
+]
+
+
+# Con `handle_errors`, Caddy no escribe aparte la línea de un error con la dirección entera, que no pasa por el
+# filtro de arriba. La respuesta es la misma: vacía, con el mismo código.
+ERRORES_SIN_DETALLE = [
+    "    handle_errors {",
+    '        respond "" {err.status_code}',
+    "    }",
+]
+
+
 def bloque_texto(host, cuerpo):
     """Texto de un bloque de sitio, SIN salto final (la comparación es exacta)."""
     return f"{host} {{\n" + "\n".join(cuerpo) + "\n}"
@@ -52,11 +79,11 @@ def cuerpo_copiloto(web_port):
 def cuerpo_publico(auth_port, web_port):
     # `log` = logging de Caddy a journal (sin cambio de respuestas). Es la directiva que prueba que el
     # deploy CONVERGE: agregarla al deseado debe reflejarse en el Caddy vivo (DEPLOYNOCONVERGE, DEPLOYLAG).
-    cuerpo = ["    log"] + CABECERAS_SEGURIDAD + BLOQUEO_DOCS_API
+    cuerpo = REGISTRO + CABECERAS_SEGURIDAD + BLOQUEO_DOCS_API
     for ruta in RUTAS_AUTH:
         cuerpo += [f"    handle {ruta} {{", f"        reverse_proxy 127.0.0.1:{auth_port}", "    }"]
     cuerpo += ["    handle {", f"        reverse_proxy 127.0.0.1:{web_port}", "    }"]
-    return cuerpo
+    return cuerpo + ERRORES_SIN_DETALLE
 
 
 def aplicar_bloque(content, host, cuerpo):

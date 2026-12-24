@@ -48,12 +48,35 @@ mp.178-105-191-1.sslip.io {
 #    verifica (éxito aparente). Ver memoria `copiloto-dominio-duckdns`.
 copilotoemprendedor.duckdns.org {
     # `log` = logging a journal (sin cambio de respuestas). Sonda de DEPLOYNOCONVERGE: el deploy la converge.
-    log
+    log {
+        format filter {
+            wrap json
+            request>uri query {
+                replace cuit ***
+                replace cuil ***
+                replace cuit_emisor ***
+                replace token ***
+                replace access_token ***
+                replace refresh_token ***
+                replace password ***
+                replace api_key ***
+                replace code ***
+                replace state ***
+                replace cid ***
+                replace seller ***
+            }
+            request>headers>Referer delete
+            resp_headers>Location delete
+        }
+    }
     handle /auth/v1/authorize* { reverse_proxy 127.0.0.1:9997 }
     handle /auth/v1/callback*  { reverse_proxy 127.0.0.1:9997 }
     # Links de mail (recovery/confirm) que GoTrue emite con COPILOTO_GOTRUE_PUBLIC_URL (…/auth/v1/verify).
     handle /auth/v1/verify*    { reverse_proxy 127.0.0.1:9997 }
     handle                     { reverse_proxy 127.0.0.1:8099 }
+    handle_errors {
+        respond "" {err.status_code}
+    }
 }
 
 # ── Bloques VIVOS en prod que el repo NO escribe (medido 2026-10-13 contra /etc/caddy/Caddyfile) ──

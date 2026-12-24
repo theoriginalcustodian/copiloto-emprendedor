@@ -7,12 +7,23 @@ DEBE agregar el handle. Negativo / anti-no-op: correrlo otra vez NO duplica y NO
 caso que mata al `if host in content: no-op` original: cambiar un valor (puerto de GoTrue) DEBE
 reemplazar el bloque vivo, no dejarlo.
 """
+import ast
+import json
 import os
 import re
+import socket
+import subprocess
 import tempfile
+import threading
+import time
 import unittest
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
-from caddy_converge import aplicar_bloque, converger, cuerpo_copiloto, cuerpo_publico
+from caddy_converge import (PARAMETROS_TAPADOS, aplicar_bloque, bloque_texto, converger, cuerpo_copiloto,
+                            cuerpo_publico)
 from caddy_snippet_check import bloques_sin_escribe, comparar, hosts_declarados, main as check_main
 
 BASE = "178-105-191-1.sslip.io"
@@ -53,6 +64,9 @@ voz-web.copilotoemprendedor.duckdns.org {
 
 ARGS = dict(base_domain=BASE, copiloto_sub="copiloto", mp_sub="mp", web_port=8099,
             public_host=PUBLIC, auth_port=9997)
+
+
+IMAGEN_CADDY = "caddy:2.11.9"
 
 
 def bloque(content, host):
@@ -122,7 +136,7 @@ class Convergencia(unittest.TestCase):
     def test_directiva_log_nueva_llega_al_bloque_vivo(self):
         """DEPLOYNOCONVERGE: una directiva nueva del deseado (`log`) tiene que aparecer en el vivo que no la tenía."""
         nuevo, acciones = converger(VIVO_SIN_VERIFY, **ARGS)
-        self.assertIn("\n    log\n", bloque(nuevo, PUBLIC))
+        self.assertIn("\n    log {\n", bloque(nuevo, PUBLIC))
         self.assertIn((PUBLIC, "~"), acciones)
 
     def test_copiloto_block_ya_igual_no_se_reescribe(self):
@@ -249,6 +263,101 @@ class SnippetVsVivo(unittest.TestCase):
             self.assertEqual(check_main(["x", SNIPPET, vacio]), 2)
         finally:
             os.unlink(vacio)
+
+
+class _Destino(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(302)
+        self.send_header("Location", "https://ejemplo.invalid/vuelta?code=secretoDeSalida&state=otroDeSalida")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *_):
+        pass
+
+
+class _SinSeguir(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None
+
+
+def _puerto_libre():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _docker(*args):
+    # Sin Docker esto levanta un error: la prueba falla, no se saltea.
+    return subprocess.run(["docker", *args], capture_output=True, text=True, check=True)
+
+
+class RegistroDeCaddy(unittest.TestCase):
+    def test_la_lista_es_la_misma_que_la_de_la_app(self):
+        fuente = Path(__file__).resolve().parents[2] / "apps" / "copiloto" / "log_redact.py"
+        lista = next(n.value for n in ast.parse(fuente.read_text(encoding="utf-8")).body
+                     if isinstance(n, ast.Assign) and n.targets[0].id == "_SENSIBLES")
+        self.assertEqual(PARAMETROS_TAPADOS, ast.literal_eval(lista))
+
+    def test_converger_dos_veces_no_cambia_el_resultado(self):
+        una, _ = converger(VIVO_SIN_VERIFY, **ARGS)
+        dos, acciones = converger(una, **ARGS)
+        self.assertEqual(una, dos)
+        self.assertEqual({a for _, a in acciones}, {"="})
+
+    def test_un_caddy_de_verdad_valida_el_bloque_y_no_escribe_los_valores(self):
+        destino = HTTPServer(("127.0.0.1", 0), _Destino)
+        threading.Thread(target=destino.serve_forever, daemon=True).start()
+        self.addCleanup(destino.server_close)
+        self.addCleanup(destino.shutdown)
+        puerto, puerto_caido = _puerto_libre(), _puerto_libre()
+        # El segundo sitio es el mismo bloque con el destino caído: ahí Caddy contesta un error.
+        conf = "{\n    admin off\n    auto_https off\n}\n\n" + "\n\n".join(
+            bloque_texto(f"http://127.0.0.1:{p}", cuerpo_publico(d, d))
+            for p, d in ((puerto, destino.server_port), (puerto_caido, _puerto_libre()))) + "\n"
+        carpeta = tempfile.TemporaryDirectory()
+        self.addCleanup(carpeta.cleanup)
+        os.chmod(carpeta.name, 0o755)
+        archivo = Path(carpeta.name) / "Caddyfile"
+        archivo.write_text(conf, encoding="utf-8")
+        os.chmod(archivo, 0o644)
+        montaje = ["--network", "host", "-v", f"{archivo}:/etc/caddy/Caddyfile:ro", IMAGEN_CADDY]
+        _docker("run", "--rm", *montaje, "caddy", "validate", "--config", "/etc/caddy/Caddyfile",
+                "--adapter", "caddyfile")
+        caja = _docker("run", "-d", *montaje).stdout.strip()
+        self.addCleanup(subprocess.run, ["docker", "rm", "-f", caja], capture_output=True)
+
+        valores = {p: f"secreto{i}" for i, p in enumerate(PARAMETROS_TAPADOS)}
+        consulta = "&".join(f"{p}={v}" for p, v in valores.items()) + "&limite=10"
+        pedido = urllib.request.Request(f"http://127.0.0.1:{puerto}/mp/callback?{consulta}",
+                                        headers={"Referer": "https://ejemplo.invalid/?code=secretoDeOrigen"})
+        abrir = urllib.request.build_opener(_SinSeguir).open
+        for _ in range(100):
+            try:
+                abrir(pedido, timeout=5)
+            except urllib.error.HTTPError as respuesta:
+                self.assertEqual(respuesta.code, 302)
+                break
+            except urllib.error.URLError:
+                time.sleep(0.1)
+        else:
+            self.fail("Caddy no llegó a atender")
+        with self.assertRaises(urllib.error.HTTPError) as fallo:
+            abrir(f"http://127.0.0.1:{puerto_caido}/mp/callback?{consulta}", timeout=30)
+        self.assertEqual((fallo.exception.code, fallo.exception.read()), (502, b""))
+        for _ in range(100):
+            registro = _docker("logs", caja).stderr
+            lineas = [json.loads(x) for x in registro.splitlines() if '"handled request"' in x]
+            if len(lineas) == 2:
+                break
+            time.sleep(0.1)
+        self.assertEqual([x["status"] for x in lineas], [302, 502], "Caddy no registró los dos pedidos")
+        time.sleep(0.5)    # la línea de error, si la hubiera, se escribe aparte de la del pedido
+        registro = _docker("logs", caja).stderr
+        self.assertNotIn("secreto", registro)
+        self.assertNotIn("DeSalida", registro)
+        self.assertIn("limite=10", lineas[0]["request"]["uri"])
+        self.assertIn("cuit=%2A%2A%2A", lineas[0]["request"]["uri"])
 
 
 if __name__ == "__main__":

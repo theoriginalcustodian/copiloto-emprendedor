@@ -208,3 +208,16 @@ def test_diez_avisos_a_la_vez_de_dos_cuentas_quedan_cada_uno_en_la_suya(mp):
     assert [r.status_code for r in asyncio.run(todos())] == [200] * 10
     assert (mp.filas("copiloto_cobros", mp.a), mp.filas("copiloto_cobros", mp.b)) == (5, 5)
     assert (mp.filas("mp_payments", mp.a), mp.filas("mp_payments", mp.b)) == (5, 5)
+
+
+@pytest.mark.parametrize("cid", ["no-es-una-cuenta", "x\x00y", "1234"])
+def test_un_aviso_con_una_cuenta_mal_formada_se_contesta_y_no_toca_la_base(mp, cid):
+    assert mp.avisar(cid).status_code == 200
+    assert mp.registro == _descartado("cuenta_mal_formada")
+    assert (mp.declaradas, mp.conexiones) == ([], 0)
+
+
+@pytest.mark.parametrize("cid", ["no-es-una-cuenta", "1234"])
+def test_con_firma_mala_una_cuenta_mal_formada_no_anota_nada(mp, cid):
+    assert mp.avisar(cid, firma=FIRMA_MALA).status_code == 200
+    assert (mp.registro, mp.declaradas, mp.conexiones) == ([], [], 0)
