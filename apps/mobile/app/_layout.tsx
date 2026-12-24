@@ -22,6 +22,7 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 // `@copiloto/core`. Sin esto, cualquier llamada al backend sale sin transporte configurado. Es la
 // única vez que se ejecuta en toda la app.
 import '../src/adapters/plataforma';
+import { AvisoActualizacion } from '../src/modules/actualizacion/AvisoActualizacion';
 import { EntradaSesion, SessionProvider, useSession } from '../src/modules/auth';
 import { PantallaOnboarding } from '../src/modules/onboarding';
 import { pedirTutorial } from '../src/shell/tutorialPendiente';
@@ -213,6 +214,8 @@ export default function LayoutRaiz() {
             ) : (
               <Splash />
             )}
+            {/* E1.22b: por fuera de la sesión, así lo ve también quien no puede entrar. */}
+            <AvisoActualizacion />
           </ThemeProvider>
         </SafeAreaProvider>
       </GestureHandlerRootView>
