@@ -82,7 +82,7 @@ def formatear_cursor(fecha: datetime.datetime, item_id: str) -> str:
     que una query string reinterprete. La tolerancia de `_fecha_de_cursor` es la red; esto es el
     arreglo."""
     utc = fecha.astimezone(datetime.timezone.utc).replace(tzinfo=None)
-    return f"{utc.isoformat(timespec='seconds')}Z|{item_id}"
+    return f"{utc.isoformat(timespec='microseconds')}Z|{item_id}"
 
 
 def create_actividad_app(*, require_tenant: Callable,

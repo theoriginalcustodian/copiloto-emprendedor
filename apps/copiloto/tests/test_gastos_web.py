@@ -70,6 +70,10 @@ class _FakeGastoStore:
         mios = list(self._b.get(self._cid, {}).values())
         return mios[:limit], len(mios)
 
+    def pagina(self, *, limit=50, desde=None):
+        gastos, total = self.listar(limit=limit)
+        return {"gastos": gastos, "total": total, "cursor": None}
+
     def detalle(self, gasto_id: int):
         return self._b.get(self._cid, {}).get(gasto_id)
 
@@ -198,7 +202,7 @@ def test_el_listado_vacio_es_200_con_lista_vacia_no_404():
     «algo salió mal»."""
     cli, _ = _app()
     r = cli.get("/gastos")
-    assert r.status_code == 200 and r.json() == {"gastos": [], "total": 0}
+    assert r.status_code == 200 and r.json() == {"gastos": [], "total": 0, "cursor": None}
 
 
 def test_el_total_del_listado_es_el_del_TENANT_no_el_de_la_pagina():
@@ -235,7 +239,7 @@ def test_ADVERSARIAL_el_listado_de_uno_no_trae_los_del_otro():
     cli_b, _ = _app(cliente_id="cid-B", bucket=bucket)
     cli_b.post("/gastos", json=_BODY)
     cli_a, _ = _app(cliente_id="cid-A", bucket=bucket)
-    assert cli_a.get("/gastos").json() == {"gastos": [], "total": 0}
+    assert cli_a.get("/gastos").json() == {"gastos": [], "total": 0, "cursor": None}
 
 
 def test_CONTROL_el_test_adversarial_PUEDE_fallar():
@@ -362,3 +366,20 @@ def test_un_gasto_ajeno_da_el_mismo_404_que_uno_que_no_existe():
             assert (r.status_code, r.json()["detail"]) == (404, "gasto no encontrado")
     assert gid in bucket["cid-A"]
     assert cli_b.get("/gastos/resumen").status_code == 200
+
+
+# --- E1.20a: paginado -----------------------------------------------------------
+
+def test_un_cursor_roto_es_400_no_una_lista_desde_el_principio():
+    cli, _ = _app()
+    r = cli.get("/gastos?cursor=basura")
+    assert r.status_code == 400
+    assert r.json() == {"detail": "cursor inválido: pedí la lista de nuevo desde el principio"}
+
+
+def test_el_limite_sigue_recortado_a_200():
+    cli, _ = _app()
+    for _ in range(201):
+        assert cli.post("/gastos", json=_BODY).status_code == 201
+    r = cli.get("/gastos?limit=999")
+    assert r.status_code == 200 and len(r.json()["gastos"]) == 200 and r.json()["total"] == 201

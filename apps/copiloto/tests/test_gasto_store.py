@@ -17,6 +17,7 @@ import pytest
 
 import gasto_store
 from gasto_store import GastoStore
+from paginado import leer_cursor
 from presupuesto_store import PresupuestoStore
 from trabajo_store import TrabajoStore
 
@@ -259,3 +260,67 @@ def test_cada_sentencia_sobre_gastos_filtra_por_cuenta(conn_de_tenant, tenants):
     sobre_gastos = [s for s in vistas if "uc_factory.copiloto_gastos" in s]
     assert {s.split()[0] for s in sobre_gastos} == {"SELECT", "UPDATE", "DELETE"}
     assert all("WHERE cliente_id = %s AND id = %s" in s for s in sobre_gastos), sobre_gastos
+
+
+# --- E1.20a: paginado -----------------------------------------------------------
+
+def _veintitres(store):
+    """23 gastos; los 8 del medio comparten fecha."""
+    for n in range(23):
+        dia = 10 if 8 <= n < 16 else n + 1
+        store.crear(monto=Decimal("100.00"), categoria="otros",
+                    fecha=datetime.date(2026, 1, dia))
+
+
+def _recorrer(store, limit):
+    paginas, desde = [], None
+    for _ in range(30):
+        pagina = store.pagina(limit=limit, desde=desde)
+        paginas.append(pagina)
+        desde = leer_cursor(pagina["cursor"], datetime.date)
+        if desde is None:
+            return paginas
+    raise AssertionError("el cursor no termina")
+
+
+@necesita_pg
+def test_las_paginas_llegan_al_primero_sin_repetir_y_en_orden(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = GastoStore(conn_de_tenant(a), a)
+    _veintitres(store)
+    paginas = _recorrer(store, 7)
+    assert [len(p["gastos"]) for p in paginas] == [7, 7, 7, 2]
+    ids = [g["id"] for p in paginas for g in p["gastos"]]
+    assert len(set(ids)) == 23
+    assert ids == [g["id"] for g in store.listar(limit=200)[0]]
+    assert {p["total"] for p in paginas} == {23}
+    assert paginas[-1]["cursor"] is None
+
+
+@necesita_pg
+def test_un_alta_entre_dos_paginas_no_repite_ni_saltea(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = GastoStore(conn_de_tenant(a), a)
+    _veintitres(store)
+    antes = [g["id"] for g in store.listar(limit=200)[0]]
+    primera = store.pagina(limit=7)
+    store.crear(monto=Decimal("1.00"), categoria="otros", fecha=datetime.date(2026, 2, 1))
+    segunda = store.pagina(limit=7, desde=leer_cursor(primera["cursor"], datetime.date))
+    assert [g["id"] for g in segunda["gastos"]] == antes[7:14]
+
+
+@necesita_pg
+def test_ADVERSARIAL_el_cursor_de_A_no_le_muestra_a_B_nada_de_A(conn_de_tenant, tenants):
+    a, b = tenants
+    de_a, de_b = GastoStore(conn_de_tenant(a), a), GastoStore(conn_de_tenant(b), b)
+    viejo_de_b = de_b.crear(monto=Decimal("1.00"), categoria="otros",
+                            fecha=datetime.date(2025, 1, 1))
+    _veintitres(de_a)
+    cursor_de_a = de_a.pagina(limit=7)["cursor"]
+    pagina = de_b.pagina(limit=7, desde=leer_cursor(cursor_de_a, datetime.date))
+    assert [g["id"] for g in pagina["gastos"]] == [viejo_de_b["id"]]
+    assert pagina["total"] == 1
+    # Sin la ayuda de RLS: sobre una conexión que SÍ ve las filas de A, el store de B sólo puede
+    # aislarlas con su propio `WHERE cliente_id`.
+    cruzado = GastoStore(conn_de_tenant(a), b).pagina(limit=7)
+    assert cruzado["gastos"] == [] and cruzado["total"] == 0

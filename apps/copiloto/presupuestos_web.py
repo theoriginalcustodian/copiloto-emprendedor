@@ -15,6 +15,7 @@ Códigos, declarados (COORDINACION.md §3.bis — el 404 lo define el endpoint):
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 import re
 from decimal import Decimal, InvalidOperation
@@ -28,6 +29,7 @@ from concepto_store import ConceptoDuplicado, ConceptoInvalido
 from perfil_negocio_store import (A_QUIEN, AUTOMATICO, CAMPOS, CONFIRMACION, FORMALIDAD,
                                   LARGO_RESPUESTA, LIMITES, MODOS)
 from deposito_traumas import FabricaDeTraumas, depositar
+from paginado import leer_cursor
 from perfil_negocio_prompt import ejemplo_de_tono
 from presupuesto_sugerencias import sugerencias_de_guardado
 from errores_web import (CONCEPTO_DUPLICADO, FALTA_CUIT,
@@ -328,8 +330,9 @@ def create_presupuestos_app(
     @app.get("/presupuestos")
     async def listar_presupuestos(limit: int = LIMITE_LISTADO_DEFAULT,
                                   incluir_reemplazados: bool = False,
+                                  cursor: str | None = None,
                                   cliente_id: str = Depends(require_tenant)) -> dict:
-        """Sin presupuestos → `200 {"presupuestos": [], "total": 0}`. Nunca 404: una lista vacía es un
+        """Sin presupuestos → `200 {"presupuestos": [], "total": 0, "cursor": null}`. Nunca 404: una lista vacía es un
         resultado.
 
         Por default oculta los reemplazados (el N° 7 corregido deja de verse cuando existe el N° 8);
@@ -340,12 +343,10 @@ def create_presupuestos_app(
         es indistinguible de la lista entera: el cliente lee «no tenés ese trabajo» cuando es «no
         entró en la página». Aditivo: quien no lo lee sigue viendo lo de antes."""
         limit = max(1, min(int(limit), LIMITE_LISTADO_MAX))
-        def _leer():
-            store = presupuesto_store_factory(cliente_id)
-            return (store.listar(limit=limit, incluir_reemplazados=incluir_reemplazados),
-                    store.contar(incluir_reemplazados=incluir_reemplazados))
-        filas, total = await asyncio.to_thread(_leer)
-        return {"presupuestos": filas, "total": total}
+        desde = leer_cursor(cursor, datetime.datetime)
+        return await asyncio.to_thread(
+            lambda: presupuesto_store_factory(cliente_id).pagina(
+                limit=limit, incluir_reemplazados=incluir_reemplazados, desde=desde))
 
     @app.get("/presupuestos/{presupuesto_id}")
     async def detalle_presupuesto(presupuesto_id: int,

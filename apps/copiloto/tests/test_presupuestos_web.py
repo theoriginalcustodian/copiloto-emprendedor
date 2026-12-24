@@ -107,6 +107,10 @@ class _FakePresupuestoStore:
     def contar(self, *, incluir_reemplazados=False):
         return len(self._vivos(incluir_reemplazados))
 
+    def pagina(self, *, limit=50, incluir_reemplazados=False, desde=None):
+        return {"presupuestos": self.listar(limit=limit, incluir_reemplazados=incluir_reemplazados),
+                "total": self.contar(incluir_reemplazados=incluir_reemplazados), "cursor": None}
+
     def adjuntar_doc(self, presupuesto_id, *, doc_id, doc_link) -> None:
         p = self._mios().get(presupuesto_id)
         if p:
@@ -434,7 +438,7 @@ def test_listado_vacio_es_200_con_lista_vacia_no_404():
     cli, *_ = _app()
     r = cli.get("/presupuestos")
     assert r.status_code == 200
-    assert r.json() == {"presupuestos": [], "total": 0}
+    assert r.json() == {"presupuestos": [], "total": 0, "cursor": None}
 
 
 def test_el_total_del_listado_es_el_del_TENANT_no_el_de_la_pagina():
@@ -683,3 +687,21 @@ def test_K01_compatibilidad_sin_idem_key_sigue_creando_una_fila_por_alta():
     assert cli.post("/presupuestos", json=_BODY).json()["repetido"] is False
     assert cli.post("/presupuestos", json=_BODY).json()["repetido"] is False
     assert len(cli.get("/presupuestos").json()["presupuestos"]) == 2
+
+
+# --- E1.20a: paginado -----------------------------------------------------------
+
+def test_un_cursor_roto_es_400_no_una_lista_desde_el_principio():
+    cli, *_ = _app()
+    r = cli.get("/presupuestos?cursor=basura")
+    assert r.status_code == 400
+    assert r.json() == {"detail": "cursor inválido: pedí la lista de nuevo desde el principio"}
+
+
+def test_el_limite_sigue_recortado_a_200():
+    cli, *_ = _app()
+    for _ in range(201):
+        assert cli.post("/presupuestos", json=_BODY).status_code == 201
+    r = cli.get("/presupuestos?limit=999")
+    assert r.status_code == 200
+    assert len(r.json()["presupuestos"]) == 200 and r.json()["total"] == 201
