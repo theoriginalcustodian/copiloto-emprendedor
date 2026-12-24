@@ -1,12 +1,13 @@
 """Qué número se acepta como importe o cantidad (E1.42). Regla pura: la usan las rutas y el workflow."""
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 # ARCA admite 13 enteros y 2 decimales en el total. Con estos topes, cantidad por precio entra en los
 # 28 dígitos con que calcula `Decimal`, y redondear a centavos no falla.
 MONTO_MAXIMO = Decimal("999999999999.99")
 CANTIDAD_MAXIMA = Decimal("1000000")
+CENTAVO = Decimal("0.01")
 DECIMALES_MAXIMOS = 30
 
 
@@ -27,3 +28,8 @@ def leer_decimal(valor: object, campo: str, *, maximo: Decimal = MONTO_MAXIMO) -
     if d.copy_abs() > maximo:
         raise ImporteInvalido(f"{campo} no puede superar {maximo}")
     return d
+
+
+def leer_monto(valor: object, campo: str) -> Decimal:
+    """Un importe tal como se guarda y se muestra: a centavos. El signo lo mira quien llama."""
+    return leer_decimal(valor, campo).quantize(CENTAVO, rounding=ROUND_HALF_UP)

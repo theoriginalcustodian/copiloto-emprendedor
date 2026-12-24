@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   construirEnvioClinico,
+  estadoTrasConsulta,
+  LIMITE_ESPERA_MS,
+  quedaRespuestaPendiente,
   hidratarEstado,
   MAX_MENSAJES_HISTORIAL,
   reducirChat,
@@ -615,5 +618,55 @@ describe('construirEnvioClinico', () => {
     // El invariante que el contrato viejo rompía: `contenido` NO se cuela en el payload.
     expect(envio.payload).not.toHaveProperty('contenido');
     expect(envio.contenido).toEqual({ tipo: 'dictado', texto: 'texto dictado' });
+  });
+});
+
+describe('E1.51 — qué respuestas faltan', () => {
+  const AHORA = 10_000_000;
+  const pregunta = (extra: Partial<ChatMessage> = {}): ChatMessage => ({
+    id: 'u1', role: 'user', text: 'hola', creadoEn: AHORA - 60_000, ...extra,
+  });
+  const respuesta = (extra: Partial<ChatMessage> = {}): ChatMessage => ({
+    id: 'assistant-1', role: 'assistant', text: 'sí', ...extra,
+  });
+
+  it('(a) cuenta preguntas sin contestar', () => {
+    const falta = (m: ChatMessage[]) => quedaRespuestaPendiente(m, AHORA);
+    expect(falta([])).toBe(false);
+    expect(falta([pregunta(), respuesta()])).toBe(false);
+    expect(falta([pregunta({ noEnviado: true })])).toBe(false);
+    expect(falta([pregunta({ creadoEn: undefined })])).toBe(false);
+    expect(falta([pregunta({ creadoEn: AHORA - LIMITE_ESPERA_MS })])).toBe(false);
+    expect(falta([pregunta()])).toBe(true);
+    expect(falta([pregunta(), pregunta(), respuesta()])).toBe(true);
+    expect(falta([pregunta(), pregunta(), respuesta(), respuesta()])).toBe(false);
+    expect(falta([respuesta(), pregunta()])).toBe(true);
+    expect(falta([pregunta(), respuesta({ card: { kind: 'actividad_registrada' } })])).toBe(true);
+  });
+
+  it('(a2) `envio_fallo` con `mensajeId` marca sólo ése; sin él, ninguno', () => {
+    const estado = hidratarEstado(SESSION, [pregunta(), pregunta({ id: 'u2' })]);
+    expect(reducirChat(estado, { tipo: 'envio_fallo', mensajeId: 'u2' }).messages.map((m) => m.noEnviado)).toEqual([
+      undefined,
+      true,
+    ]);
+    expect(reducirChat(estado, { tipo: 'envio_fallo' }).messages.some((m) => m.noEnviado)).toBe(false);
+  });
+
+  it('(a3) `estadoTrasConsulta`', () => {
+    expect(estadoTrasConsulta('waiting', false)).toBe('idle');
+    expect(estadoTrasConsulta('timeout', false)).toBe('idle');
+    expect(estadoTrasConsulta('sending', false)).toBe('sending');
+    expect(estadoTrasConsulta('error', false)).toBe('error');
+    for (const e of ['idle', 'sending', 'waiting', 'timeout', 'error'] as const) {
+      expect(estadoTrasConsulta(e, true)).toBe(e);
+    }
+  });
+
+  it('(a4) dos preguntas y una respuesta: sin `ahora` termina; con `ahora` sigue esperando', () => {
+    const estado = correr(hidratarEstado(SESSION, [pregunta(), pregunta({ id: 'u2' })]), { tipo: 'envio_ok' });
+    const evento = { tipo: 'respuestas_recibidas', replies: [{ id: 1, text: 'una' }], nextId: 1 } as const;
+    expect(reducirChat(estado, { ...evento, replies: [...evento.replies] }).sendStatus).toBe('idle');
+    expect(reducirChat(estado, { ...evento, replies: [...evento.replies], ahora: AHORA }).sendStatus).toBe('waiting');
   });
 });

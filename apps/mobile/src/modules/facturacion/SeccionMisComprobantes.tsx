@@ -20,6 +20,8 @@ import {
 } from '@copiloto/core';
 
 import { useTema } from '../../theme/ThemeProvider';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 import { DIBUJO_FACTURA } from './dibujoFactura';
 import { tituloComprobante } from './etiquetasComprobante';
 import { FilaBotones } from '../../theme/glass/campos';
@@ -112,6 +114,17 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
   // Número del panel abierto: sube al abrir y al cerrar. Toda respuesta que vuelve con otro número es de un
   // panel que ya no está en pantalla y no toca ningún estado.
   const pedidoRef = useRef(0);
+  // El comprobante del panel abierto, para leerlo desde una carga que arrancó antes de abrirlo.
+  const objetivoRef = useRef<Comprobante | null>(null);
+
+  const { cortar, empezar, cargarMas, hayMas, cargando, error } = usePaginas<Comprobante>({
+    pedir: async (cursor) => {
+      const res = await listarComprobantes(cuit, 50, cursor);
+      return res.status === 'ok' ? { status: 'ok', filas: res.comprobantes, cursor: res.cursor } : res;
+    },
+    alSumar: (filas) => setComprobantes((prev) => [...prev, ...filas]),
+    alCursorRoto: () => void cargar(true),
+  });
 
   /**
    * `silencioso` = no pasar por `cargando`. Una RE-carga (el tirón, o el refresco de después de
@@ -121,21 +134,27 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
    */
   const cargar = useCallback((silencioso = false): Promise<void> => {
     if (!silencioso) setEstadoLista('cargando');
+    const vigente = cortar();
     return listarComprobantes(cuit)
       .then((res) => {
-        if (!vivo.current) return;
+        if (!vivo.current || !vigente()) return;
+        // Un panel cuya fila no está en la primera página se cierra: si no, seguiría consultando sin verse.
+        const objetivo = objetivoRef.current;
+        const filas = res.status === 'ok' ? res.comprobantes : [];
+        if (objetivo != null && !filas.some((c) => claveDe(c) === claveDe(objetivo))) cancelarPedido();
         if (res.status === 'no_disponible') {
           setEstadoLista('no_disponible');
           setComprobantes([]);
           return;
         }
         setComprobantes(res.comprobantes);
+        empezar(res.cursor);
         setEstadoLista('ok');
       })
       .catch(() => {
-        if (vivo.current) setEstadoLista('error');
+        if (vivo.current && vigente()) setEstadoLista('error');
       });
-  }, [cuit]);
+  }, [cuit, cortar, empezar]);
 
   useEffect(() => {
     void cargar();
@@ -182,6 +201,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
   /** Cambia de panel: invalida las respuestas en vuelo y deja el flujo en cero. */
   function reiniciarPanel(c: Comprobante | null) {
     pedidoRef.current += 1;
+    objetivoRef.current = c;
     setPanel(c ? { comprobante: c, pedido: pedidoRef.current } : null);
     setEnviandoAnulacion(false);
     setErrorAnulacion(null);
@@ -534,6 +554,16 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
           );
         })}
         </View>
+      )}
+
+      {estadoLista === 'ok' && (
+        <CargarMas
+          hayMas={hayMas}
+          cargando={cargando}
+          error={error}
+          onCargarMas={() => void cargarMas()}
+          testID="comprobantes-cargar-mas"
+        />
       )}
     </View>
   );

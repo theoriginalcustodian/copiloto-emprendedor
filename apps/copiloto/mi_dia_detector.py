@@ -144,6 +144,8 @@ def _fecha_iso(v) -> str | None:
     if v is None:
         return None
     if hasattr(v, "date") and callable(v.date):
+        if v.tzinfo is not None:   # un instante: cuenta el día de Argentina, no el de la conexión
+            return hoy_del_negocio(v).isoformat()
         return v.date().isoformat()
     if hasattr(v, "isoformat"):
         return v.isoformat()

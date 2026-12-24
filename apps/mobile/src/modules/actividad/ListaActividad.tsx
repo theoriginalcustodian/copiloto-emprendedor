@@ -5,7 +5,10 @@ import { type ActividadItem, type ActividadResult } from '@copiloto/core';
 
 import { FilaActividad } from './FilaActividad';
 import { elevacion } from '../../theme/BloqueCifra';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { useTema } from '../../theme/ThemeProvider';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 
 /**
  * `ListaActividad` — el feed de operaciones, con scroll infinito por cursor. **Un solo componente,
@@ -40,7 +43,7 @@ export interface ListaActividadProps {
   fuente: FuenteActividad;
   /**
    * Prefijo de los `testID` (`${base}-lista`, `-vacio`, `-cargando`, `-error`, `-no-disponible`,
-   * `-refresh`, `-cargando-mas`). Cada lugar que monta la lista trae el suyo (`recientes`,
+   * `-refresh`, `-cargando-mas`, `-cargar-mas`). Cada lugar que monta la lista trae el suyo (`recientes`,
    * `recientes-gastos`, …) para que dos listas en la misma pantalla no colisionen.
    */
   testIDBase: string;
@@ -48,8 +51,6 @@ export interface ListaActividadProps {
   onAbrirItem?: (item: ActividadItem) => void;
   /** El vacío HONESTO — nunca datos de nadie. Cada función pone el suyo ("Todavía no hay gastos"). */
   textoVacio?: string;
-  textoNoDisponible?: string;
-  textoError?: string;
   /** Igual al default del backend; explícito para que el número viva en un solo lado visible. */
   limitePagina?: number;
 }
@@ -61,43 +62,47 @@ export function ListaActividad({
   testIDBase,
   onAbrirItem,
   textoVacio = 'Todavía no hay movimientos. Lo que hagas va a aparecer acá.',
-  textoNoDisponible = 'Tu actividad todavía no está disponible en tu copiloto.',
-  textoError = 'No pudimos cargar tu actividad. Tirá hacia abajo para reintentar.',
   limitePagina = LIMITE_PAGINA_DEFAULT,
 }: ListaActividadProps) {
   const tema = useTema();
   const [items, setItems] = useState<ActividadItem[]>([]);
   const [estado, setEstado] = useState<Estado>('cargando');
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [cargandoMas, setCargandoMas] = useState(false);
   const [refrescando, setRefrescando] = useState(false);
-  /**
-   * Guard de UNMOUNT: una página en vuelo puede resolver **después** de que la lista se cerró (el
-   * usuario tocó "Volver" a mitad del fetch). Sin esto, RN avisa que se actualizó el estado de un
-   * componente desmontado y, en el caso raro, una página vieja escribe sobre una instancia nueva.
-   */
+  // Sólo apaga `refrescando`: las respuestas viejas las descarta `cortar()`, también al desmontar.
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
 
+  const { cortar, empezar, cargarMas, hayMas, cargando, error } = usePaginas<ActividadItem>({
+    pedir: async (cursor) => {
+      const res = await fuente({ limit: limitePagina, cursor });
+      // `no_disponible` (también sin red) se deja como viene: es un fallo, no el final de la lista.
+      return res.status === 'ok' ? { status: 'ok', filas: res.items, cursor: res.cursor ?? undefined } : res;
+    },
+    // Un id repetido se vería duplicado: visible y reportable, mejor que esconder un bug de paginación.
+    alSumar: (filas) => setItems((previos) => [...previos, ...filas]),
+    // Sin `silencioso`: la lista a la vista volvería a disparar `onEndReached` con el cursor roto.
+    alCursorRoto: () => void cargarPrimera(),
+  });
+
   const cargarPrimera = useCallback((silencioso = false): Promise<void> => {
     if (!silencioso) setEstado('cargando');
+    const vigente = cortar();
     return fuente({ limit: limitePagina })
       .then((res) => {
-        if (!vivo.current) return;
+        if (!vigente()) return;
         if (res.status === 'no_disponible') {
           setEstado('no_disponible');
           setItems([]);
-          setCursor(null);
           return;
         }
         setItems(res.items);
-        setCursor(res.cursor);
         setEstado('ok');
+        empezar(res.cursor ?? undefined);
       })
       .catch(() => {
-        if (vivo.current) setEstado('error');
+        if (vigente()) setEstado('error');
       });
-  }, [fuente, limitePagina]);
+  }, [fuente, limitePagina, cortar, empezar]);
 
   useEffect(() => {
     void cargarPrimera();
@@ -109,30 +114,6 @@ export function ListaActividad({
     if (vivo.current) setRefrescando(false);
   }
 
-  /**
-   * La página siguiente. **Se corta con `cursor === null`**, que es lo que el backend usa para decir
-   * "no hay más" — y viaja siempre. No se deduce del largo de la página.
-   */
-  function cargarMas() {
-    if (cursor == null || cargandoMas || estado !== 'ok') return;
-    setCargandoMas(true);
-    void fuente({ limit: limitePagina, cursor })
-      .then((res) => {
-        if (!vivo.current) return;
-        if (res.status === 'ok') {
-          // Se concatena y se pisa el cursor. Un id repetido se vería duplicado en pantalla —visible y
-          // reportable, mejor que deduplicar acá y esconder un bug de la paginación de la que depende
-          // toda la lista.
-          setItems((previos) => [...previos, ...res.items]);
-          setCursor(res.cursor);
-        }
-        setCargandoMas(false);
-      })
-      .catch(() => {
-        if (vivo.current) setCargandoMas(false);
-      });
-  }
-
   if (estado === 'cargando') {
     return (
       <View style={styles.centro}>
@@ -141,25 +122,14 @@ export function ListaActividad({
     );
   }
 
-  if (estado === 'error') {
+  if (estado === 'error' || estado === 'no_disponible') {
     return (
       <View style={styles.centro}>
-        <Text testID={`${testIDBase}-error`} style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-          {textoError}
-        </Text>
-      </View>
-    );
-  }
-
-  if (estado === 'no_disponible') {
-    return (
-      <View style={styles.centro}>
-        <Text
-          testID={`${testIDBase}-no-disponible`}
-          style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-        >
-          {textoNoDisponible}
-        </Text>
+        <AvisoReintentar
+          testID={`${testIDBase}-${estado === 'error' ? 'error' : 'no-disponible'}`}
+          texto="No pudimos cargar tu actividad."
+          onReintentar={() => cargarPrimera()}
+        />
       </View>
     );
   }
@@ -191,7 +161,9 @@ export function ListaActividad({
         </View>
       )}
       contentContainerStyle={{ padding: tema.espacio.md, gap: 24, paddingBottom: 120 }}
-      onEndReached={cargarMas}
+      // Con el aviso de error a la vista no se pide solo: al aparecer cambia el alto, `onEndReached` vuelve a
+      // dispararse y pediría sin parar.
+      onEndReached={() => { if (!error) void cargarMas(); }}
       // 0.5 y no 0.1: en un teléfono lento, pedir recién al borde deja al usuario mirando el final de
       // la lista mientras llega la página. Media pantalla antes es imperceptible.
       onEndReachedThreshold={0.5}
@@ -210,8 +182,16 @@ export function ListaActividad({
         </Text>
       }
       ListFooterComponent={
-        cargandoMas ? (
+        cargando ? (
           <ActivityIndicator testID={`${testIDBase}-cargando-mas`} color={tema.color.acento} />
+        ) : error ? (
+          <CargarMas
+            testID={`${testIDBase}-cargar-mas`}
+            hayMas={hayMas}
+            cargando={cargando}
+            error={error}
+            onCargarMas={() => void cargarMas()}
+          />
         ) : null
       }
     />

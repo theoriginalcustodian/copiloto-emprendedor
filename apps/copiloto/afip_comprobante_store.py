@@ -25,6 +25,18 @@ ESTADO_EMITIDA = "emitida"
 ESTADO_ANULADA = "anulada"
 ESTADO_NOTA_CREDITO = "nota_credito"
 
+# Homologación y producción numeran cada una desde 1: el mismo número puede ser dos comprobantes.
+# `ambiente` nulo = se guardó antes de que existiera la columna y no se sabe de cuál es. Con un ambiente
+# se ven los suyos y los que no se sabe, y ganan los suyos; los del otro, nunca.
+_VISIBLES = "(ambiente = %s OR ambiente IS NULL)"
+_PRIMERO_EL_PROPIO = "ORDER BY ambiente NULLS LAST LIMIT 1"
+_NUMERO = "cliente_id=%s AND cuit=%s AND tipo_cbte=%s AND punto_venta=%s AND nro=%s"
+_ID_DEL_NUMERO = (f"(SELECT id FROM {_TABLE} WHERE {_NUMERO} AND {_VISIBLES} {_PRIMERO_EL_PROPIO})")
+
+
+class ComprobanteDeOtroPedido(RuntimeError):
+    """La factura que se quiso registrar ya está en el libro a nombre de otro pedido."""
+
 
 class AfipComprobanteStore:
     def __init__(self, conn_factory: Callable, cliente_id: str) -> None:
@@ -37,11 +49,11 @@ class AfipComprobanteStore:
                   receptor_nombre: str | None = None,
                   pdf_url: str | None = None, pdf_expira_at: datetime | None = None,
                   idem_key: str | None = None, workflow_id: str | None = None,
-                  cbte_asoc_nro: int | None = None) -> int:
+                  cbte_asoc_nro: int | None = None, ambiente: str | None = None) -> int:
         """Alta idempotente: si el comprobante ya está registrado, actualiza en vez de duplicar.
 
-        El `ON CONFLICT` va sobre (cliente_id, cuit, tipo_cbte, punto_venta, nro): un comprobante de
-        AFIP es único por esa tupla. Si la activity se reintenta después de haber registrado, no
+        El `ON CONFLICT` va sobre (cliente_id, cuit, tipo_cbte, punto_venta, nro, ambiente): un
+        comprobante de AFIP es único por esa tupla. Si la activity se reintenta después de haber registrado, no
         explota ni crea una segunda fila.
 
         Devuelve el **`id` de fila** del comprobante (fresco o el que ya estaba): es lo que la app
@@ -73,16 +85,20 @@ class AfipComprobanteStore:
             cur.execute(
                 f"INSERT INTO {_TABLE} (cliente_id, cuit, tipo_cbte, punto_venta, nro, cae, cae_vto, "
                 f"fecha_emision, doc_tipo, doc_nro, receptor_nombre, total, estado, pdf_url, "
-                f"pdf_expira_at, idem_key, workflow_id, cbte_asoc_nro) "
-                f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-                f"ON CONFLICT (cliente_id, cuit, tipo_cbte, punto_venta, nro) DO UPDATE SET "
+                f"pdf_expira_at, idem_key, workflow_id, cbte_asoc_nro, ambiente) "
+                f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                f"ON CONFLICT (cliente_id, cuit, tipo_cbte, punto_venta, nro, (COALESCE(ambiente, ''))) "
+                f"DO UPDATE SET "
                 f"estado=EXCLUDED.estado, pdf_url=COALESCE(EXCLUDED.pdf_url, {_TABLE}.pdf_url), "
                 f"pdf_expira_at=COALESCE(EXCLUDED.pdf_expira_at, {_TABLE}.pdf_expira_at), "
-                f"cbte_asoc_nro=COALESCE(EXCLUDED.cbte_asoc_nro, {_TABLE}.cbte_asoc_nro) "
+                f"cbte_asoc_nro=COALESCE(EXCLUDED.cbte_asoc_nro, {_TABLE}.cbte_asoc_nro), "
+                f"idem_key=COALESCE({_TABLE}.idem_key, EXCLUDED.idem_key) "
+                f"WHERE EXCLUDED.idem_key IS NULL OR {_TABLE}.idem_key IS NULL "
+                f"OR {_TABLE}.idem_key = EXCLUDED.idem_key OR EXCLUDED.tipo_cbte = ANY(%s) "
                 f"RETURNING id, (xmax = 0) AS fue_insert",
                 (self._cid, cuit, tipo_cbte, punto_venta, nro, cae, cae_vto, fecha_emision,
                  doc_tipo, doc_nro, receptor_nombre, total, estado, pdf_url, pdf_expira_at, idem_key,
-                 workflow_id, cbte_asoc_nro))
+                 workflow_id, cbte_asoc_nro, ambiente, list(NOTAS_CREDITO)))
             # 🔴 `EMITIO` (Negocio→Comprobante) + `FACTURADO_A` (→Cliente), §2.1, y el arranque de
             # `ESTADO_COMPROBANTE` en `emitida` (§2.2). Este método es un UPSERT llamado desde una
             # activity de Temporal, que **reintenta**: `RETURNING (xmax = 0)` distingue el INSERT fresco
@@ -91,7 +107,13 @@ class AfipComprobanteStore:
             # `EMITIO` duplicado de una factura que se emitió una sola vez. `Comprobante` es EVENTO, su
             # clave natural es la tupla que AFIP considera única (§1.2). ⚠️ Anular NO invalida `EMITIO`
             # (§2.2): eso lo maneja `marcar_anulada` como cambio de `ESTADO_COMPROBANTE`, no acá.
-            comprobante_id, fue_insert = cur.fetchone()
+            fila = cur.fetchone()
+            if fila is None:
+                # Dos ventas iguales a la vez: la otra encontró esta factura en ARCA y la registró primero,
+                # así que es suya. Quien reintente emite la propia. Una nota de crédito sí se comparte:
+                # dos anulaciones de la misma factura son una sola.
+                raise ComprobanteDeOtroPedido(f"{punto_venta}-{nro} ya es de otro pedido")
+            comprobante_id, fue_insert = fila
             if fue_insert:
                 registrar_evento(cur, self._cid, entidad_tipo="comprobante",
                                  entidad_id=f"{cuit}|{tipo_cbte}|{punto_venta}|{nro}",
@@ -111,7 +133,7 @@ class AfipComprobanteStore:
 
     def adjuntar_pdf(self, *, cuit: str, tipo_cbte: int, punto_venta: int, nro: int,
                      pdf_url: str, pdf_expira_at: datetime | None,
-                     params_pdf: dict | None = None) -> None:
+                     params_pdf: dict | None = None, ambiente: str | None = None) -> None:
         """Adjunta el PDF a un comprobante YA registrado, sin tocar nada más.
 
         Existe porque usar `registrar()` para esto corrompía el estado: es un upsert completo y su
@@ -133,34 +155,60 @@ class AfipComprobanteStore:
             cur.execute(
                 f"UPDATE {_TABLE} SET pdf_url=%s, pdf_expira_at=%s, "
                 f"params_pdf_json=COALESCE(%s, params_pdf_json) "
-                f"WHERE cliente_id=%s AND cuit=%s AND tipo_cbte=%s AND punto_venta=%s AND nro=%s",
+                f"WHERE id = {_ID_DEL_NUMERO}",
                 (pdf_url, pdf_expira_at, Json(params_pdf) if params_pdf is not None else None,
-                 self._cid, cuit, tipo_cbte, punto_venta, nro))
+                 self._cid, cuit, tipo_cbte, punto_venta, nro, ambiente))
 
     def adjuntar_drive(self, *, cuit: str, tipo_cbte: int, punto_venta: int, nro: int,
-                       drive_file_id: str, drive_link: str | None) -> None:
+                       drive_file_id: str, drive_link: str | None,
+                       ambiente: str | None = None) -> None:
         """Adjunta la copia en Drive. UPDATE parcial por el mismo motivo que `adjuntar_pdf`: el
         archivado ocurre después del CAE y una anulación puede pasar en el medio."""
         conn = self._conn_factory()
         with conn.cursor() as cur:
             cur.execute(
                 f"UPDATE {_TABLE} SET drive_file_id=%s, drive_link=%s "
-                f"WHERE cliente_id=%s AND cuit=%s AND tipo_cbte=%s AND punto_venta=%s AND nro=%s",
-                (drive_file_id, drive_link, self._cid, cuit, tipo_cbte, punto_venta, nro))
+                f"WHERE id = {_ID_DEL_NUMERO}",
+                (drive_file_id, drive_link, self._cid, cuit, tipo_cbte, punto_venta, nro, ambiente))
 
-    def get(self, *, cuit: str, tipo_cbte: int, punto_venta: int, nro: int) -> dict | None:
+    def get(self, *, cuit: str, tipo_cbte: int, punto_venta: int, nro: int,
+            ambiente: str | None = None) -> dict | None:
+        """`repetido`: hay más de una fila con ese número (una de cada ambiente, o una sin saber)."""
+        clave = (self._cid, cuit, tipo_cbte, punto_venta, nro)
         conn = self._conn_factory()
         with conn.cursor() as cur:
             cur.execute(
                 f"SELECT cuit, tipo_cbte, punto_venta, nro, cae, cae_vto, fecha_emision, total, "
                 f"estado, pdf_url, cbte_asoc_nro, drive_file_id, drive_link, "
-                f"doc_tipo, doc_nro, receptor_nombre, params_pdf_json FROM {_TABLE} "
-                f"WHERE cliente_id=%s AND cuit=%s AND tipo_cbte=%s AND punto_venta=%s AND nro=%s",
-                (self._cid, cuit, tipo_cbte, punto_venta, nro))
+                f"doc_tipo, doc_nro, receptor_nombre, params_pdf_json, ambiente, "
+                f"(SELECT count(*) > 1 FROM {_TABLE} WHERE {_NUMERO}) FROM {_TABLE} "
+                f"WHERE {_NUMERO} AND {_VISIBLES} {_PRIMERO_EL_PROPIO}", (*clave, *clave, ambiente))
             row = cur.fetchone()
-        return self._fila(row, con_params_pdf=True)
+        return self._fila(row, extra=("params_pdf_json", "ambiente", "repetido"))
 
-    def por_idem_key(self, idem_key: str) -> dict | None:
+    def nros_sin_registrar(self, *, cuit: str, tipo_cbte: int, punto_venta: int, desde: int,
+                           hasta: int, despues_de: date | None, tope: int,
+                           ambiente: str | None = None) -> list[int]:
+        """Números entre `desde` y `hasta` que no están en el libro, del más nuevo al más viejo.
+
+        Con `despues_de` arranca después del último registrado con fecha anterior: ARCA no numera
+        hacia atrás en el tiempo, así que más abajo no puede haber nada de esa fecha en adelante.
+        Sólo cuentan las filas de ese ambiente; las que no dicen el suyo, no.
+        """
+        clave = (self._cid, cuit, tipo_cbte, punto_venta, ambiente)
+        de = ("cliente_id=%s AND cuit=%s AND tipo_cbte=%s AND punto_venta=%s "
+              "AND ambiente IS NOT DISTINCT FROM %s")
+        conn = self._conn_factory()
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT n FROM generate_series(GREATEST(%s, 1 + COALESCE((SELECT max(nro) FROM {_TABLE} "
+                f"WHERE {de} AND fecha_emision < %s), 0)), %s) AS n "
+                f"WHERE NOT EXISTS (SELECT 1 FROM {_TABLE} WHERE {de} AND nro = n) "
+                f"ORDER BY n DESC LIMIT %s",
+                (desde, *clave, despues_de, hasta, *clave, tope))
+            return [int(f[0]) for f in cur.fetchall()]
+
+    def por_idem_key(self, idem_key: str, *, ambiente: str | None = None) -> dict | None:
         """Dedup: ¿esta misma operación ya emitió un comprobante?
 
         Es la red de seguridad ante un reintento que ocurrió DESPUÉS de que AFIP autorizó pero ANTES
@@ -171,13 +219,14 @@ class AfipComprobanteStore:
             cur.execute(
                 f"SELECT id, cuit, tipo_cbte, punto_venta, nro, cae, cae_vto, fecha_emision, total, "
                 f"estado, pdf_url, cbte_asoc_nro, drive_file_id, drive_link, "
-                f"doc_tipo, doc_nro, receptor_nombre FROM {_TABLE} "
-                f"WHERE cliente_id=%s AND idem_key=%s", (self._cid, idem_key))
+                f"doc_tipo, doc_nro, receptor_nombre, ambiente FROM {_TABLE} "
+                f"WHERE cliente_id=%s AND idem_key=%s AND {_VISIBLES} {_PRIMERO_EL_PROPIO}",
+                (self._cid, idem_key, ambiente))
             row = cur.fetchone()
         # `con_id=True`: el dedup viaja de vuelta al workflow (`**ya` en `_emitir_sync`) y el resultado
         # que la app consume necesita el `id` de fila para direccionar la factura. Es una de las dos
         # consultas que `_fila` expone con id a propósito (la otra es `listar`).
-        return self._fila(row, con_id=True)
+        return self._fila(row, con_id=True, extra=("ambiente",))
 
     def listar(self, *, cuit: str, limite: int = 50) -> list[dict]:
         return self.pagina(cuit=cuit, limite=limite)["comprobantes"]
@@ -255,20 +304,21 @@ class AfipComprobanteStore:
 
     def con_cae_vigente(self) -> list[dict]:
         """Todos los comprobantes NO anulados con `cae_vto` cargado — hito 7 (detector proactivo,
-        regla `cae_por_vencer`). `dias_para_vencer` sale de SQL (`cae_vto - CURRENT_DATE`, negativo
-        si ya venció) para que el umbral de "por vencer" se decida en el detector, no acá: esta
+        regla `cae_por_vencer`). `dias_para_vencer` sale de SQL (`cae_vto` menos el día del negocio,
+        negativo si ya venció) para que el umbral de "por vencer" se decida en el detector, no acá: esta
         capa sólo trae el dato, no interpreta qué es "pronto"."""
         conn = self._conn_factory()
         with conn.cursor() as cur:
             cur.execute(
-                f"SELECT id, nro, cae_vto, (cae_vto - CURRENT_DATE) FROM {_TABLE} "
+                f"SELECT id, nro, cae_vto, (cae_vto - %s::date) FROM {_TABLE} "
                 f"WHERE cliente_id=%s AND estado != %s AND cae_vto IS NOT NULL",
-                (self._cid, ESTADO_ANULADA))
+                (hoy_del_negocio(), self._cid, ESTADO_ANULADA))
             filas = cur.fetchall()
         return [{"id": i, "nro": n, "cae_vto": v.isoformat() if v else None, "dias_para_vencer": d}
                 for i, n, v, d in filas]
 
-    def nota_credito_de(self, *, cuit: str, punto_venta: int, nro: int) -> int | None:
+    def nota_credito_de(self, *, cuit: str, punto_venta: int, nro: int,
+                        ambiente: str | None = None) -> int | None:
         """¿Existe ya una nota de crédito que apunte a este comprobante? Devuelve su número.
 
         **Por qué no alcanza con `estado == 'anulada'`.** Ese flag lo escribe `marcar_anulada`, un
@@ -285,18 +335,20 @@ class AfipComprobanteStore:
         tipo del original, así que el filtro es por `(punto_venta, nro)`. Alcanza para monotributo,
         donde el único tipo emitido es C. Si algún día se emiten A y B en el mismo punto de venta,
         hay que guardar también el tipo asociado.
+
+        `ambiente` es el de la factura. Si no se sabe, cualquier nota con ese número la da por anulada.
         """
         conn = self._conn_factory()
         with conn.cursor() as cur:
             cur.execute(
                 f"SELECT nro FROM {_TABLE} WHERE cliente_id=%s AND cuit=%s AND punto_venta=%s "
-                f"AND cbte_asoc_nro=%s ORDER BY created_at LIMIT 1",
-                (self._cid, cuit, punto_venta, nro))
+                f"AND cbte_asoc_nro=%s AND (%s::text IS NULL OR ambiente = %s) ORDER BY created_at LIMIT 1",
+                (self._cid, cuit, punto_venta, nro, ambiente, ambiente))
             row = cur.fetchone()
         return int(row[0]) if row else None
 
     def marcar_anulada(self, *, cuit: str, tipo_cbte: int, punto_venta: int, nro: int,
-                       nro_nota_credito: int) -> None:
+                       nro_nota_credito: int, ambiente: str | None = None) -> None:
         """Marca la factura original como anulada y deja el puntero a la NC que la anuló."""
         conn = self._conn_factory()
         with conn.cursor() as cur:
@@ -304,15 +356,13 @@ class AfipComprobanteStore:
             # El UPDATE de abajo queda EXACTO —método verificado E2E, no lo toco—: la condición de
             # loggear se decide con este SELECT, no cambiando el WHERE. Con autocommit son dos
             # sentencias, misma tolerancia best-effort que el resto del log (ver evento_store).
-            cur.execute(f"SELECT estado FROM {_TABLE} WHERE cliente_id=%s AND cuit=%s "
-                        f"AND tipo_cbte=%s AND punto_venta=%s AND nro=%s",
-                        (self._cid, cuit, tipo_cbte, punto_venta, nro))
+            clave = (self._cid, cuit, tipo_cbte, punto_venta, nro, ambiente)
+            cur.execute(f"SELECT estado FROM {_TABLE} WHERE id = {_ID_DEL_NUMERO}", clave)
             prev = cur.fetchone()
             estado_previo = prev[0] if prev else None
             cur.execute(
                 f"UPDATE {_TABLE} SET estado=%s, cbte_asoc_nro=%s "
-                f"WHERE cliente_id=%s AND cuit=%s AND tipo_cbte=%s AND punto_venta=%s AND nro=%s",
-                (ESTADO_ANULADA, nro_nota_credito, self._cid, cuit, tipo_cbte, punto_venta, nro))
+                f"WHERE id = {_ID_DEL_NUMERO}", (ESTADO_ANULADA, nro_nota_credito, *clave))
             # `ESTADO_COMPROBANTE`: emitida → anulada (§2.2). NO invalida `EMITIO`: la factura se emitió
             # y eso sigue siendo cierto. Se loggea sólo si el estado REALMENTE cambió — un reintento
             # sobre una ya anulada tiene `estado_previo == anulada` y no re-loggea.
@@ -324,13 +374,13 @@ class AfipComprobanteStore:
                                  datos={"nota_credito_nro": nro_nota_credito})
 
     @staticmethod
-    def _fila(row, *, con_id: bool = False, con_params_pdf: bool = False) -> dict | None:
+    def _fila(row, *, con_id: bool = False, extra: tuple[str, ...] = ()) -> dict | None:
         """`con_id` es opt-in a propósito: las consultas que alimentan las activities de Temporal
         siguen devolviendo exactamente las mismas claves que antes. Agregar `id` a TODAS habría
         cambiado el payload que viaja por el workflow —y el shape del payload es parte del historial
         de ejecución—, para beneficiar sólo a las dos consultas que la app consume.
 
-        `con_params_pdf` (mismo criterio): sólo `get()` lo pide — es el `params` completo del PDF
+        `extra` (mismo criterio) son las columnas de más de cada consulta. `params_pdf_json` sólo lo pide `get()`: es el `params` completo del PDF
         (puede traer un `items` largo) y `listar()`/`por_idem_key()` no lo necesitan; agregarlo ahí
         infla cada resultado de activity sin beneficio."""
         if not row:
@@ -340,9 +390,7 @@ class AfipComprobanteStore:
                   "doc_tipo", "doc_nro", "receptor_nombre")
         if con_id:
             campos = ("id",) + campos
-        if con_params_pdf:
-            campos = campos + ("params_pdf_json",)
-        d = dict(zip(campos, row))
+        d = dict(zip(campos + extra, row))
         # `total` viene como Decimal de psycopg2: a str para que sea serializable por Temporal sin
         # perder precisión (float rompería centavos).
         if d.get("total") is not None:

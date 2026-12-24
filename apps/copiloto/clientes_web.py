@@ -19,8 +19,10 @@ from pydantic import BaseModel, Field
 
 from actividad_al_hilo import SESSION_ID_MAX
 from errores_web import DOCUMENTO_DE_OTRO_CLIENTE
-from cliente_store import (DOC_CONSUMIDOR_FINAL, LIMITES, ORIGENES, ClienteDuplicado,
-                           documento_incoherente, inferir_doc_tipo, normalizar_documento)
+from cliente_store import (DOC_CONSUMIDOR_FINAL, LIMITES, ORIGENES, SECCIONES_HISTORIAL,
+                           ClienteDuplicado, documento_incoherente, inferir_doc_tipo,
+                           normalizar_documento)
+from paginado import leer_cursor
 
 LIMITE_LISTADO_DEFAULT = 50
 LIMITE_LISTADO_MAX = 200
@@ -158,18 +160,20 @@ def create_clientes_app(*, require_tenant: Callable, cliente_store_factory: Call
 
     @app.get("/clientes")
     async def listar_clientes(q: str = "", limit: int = LIMITE_LISTADO_DEFAULT,
-                              archivados: bool = False,
+                              archivados: bool = False, cursor: str | None = None,
                               cliente_id: str = Depends(require_tenant)) -> dict:
         limit = max(1, min(int(limit), LIMITE_LISTADO_MAX))
+        desde = leer_cursor(cursor, str)
+
         def _leer():
             store = cliente_store_factory(cliente_id)
-            clientes, total = store.listar(q=q, limit=limit, archivados=archivados)
-            return clientes, total, store.agregados_este_mes()
-        clientes, total, agregados = await asyncio.to_thread(_leer)
+            pagina = store.pagina(q=q, limit=limit, archivados=archivados, desde=desde)
+            return pagina, store.agregados_este_mes()
+        pagina, agregados = await asyncio.to_thread(_leer)
         # Cartera vacía → 200 con lista vacía. Nunca 404: «todavía no hay clientes» es una pantalla,
         # no un error, y es exactamente el estado hasta que corra el backfill del hito 2.
         # `agregados_este_mes`: tenant-wide, ignora `q` y `limit` como `total` (K-04, BL-J6). Aditivo.
-        return {"clientes": clientes, "total": total, "agregados_este_mes": agregados}
+        return {**pagina, "agregados_este_mes": agregados}
 
     @app.post("/clientes", status_code=201)
     async def crear_cliente(body: ClienteBody, cliente_id: str = Depends(require_tenant)):
@@ -232,5 +236,22 @@ def create_clientes_app(*, require_tenant: Callable, cliente_store_factory: Call
         if historial is None:
             raise HTTPException(status_code=404, detail="cliente no encontrado")
         return historial
+
+    @app.get("/clientes/{cliente}/historial")
+    async def seguir_historial(cliente: int, seccion: str, cursor: str | None = None,
+                               limit: int = LIMITE_LISTADO_DEFAULT,
+                               cliente_id: str = Depends(require_tenant)) -> dict:
+        """E1.20c: sigue bajando en una lista de la ficha, desde su cursor."""
+        if seccion not in SECCIONES_HISTORIAL:
+            raise HTTPException(status_code=400,
+                                detail="sección inválida: se espera presupuestos, facturas o cobros")
+        desde = leer_cursor(cursor, SECCIONES_HISTORIAL[seccion])
+        limit = max(1, min(limit, LIMITE_LISTADO_MAX))
+        pagina = await asyncio.to_thread(
+            lambda: cliente_store_factory(cliente_id).historial_seccion(
+                cliente, seccion, limite=limit, desde=desde))
+        if pagina is None:
+            raise HTTPException(status_code=404, detail="cliente no encontrado")
+        return pagina
 
     return app

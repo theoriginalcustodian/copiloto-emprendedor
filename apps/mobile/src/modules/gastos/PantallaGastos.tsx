@@ -21,7 +21,10 @@ import { FotoFuncion } from './FotoFuncion';
 import { ResumenMes } from './ResumenMes';
 import { TarjetaGasto } from './TarjetaGasto';
 import { BuscadorActividad } from '../actividad/BuscadorActividad';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 import { AvisoDictado, DockFuncion, inicialesDeGasto, useDictadoPorFuncion, type ViaTexto } from '../voz';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
 import { elevacion } from '../../theme/BloqueCifra';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
@@ -92,10 +95,16 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
   const [totalesViejos, setTotalesViejos] = useState(false);
   // Campos de las correcciones que salieron, por gasto (ver `FormularioGasto.enDuda`).
   const [enDuda] = useState(() => new Map<number, Set<keyof CambiosGasto>>());
-  // Número de la última carga: la respuesta de una anterior se descarta.
-  const cargaActual = useRef(0);
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
+  const { cortar, empezar, cargarMas, hayMas, cargando, error: errorAlCargarMas } = usePaginas<Gasto>({
+    pedir: async (cursor) => {
+      const res = await listarGastos({ cursor });
+      return res.status === 'ok' ? { status: 'ok', filas: res.gastos, cursor: res.cursor } : res;
+    },
+    alSumar: (filas) => setGastos((prev) => [...prev, ...filas]),
+    alCursorRoto: () => void cargar(true),
+  });
 
   /**
    * `silencioso` = no pasar por `cargando`. Una RE-carga ocurre sobre una lista que el usuario está
@@ -106,8 +115,9 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
   // cambio aplicado) y el resumen, que ya se sabe viejo, se oculta.
   const cargar = useCallback((silencioso = false, { conservar = false } = {}): Promise<void> => {
     if (!silencioso) setEstado('cargando');
-    const carga = ++cargaActual.current;
-    const vigente = () => vivo.current && carga === cargaActual.current;
+    // La respuesta de una carga anterior se descarta, y la página que estuviera en vuelo también.
+    const sigue = cortar();
+    const vigente = () => vivo.current && sigue();
     const fallaRelectura = () => {
       setResumen(null);
       setTotalesViejos(true);
@@ -130,6 +140,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
         }
         setGastos(lista.gastos);
         setTotal(lista.total);
+        empezar(lista.cursor);
         // Un resumen caído NO tumba el listado. `null` = no se muestra la tarjeta, nada más.
         setResumen(res.status === 'ok' ? res.resumen : null);
         if (res.status === 'ok') setTotalesViejos(false);
@@ -140,7 +151,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
         if (conservar) fallaRelectura();
         else setEstado('error');
       });
-  }, []);
+  }, [cortar, empezar]);
 
   useEffect(() => {
     void cargar();
@@ -345,20 +356,13 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
 
       {estadoVisible === 'error' && (
         <View style={styles.centro}>
-          <Text testID="gastos-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-            No pudimos cargar tus gastos. Tirá hacia abajo para reintentar.
-          </Text>
+          <AvisoReintentar testID="gastos-error" texto="No pudimos cargar tus gastos." onReintentar={() => cargar()} />
         </View>
       )}
 
       {estadoVisible === 'no_disponible' && (
         <View style={styles.centro}>
-          <Text
-            testID="gastos-no-disponible"
-            style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-          >
-            Los gastos todavía no están disponibles en tu copiloto.
-          </Text>
+          <AvisoReintentar testID="gastos-no-disponible" texto="No pudimos cargar tus gastos." onReintentar={() => cargar()} />
         </View>
       )}
 
@@ -455,6 +459,14 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
                     <TarjetaGasto key={g.id} gasto={g} onPress={abrirDetalle} conDivisor={i > 0} />
                   ))}
                 </View>
+
+                <CargarMas
+                  testID="gastos-cargar-mas"
+                  hayMas={hayMas}
+                  cargando={cargando}
+                  error={errorAlCargarMas}
+                  onCargarMas={() => void cargarMas()}
+                />
 
                 {/* `total` es el conteo del TENANT, no el de la página: con 50 cards en pantalla y 137
                     gastos, decir "50" sería mentir por omisión. Sólo se muestra si difiere. */}

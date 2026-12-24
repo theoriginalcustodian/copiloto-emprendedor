@@ -33,11 +33,13 @@ class GrafoSyncStore:
     def avanzar_cursor(self, ultimo_evento_id: int) -> None:
         """Upsert de una sola fila por tenant. Llamar SÓLO después de que el `write` al grafo terminó
         bien — si se llama antes y el write falla, el rango se pierde sin reintentar (trampa inversa a
-        la que este mecanismo existe para evitar)."""
+        la que este mecanismo existe para evitar). Nunca retrocede: una pasada vieja que termina tarde
+        no pisa a una más nueva."""
         with self._conn_factory() as conn, conn.cursor() as cur:
             cur.execute(
                 f"INSERT INTO {_CURSOR} (cliente_id, ultimo_evento_id) VALUES (%s, %s) "
-                f"ON CONFLICT (cliente_id) DO UPDATE SET ultimo_evento_id = EXCLUDED.ultimo_evento_id",
+                f"ON CONFLICT (cliente_id) DO UPDATE SET ultimo_evento_id = "
+                f"GREATEST({_CURSOR}.ultimo_evento_id, EXCLUDED.ultimo_evento_id)",
                 (self._cliente_id, ultimo_evento_id))
 
     def vigente(self, entidad_tipo: str, entidad_id: str, campo: str) -> str | None:
@@ -70,5 +72,6 @@ class GrafoSyncStore:
                 f"ultimo_orden, ultimo_edge_uuid) VALUES (%s,%s,%s,%s,%s,%s) "
                 f"ON CONFLICT (cliente_id, entidad_tipo, entidad_id, campo) "
                 f"DO UPDATE SET ultimo_orden = EXCLUDED.ultimo_orden, "
-                f"ultimo_edge_uuid = EXCLUDED.ultimo_edge_uuid",
+                f"ultimo_edge_uuid = EXCLUDED.ultimo_edge_uuid "
+                f"WHERE {_VIGENCIA}.ultimo_orden <= EXCLUDED.ultimo_orden",
                 (self._cliente_id, entidad_tipo, entidad_id, campo, orden, edge_uuid))

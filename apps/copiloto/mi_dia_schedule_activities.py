@@ -9,8 +9,18 @@ import asyncio
 from typing import Callable
 
 from temporalio import activity
+from temporalio.service import RPCError, RPCStatusCode
+
+from contexto_tenant import conexion_con_tenant
+from tareas_del_tenant import id_mi_dia
 
 _conn_factory: Callable | None = None
+
+
+def _cuenta_existe(conn_factory: Callable, cliente_id: str) -> bool:
+    with conexion_con_tenant(conn_factory)() as conn, conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM uc_factory.tenants WHERE cliente_id=%s", (cliente_id,))
+        return cur.fetchone() is not None
 
 
 def set_mi_dia_deps(conn_factory: Callable) -> None:
@@ -29,7 +39,17 @@ async def avanzar_tablero_mi_dia(cliente_id: str) -> dict:
     Wrapper delgado sobre `mi_dia_orquestador.avanzar_tablero` — la MISMA función que llama
     `GET /mi-dia/tablero` (`mi_dia_web.py`), para que el Schedule y el endpoint nunca diverjan en
     qué hace "avanzar el tablero" (un solo lugar que lo define, dos disparadores).
+
+    Si la cuenta ya no existe (un borrado que corrió mientras el alta creaba sus tareas), la tarea se
+    borra sola.
     """
     from mi_dia_orquestador import avanzar_tablero
     assert _conn_factory is not None, "set_mi_dia_deps() no se llamó — ver worker_b.py"
+    if not await asyncio.to_thread(_cuenta_existe, _conn_factory, cliente_id):
+        try:
+            await activity.client().get_schedule_handle(id_mi_dia(cliente_id)).delete()
+        except RPCError as exc:    # por estado y no por texto: ya borrada
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                raise
+        return {"omitida": "cuenta_borrada"}
     return await asyncio.to_thread(avanzar_tablero, _conn_factory, cliente_id)

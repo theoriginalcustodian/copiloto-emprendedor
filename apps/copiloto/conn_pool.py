@@ -55,6 +55,9 @@ import psycopg2.pool
 class _ConexionPooleada:
     """Proxy transparente sobre una conexión real del pool.
 
+    Salir del `with` **devuelve** la conexión (además de cerrar la transacción como siempre): quien
+    sigue trabajando con la variable viva no retiene un lugar del pool. Devuelta, `cursor` ya no anda.
+
     Todo se reenvía tal cual al objeto envuelto (`.cursor()`, `.autocommit`, `.closed`, el
     `__enter__`/`__exit__` de la transacción) salvo `close()`, que **devuelve la conexión al pool en
     vez de cortar el socket** — tanto si se llama a mano (3 stores lo hacen hoy) como si dispara sola
@@ -62,7 +65,7 @@ class _ConexionPooleada:
     `close()`). Cubre los dos idiomas que ya existen en el código sin que ninguno tenga que cambiar.
     """
 
-    __slots__ = ("_conn", "_pool", "_cupo", "_devuelta")
+    __slots__ = ("_conn", "_pool", "_cupo", "_devuelta", "__weakref__")
 
     def __init__(self, conn, pool: "psycopg2.pool.AbstractConnectionPool",
                  cupo: threading.Semaphore) -> None:
@@ -72,6 +75,9 @@ class _ConexionPooleada:
         object.__setattr__(self, "_devuelta", False)
 
     def __getattr__(self, name):
+        # La conexión física puede estar ya prestada a otra cuenta: leer por acá cruzaría datos.
+        if name == "cursor" and self._devuelta:
+            raise psycopg2.InterfaceError("la conexión ya se devolvió al pool")
         return getattr(self._conn, name)
 
     def __setattr__(self, name, value):
@@ -82,7 +88,10 @@ class _ConexionPooleada:
         return self
 
     def __exit__(self, exc_type, exc, tb):
-        return self._conn.__exit__(exc_type, exc, tb)
+        try:
+            return self._conn.__exit__(exc_type, exc, tb)
+        finally:
+            self.close()
 
     def close(self) -> None:
         if self._devuelta:
@@ -110,6 +119,24 @@ class _ConexionPooleada:
         self.close()
 
 
+def _prestar_viva(pool: "psycopg2.pool.AbstractConnectionPool"):
+    """Una conexión que contesta. La guardada que murió (la base se reinició, el servidor la cortó) se
+    descarta y se pide otra. Termina siempre: cada vuelta saca una del pool, y una recién abierta no se
+    comprueba. Si la base no está, falla al abrir, como sin pool."""
+    while True:
+        conn = pool.getconn()
+        if not conn.autocommit:             # recién abierta: el pool la entrega sin configurar
+            conn.autocommit = True
+            return conn
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+            return conn
+        except psycopg2.Error:
+            # No se registra: una guardada que murió es lo esperable después de un reinicio, y se reemplaza acá.
+            pool.putconn(conn, close=True)
+
+
 def pool_de_conexiones(db_url: str, *, minconn: int = 1, maxconn: int = 10,
                         timeout: float = 10.0) -> Callable:
     """Fábrica cruda respaldada por un `ThreadedConnectionPool` — pensada para reemplazar un
@@ -126,8 +153,15 @@ def pool_de_conexiones(db_url: str, *, minconn: int = 1, maxconn: int = 10,
 
     Un pool por PROCESO. Los 3 procesos (`serve.py`, `worker_b.py`, `worker_soporte.py`) llaman esto
     una sola vez al arrancar, cada uno con el suyo — un pool no cruza procesos ni se comparte.
+
+    `minconn` es cuántas libres se guardan para el próximo préstamo. Se abre una al arrancar y el resto
+    recién cuando hace falta: un proceso con poco uso no ocupa lugares del servidor.
     """
-    pool = psycopg2.pool.ThreadedConnectionPool(minconn, maxconn, db_url)
+    pool = psycopg2.pool.ThreadedConnectionPool(1, maxconn, db_url)
+    inicial = pool.getconn()    # configurada, la que se abrió recién se comprueba como cualquier guardada
+    inicial.autocommit = True
+    pool.putconn(inicial)
+    pool.minconn = minconn      # sólo lo mira `putconn`, para decidir si guarda la conexión o la cierra
     cupo = threading.Semaphore(maxconn)
 
     def conn_factory():
@@ -135,12 +169,10 @@ def pool_de_conexiones(db_url: str, *, minconn: int = 1, maxconn: int = 10,
             raise TimeoutError(
                 f"pool de conexiones agotado: sin cupo tras esperar {timeout}s (maxconn={maxconn})")
         try:
-            conn = pool.getconn()
+            conn = _prestar_viva(pool)
         except Exception:
             cupo.release()
             raise
-        if not conn.autocommit:
-            conn.autocommit = True
         return _ConexionPooleada(conn, pool, cupo)
 
     return conn_factory

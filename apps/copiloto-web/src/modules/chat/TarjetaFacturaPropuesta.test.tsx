@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: sólo la red. `leerFacturaPropuesta`, REAL — mismo arnés que
  *  `TarjetaClientePropuesto.test.tsx`. */
@@ -130,7 +130,7 @@ describe('TarjetaFacturaPropuesta', () => {
   });
 
   it('faltantes vacío → botón Emitir; al tocarlo, confía en `confirmarConTokenFresco`', async () => {
-    mockConfirmar.mockResolvedValue({ emitida: true });
+    mockConfirmar.mockResolvedValue({ emitida: true, estado: estadoEmitido({ terminado: true }) });
     render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
 
     expect(screen.queryByTestId('factura-propuesta-completar')).toBeNull();
@@ -230,5 +230,162 @@ describe('TarjetaFacturaPropuesta', () => {
 
     expect(onCompletarAMano).toHaveBeenCalledWith('presu-12');
     expect(mockConfirmar).not.toHaveBeenCalled();
+  });
+});
+
+describe('TarjetaFacturaPropuesta — factura que no salió (#166)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const EMITIENDO = () => estadoEmitido({ estado: 'emitiendo', resultado: null });
+
+  async function emitirYEsperar(ms: number) {
+    render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
+    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    // Dos `act`: el primero deja correr el efecto que arma el sondeo, el segundo lo adelanta.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  it.each([
+    ['rechazo_afip', 'ARCA rechazó la factura.'],
+    ['emision_sin_confirmar', 'No sabemos si la factura salió.'],
+  ])('se confirmó y terminó en %s: dice «%s», no «emitida»', async (motivoCodigo, titulo) => {
+    vi.useFakeTimers();
+    try {
+      mockConfirmar.mockResolvedValue({ emitida: true, estado: EMITIENDO() });
+      mockEstado.mockResolvedValue(
+        estadoEmitido({ estado: 'rechazada', resultado: null, motivo: 'Motivo del servidor', motivoCodigo, terminado: true }),
+      );
+
+      await emitirYEsperar(1600);
+
+      const recibo = screen.getByTestId('factura-propuesta-rechazada');
+      expect(recibo).toHaveTextContent(titulo);
+      expect(recibo).toHaveTextContent('Motivo del servidor');
+      expect(recibo).not.toHaveTextContent(/emitida|CAE/);
+      if (motivoCodigo !== 'rechazo_afip') expect(recibo).not.toHaveTextContent(/rechaz/i);
+      expect(screen.queryByTestId('factura-propuesta-emitida')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('se agota el sondeo sin ninguna respuesta: no afirma que salió', async () => {
+    vi.useFakeTimers();
+    try {
+      mockConfirmar.mockResolvedValue({ emitida: true, estado: EMITIENDO() });
+      mockEstado.mockRejectedValue(new Error('red'));
+
+      await emitirYEsperar(1500 * 41);
+
+      const recibo = screen.getByTestId('factura-propuesta-sin-confirmar');
+      expect(recibo).toHaveTextContent('No sabemos si la factura salió.');
+      expect(recibo).toHaveTextContent('Fijate en Facturación antes de hacerla de nuevo.');
+      expect(recibo).not.toHaveTextContent(/emitida|CAE/);
+      expect(screen.queryByTestId('factura-propuesta-emitida')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('TarjetaFacturaPropuesta — «emitida» sólo cuando ARCA contestó (#195)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const emitiendo = (over: Partial<EstadoFacturaResp> = {}) =>
+    estadoEmitido({ estado: 'emitiendo', resultado: null, ...over });
+
+  async function avanzar(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  async function confirmar() {
+    render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
+    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    await avanzar(0);
+  }
+
+  function esperaSinAfirmarNada() {
+    const recibo = screen.getByTestId('factura-propuesta-emitiendo');
+    expect(recibo).toHaveTextContent('Emitiendo la factura…');
+    expect(recibo).toHaveTextContent('Todavía no sabemos si salió. Cuando ARCA conteste, lo vas a ver acá.');
+    expect(recibo).not.toHaveTextContent(/emitida|PDF/);
+    // La clase de éxito va en la superficie de adentro, no en el nodo del `testId`.
+    expect(screen.getByRole('status')).not.toHaveClass('propuesta-card--exito');
+    expect(screen.queryByTestId('factura-propuesta-emitida')).toBeNull();
+  }
+
+  it('(b) sigue `emitiendo` → espera; con el CAE y todavía sin PDF → «Factura emitida.»', async () => {
+    mockConfirmar.mockResolvedValue({ emitida: true, estado: emitiendo() });
+    mockEstado.mockResolvedValue(estadoEmitido({ estado: 'emitida' }));
+
+    await confirmar();
+    esperaSinAfirmarNada();
+
+    await avanzar(1600);
+    expect(screen.getByTestId('factura-propuesta-emitida')).toHaveTextContent('Factura emitida.');
+    expect(screen.getByTestId('factura-emitida-numero')).toHaveTextContent('0001-00000042');
+  });
+
+  it('(c) `emitiendo` y después `rechazada`: «emitida» no aparece nunca', async () => {
+    mockConfirmar.mockResolvedValue({ emitida: true, estado: emitiendo() });
+    mockEstado.mockResolvedValue(emitiendo({ estado: 'rechazada', motivoCodigo: 'rechazo_afip', terminado: true }));
+
+    await confirmar();
+    esperaSinAfirmarNada();
+
+    await avanzar(1600);
+    expect(screen.getByTestId('factura-propuesta-rechazada')).toHaveTextContent('ARCA rechazó la factura.');
+    expect(document.body).not.toHaveTextContent(/emitida/);
+  });
+
+  it('(d) se confirma sin estado → espera y vuelve a consultar', async () => {
+    mockConfirmar.mockResolvedValue({ emitida: true });
+    mockEstado.mockResolvedValue(estadoEmitido({ terminado: true }));
+
+    await confirmar();
+    esperaSinAfirmarNada();
+
+    await avanzar(1600);
+    expect(mockEstado).toHaveBeenCalledWith('presu-12');
+    expect(screen.getByTestId('factura-propuesta-emitida')).toBeInTheDocument();
+  });
+
+  it('(i) 80 respuestas seguidas `emitiendo` no la dan por perdida', async () => {
+    mockConfirmar.mockResolvedValue({ emitida: true, estado: emitiendo() });
+    mockEstado.mockImplementation(async () => emitiendo());
+
+    await confirmar();
+    for (let i = 0; i < 80; i += 1) await avanzar(1500);
+
+    expect(mockEstado.mock.calls.length).toBeGreaterThanOrEqual(80);
+    esperaSinAfirmarNada();
+
+    mockEstado.mockResolvedValue(estadoEmitido({ terminado: true }));
+    await avanzar(1500);
+    expect(screen.getByTestId('factura-propuesta-emitida')).toBeInTheDocument();
+  });
+
+  it('(j) confirmada que vuelve `cancelada` y terminada → no sabemos', async () => {
+    mockConfirmar.mockResolvedValue({ emitida: true, estado: emitiendo({ estado: 'cancelada', terminado: true }) });
+
+    await confirmar();
+
+    expect(screen.getByTestId('factura-propuesta-sin-confirmar')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/emitida/);
   });
 });

@@ -64,6 +64,8 @@ export type { AlmacenTokens } from './tokens';
 // significado que el de este producto. Ver el epitafio en `errors.ts`.
 export { ApiError, ForbiddenError, UnauthorizedError, codigoDeConflicto, mensajeDeConflicto, esDiferido, esResultadoIncierto } from './errors';
 export * from './anulacionFallo';
+export * from './facturaFallo';
+export * from './paginas';
 // Todo `409` del backend trae `codigo` desde el 2026-07-22 (`errores_web.CODIGOS`). Es lo que permite
 // reconocer cada caso por algo que TRAE, en vez de por lo que le falta — ver el docstring allá.
 export type { CodigoConflicto } from './errors';
@@ -135,6 +137,7 @@ export {
   facturarPresupuesto,
   LIMITE_LISTADO_PRESUPUESTOS,
   listadoLlegoAlTope,
+  listadoTruncado,
   listarPresupuestos,
   mailtoMandarFactura,
   mailtoMandarPresupuesto,
@@ -230,9 +233,11 @@ export {
   enlaceTelefono,
   enlaceMail,
   sufijoArchivado,
+  cargarMasHistorial,
 } from './clientes';
 export type {
   Cliente,
+  CursoresHistorial,
   DatosCliente,
   DeudaCliente,
   DuplicadoCliente,
@@ -243,7 +248,9 @@ export type {
   OpcionesGuardarCliente,
   OperacionCliente,
   OrigenCliente,
+  PaginaHistorial,
   ResultadoGuardarCliente,
+  SeccionHistorial,
 } from './clientes';
 
 // `/actividad` — lo que el emprendedor HIZO, cruzando las tablas de negocio (facturas, presupuestos,

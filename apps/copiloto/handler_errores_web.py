@@ -90,7 +90,7 @@ def registrar_captura_global(app: FastAPI, *, traumas: FabricaDeTraumas | None =
                                 error_type=type(exc).__name__, cliente_id=cliente_id,
                                 costura="http_handler",
                                 contexto={"categoria": categoria,
-                                          "origen": origen_en_el_codigo(exc)})
+                                          "origen": origen_en_el_codigo(exc)}, exc=exc)
         # `diferido` es la respuesta a "¿esto se reintenta solo?", y son DOS condiciones, no una:
         # la categoría tiene que ser reintentable **y** el trauma tiene que haber quedado depositado.
         # Con sólo la primera estaríamos afirmando la intención en vez del hecho — un `infra_error`

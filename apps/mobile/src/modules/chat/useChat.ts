@@ -9,7 +9,9 @@ import {
   apiReal as api,
   fijarSessionIdActividad,
   hidratarEstado,
+  marcarNoEnviado,
   motivoDeError,
+  quedaRespuestaPendiente,
   reducirChat,
   sanitizarHitlRespondido,
   type ArchivoSubida,
@@ -126,6 +128,17 @@ function persistirMensajes(clienteId: string, sessionId: string, messages: ChatM
   void almacenClave.guardar(claveMensajes(clienteId, sessionId), JSON.stringify(messages));
 }
 
+/**
+ * Envíos que fallaron, a nivel de módulo: el que falla con el chat ya cerrado (o reabierto) lo tiene que ver la
+ * pantalla nueva, que no comparte memoria con la que mandó.
+ */
+const enviosFallidos = new Set<string>();
+
+/** Marca en lo guardado, sin escribir la lista de memoria: pisaría lo que mandó un chat reabierto. */
+async function guardarNoEnviado(clienteId: string, sessionId: string, mensajeId: string): Promise<void> {
+  persistirMensajes(clienteId, sessionId, marcarNoEnviado(await leerMensajesPersistidos(clienteId, sessionId), mensajeId));
+}
+
 export interface SendOptions {
   kind?: ChatMessageKind;
   /** El confirm/cancel del gate de confirmación genérico (ver `mapearGate`, `@copiloto/core/chat`) —
@@ -215,10 +228,12 @@ export function useChat(clienteId: string): UseChatResult {
 
   const actualizarEstado = useCallback((next: EstadoChat) => {
     estadoRef.current = next;
+    // La conversación activa la publica sólo el chat montado: un envío que termina tarde no la repone.
+    if (!montadoRef.current) return;
     // SM-P19 B: los guardados de las funciones (gasto, cobro, factura, presupuesto, cliente) mandan este
     // `session_id` para que su actividad aparezca como turno en ESTE hilo. Cubre hidratación y rotación.
     fijarSessionIdActividad(next.sessionId);
-    if (montadoRef.current) setEstado(next);
+    setEstado(next);
   }, []);
 
   const detenerPolling = useCallback(() => {
@@ -243,28 +258,40 @@ export function useChat(clienteId: string): UseChatResult {
 
   const poll = useCallback(async () => {
     const actual = estadoRef.current;
-    if (!actual || pollingRef.current) return;
+    if (!actual) return;
+    // Lo que no salió (quizá desde una apertura anterior) se marca antes de decidir qué se espera.
+    const fallidos = actual.messages.filter((m) => !m.noEnviado && enviosFallidos.has(m.id));
+    if (fallidos.length > 0) {
+      const marcado = fallidos.reduce((e, m) => reducirChat(e, { tipo: 'envio_fallo', mensajeId: m.id }), actual);
+      actualizarEstado(marcado);
+      if (!quedaRespuestaPendiente(marcado.messages, Date.now())) {
+        detenerPolling();
+        return;
+      }
+    }
+    if (pollingRef.current) return;
     pollingRef.current = true;
     try {
       // Sólo se espera del lado del servidor si HAY una respuesta en camino. La hidratación y el regreso
       // a primer plano, que son lecturas de «ponerse al día», siguen siendo inmediatos.
-      const esperando = actual.sendStatus === 'waiting' || actual.sendStatus === 'timeout';
+      const esperando = pollTimerRef.current !== null;
       const response = await api.getReply(actual.sessionId, actual.nextId, esperando ? LONG_POLL_WAIT_S : 0);
       // Se RELEE el estado después del `await` en vez de reusar la foto de antes: entre la request y
       // su respuesta pueden haber pasado cosas (un timeout marcando `timeout`, un envío nuevo
       // marcando `sending`) — derivar de la foto vieja las pisaría.
       const base = estadoRef.current ?? actual;
+      // Con el chat cerrado u otra sesión, esta respuesta ya no es de esta pantalla.
+      if (!montadoRef.current || base.sessionId !== actual.sessionId) return;
+      const ahora = Date.now();
       const next = reducirChat(base, {
         tipo: 'respuestas_recibidas',
         replies: response.replies,
         nextId: response.next_id,
+        ahora,
       });
-      // Sólo si `reducirChat` efectivamente agregó mensajes nuevos (el dedup/cursor del reducer ya
-      // descartó lo repetido) dejamos de pollear.
-      if (next.messages.length > base.messages.length) {
-        detenerPolling();
-      }
-      persistirMensajes(clienteId, next.sessionId, next.messages);
+      if (!quedaRespuestaPendiente(next.messages, ahora)) detenerPolling();
+      // Se guarda sólo si llegó algo: guardar en vacío borraría la marca `noEnviado` de lo guardado.
+      if (next.messages !== base.messages) persistirMensajes(clienteId, next.sessionId, next.messages);
       actualizarEstado(next);
     } catch {
       // Error transitorio de red/servidor: el intervalo sigue reintentando. No hay un momento en que
@@ -274,26 +301,11 @@ export function useChat(clienteId: string): UseChatResult {
     }
   }, [actualizarEstado, detenerPolling, clienteId]);
 
-  // Hidratación: resuelve sessionId + historial persistido (ASYNC — AsyncStorage), siembra el reducer
-  // con `hidratarEstado`, y dispara UN poll para traer cualquier respuesta que haya llegado mientras
-  // la app estaba cerrada (durabilidad real: la app en background no pierde respuestas que ya
-  // llegaron server-side). Re-corre si `clienteId` cambia (cambio de tenant en un árbol que sigue
-  // montado) — vuelve a hidratar contra las claves del tenant nuevo, nunca deja las del anterior.
-  useEffect(() => {
-    void (async () => {
-      const sessionId = await leerOCrearSessionId(clienteId);
-      const persistidos = await leerMensajesPersistidos(clienteId, sessionId);
-      if (!montadoRef.current) return;
-      // H-A4-9 — migra historial viejo (sin `hitlRespondido`, o con el token legacy pre-#624) ANTES
-      // de sembrar el reducer: ver el docstring de `sanitizarHitlRespondido`.
-      actualizarEstado(hidratarEstado(sessionId, sanitizarHitlRespondido(persistidos)));
-      void poll();
-    })();
-    // render de `clienteId` reiniciaría el timer de espera en curso, y no cambia entre renders de la
-    // MISMA sesión (sólo cuando cambia `clienteId`, que sí está en las deps).
-  }, [clienteId]);
-
   const iniciarEsperaDeRespuesta = useCallback(() => {
+    // Un envío que termina con el chat cerrado no deja un intervalo que nadie corta: al volver, la
+    // hidratación pide la respuesta. Y con dos envíos solapados, queda un solo intervalo.
+    if (!montadoRef.current) return;
+    detenerPolling();
     pollTimerRef.current = setInterval(() => {
       void poll();
     }, POLL_INTERVAL_MS);
@@ -313,7 +325,40 @@ export function useChat(clienteId: string): UseChatResult {
     }, WAIT_TIMEOUT_MS);
 
     void poll(); // primer intento inmediato — no esperar un intervalo completo para el 1er check.
-  }, [poll, actualizarEstado]);
+  }, [poll, actualizarEstado, detenerPolling]);
+
+  /** Un envío que falló cortó la espera al empezar: si falta la respuesta de otro, se retoma. */
+  const retomarEspera = useCallback(() => {
+    const actual = estadoRef.current;
+    if (actual && quedaRespuestaPendiente(actual.messages, Date.now())) iniciarEsperaDeRespuesta();
+  }, [iniciarEsperaDeRespuesta]);
+
+  // Hidratación: resuelve sessionId + historial persistido (ASYNC — AsyncStorage), siembra el reducer
+  // con `hidratarEstado`, y consulta para traer cualquier respuesta que haya llegado mientras
+  // la app estaba cerrada (durabilidad real: la app en background no pierde respuestas que ya
+  // llegaron server-side). Re-corre si `clienteId` cambia (cambio de tenant en un árbol que sigue
+  // montado) — vuelve a hidratar contra las claves del tenant nuevo, nunca deja las del anterior.
+  useEffect(() => {
+    detenerPolling(); // una espera de la cuenta anterior no sigue con la nueva.
+    void (async () => {
+      const sessionId = await leerOCrearSessionId(clienteId);
+      const persistidos = await leerMensajesPersistidos(clienteId, sessionId);
+      if (!montadoRef.current) return;
+      // H-A4-9 — migra historial viejo (sin `hitlRespondido`, o con el token legacy pre-#624) ANTES
+      // de sembrar el reducer: ver el docstring de `sanitizarHitlRespondido`.
+      const hidratado = hidratarEstado(sessionId, sanitizarHitlRespondido(persistidos));
+      // Si quedó una pregunta sin contestar, se la espera como recién enviada.
+      if (quedaRespuestaPendiente(hidratado.messages, Date.now())) {
+        actualizarEstado(reducirChat(hidratado, { tipo: 'envio_ok' }));
+        iniciarEsperaDeRespuesta();
+      } else {
+        actualizarEstado(hidratado);
+        void poll();
+      }
+    })();
+    // render de `clienteId` reiniciaría el timer de espera en curso, y no cambia entre renders de la
+    // MISMA sesión (sólo cuando cambia `clienteId`, que sí está en las deps).
+  }, [clienteId]);
 
   // Al volver a primer plano, preguntar YA. Android congela los timers de una app en background:
   // volver tras 10 minutos significaría esperar hasta un intervalo entero más para ver una respuesta
@@ -322,7 +367,7 @@ export function useChat(clienteId: string): UseChatResult {
     const sub = AppState.addEventListener('change', (siguiente) => {
       if (siguiente !== 'active') return;
       const actual = estadoRef.current;
-      if (actual && (actual.sendStatus === 'waiting' || actual.sendStatus === 'timeout')) void poll();
+      if (actual && pollTimerRef.current !== null) void poll();
     });
     return () => sub.remove();
   }, [poll]);
@@ -399,6 +444,10 @@ export function useChat(clienteId: string): UseChatResult {
           payload: opts?.payload ?? null,
         });
       } catch (e) {
+        if (!opts?.hitlMessageId) {
+          enviosFallidos.add(mensajeUsuario.id);
+          await guardarNoEnviado(clienteId, siguiente.sessionId, mensajeUsuario.id);
+        }
         const conError = estadoRef.current ?? siguiente;
         // `motivoDeError` distingue sesión vencida (401) de un fallo genérico de servidor/red — un
         // solo mensaje para todo mandaría a diagnosticar lo que no es (ver `motivoFallo.ts`).
@@ -406,11 +455,13 @@ export function useChat(clienteId: string): UseChatResult {
           reducirChat(conError, {
             tipo: 'envio_fallo',
             motivo: motivoDeError(e),
+            mensajeId: opts?.hitlMessageId ? undefined : mensajeUsuario.id,
             revertirHitl: opts?.hitlMessageId
               ? { mensajeId: opts.hitlMessageId, respuestaId: mensajeUsuario.id }
               : undefined,
           }),
         );
+        retomarEspera();
         return;
       }
 
@@ -419,7 +470,7 @@ export function useChat(clienteId: string): UseChatResult {
       actualizarEstado(reducirChat(enviado, { tipo: 'envio_ok' }));
       iniciarEsperaDeRespuesta();
     },
-    [detenerPolling, actualizarEstado, iniciarEsperaDeRespuesta, clienteId],
+    [detenerPolling, actualizarEstado, iniciarEsperaDeRespuesta, retomarEspera, clienteId],
   );
 
   /**
@@ -456,6 +507,7 @@ export function useChat(clienteId: string): UseChatResult {
       } catch (e) {
         const conError = estadoRef.current ?? actual;
         actualizarEstado(reducirChat(conError, { tipo: 'envio_fallo', motivo: motivoDeError(e) }));
+        retomarEspera();
         return;
       }
 
@@ -465,6 +517,7 @@ export function useChat(clienteId: string): UseChatResult {
         // No se agrega un mensaje vacío ni se espera una respuesta que no viene.
         const vacio = estadoRef.current ?? actual;
         actualizarEstado(reducirChat(vacio, { tipo: 'envio_fallo', motivo: 'audio_no_entendido' }));
+        retomarEspera();
         return;
       }
 
@@ -483,7 +536,7 @@ export function useChat(clienteId: string): UseChatResult {
 
       iniciarEsperaDeRespuesta();
     },
-    [detenerPolling, actualizarEstado, iniciarEsperaDeRespuesta, clienteId],
+    [detenerPolling, actualizarEstado, iniciarEsperaDeRespuesta, retomarEspera, clienteId],
   );
 
   /**
@@ -519,6 +572,7 @@ export function useChat(clienteId: string): UseChatResult {
       } catch (e) {
         const conError = estadoRef.current ?? actual;
         actualizarEstado(reducirChat(conError, { tipo: 'envio_fallo', motivo: motivoDeError(e, 'foto') }));
+        retomarEspera();
         return;
       }
 
@@ -536,7 +590,7 @@ export function useChat(clienteId: string): UseChatResult {
 
       iniciarEsperaDeRespuesta();
     },
-    [detenerPolling, actualizarEstado, iniciarEsperaDeRespuesta, clienteId],
+    [detenerPolling, actualizarEstado, iniciarEsperaDeRespuesta, retomarEspera, clienteId],
   );
 
   /**

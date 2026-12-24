@@ -6,7 +6,7 @@ const rutaDelArchivo = () => `${cacheDirectory}${NOMBRE_ARCHIVO_DATOS}`;
 
 /**
  * Escribe la exportación y abre la hoja de compartir. El archivo NO se borra al cerrarse la hoja: la app
- * que lo recibe puede estar leyéndolo. Lo borra `borrarArchivoDeDatos` al borrar la cuenta.
+ * que lo recibe puede estar leyéndolo. Lo borra `borrarArchivoDeDatos` al terminar la sesión y al borrar la cuenta.
  */
 export async function compartirDatos(datos: DatosDeCuenta): Promise<'compartido' | 'sin_modulo'> {
   // `require` y no `import`: `expo-sharing` es nativo y un APK viejo puede no traerlo (ver

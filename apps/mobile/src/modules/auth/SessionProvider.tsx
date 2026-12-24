@@ -268,11 +268,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback((email: string, password: string) => ingresar(email, password), [ingresar]);
 
+  // Correo del alta que el servidor respondió como cuenta nueva y todavía no terminó de entrar: lo dice una
+  // sola vez, así que si el ingreso se corta, el reintento tiene que seguir sabiéndolo. Sólo en memoria.
+  const mailRecienCreado = useRef<string | null>(null);
+
   // Alta con mail y contraseña (Martin 12/11). El backend crea user + tenant pero no devuelve tokens:
   // se entra con el mismo camino de siempre, así el post-login (probe de `/me`, onboarding) es uno solo.
   // Si el mail ya existía, el alta es idempotente y lo que decide es la contraseña: un `credenciales`
-  // acá significa «ese mail ya tiene cuenta con otra contraseña». La aceptación se registra sólo si el
-  // alta respondió bien (ver el PR de E1.8 sobre el mail que ya existía).
+  // acá significa «ese mail ya tiene cuenta con otra contraseña». La aceptación se registra sólo si la
+  // cuenta es nueva según el servidor (E1.27b): entrar a una que ya existía no acepta nada.
   const registrar = useCallback(
     async (email: string, password: string): Promise<LoginResult & { mensaje?: string }> => {
       setAvisoSesion(undefined);
@@ -281,7 +285,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Alta rechazada: lo más común es que el mail YA tenga cuenta (reinstaló la app y cayó en «Creá tu
       // cuenta»). Se prueba entrar con lo que escribió: si es su contraseña, entra a su cuenta de siempre;
       // si no, `credenciales` sin mensaje = «ese mail ya tiene cuenta» en la pantalla.
-      return ingresar(email, password, alta.ok ? registrarAceptacionSinFrenar : undefined);
+      if (alta.ok && alta.cuentaNueva) mailRecienCreado.current = email;
+      const esNueva = mailRecienCreado.current === email;
+      const resultado = await ingresar(email, password, esNueva ? registrarAceptacionSinFrenar : undefined);
+      if (esNueva && resultado.ok) mailRecienCreado.current = null;
+      return resultado;
     },
     [ingresar],
   );

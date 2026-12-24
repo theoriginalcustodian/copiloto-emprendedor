@@ -100,9 +100,10 @@ def datos(provisionada):
                 replies[cid] += sorted(r[0] for r in cur.fetchall())
                 cur.execute(
                     "INSERT INTO uc_factory.copiloto_eventos "
-                    "(cliente_id, entidad_tipo, entidad_id, evento, ocurrido_en) "
+                    "(cliente_id, entidad_tipo, entidad_id, evento, ocurrido_en, created_at) "
                     "SELECT %s, 'cobro', ((g + %s) / 2)::text, "
-                    "CASE WHEN g %% 2 = 0 THEN 'creado' ELSE 'editado' END, now() "
+                    "CASE WHEN g %% 2 = 0 THEN 'creado' ELSE 'editado' END, now(), "
+                    "now() - interval '5 minutes' "
                     "FROM generate_series(1, %s) g",
                     (cid, vuelta * 100, por_cuenta // 2))
                 # una fila de cada 50 cae dentro de la ventana de 24 horas
@@ -190,7 +191,7 @@ def test_casos_borde_y_aislamiento_de_replies(datos):
     nueva = str(uuid.uuid4())   # cuenta sin ninguna fila
     _como(conn, nueva)
     assert read_replies(lambda: espia, nueva, SESION, 0) == []
-    assert _leer_eventos_nuevos(lambda: espia, nueva, 0) == []
+    assert _leer_eventos_nuevos(lambda: espia, nueva, 0) == ([], False)
     assert _leer_alta(lambda: espia, nueva, "cobro", "1") is None
 
 
@@ -200,7 +201,7 @@ def test_plan_y_resultado_de_eventos_nuevos(datos):
     _como(conn, cuentas[0])
     espia = _Espia(conn)
 
-    eventos = _leer_eventos_nuevos(lambda: espia, cuentas[0], 0)
+    eventos, _quedan = _leer_eventos_nuevos(lambda: espia, cuentas[0], 0)
 
     ordenes = [e.orden for e in eventos]
     assert len(ordenes) == FILAS // CUENTAS and ordenes == sorted(ordenes)

@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { StrictMode } from 'react';
 
 // Jest (jest-expo) -- describe/it/expect/jest son globales, no se importan de vitest.
 
@@ -31,7 +32,7 @@ jest.mock('expo-file-system/legacy', () => ({
   deleteAsync: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { apiReal as api } from '@copiloto/core';
+import { apiReal as api, conSessionIdActividad, fijarSessionIdActividad } from '@copiloto/core';
 import { deleteAsync } from 'expo-file-system/legacy';
 
 import { almacenClave } from '../../adapters/almacen';
@@ -920,5 +921,482 @@ describe('useChat -- el polling NO abandona tras el timeout', () => {
     );
 
     unmount();
+  });
+});
+
+describe('useChat — la conversación activa la publica sólo el chat montado (E1.10f)', () => {
+  /** Monta, deja que `enviar` dispare envíos cuya respuesta HTTP queda en manos del test. */
+  async function montarChat() {
+    jest.mocked(api.getReply).mockResolvedValue({ replies: [], next_id: 0 });
+    const vista = await renderHook(() => useChat('cli-test'));
+    await waitFor(() => expect(vista.result.current.estado).not.toBeNull());
+    return vista;
+  }
+
+  async function pasan120Segundos() {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(120_000);
+    });
+  }
+
+  const RESPUESTA = { wf_id: 'wf-1', accepted: true, transcript: 'anotá esto' };
+  const ARCHIVO = { datos: 'file:///cache/x', nombre: 'x', mime: 'application/octet-stream' };
+
+  afterEach(() => jest.useRealTimers());
+
+  it.each([
+    ['texto', api.sendChat, (c: ReturnType<typeof useChat>) => c.send('hola copiloto')],
+    ['audio', api.sendAudio, (c: ReturnType<typeof useChat>) => c.enviarAudio(ARCHIVO, 4)],
+    ['foto', api.sendFoto, (c: ReturnType<typeof useChat>) => c.enviarFoto(ARCHIVO)],
+  ])('(g) %s: termina con el chat desmontado, no publica su conversación ni sigue consultando', async (_tipo, red, enviar) => {
+    let contestar!: (v: never) => void;
+    jest.mocked(red as jest.Mock).mockReturnValue(new Promise((r) => (contestar = r)));
+    const { result, unmount } = await montarChat();
+    expect(conSessionIdActividad({})).not.toEqual({});
+    jest.useFakeTimers();
+    await act(async () => {
+      void enviar(result.current);
+    });
+    await unmount();
+    fijarSessionIdActividad(null); // lo que hace el fin de la sesión
+    jest.mocked(api.getReply).mockClear();
+
+    await act(async () => contestar(RESPUESTA as never));
+    await pasan120Segundos();
+
+    expect(conSessionIdActividad({})).toEqual({});
+    expect(api.getReply).not.toHaveBeenCalled();
+  });
+
+  it('(h) con dos envíos solapados, al desmontar no queda ninguna consulta andando', async () => {
+    const contestar: ((v: never) => void)[] = [];
+    jest.mocked(api.sendChat).mockImplementation(() => new Promise((r) => contestar.push(r as never)));
+    const { result, unmount } = await montarChat();
+    jest.useFakeTimers();
+    await act(async () => {
+      void result.current.send('uno');
+      void result.current.send('dos');
+    });
+    expect(contestar).toHaveLength(2);
+    await act(async () => contestar.forEach((c) => c(RESPUESTA as never)));
+    await unmount();
+    jest.mocked(api.getReply).mockClear();
+
+    await pasan120Segundos();
+
+    expect(api.getReply).not.toHaveBeenCalled();
+  });
+
+  it('(i) al volver a abrir el chat, la respuesta pendiente aparece', async () => {
+    jest.mocked(api.getReply).mockResolvedValue({ replies: [], next_id: 0 });
+    jest.mocked(api.sendChat).mockResolvedValue({ wf_id: 'wf-1', accepted: true });
+    const primero = await renderHook(() => useChat('cli-test'));
+    await waitFor(() => expect(primero.result.current.estado).not.toBeNull());
+    await act(async () => {
+      await primero.result.current.send('hola copiloto');
+    });
+    await primero.unmount();
+
+    jest.mocked(api.getReply).mockResolvedValue({ replies: [{ id: 1, kind: 'reply', text: 'acá está' }], next_id: 1 } as never);
+    const segundo = await renderHook(() => useChat('cli-test'));
+
+    await waitFor(() =>
+      expect(segundo.result.current.estado?.messages).toContainEqual(expect.objectContaining({ text: 'acá está' })),
+    );
+    await segundo.unmount();
+  });
+});
+
+describe('useChat — espera cada respuesta que falta, también al volver (E1.51)', () => {
+  type Reply = { id: number; text: string; card?: { kind: string }; choices?: unknown[] };
+  type Envio = { ok: () => void; falla: () => void };
+  const disco = new Map<string, string>();
+  let respuestas: Reply[] = [];
+  let envios: Envio[] = [];
+  /** El envío queda en el aire hasta que el test lo resuelve. */
+  let enMano = false;
+  const ARCHIVO = { datos: 'file:///cache/x', nombre: 'x', mime: 'application/octet-stream' };
+
+  const servidor = async (_s: string, despues: number) => {
+    const replies = respuestas.filter((r) => r.id > despues);
+    return { replies, next_id: replies.length ? replies[replies.length - 1].id : despues } as never;
+  };
+  const llega = (text: string, extra: Partial<Reply> = {}) =>
+    respuestas.push({ id: respuestas.length + 1, text, ...extra });
+  const pasa = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+  const consultas = () => jest.mocked(api.getReply).mock.calls.length;
+  const olvidarConsultas = () => jest.mocked(api.getReply).mockClear();
+  /** Ninguna consulta más en dos minutos. */
+  const sinMasConsultas = async () => {
+    olvidarConsultas();
+    await pasa(120_000);
+    expect(consultas()).toBe(0);
+  };
+  /** La próxima consulta queda en el aire. */
+  const consultaEnElAire = () => {
+    let volver!: (replies: Reply[]) => void;
+    jest.mocked(api.getReply).mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          volver = (replies) => r({ replies, next_id: replies.length ? replies[replies.length - 1].id : 0 } as never);
+        }),
+    );
+    return (replies: Reply[]) => act(async () => volver(replies));
+  };
+  const guardados = () =>
+    JSON.parse(
+      [...disco.entries()].find(([k]) => k.startsWith('copiloto-chat-msgs:') && k.includes('cli-a'))?.[1] ?? '[]',
+    ) as { text: string; noEnviado?: true }[];
+
+  async function abrir(opciones?: { wrapper: typeof StrictMode }) {
+    const vista = await renderHook((c: string) => useChat(c), { initialProps: 'cli-a', ...opciones });
+    await pasa(0);
+    return vista;
+  }
+  type Vista = Awaited<ReturnType<typeof abrir>>;
+  const estado = (v: Vista) => v.result.current.estado!;
+  const textos = (v: Vista) => estado(v).messages.map((m) => m.text);
+  const manda = async (v: Vista, texto: string) => {
+    await act(async () => void v.result.current.send(texto));
+    await pasa(0);
+  };
+  const resolver = async (i: number, como: keyof Envio) => {
+    await act(async () => envios[i][como]());
+    await pasa(0);
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    disco.clear();
+    respuestas = [];
+    envios = [];
+    enMano = false;
+    jest.mocked(almacenClave.leer).mockImplementation(async (k: string) => disco.get(k) ?? null);
+    jest.mocked(almacenClave.guardar).mockImplementation(async (k: string, v: string) => void disco.set(k, v));
+    jest.mocked(api.getReply).mockReset().mockImplementation(servidor);
+    jest.mocked(api.sendChat).mockReset().mockImplementation(
+      () =>
+        new Promise((res, rej) => {
+          const envio = { ok: () => res({ wf_id: 'wf', accepted: true }), falla: () => rej(new Error('red')) };
+          envios.push(envio);
+          if (!enMano) envio.ok();
+        }),
+    );
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.mocked(almacenClave.leer).mockReset().mockResolvedValue(null);
+    jest.mocked(almacenClave.guardar).mockReset().mockResolvedValue(undefined);
+  });
+
+  it.each([
+    ['(b) antes del minuto', 3_000],
+    ['(c) pasado el minuto', 90_000],
+  ])('%s: la respuesta aparece sola al volver', async (_n, demora) => {
+    const primero = await abrir();
+    await manda(primero, 'hola');
+    await primero.unmount();
+    const v = await abrir();
+    expect(estado(v).sendStatus).toBe('waiting');
+    await pasa(demora);
+    llega('acá está');
+    await pasa(15_000);
+    expect(textos(v)).toContain('acá está');
+    expect(estado(v).sendStatus).toBe('idle');
+    await sinMasConsultas();
+  });
+
+  it('(d) sin nada pendiente: idle y una sola consulta', async () => {
+    const primero = await abrir();
+    await manda(primero, 'hola');
+    llega('sí');
+    await pasa(5_000);
+    await primero.unmount();
+    olvidarConsultas();
+    consultaEnElAire();
+    const v = await abrir();
+    expect(estado(v).sendStatus).toBe('idle');
+    await pasa(120_000);
+    expect(consultas()).toBe(1);
+  });
+
+  it('(e) un envío que falló no se espera al volver', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'hola');
+    await resolver(0, 'falla');
+    await primero.unmount();
+    olvidarConsultas();
+    const v = await abrir();
+    await pasa(120_000);
+    expect(consultas()).toBe(1);
+    expect(estado(v).sendStatus).toBe('idle');
+  });
+
+  it('(d2) con 300 mensajes, llega la respuesta: no se consulta más y queda guardada', async () => {
+    const primero = await abrir();
+    await primero.unmount();
+    const claveSesion = [...disco.keys()].find((k) => k.includes('session'))!;
+    const viejos = Array.from({ length: 299 }, (_, i) => ({ id: `x${i}`, role: 'assistant', text: 't' }));
+    disco.set(
+      `copiloto-chat-msgs:cli-a:${disco.get(claveSesion)}`,
+      JSON.stringify([...viejos, { id: 'user-ult', role: 'user', text: 'última', creadoEn: Date.now() }]),
+    );
+    const v = await abrir();
+    llega('la respuesta');
+    await pasa(3_000);
+    expect(guardados().at(-1)?.text).toBe('la respuesta');
+    await sinMasConsultas();
+    expect(estado(v).sendStatus).toBe('idle');
+  });
+
+  it('(e2) falla con el chat cerrado y reabierto: se marca sólo el primero y se espera el segundo', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount();
+    const v = await abrir();
+    await manda(v, 'dos');
+    await resolver(1, 'ok');
+    await resolver(0, 'falla');
+    const marcas = () => guardados().map((m) => [m.text, m.noEnviado === true]);
+    expect(marcas()).toEqual([['uno', true], ['dos', false]]);
+    await pasa(20_000);
+    expect(marcas()).toEqual([['uno', true], ['dos', false]]);
+    expect(estado(v).sendStatus).toBe('error');
+    olvidarConsultas();
+    await pasa(10_000);
+    expect(consultas()).toBeGreaterThan(0);
+    llega('la de dos');
+    await pasa(15_000);
+    expect(textos(v)).toContain('la de dos');
+    await sinMasConsultas();
+  });
+
+  it('(e4) falla con el chat reabierto y enseguida se manda otro: llega y no se consulta más', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount();
+    const v = await abrir();
+    await resolver(0, 'falla');
+    await manda(v, 'dos');
+    await resolver(1, 'ok');
+    llega('la de dos');
+    await pasa(3_000);
+    expect(textos(v)).toContain('la de dos');
+    await sinMasConsultas();
+    expect(guardados()[0]).toMatchObject({ text: 'uno', noEnviado: true });
+  });
+
+  it('(e3) falla con una consulta en camino que vuelve vacía: queda en error y al reabrir consulta una vez', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount();
+    const volver = consultaEnElAire();
+    const v = await abrir();
+    await resolver(0, 'falla');
+    await volver([]);
+    await pasa(20_000);
+    expect(estado(v).sendStatus).toBe('error');
+    await v.unmount();
+    olvidarConsultas();
+    await abrir();
+    await pasa(120_000);
+    expect(consultas()).toBe(1);
+  });
+
+  it('(f) abrir esperando y cerrar: ninguna consulta más', async () => {
+    const primero = await abrir();
+    await manda(primero, 'hola');
+    await primero.unmount();
+    const v = await abrir();
+    await v.unmount();
+    await sinMasConsultas();
+  });
+
+  it('(f2) la consulta vieja que vuelve con el chat cerrado no pisa lo nuevo', async () => {
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount();
+    const volver = consultaEnElAire();
+    const segundo = await abrir();
+    await segundo.unmount();
+    const v = await abrir();
+    await manda(v, 'dos');
+    await volver([{ id: 1, text: 'la de uno' }]);
+    expect(guardados().map((m) => m.text)).toContain('dos');
+  });
+
+  it.each([
+    ['normal', undefined],
+    ['StrictMode', { wrapper: StrictMode }],
+  ])('(g) %s: abrir esperando y mandar otro deja una sola espera', async (_n, opciones) => {
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount();
+    const v = await abrir(opciones);
+    await manda(v, 'dos');
+    olvidarConsultas();
+    await pasa(15_000);
+    expect(consultas()).toBe(10);
+  });
+
+  it('(p) una card respondida y aceptada se sigue esperando al volver', async () => {
+    const primero = await abrir();
+    await manda(primero, 'cobrale');
+    llega('¿Confirmás?', {
+      choices: [
+        { label: 'Confirmar', value: 'confirm:1:0' },
+        { label: 'Cancelar', value: 'cancel:1:0' },
+      ],
+    });
+    await pasa(3_000);
+    await act(async () => {
+      await primero.result.current.send('confirm:1:0', { kind: 'callback', hitlMessageId: 'assistant-1' });
+    });
+    await primero.unmount();
+    const v = await abrir();
+    expect(estado(v).sendStatus).toBe('waiting');
+  });
+
+  it('(q) cambia la cuenta con una consulta en camino: la nueva queda vacía y sin consultas', async () => {
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount();
+    const volver = consultaEnElAire();
+    const v = await abrir();
+    await v.rerender('cli-b');
+    await pasa(0);
+    await volver([{ id: 1, text: 'de la cuenta a' }]);
+    expect(estado(v).messages).toEqual([]);
+    expect(estado(v).sendStatus).toBe('idle');
+    await sinMasConsultas();
+  });
+
+  it.each([
+    ['(r) uno detrás del otro', false],
+    ['(r2) solapados', true],
+  ])('%s: sigue hasta que llegan las dos', async (_n, solapados) => {
+    enMano = solapados;
+    const v = await abrir();
+    await manda(v, 'uno');
+    await manda(v, 'dos');
+    if (solapados) {
+      await resolver(0, 'ok');
+      await resolver(1, 'ok');
+    }
+    olvidarConsultas();
+    await pasa(15_000);
+    expect(consultas()).toBe(10);
+    llega('primera');
+    await pasa(3_000);
+    expect(estado(v).sendStatus).toBe('waiting');
+    olvidarConsultas();
+    await pasa(3_000);
+    expect(consultas()).toBeGreaterThan(0);
+    llega('segunda');
+    await pasa(3_000);
+    expect(estado(v).sendStatus).toBe('idle');
+    await sinMasConsultas();
+  });
+
+  it('(r3) las dos en la misma consulta: idle y se corta', async () => {
+    const v = await abrir();
+    await manda(v, 'uno');
+    await manda(v, 'dos');
+    llega('primera');
+    llega('segunda');
+    await pasa(3_000);
+    expect(estado(v).sendStatus).toBe('idle');
+    await sinMasConsultas();
+  });
+
+  it('(r4) con una de dos recibida, al volver espera la otra', async () => {
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await manda(primero, 'dos');
+    llega('primera');
+    await pasa(3_000);
+    await primero.unmount();
+    const v = await abrir();
+    expect(estado(v).sendStatus).toBe('waiting');
+    llega('segunda');
+    await pasa(3_000);
+    expect(textos(v)).toContain('segunda');
+    await sinMasConsultas();
+  });
+
+  it.each(['texto', 'audio', 'foto', 'audio no entendido'])(
+    '(r5) falla el segundo (%s): error, y la primera respuesta llega igual',
+    async (tipo) => {
+      const v = await abrir();
+      await manda(v, 'uno');
+      jest.mocked(api.sendAudio).mockReset();
+      jest.mocked(api.sendFoto).mockReset().mockRejectedValue(new Error('red'));
+      if (tipo === 'audio no entendido') {
+        jest.mocked(api.sendAudio).mockResolvedValue({ wf_id: 'a', accepted: true, transcript: '' });
+      } else {
+        jest.mocked(api.sendAudio).mockRejectedValue(new Error('red'));
+      }
+      if (tipo === 'texto') {
+        enMano = true;
+        await manda(v, 'dos');
+        await resolver(1, 'falla');
+      } else {
+        await act(async () => {
+          if (tipo === 'foto') await v.result.current.enviarFoto(ARCHIVO);
+          else await v.result.current.enviarAudio(ARCHIVO, 3);
+        });
+      }
+      expect(estado(v).sendStatus).toBe('error');
+      olvidarConsultas();
+      await pasa(3_000);
+      expect(consultas()).toBeGreaterThan(0);
+      llega('primera');
+      await pasa(3_000);
+      expect(textos(v)).toContain('primera');
+      expect(estado(v).sendStatus).toBe('error');
+      await sinMasConsultas();
+    },
+  );
+
+  it('(r6) un turno `actividad_registrada` no corta la espera', async () => {
+    const v = await abrir();
+    await manda(v, 'uno');
+    llega('Gasto guardado', { card: { kind: 'actividad_registrada' } });
+    await pasa(3_000);
+    expect(estado(v).sendStatus).toBe('waiting');
+    llega('la respuesta');
+    await pasa(3_000);
+    expect(estado(v).sendStatus).toBe('idle');
+  });
+
+  it('(r7) si no llega nunca, a los 30 minutos se corta', async () => {
+    const v = await abrir();
+    await manda(v, 'uno');
+    await pasa(31 * 60_000);
+    expect(estado(v).sendStatus).toBe('idle');
+    olvidarConsultas();
+    await pasa(10 * 60_000);
+    expect(consultas()).toBe(0);
+  });
+
+  it('(r8) llega la primera mientras se envía el segundo: sigue `sending` y después espera la otra', async () => {
+    const v = await abrir();
+    const volver = consultaEnElAire();
+    await manda(v, 'uno');
+    enMano = true;
+    await manda(v, 'dos');
+    await volver([{ id: 1, text: 'primera' }]);
+    respuestas.push({ id: 1, text: 'primera' });
+    expect(estado(v).sendStatus).toBe('sending');
+    await resolver(1, 'ok');
+    expect(estado(v).sendStatus).toBe('waiting');
+    llega('segunda');
+    await pasa(3_000);
+    expect(estado(v).sendStatus).toBe('idle');
   });
 });

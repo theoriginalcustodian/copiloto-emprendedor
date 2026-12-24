@@ -30,7 +30,7 @@ class StoreCarreraPerdida:
         self.llamadas: list[dict] = []
         self._primera = True
 
-    def por_idem_key(self, idem_key):
+    def por_idem_key(self, idem_key, *, ambiente=None):
         return None                                   # la capa 1 no la ve: la ganadora se la llevó
 
     def registrar(self, **kw):
@@ -47,9 +47,6 @@ class GatewayEmiteUnaVez:
 
     def ultimo_comprobante(self, *, punto_venta, tipo_cbte):
         return 10
-
-    def existe_comprobante(self, *, numero, punto_venta, tipo_cbte):
-        return False
 
     def emitir(self, payload):
         class Res:

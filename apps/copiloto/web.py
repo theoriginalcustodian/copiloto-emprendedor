@@ -41,6 +41,7 @@ from afip_factura_workflow import MOTIVO_CODIGO_CANCELADA, MOTIVO_CODIGO_YA_EMIT
 from backend.agent.inbound_router import route_inbound
 from app_version_web import create_app_version_app
 from fallas_app_web import create_fallas_app
+from afip_credential_store import AMBIENTES
 from auth import es_admin
 from catalog import build_catalog
 from conexiones_salud import composio_caidos, toolkits_conectables
@@ -165,7 +166,7 @@ TIMEOUT_ASEGURAR_TAREAS_S = 10.0
 
 
 def make_asegurar_tareas(temporal_client, *, task_queue: str = AGENT_B_TASK_QUEUE) -> Callable:
-    """Fábrica de `asegurar_tareas` (alta): crea "Mi día" y la memoria del negocio de UNA cuenta.
+    """Fábrica de `asegurar_tareas` (alta): crea las tareas programadas de UNA cuenta.
 
     Nunca lanza: el alta ya respondió y un fallo acá no la puede deshacer. Queda en el log con la cuenta.
     """
@@ -234,21 +235,27 @@ def make_consultar_onboarding(temporal_client) -> Callable:
     mensaje (benchmark Facturitas §7).
     """
 
-    async def consultar_onboarding(cliente_id: str, cuit: str,
-                                   ambiente: str = "dev") -> dict | None:
-        handle = temporal_client.get_workflow_handle(
-            _wf_id_onboarding(cliente_id, cuit, ambiente))
+    async def _describir(cliente_id: str, cuit: str, ambiente: str):
+        handle = temporal_client.get_workflow_handle(_wf_id_onboarding(cliente_id, cuit, ambiente))
+        try:
+            return await handle.describe(), handle
+        except Exception as exc:  # noqa: BLE001
+            if _no_existe(exc):
+                return None   # nunca hubo alta en ese ambiente, o expiró la retención: no es un error
+            raise
 
+    async def consultar_onboarding(cliente_id: str, cuit: str) -> dict | None:
         # El STATUS primero, la query después. Es el orden que importa: el status es un hecho del
         # servidor, mientras que la query ejecuta código —replaya el history— y puede fallar
         # justamente en las ejecuciones rotas, que son las que hay que reportar. Preguntando al revés,
         # un alta muerta se veía como "sin información" en vez de como un fallo.
         try:
-            descripcion = await handle.describe()
-            vivo = descripcion.status is None or descripcion.status.name == "RUNNING"
+            # E1.49: hay un alta POR AMBIENTE y la que importa es la última que la persona inició. No se
+            # deduce del certificado: en el primer alta todavía no hay, y con uno de homologación activo
+            # se miraba esa mientras corría la de producción.
+            altas = [a for a in await asyncio.gather(
+                *(_describir(cliente_id, cuit, amb) for amb in AMBIENTES)) if a]
         except Exception as exc:  # noqa: BLE001
-            if _no_existe(exc):
-                return None   # nunca hubo alta, o expiró la retención: no es un error
             # SM-N55: «no pude preguntar» (Temporal UNAVAILABLE, deadline) NO es «nunca hubo alta». Con
             # `None` la app seguía en «está tardando» —un estado legítimo del alta—, y un alta que no
             # se puede ni consultar se veía como una lenta: sin síntoma y sin una línea de log.
@@ -257,6 +264,10 @@ def make_consultar_onboarding(temporal_client) -> Callable:
                       extra={"costura": "onboarding_describe"})
             return {"paso": PASO_CONSULTA_NO_DISPONIBLE, "terminado": False, "ok": False,
                     "motivo": _MOTIVO_CONSULTA_NO_DISPONIBLE, "causa": "servicio", "ws_autorizados": []}
+        if not altas:
+            return None
+        descripcion, handle = max(altas, key=lambda alta: alta[0].start_time)
+        vivo = descripcion.status is None or descripcion.status.name == "RUNNING"
 
         try:
             progreso = await handle.query("progreso")

@@ -100,6 +100,8 @@ export interface ChatMessage {
    * podó su propio patrón A), así que cada mensaje resuelto deja una clave que nunca se borra. Patrón
    * B no tiene nada que podar: la marca vive y muere con el mensaje persistido. */
   presupuestoResuelto?: { estado: 'guardado'; numero: number | null; id?: number } | { estado: 'descartado' };
+  /** E1.51 — este mensaje de la persona no llegó a salir: no se le espera respuesta. */
+  noEnviado?: true;
 }
 
 export type SendStatus = 'idle' | 'sending' | 'waiting' | 'timeout' | 'error';
@@ -187,11 +189,13 @@ export type EventoChat =
   | {
       tipo: 'envio_fallo';
       motivo?: MotivoFallo;
+      /** E1.51 — la burbuja que no salió: queda marcada `noEnviado`. No se manda con `revertirHitl`. */
+      mensajeId?: string;
       revertirHitl?: { mensajeId: string; respuestaId: string };
     }
   /** Una tanda de `GET /reply`. `nextId` avanza SIEMPRE (incluso sin novedades); los `replies` que
    * el reducer ya vio (por `seenIds`) se descartan en silencio. */
-  | { tipo: 'respuestas_recibidas'; replies: ReplyMessage[]; nextId: number }
+  | { tipo: 'respuestas_recibidas'; replies: ReplyMessage[]; nextId: number; ahora?: number }
   /** Venció `WAIT_TIMEOUT_MS` sin respuesta. */
   | { tipo: 'tiempo_agotado' }
   /** K-11 / BL-J8 Parte 1 (mobile) — «Ahora no» en el sheet de conexión. A diferencia de
@@ -305,6 +309,37 @@ export function construirEnvioClinico(opts?: {
   };
 }
 
+export function marcarNoEnviado<M extends { id: string }>(mensajes: readonly M[], mensajeId: string): M[] {
+  return mensajes.map((mensaje) => (mensaje.id === mensajeId ? { ...mensaje, noEnviado: true as const } : mensaje));
+}
+
+/** E1.51 — pasado este tiempo una pregunta sin respuesta deja de esperarse (la respuesta sigue en el servidor). */
+export const LIMITE_ESPERA_MS = 30 * 60_000;
+
+/**
+ * E1.51 — ¿falta alguna respuesta? Cuenta alcanza: el servidor atiende de a un mensaje y cada turno manda una
+ * sola respuesta. `actividad_registrada` es un aviso por un guardado: no contesta a nadie.
+ */
+export function quedaRespuestaPendiente(
+  mensajes: readonly Pick<ChatMessage, 'role' | 'creadoEn' | 'noEnviado' | 'card'>[],
+  ahora: number,
+): boolean {
+  let pendientes = 0;
+  for (const m of mensajes) {
+    if (m.role === 'user') {
+      if (!m.noEnviado && m.creadoEn !== undefined && ahora - m.creadoEn < LIMITE_ESPERA_MS) pendientes += 1;
+    } else if (m.card?.kind !== 'actividad_registrada') {
+      pendientes = Math.max(0, pendientes - 1);
+    }
+  }
+  return pendientes > 0;
+}
+
+/** E1.51 — sin nada pendiente la espera termina; `sending` y `error` no se tocan. */
+export function estadoTrasConsulta(actual: SendStatus, quedaPendiente: boolean): SendStatus {
+  return !quedaPendiente && (actual === 'waiting' || actual === 'timeout') ? 'idle' : actual;
+}
+
 function revertirRespuestaHitl(
   mensajes: ChatMessage[],
   { mensajeId, respuestaId }: { mensajeId: string; respuestaId: string },
@@ -361,15 +396,19 @@ export function reducirChat(estado: EstadoChat, evento: EventoChat): EstadoChat 
     case 'envio_ok':
       return { ...estado, sendStatus: 'waiting', motivoFallo: null };
 
-    case 'envio_fallo':
+    case 'envio_fallo': {
       // Sin motivo -> 'servidor'. NUNCA se adivina 'red': mandar a revisar la conexión cuando el
       // problema era otro es exactamente el error que este campo existe para no repetir.
+      const revertidos = evento.revertirHitl
+        ? revertirRespuestaHitl(estado.messages, evento.revertirHitl)
+        : estado.messages;
       return {
         ...estado,
-        messages: evento.revertirHitl ? revertirRespuestaHitl(estado.messages, evento.revertirHitl) : estado.messages,
+        messages: evento.mensajeId ? marcarNoEnviado(revertidos, evento.mensajeId) : revertidos,
         sendStatus: 'error',
         motivoFallo: evento.motivo ?? 'servidor',
       };
+    }
 
     case 'conexion_descartada':
       // Sólo marca el mensaje `evento.mensajeId` — inmutable, spread, mismo patrón que
@@ -411,9 +450,15 @@ export function reducirChat(estado: EstadoChat, evento: EventoChat): EstadoChat 
           creadoEn: reply.createdAt,
         });
       }
+      // Con `ahora`, el estado sale de lo que falta (haya llegado algo o no); sin él, la primera respuesta
+      // termina la espera (chat de soporte).
+      const estadoCon = (messages: ChatMessage[], sinAhora: SendStatus): SendStatus =>
+        evento.ahora === undefined
+          ? sinAhora
+          : estadoTrasConsulta(estado.sendStatus, quedaRespuestaPendiente(messages, evento.ahora));
       if (additions.length === 0) {
         // El cursor avanza igual aunque no haya novedades — un poll vacío no es un no-op completo.
-        return { ...estado, nextId: evento.nextId };
+        return { ...estado, nextId: evento.nextId, sendStatus: estadoCon(estado.messages, estado.sendStatus) };
       }
       const { messages, seenIds } = acotarHistorial([...estado.messages, ...additions], [...seen]);
       return {
@@ -421,7 +466,7 @@ export function reducirChat(estado: EstadoChat, evento: EventoChat): EstadoChat 
         messages,
         nextId: evento.nextId,
         seenIds,
-        sendStatus: 'idle',
+        sendStatus: estadoCon(messages, 'idle'),
       };
     }
 

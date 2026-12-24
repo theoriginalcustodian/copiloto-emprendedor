@@ -5,6 +5,9 @@ import {
   confirmarConTokenFresco,
   estadoFactura,
   etiquetaCondicionIva,
+  FACTURA_EMITIENDO,
+  facturaSalio,
+  tituloDeFacturaNoEmitida,
   type EstadoFacturaResp,
   type FacturaPropuesta,
 } from '@copiloto/core';
@@ -83,7 +86,7 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   const [sondeoAgotado, setSondeoAgotado] = useState(false);
 
   useEffect(() => {
-    if (estado !== 'emitida' || comprobante == null || comprobante.terminado) return;
+    if (estado !== 'emitida' || comprobante?.terminado) return;
     let cancelado = false;
     let intentos = 0;
     const timer = setInterval(() => {
@@ -109,6 +112,35 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   const lista = propuesta.faltantes.length === 0;
 
   if (estado === 'emitida') {
+    // `emitida:true` llega apenas el workflow toma la confirmación: ARCA todavía puede rechazarla.
+    if (comprobante?.estado === 'rechazada') {
+      return (
+        <Recibo
+          testId="factura-propuesta-rechazada"
+          titulo={`${tituloDeFacturaNoEmitida(comprobante.motivoCodigo)}.`}
+          nota={comprobante.motivo?.trim() ? { texto: comprobante.motivo } : undefined}
+        />
+      );
+    }
+    // Ya no se va a consultar más y nunca se vio que saliera: no se puede afirmar nada.
+    if (!facturaSalio(comprobante) && (sondeoAgotado || comprobante?.terminado === true)) {
+      return (
+        <Recibo
+          testId="factura-propuesta-sin-confirmar"
+          titulo={`${tituloDeFacturaNoEmitida('emision_sin_confirmar')}.`}
+          nota={{ texto: 'No pudimos consultar cómo terminó. Fijate en Facturación antes de hacerla de nuevo.' }}
+        />
+      );
+    }
+    if (!facturaSalio(comprobante)) {
+      return (
+        <Recibo
+          testId="factura-propuesta-emitiendo"
+          titulo={FACTURA_EMITIENDO.titulo}
+          nota={{ texto: FACTURA_EMITIENDO.nota }}
+        />
+      );
+    }
     const resultado = comprobante?.resultado ?? null;
     const link = linkPdf(comprobante);
     const preparando = link == null && comprobante?.terminado !== true && !sondeoAgotado;

@@ -21,8 +21,11 @@ import { DIBUJO_MONEDAS } from './dibujoMonedas';
 import { FormularioIngreso, type ValoresInicialesIngreso } from './FormularioIngreso';
 import { ResumenIngresos } from './ResumenIngresos';
 import { BuscadorActividad } from '../actividad/BuscadorActividad';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 import { GLIFO_MERCADO_PAGO } from '../apps/logosMarca';
 import { AvisoDictado, DockFuncion, inicialesDeIngreso, useDictadoPorFuncion, type ViaTexto } from '../voz';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { elevacion } from '../../theme/BloqueCifra';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
 import { ScrollFormulario } from '../../theme/glass/campos';
@@ -92,27 +95,38 @@ export function PantallaIngresos() {
   const [origenAlta, setOrigenAlta] = useState<OrigenIngreso | undefined>(undefined);
   const dictado = useDictadoPorFuncion('ingreso');
   const vivo = useRef(true);
+  const { cortar, empezar, cargarMas, hayMas, cargando, error: errorAlCargarMas } = usePaginas<Ingreso>({
+    pedir: async (cursor) => {
+      const res = await listarIngresos({ cursor });
+      return res.status === 'ok' ? { status: 'ok', filas: res.ingresos, cursor: res.cursor } : res;
+    },
+    alSumar: (filas) => setIngresos((prev) => [...prev, ...filas]),
+    alCursorRoto: () => void cargar(),
+  });
 
   const cargar = useCallback(async () => {
+    const sigue = cortar();
+    const vigente = () => vivo.current && sigue();
     try {
       const res = await listarIngresos();
-      if (!vivo.current) return;
+      if (!vigente()) return;
       if (res.status === 'ok') {
         setIngresos(res.ingresos);
         setEstado('ok');
+        empezar(res.cursor);
         // El resumen es OTRA llamada y va aparte a propósito: `listarIngresos().total` suma filas
         // recientes sin recortar por fecha, así que no es «lo cobrado este mes». Si el resumen
         // falla, la lista igual se ve — pero sin un número que mienta arriba.
         const r = await obtenerResumenIngresos();
-        if (!vivo.current) return;
+        if (!vigente()) return;
         setResumen(r.status === 'ok' ? r.resumen : null);
         return;
       }
       setEstado('no_disponible');
     } catch {
-      if (vivo.current) setEstado('no_disponible');
+      if (vigente()) setEstado('no_disponible');
     }
-  }, []);
+  }, [cortar, empezar]);
 
   useEffect(() => {
     vivo.current = true;
@@ -171,12 +185,7 @@ export function PantallaIngresos() {
 
       {estado === 'no_disponible' && (
         <View style={styles.centro}>
-          <Text
-            testID="ingresos-no-disponible"
-            style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-          >
-            Los ingresos todavía no están disponibles en tu copiloto.
-          </Text>
+          <AvisoReintentar testID="ingresos-no-disponible" texto="No pudimos cargar tus ingresos." onReintentar={() => cargar()} />
         </View>
       )}
 
@@ -329,6 +338,14 @@ export function PantallaIngresos() {
                   );
                 })}
               </View>
+
+              <CargarMas
+                testID="ingresos-cargar-mas"
+                hayMas={hayMas}
+                cargando={cargando}
+                error={errorAlCargarMas}
+                onCargarMas={() => void cargarMas()}
+              />
 
               {error != null && (
                 <Text testID="ingresos-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>

@@ -61,3 +61,49 @@ def test_ADVERSARIAL_A_no_toma_prestado_el_CUIT_vinculado_de_B(conn_de_tenant, t
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "cuit_no_vinculado"
     # control positivo: con su propio CUIT, A sí guarda (la denegación no es un 409 para todo)
     assert cli_a.post("/afip/perfil", json={**PERFIL, "cuit": CUIT_A}).status_code == 200
+
+
+# E1.48: el perfil se guarda antes de vincular ARCA. Hasta entonces, `/afip/estado` sin `cuit` da el del perfil.
+
+@necesita_pg
+def test_ADVERSARIAL_sin_ARCA_cada_cuenta_recibe_el_CUIT_de_su_perfil_y_no_figura_conectada(conn_de_tenant, tenants):
+    a, b = tenants
+    (cli_a, _), (cli_b, _) = _cliente_de(a, conn_de_tenant), _cliente_de(b, conn_de_tenant)
+    assert cli_a.post("/afip/perfil", json={**PERFIL, "cuit": CUIT_A}).status_code == 200
+    vacia = cli_b.get("/afip/estado").json()
+    assert vacia["cuit"] is None and vacia["perfil_completo"] is False       # B todavía no guardó nada
+    assert cli_b.post("/afip/perfil", json={**PERFIL, "cuit": CUIT_B}).status_code == 200
+
+    de_a = cli_a.get("/afip/estado").json()
+    assert de_a == {"cuit": CUIT_A, "conectado": False, "ws_autorizados": [], "ambiente": None,
+                    "ambientes_vinculados": [], "perfil_completo": True, "puede_facturar": False,
+                    "motivo_no_puede_facturar": None, "onboarding": {}, "drive_conectado": None,
+                    "cuit_vinculado": None}
+    assert de_a == cli_a.get("/afip/estado", params={"cuit": CUIT_A}).json()   # igual que quien ya lo manda
+    assert de_a.keys() == vacia.keys()
+    assert cli_b.get("/afip/estado").json()["cuit"] == CUIT_B
+    # RLS taparía un filtro que falte: el store de B, con la conexión de A, no ve nada.
+    assert AfipPerfilStore(conn_de_tenant(a), b).ultimo_cuit() is None
+
+
+@necesita_pg
+def test_el_CUIT_vinculado_gana_y_entre_perfiles_vale_el_ultimo_guardado(conn_de_tenant, tenants):
+    a, _ = tenants
+    cli, cred = _cliente_de(a, conn_de_tenant)
+    for cuit in (CUIT_A, CUIT_B, CUIT_A):          # volver a guardar uno lo pone último
+        assert cli.post("/afip/perfil", json={**PERFIL, "cuit": cuit}).status_code == 200
+        assert cli.get("/afip/estado").json()["cuit"] == cuit
+    cred.save(CUIT_B, cert="cert", key="key", ws_autorizados=["wsfe"])
+    estado = cli.get("/afip/estado").json()
+    assert (estado["cuit"], estado["conectado"]) == (CUIT_B, True)
+
+
+@necesita_pg
+def test_ADVERSARIAL_el_certificado_de_A_no_sale_con_la_cuenta_de_B(conn_de_tenant, tenants):
+    a, b = tenants
+    conn_a = conn_de_tenant(a)
+    de_a, de_b = (AfipCredentialStore(conn_a, cid, _SinCifrar()) for cid in (a, b))
+    de_a.save(CUIT_A, cert="cert-a", key="key-a", ambiente="prod")
+    for ambiente in (None, "prod"):                # son dos consultas: la activa y la de un ambiente
+        assert de_a.get(CUIT_A, ambiente)["cert"] == "cert-a"
+        assert de_b.get(CUIT_A, ambiente) is None  # misma conexión: RLS no tapa el filtro

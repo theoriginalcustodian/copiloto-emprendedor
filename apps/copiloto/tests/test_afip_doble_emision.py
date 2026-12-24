@@ -30,8 +30,14 @@ class StoreVacio:
     def __init__(self) -> None:
         self.registrado: dict = {}
 
-    def por_idem_key(self, idem_key):
+    def por_idem_key(self, idem_key, *, ambiente=None):
         return None            # nunca se registró — la capa 1 no puede ayudar
+
+    def nros_sin_registrar(self, *, desde, hasta, tope, **kw):
+        return list(range(hasta, desde - 1, -1))[:tope]
+
+    def get(self, **kw):
+        return None
 
     def registrar(self, **kw):
         self.registrado = kw
@@ -50,9 +56,6 @@ class GatewayAutorizacionPerdida:
 
     def ultimo_comprobante(self, *, punto_venta, tipo_cbte):
         return 11                                   # AFIP ya cuenta el 11 que autorizó
-
-    def existe_comprobante(self, *, numero, punto_venta, tipo_cbte):
-        return numero == 11                         # sólo el 11 existe
 
     def info_comprobante(self, *, numero, punto_venta, tipo_cbte):
         if numero != 11:
@@ -121,8 +124,8 @@ def test_el_numero_reservado_se_usa_tal_cual_aunque_afip_no_lo_tenga(monkeypatch
     store = StoreVacio()
 
     class GatewayLimpio(GatewayAutorizacionPerdida):
-        def existe_comprobante(self, *, numero, punto_venta, tipo_cbte):
-            return False                              # nada autorizado todavía
+        def ultimo_comprobante(self, *, punto_venta, tipo_cbte):
+            return 10                                 # el 11 no está autorizado todavía
 
     gw = GatewayLimpio()
     _cablear(monkeypatch, store, gw)
@@ -141,5 +144,5 @@ def test_reservar_numero_es_el_siguiente_al_ultimo_autorizado(monkeypatch):
                         lambda cid: type("C", (), {"get": lambda self, c: {"cert": "x", "key": "y"}})())
     monkeypatch.setattr(act, "_gateway_factory", lambda *a, **k: gw)
 
-    assert act._reservar_numero_sync("t1", CUIT, 1, 11) == 12
+    assert act._reservar_numero_sync("t1", CUIT, 1, 11) == {"nro": 12, "ambiente": "dev"}
     assert gw.emisiones == [], "reservar no puede emitir nada"

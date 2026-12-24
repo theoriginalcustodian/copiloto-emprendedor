@@ -20,7 +20,7 @@ import re
 import secrets
 import sys
 from datetime import datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 
 _log = logging.getLogger("copiloto.tool_catalog")
@@ -44,6 +44,7 @@ from fingerprint import fingerprint_de_error  # noqa: E402
 # el LLM y lo que la base acepta tienen que ser la MISMA lista o el modelo propone `stock`, el `POST`
 # devuelve 400, y el emprendedor ve fallar algo que el copiloto le ofreció.
 from gasto_store import CATEGORIAS, LIMITES, dos_decimales, hoy_del_negocio  # noqa: E402
+from importes import CANTIDAD_MAXIMA, MONTO_MAXIMO  # noqa: E402
 # Mismo criterio para clientes. `LIMITES` colisiona con el de gastos y por eso viaja con alias: son dos
 # tablas con dos topes distintos, y el día que uno cambie, importar el que no es recortaría un nombre a
 # 200 caracteres porque así lo pide la columna de OTRA tabla.
@@ -825,30 +826,49 @@ def _run_consultar_actividad(arguments, ctx, idem_key, now_iso_provider, llm):
                       observation={"result": summary or f"No pude armar el resumen de {rng['label']} ahora."})
 
 
-def _monto_dictado(bruto) -> "Decimal | None":
-    """El monto tal como sale de un dictado, o None si no hay número usable.
+# La misma regla que `normalizarDecimal` (`packages/core/src/dinero/formatoDinero.ts`) usa con lo tipeado: el
+# punto separa miles sólo en grupos de tres; uno solo que no cumple eso es decimal; la coma es decimal.
+_NUMERO_DICTADO = re.compile(r"""(?:\$|x(?=\s*\d))?\s*(?:
+    (?P<miles>[1-9]\d{0,2}(?:\.\d{3})+)(?:,(?P<centavos>\d+))?
+  | (?P<entero>\d+)(?:[.,](?P<decimales>\d+))?
+)(?![\d.,])\s*(?:(?P<escala>mil|mill[oó]n(?:es)?)\b)?\s*(?P<resto>.*)""", re.VERBOSE | re.DOTALL)
 
-    Whisper y el LLM devuelven cosas como `"15.000"`, `"$ 15000"`, `"15000,50"`. El punto es separador
-    de miles en Argentina y la coma es el decimal — al revés que en Python. Interpretar `"15.000"` como
-    quince pesos convierte un gasto de quince mil en uno de quince y **nadie lo nota**, porque lo que se
-    mira después es el total del mes.
+
+def _leer_dictado(bruto) -> "tuple[Decimal, int, str] | None":
+    """(número, decimales escritos, lo que sigue) de un dictado, o None si no empieza con un número claro."""
+    m = _NUMERO_DICTADO.fullmatch(str(bruto if bruto is not None else "").lower().strip().rstrip(" ."))
+    if m is None:
+        return None
+    entero, decimales = (m["miles"] or m["entero"]).replace(".", ""), m["centavos"] or m["decimales"] or ""
+    if m["escala"] == "mil" and len(entero) > 3:      # «70.000 mil»: ¿setenta mil o setenta millones?
+        return None
+    escala = {None: 1, "mil": 1_000}.get(m["escala"], 1_000_000)
+    return Decimal(f"{entero}.{decimales}") * escala, len(decimales), m["resto"]
+
+
+def _monto_dictado(bruto) -> "Decimal | None":
+    """El monto tal como sale de un dictado, o None si no está claro: se vuelve a preguntar, no se adivina.
+
+    Whisper y el LLM devuelven `"15.000"`, `"$ 15000"`, `"70 mil"`, `5000.0`. Leer `"15.000"` como quince
+    pesos convierte un gasto de quince mil en uno de quince y **nadie lo nota**: lo que se mira después es
+    el total del mes.
     """
-    if bruto is None:
+    leido = _leer_dictado(bruto)
+    if leido is None:
         return None
-    texto = re.sub(r"[^\d,.\-]", "", str(bruto))
-    if not texto:
+    monto, decimales, resto = leido
+    if resto not in ("", "$", "ars", "peso", "pesos", "de pesos") or decimales > 2:   # `1,500`: ¿uno y medio o mil quinientos?
         return None
-    if "," in texto:                      # coma = decimal argentino; los puntos son miles
-        texto = texto.replace(".", "").replace(",", ".")
-    elif texto.count(".") == 1 and len(texto.split(".")[1]) != 2:
-        texto = texto.replace(".", "")    # un punto que NO deja 2 decimales es separador de miles
-    elif texto.count(".") > 1:
-        texto = texto.replace(".", "")
-    try:
-        monto = Decimal(texto)
-    except InvalidOperation:
-        return None
-    return monto if monto > 0 else None
+    return monto if 0 < monto <= MONTO_MAXIMO else None
+
+
+def _cantidad_dictada(bruto) -> Decimal:
+    """La cantidad de un ítem dictado, con o sin unidad («2 horas», «10 m2»); 1 si no se entendió o si pasa el máximo
+    (la tarjeta se corrige)."""
+    leido = _leer_dictado(bruto)
+    if leido is None or re.search(r"(?<!m)\d", leido[2]):
+        return Decimal("1")
+    return leido[0] if 0 < leido[0] <= CANTIDAD_MAXIMA else Decimal("1")
 
 
 def _literal(texto: str) -> dict:
@@ -1050,7 +1070,7 @@ def _run_registrar_presupuesto(arguments, ctx, idem_key):
         # Un ítem sin descripción NO se descarta — decisión explícita del operador (§1 del contrato):
         # viaja igual, vacío y editable, para que se corrija en la card en vez de desaparecer.
         precio = _monto_dictado(it.get("precio_unitario"))
-        cantidad = _monto_dictado(it.get("cantidad")) or Decimal("1")
+        cantidad = _cantidad_dictada(it.get("cantidad"))
         items.append({"descripcion": str(it.get("descripcion") or "").strip()[:200],
                       "cantidad": dos_decimales(cantidad),
                       # Sin precio dictado → "" (blanco en la card), NUNCA inventado (§2 del contrato).
@@ -1509,7 +1529,15 @@ def _run_marcar_factura_cobrada(arguments, ctx, idem_key, now_iso_provider, cobr
                                                        "receptor": c["receptor_nombre"]}
                                                       for c in candidatos[:6]]})
 
-    monto = _monto_dictado(arguments.get("monto")) if arguments.get("monto") else None
+    # `None` en `registrar` es «el saldo completo»: sólo vale si NO dijo un monto. Uno que no se entendió
+    # se vuelve a preguntar; si no, cobraría la factura entera.
+    dicho = str(arguments.get("monto") if arguments.get("monto") is not None else "").strip()
+    monto = _monto_dictado(dicho)
+    if dicho and monto is None:
+        return ToolResult(tool_call_id=idem_key, is_write=False, status="ok",
+                          observation={"result": "No registré nada: no me quedó claro cuánto le pagaron. "
+                                                 "Preguntale el monto. No vuelvas a llamarme sin "
+                                                 "monto, salvo que haya dicho que le pagaron todo."})
     fecha, fecha_ok = _fecha_dictada(arguments.get("fecha_raw"), now_iso_provider)
     cobro, resumen = store.registrar(
         factura["id"], monto=monto, medio=str(arguments.get("medio_pago") or "").strip()[:40],
@@ -1664,7 +1692,7 @@ def _borrador_desde_dictado(arguments: dict, now_iso_provider, cliente_registro:
         if not isinstance(it, dict):
             continue
         precio = _monto_dictado(it.get("precio_unitario"))
-        cantidad = _monto_dictado(it.get("cantidad")) or Decimal("1")
+        cantidad = _cantidad_dictada(it.get("cantidad"))
         items.append(Item(descripcion=str(it.get("descripcion") or "").strip()[:200],
                           cantidad=cantidad, precio_unitario=precio or Decimal("0")))
 

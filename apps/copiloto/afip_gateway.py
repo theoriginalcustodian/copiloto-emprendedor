@@ -11,19 +11,20 @@ Todo lo marcado `[VERIFICADO 2026-07-21]` salió del spike contra homologación 
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Protocol
 
 
-# Claves que `emitir` LEE de la respuesta de `createNextVoucher`. Son el contrato con el WS: el test
+# Claves que `emitir` LEE de la respuesta de `createVoucher`. Son el contrato con el WS: el test
 # `test_afip_payload_archivado.py` las compara contra la respuesta REAL archivada del spike
 # (`spikes/afip-emit-pdf/RESULT.md`), no contra un dict escrito a mano que concordaría consigo mismo.
-CLAVE_EMISION_NUMERO = "voucherNumber"
 CLAVE_EMISION_CAE = "CAE"
 CLAVE_EMISION_CAE_VTO = "CAEFchVto"
-CLAVES_EMISION_WS = frozenset({CLAVE_EMISION_NUMERO, CLAVE_EMISION_CAE, CLAVE_EMISION_CAE_VTO})
+CLAVES_EMISION_WS = frozenset({CLAVE_EMISION_CAE, CLAVE_EMISION_CAE_VTO})
 
 
 class ErrorAfip(RuntimeError):
@@ -93,13 +94,17 @@ def _sin_clave(exc: Exception, clave: str) -> str:
     `raise ... from None` corta el encadenamiento para que el original tampoco quede en el traceback.
     """
     mensaje = str(exc)
-    if clave and clave in mensaje:
-        mensaje = mensaje.replace(clave, "***")
+    if not clave:
+        return mensaje
+    # El cuerpo que se refleja suele venir en JSON: con comillas, barras o no-ASCII la clave aparece
+    # escapada y el literal no la encuentra.
+    for forma in (clave, json.dumps(clave)[1:-1], json.dumps(clave, ensure_ascii=False)[1:-1]):
+        mensaje = mensaje.replace(forma, "***")
     return mensaje
 
 
 def _parse_fecha_iso(valor: str) -> date:
-    """El WS mezcla formatos: `createNextVoucher` devuelve ISO y `getVoucherInfo` `yyyymmdd`."""
+    """El WS mezcla formatos: `createVoucher` devuelve ISO y `getVoucherInfo` `yyyymmdd`."""
     valor = str(valor).strip()
     if "-" in valor:
         return date.fromisoformat(valor)
@@ -179,18 +184,6 @@ class AfipGateway:
             raise ErrorAfip(f"no se pudo consultar el comprobante {punto_venta}-{numero}: {exc}") from exc
         return _primer_result_get(info)
 
-    def existe_comprobante(self, *, numero: int, punto_venta: int, tipo_cbte: int) -> bool:
-        """Check-before-act: ¿AFIP ya autorizó este número?
-
-        Cubre la ventana fea: AFIP respondió, nosotros nos caímos antes de registrarlo, y el reintento
-        estaría por emitir una segunda factura. Consultar antes de reemitir es más barato que una nota
-        de crédito.
-        """
-        try:
-            return bool(self.info_comprobante(numero=numero, punto_venta=punto_venta, tipo_cbte=tipo_cbte))
-        except ErrorAfip:
-            return False
-
     # -- onboarding (alta del emprendedor ante ARCA) ------------------------
 
     def crear_certificado(self, *, usuario: str, clave: str, alias: str) -> dict:
@@ -222,29 +215,32 @@ class AfipGateway:
         El gateway NO valida reglas fiscales: esa es la responsabilidad de `afip_rules`. Acá sólo se
         traduce el resultado del WS al contrato del dominio.
         """
+        numero = int(payload["CbteDesde"])
         try:
-            res = self.cliente.ElectronicBilling.createNextVoucher(dict(payload))
+            res = self.cliente.ElectronicBilling.createVoucher(dict(payload))
         except Exception as exc:  # noqa: BLE001
             mensaje = str(exc)
+            # 10016 es «número o fecha que no corresponde». Si el número ya no es el próximo, lo ocupó
+            # otro pedido y se reintenta; si lo sigue siendo, el problema es la fecha.
+            if "(10016)" in mensaje and self.ultimo_comprobante(
+                    punto_venta=payload["PtoVta"], tipo_cbte=payload["CbteTipo"]) >= numero:
+                raise ErrorAfip(f"el número {numero} ya está usado") from exc
             # AfipSDK levanta excepción con el código de AFIP embebido. Los rechazos de negocio NO se
             # reintentan; los errores de transporte sí.
-            if any(codigo in mensaje for codigo in ("(10016)", "(10243)", "(11002)", "(600)", "(601)")):
+            if re.match(r"\((\d{5}|600|601)\)", mensaje):
                 raise RechazoAfip(mensaje) from exc
             raise ErrorAfip(f"falló la emisión: {mensaje}") from exc
 
         if not res:
             raise ErrorAfip("el WS devolvió una respuesta vacía en la emisión")
 
-        # [VERIFICADO 2026-07-21] la clave es `voucherNumber` en camelCase. La doc la llama
-        # `voucher_number`; leerle el shape a la doc en vez de al servicio ya costó una corrida perdida.
-        numero = res.get(CLAVE_EMISION_NUMERO) or res.get("voucher_number")
         cae = res.get(CLAVE_EMISION_CAE) or res.get("cae")
         cae_vto = res.get(CLAVE_EMISION_CAE_VTO) or res.get("cae_vto")
-        if not (cae and numero and cae_vto):
+        if not (cae and cae_vto):
             raise ErrorAfip(f"respuesta de emisión incompleta: {res!r}")
 
         return ResultadoEmision(
-            cae=str(cae), cae_vto=_parse_fecha_iso(cae_vto), numero=int(numero),
+            cae=str(cae), cae_vto=_parse_fecha_iso(cae_vto), numero=numero,
             resultado=str(res.get("Resultado", "A")),
         )
 

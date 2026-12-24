@@ -27,12 +27,13 @@ adversarial que lo ejercita.
 from __future__ import annotations
 
 import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Callable
 
 from afip_rules import NOTAS_CREDITO, facturado_filtro_sql
 from evento_store import registrar_evento
 from gasto_store import dos_decimales, hoy_del_negocio
+from importes import ImporteInvalido, leer_monto
 from paginado import cursor_siguiente
 
 _SCHEMA = "uc_factory"
@@ -69,9 +70,9 @@ class CobroInvalido(ValueError):
 
 def _decimal(valor, campo: str) -> Decimal:
     try:
-        return Decimal(str(valor)).quantize(Decimal("0.01"))
-    except (InvalidOperation, ValueError, TypeError):
-        raise CobroInvalido(f"{campo} no es un número válido")
+        return leer_monto(valor, campo)
+    except ImporteInvalido as exc:
+        raise CobroInvalido(str(exc)) from None
 
 
 def _snapshot_grafo(cobro: dict) -> dict:
@@ -168,11 +169,11 @@ class CobroStore:
             cur.execute(f"""
                 SELECT c.id, c.nro, c.receptor_nombre, c.fecha_emision, c.total,
                        {cobrado_sql('c')} AS cobrado,
-                       (CURRENT_DATE - c.fecha_emision) AS dias
+                       (%s::date - c.fecha_emision) AS dias
                   FROM {_COMPROBANTES} c
                  WHERE c.cliente_id = %s AND {impago_filtro_sql('c')}
                  ORDER BY c.fecha_emision
-            """, (self._cliente_id,))
+            """, (hoy_del_negocio(), self._cliente_id))
             filas, adeudado = [], Decimal(0)
             for cid, nro, receptor, emision, total, cobrado, dias in cur.fetchall():
                 saldo = Decimal(str(total or 0)) - Decimal(str(cobrado or 0))

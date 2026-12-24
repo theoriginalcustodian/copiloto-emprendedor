@@ -3,7 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 // `clasificarChoices` (no `hitlMapping.ts`, ver H-A4-9 abajo): evita un import circular entre este
 // módulo y `hitlMapping.ts` (que ya importa `type ChatMessage` de acá) — `@copiloto/core` es la
 // fuente canónica de la clasificación de todos modos.
-import { MAX_MENSAJES_HISTORIAL, clasificarChoices } from '@copiloto/core';
+import {
+  MAX_MENSAJES_HISTORIAL,
+  clasificarChoices,
+  estadoTrasConsulta,
+  marcarNoEnviado,
+  quedaRespuestaPendiente,
+} from '@copiloto/core';
 import { api, type ChatMessageKind, type ReplyCard, type ReplyChoice } from '../../lib/api';
 import { generarId as generateId } from '../../util/id';
 import { podarResolucionesCard } from './resolucionCardPropuesta';
@@ -27,7 +33,9 @@ import { podarResolucionesCard } from './resolucionCardPropuesta';
 const SESSION_STORAGE_KEY = 'copiloto-chat-session-id';
 const MESSAGES_STORAGE_PREFIX = 'copiloto-chat-msgs';
 const POLL_INTERVAL_MS = 1500;
-/** Cuánto esperar por una respuesta antes de rendirse y avisar al usuario (agente durable = lento). */
+/** Ritmo pasado `WAIT_TIMEOUT_MS`: se sigue preguntando, sin martillar. */
+const POLL_INTERVAL_LENTO_MS = 10_000;
+/** Cuánto esperar por una respuesta antes de avisar que tarda (agente durable = lento). */
 const WAIT_TIMEOUT_MS = 60_000;
 /** No re-warmear la memoria si ya se warmeó esta sesión hace menos que esto. El enfriamiento del grafo
  * en el server es LRU del page-cache (no un timer) → re-warmear a los segundos no aporta; este throttle
@@ -142,6 +150,9 @@ function persistMessages(sessionId: string, messages: ChatMessage[]): void {
   }
 }
 
+/** Envíos que fallaron, a nivel de módulo: los ve también el chat reabierto. */
+const enviosFallidos = new Set<string>();
+
 /** IDs de `reply` (numéricos) ya vistos, derivados del formato `assistant-<id>` con el que `poll()`
  * arma el `id` del `ChatMessage` de abajo — es el único lugar que conoce ese formato. */
 function parseAssistantReplyId(messageId: string): number | null {
@@ -209,6 +220,8 @@ export interface ChatMessage {
    * `useState<Set>` en memoria (`useConexionRequerida.ts`, versión previa) que se perdía al
    * recargar y reabría la hoja. Ausente = sigue vigente/clickeable. */
   conexionDescartada?: true;
+  /** E1.51 — este mensaje de la persona no llegó a salir: no se le espera respuesta. */
+  noEnviado?: true;
 }
 
 export type SendStatus = 'idle' | 'sending' | 'waiting' | 'timeout' | 'error';
@@ -266,6 +279,13 @@ export function useChat(): UseChatResult {
   const pollingRef = useRef(false);
 
   const [messages, setMessages] = useState<ChatMessage[]>(acotarMensajes(persistedMessages));
+  // Espejo de `messages` para decidir qué falta sin esperar el próximo render.
+  const mensajesRef = useRef<ChatMessage[]>(messages);
+  const actualizarMensajes = useCallback((cambio: (prev: ChatMessage[]) => ChatMessage[]) => {
+    mensajesRef.current = cambio(mensajesRef.current);
+    setMessages(mensajesRef.current);
+  }, []);
+  const montadoRef = useRef(true);
   const [sendStatus, setSendStatus] = useState<SendStatus>('idle');
   // `sessionId` es estado (no solo el ref) para que el header de escritorio re-renderice al
   // arrancar una conversación nueva; el ref sigue siendo la fuente de verdad de los callbacks
@@ -284,7 +304,13 @@ export function useChat(): UseChatResult {
   }, []);
 
   // Cleanup al desmontar — nunca dejar timers corriendo contra un componente ya fuera de pantalla.
-  useEffect(() => stopPolling, [stopPolling]);
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+      stopPolling();
+    };
+  }, [stopPolling]);
 
   // Persistencia (fix de review): cada cambio de `messages` (rehidratación inicial incluida, sin
   // efecto porque es un round-trip idéntico) se guarda bajo el `session_id` activo.
@@ -293,12 +319,24 @@ export function useChat(): UseChatResult {
   }, [messages]);
 
   const poll = useCallback(async () => {
+    // Lo que no salió (quizá desde una apertura anterior) se marca antes de decidir qué se espera.
+    const fallidos = mensajesRef.current.filter((m) => !m.noEnviado && enviosFallidos.has(m.id));
+    if (fallidos.length > 0) {
+      actualizarMensajes((prev) => fallidos.reduce((lista, m) => marcarNoEnviado(lista, m.id), prev));
+      setSendStatus('error');
+      if (!quedaRespuestaPendiente(mensajesRef.current, Date.now())) {
+        stopPolling();
+        return;
+      }
+    }
     if (pollingRef.current) return;
     pollingRef.current = true;
+    const sesion = sessionIdRef.current;
     try {
-      const response = await api.getReply(sessionIdRef.current, nextIdRef.current);
+      const response = await api.getReply(sesion, nextIdRef.current);
+      // Con el chat cerrado u otra conversación, esta respuesta ya no es de esta pantalla.
+      if (!montadoRef.current || sessionIdRef.current !== sesion) return;
       nextIdRef.current = response.next_id;
-      if (response.replies.length === 0) return;
 
       const additions: ChatMessage[] = [];
       for (const reply of response.replies) {
@@ -309,25 +347,54 @@ export function useChat(): UseChatResult {
       }
       if (additions.length > 0) {
         seenIdsRef.current = acotarSeenIds(seenIdsRef.current);
-        setMessages((prev) => acotarMensajes([...prev, ...additions]));
-        stopPolling();
-        setSendStatus('idle');
+        actualizarMensajes((prev) => acotarMensajes([...prev, ...additions]));
       }
+      const pendiente = quedaRespuestaPendiente(mensajesRef.current, Date.now());
+      if (!pendiente) stopPolling();
+      setSendStatus((current) => estadoTrasConsulta(current, pendiente));
     } catch {
-      // Error transitorio de red/servidor: el intervalo sigue reintentando hasta WAIT_TIMEOUT_MS.
+      // Error transitorio de red/servidor: el intervalo sigue reintentando.
     } finally {
       pollingRef.current = false;
     }
-  }, [stopPolling]);
+  }, [stopPolling, actualizarMensajes]);
+
+  /**
+   * Arranca la espera de la respuesta durable: un solo intervalo, y ninguno con el chat cerrado. Al minuto no
+   * abandona: baja el ritmo (E1.51, igual que la app).
+   */
+  const startWaitingForReply = useCallback(() => {
+    if (!montadoRef.current) return;
+    stopPolling();
+    setSendStatus('waiting');
+    pollTimerRef.current = setInterval(() => {
+      void poll();
+    }, POLL_INTERVAL_MS);
+    waitTimeoutRef.current = setTimeout(() => {
+      setSendStatus((current) => (current === 'waiting' ? 'timeout' : current));
+      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+      pollTimerRef.current = setInterval(() => {
+        void poll();
+      }, POLL_INTERVAL_LENTO_MS);
+    }, WAIT_TIMEOUT_MS);
+
+    void poll(); // primer intento inmediato — no esperar un intervalo completo para el 1er check.
+  }, [poll, stopPolling]);
+
+  /** Un envío que falló cortó la espera al empezar: si falta la respuesta de otro, se retoma. */
+  const retomarEspera = useCallback(() => {
+    if (quedaRespuestaPendiente(mensajesRef.current, Date.now())) startWaitingForReply();
+  }, [startWaitingForReply]);
 
   // Poll-on-mount (fix de review — durabilidad real): reusa `poll()` tal cual (mismo cursor
   // `nextIdRef`, mismo dedupe `seenIdsRef` — ya sembrados arriba desde los mensajes rehidratados)
-  // para traer, apenas se monta el componente, cualquier respuesta que haya llegado mientras
+  // para traer, apenas se monta el componente (y esperarla si falta), cualquier respuesta que haya llegado mientras
   // estaba desmontado (Chat→Apps→Chat, cruzar el breakpoint mobile/desktop). `poll` es estable
   // (depende solo de `stopPolling`, sin deps) así que esto corre una única vez al montar.
   useEffect(() => {
-    void poll();
-  }, [poll]);
+    if (quedaRespuestaPendiente(mensajesRef.current, Date.now())) startWaitingForReply();
+    else void poll();
+  }, [poll, startWaitingForReply]);
 
   // Warm de la memoria dirigido por el ciclo de vida del front (perceived latency): precalentar el grafo
   // del emprendedor al ENTRAR al chat (este efecto corre al montar — abrir la app en chat, o volver
@@ -345,24 +412,6 @@ export function useChat(): UseChatResult {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  /**
-   * Arranca el ciclo de espera de la respuesta durable (intervalo de polling + timeout de
-   * rendición) — extraído de `send` para que `sendAudio` (Task 19) lo reuse tal cual, en vez de
-   * duplicar las mismas 3 líneas de timers.
-   */
-  const startWaitingForReply = useCallback(() => {
-    setSendStatus('waiting');
-    pollTimerRef.current = setInterval(() => {
-      void poll();
-    }, POLL_INTERVAL_MS);
-    waitTimeoutRef.current = setTimeout(() => {
-      stopPolling();
-      setSendStatus((current) => (current === 'waiting' ? 'timeout' : current));
-    }, WAIT_TIMEOUT_MS);
-
-    void poll(); // primer intento inmediato — no esperar un intervalo completo para el 1er check.
-  }, [poll, stopPolling]);
-
   const send = useCallback(
     async (text: string, opts?: SendOptions) => {
       const trimmed = text.trim();
@@ -378,7 +427,7 @@ export function useChat(): UseChatResult {
       // H-A4-9 — si `opts.hitlMessageId` está presente, marcar ESA card `hitlRespondido` en la
       // MISMA actualización que agrega la burbuja nueva: atómico, nunca hay un render intermedio
       // donde la card ya se respondió pero sigue activa.
-      setMessages((prev) => {
+      actualizarMensajes((prev) => {
         const marked = opts?.hitlMessageId
           ? prev.map((m) =>
               m.id === opts.hitlMessageId
@@ -390,20 +439,26 @@ export function useChat(): UseChatResult {
       });
       setSendStatus('sending');
 
+      const sesion = sessionIdRef.current;
       try {
         await api.sendChat({
-          session_id: sessionIdRef.current,
+          session_id: sesion,
           text: trimmed,
           kind: opts?.kind ?? 'text',
         });
       } catch {
+        // La web no quita la burbuja (tampoco la de una card): se marca para no esperarla.
+        enviosFallidos.add(userMessage.id);
+        persistMessages(sesion, marcarNoEnviado(loadPersistedMessages(sesion), userMessage.id));
+        actualizarMensajes((prev) => marcarNoEnviado(prev, userMessage.id));
+        retomarEspera();
         setSendStatus('error');
         return;
       }
 
       startWaitingForReply();
     },
-    [startWaitingForReply, stopPolling],
+    [startWaitingForReply, retomarEspera, stopPolling, actualizarMensajes],
   );
 
   /**
@@ -423,6 +478,7 @@ export function useChat(): UseChatResult {
         const response = await api.sendAudio(sessionIdRef.current, blob);
         transcript = response.transcript;
       } catch {
+        retomarEspera();
         setSendStatus('error');
         return;
       }
@@ -434,11 +490,11 @@ export function useChat(): UseChatResult {
         creadoEn: Date.now(),
         porVoz: { duracionSeg },
       };
-      setMessages((prev) => acotarMensajes([...prev, userMessage]));
+      actualizarMensajes((prev) => acotarMensajes([...prev, userMessage]));
 
       startWaitingForReply();
     },
-    [startWaitingForReply, stopPolling],
+    [startWaitingForReply, retomarEspera, stopPolling, actualizarMensajes],
   );
 
   const startNewSession = useCallback(() => {
@@ -459,17 +515,17 @@ export function useChat(): UseChatResult {
     // PODA (BL-V32): el guard A (`resolucionCardPropuesta.ts`) nunca borraba — sin esto, las
     // marcas de resolución de los mensajes de la sesión que se descarta quedaban huérfanas para
     // siempre. `prev` (no una dependencia de closure) para no arrastrar un `messages` desactualizado.
-    setMessages((prev) => {
+    actualizarMensajes((prev) => {
       podarResolucionesCard(prev.map((m) => m.id));
       return [];
     });
     setSessionId(created);
     setSendStatus('idle');
-  }, [stopPolling]);
+  }, [stopPolling, actualizarMensajes]);
 
   const marcarConexionDescartada = useCallback((mensajeId: string) => {
-    setMessages((prev) => prev.map((m) => (m.id === mensajeId ? { ...m, conexionDescartada: true } : m)));
-  }, []);
+    actualizarMensajes((prev) => prev.map((m) => (m.id === mensajeId ? { ...m, conexionDescartada: true } : m)));
+  }, [actualizarMensajes]);
 
   return { messages, sendStatus, send, sendAudio, sessionId, startNewSession, marcarConexionDescartada };
 }

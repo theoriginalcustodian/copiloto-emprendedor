@@ -321,3 +321,98 @@ describe('ClientesScreen — vista de archivados', () => {
     );
   });
 });
+
+describe('ClientesScreen — «Cargar más» (E1.21b)', () => {
+  type Lista = Awaited<ReturnType<typeof listarClientes>>;
+  const c = (id: number, nombre: string) => cliente({ id, nombre });
+  const pagina = (clientes: Cliente[], total: number, cursor?: string): Lista => ({
+    status: 'ok',
+    clientes,
+    total,
+    agregadosEsteMes: null,
+    ...(cursor ? { cursor } : {}),
+  });
+  /** El orden del servidor, a propósito distinto del alfabético. */
+  const primera = () => pagina([c(1, 'Zulma'), c(2, 'Beto')], 3, 'c1');
+  const nombres = () =>
+    Array.from(document.querySelectorAll('.clientes-screen__lista > *')).map((e) =>
+      ['Zulma', 'Beto', 'Ana', 'Nueva'].find((n) => e.textContent!.includes(n)),
+    );
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.click(screen.getByTestId(testID)); });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockListar.mockImplementation(async (p = {}) => (p.cursor === 'c1' ? pagina([c(3, 'Ana')], 3) : primera()));
+  });
+
+  it('(g) se muestran en el orden del servidor y la segunda página va toda debajo', async () => {
+    render(<ClientesScreen />);
+    await screen.findByText('Zulma');
+    expect(nombres()).toEqual(['Zulma', 'Beto']);
+
+    await tocar('clientes-cargar-mas');
+
+    expect(mockListar).toHaveBeenLastCalledWith({ cursor: 'c1' });
+    expect(nombres()).toEqual(['Zulma', 'Beto', 'Ana']);
+    expect(screen.queryByTestId('clientes-cargar-mas')).toBeNull();
+  });
+
+  it('(h) la segunda página repite la búsqueda', async () => {
+    render(<ClientesScreen />);
+    await screen.findByText('Zulma');
+    fireEvent.change(screen.getByTestId('clientes-buscar'), { target: { value: 'ana' } });
+    await waitFor(() => expect(mockListar).toHaveBeenLastCalledWith({ q: 'ana' }));
+
+    fireEvent.click(await screen.findByTestId('clientes-cargar-mas'));
+
+    await waitFor(() => expect(mockListar).toHaveBeenLastCalledWith({ q: 'ana', cursor: 'c1' }));
+  });
+
+  it('(h) la segunda página de archivados se pide en archivados', async () => {
+    mockListar.mockImplementation(async (p = {}) =>
+      pagina([cliente({ id: p.cursor ? 9 : 8, nombre: 'Vieja', archivadoEn: '2026-12-01' })], 2, p.cursor ? undefined : 'c1'),
+    );
+    render(<ClientesScreen />);
+    fireEvent.click(await screen.findByText('Ver archivados'));
+
+    fireEvent.click(await screen.findByTestId('clientes-cargar-mas'));
+
+    await waitFor(() => expect(mockListar).toHaveBeenLastCalledWith({ archivados: true, cursor: 'c1' }));
+  });
+
+  it('(i) cambiar la búsqueda con pedidos en vuelo que contestan después no mezcla', async () => {
+    render(<ClientesScreen />);
+    await screen.findByText('Zulma');
+    let contestarPagina!: (v: Lista) => void;
+    mockListar.mockImplementationOnce(() => new Promise((r) => { contestarPagina = r; }));
+    await tocar('clientes-cargar-mas');
+    // Además de la página, una relectura anterior que todavía no contestó.
+    let contestarRelectura!: (v: Lista) => void;
+    mockListar.mockImplementationOnce(() => new Promise((r) => { contestarRelectura = r; }));
+    await tocar('clientes-actualizar');
+
+    mockListar.mockResolvedValue(pagina([c(4, 'Nueva')], 1));
+    fireEvent.change(screen.getByTestId('clientes-buscar'), { target: { value: 'nueva' } });
+    await screen.findByText('Nueva');
+    await act(async () => contestarPagina(pagina([c(3, 'Ana')], 3)));
+    await act(async () => contestarRelectura(primera()));
+
+    expect(nombres()).toEqual(['Nueva']);
+    expect(screen.queryByTestId('clientes-cargar-mas')).toBeNull();
+  });
+
+  it('(j) «Mostrando X de Y» crece con cada página', async () => {
+    const tanda = (desde: number) => Array.from({ length: 50 }, (_, i) => c(desde + i, `Cliente ${desde + i}`));
+    mockListar.mockImplementation(async (p = {}) =>
+      p.cursor ? pagina(tanda(51), 120, 'c2') : pagina(tanda(1), 120, 'c1'),
+    );
+    render(<ClientesScreen />);
+    expect(await screen.findByTestId('clientes-total')).toHaveTextContent('Mostrando 50 de 120 clientes.');
+
+    await tocar('clientes-cargar-mas');
+
+    expect(screen.getByTestId('clientes-total')).toHaveTextContent('Mostrando 100 de 120 clientes.');
+  });
+});

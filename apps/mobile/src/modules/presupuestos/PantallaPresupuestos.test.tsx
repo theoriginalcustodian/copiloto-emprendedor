@@ -54,6 +54,7 @@ const mockVoz = {
 jest.mock('../chat/useVozComando', () => ({ useVozComando: () => mockVoz }));
 
 import {
+  ApiError,
   crearPresupuesto,
   facturarPresupuesto,
   listarPresupuestos,
@@ -220,6 +221,7 @@ describe('PantallaPresupuestos', () => {
       mockListar.mockImplementation(async (params) => ({
         status: 'ok',
         presupuestos: todos.slice(0, Math.max(1, Math.min(params?.limit ?? 50, 200))),
+        total: todos.length,
       }));
     }
 
@@ -709,5 +711,138 @@ describe('PantallaPresupuestos — dictado por chat (contrato 2026-10-13)', () =
 
     await waitFor(() => expect(screen.getByTestId('presupuestos-dictado-ocupado')).toBeTruthy());
     expect(screen.queryByTestId('formulario-presupuesto-concepto-input')).toBeNull();
+  });
+});
+
+describe('PantallaPresupuestos — «Cargar más» (E1.21a)', () => {
+  const pr = (id: number) => presupuesto({ id, numero: id, estado: 'pendiente', total: '1000.00', sinRespuesta: false });
+  const pagina = (presupuestos: Presupuesto[], cursor?: string, total?: number) => ({
+    status: 'ok' as const,
+    presupuestos,
+    ...(cursor ? { cursor } : {}),
+    ...(total !== undefined ? { total } : {}),
+  });
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  const refrescar = async () => {
+    const onRefresh = screen.getByTestId('presupuestos-lista').props.refreshControl.props.onRefresh as () => void;
+    await act(async () => { onRefresh(); });
+  };
+  const tarjeta = (id: number) => screen.queryByTestId(`presupuesto-card-${id}`);
+
+  beforeEach(() => {
+    mockListar.mockReset();
+    mockListar.mockImplementation(async (p) => (p?.cursor === 'c1' ? pagina([pr(1)]) : pagina([pr(2)], 'c1')));
+  });
+
+  async function montada() {
+    await montar();
+    await waitFor(() => expect(tarjeta(2)).toBeTruthy());
+  }
+
+  it('(j) trae la página siguiente con su cursor, la agrega abajo y el botón se va', async () => {
+    await montada();
+    await tocar('presupuestos-cargar-mas');
+    expect(mockListar).toHaveBeenLastCalledWith({ limit: 200, cursor: 'c1' });
+    expect(tarjeta(2)).toBeTruthy();
+    expect(tarjeta(1)).toBeTruthy();
+    expect(screen.queryByTestId('presupuestos-cargar-mas')).toBeNull();
+    expect(mockListar).toHaveBeenCalledTimes(2);
+  });
+
+  it('(k) falla la segunda página: la primera sigue a la vista, con el error', async () => {
+    await montada();
+    mockListar.mockRejectedValueOnce(new Error('sin red'));
+    await tocar('presupuestos-cargar-mas');
+    expect(tarjeta(2)).toBeTruthy();
+    expect(screen.getByTestId('presupuestos-cargar-mas-error')).toBeTruthy();
+  });
+
+  it('(l) refrescar con una página en vuelo deja sólo la primera página nueva', async () => {
+    await montada();
+    let soltar!: (v: ReturnType<typeof pagina>) => void;
+    mockListar.mockImplementationOnce(() => new Promise((ok) => { soltar = ok; }));
+    await tocar('presupuestos-cargar-mas');
+    mockListar.mockResolvedValue(pagina([pr(3)], 'c3'));
+    await refrescar();
+    await act(async () => { soltar(pagina([pr(1)])); });
+    expect(tarjeta(3)).toBeTruthy();
+    expect(tarjeta(1)).toBeNull();
+  });
+
+  it.each([['contesta', false], ['falla', true]])(
+    '(l2) una recarga vieja que %s después de cambiar el filtro no pisa la nueva',
+    async (_que, falla) => {
+      await montada();
+      let soltar!: () => void;
+      mockListar.mockImplementationOnce(
+        () => new Promise((ok, mal) => { soltar = () => (falla ? mal(new Error('sin red')) : ok(pagina([pr(9)]))); }),
+      );
+      await refrescar();
+      mockListar.mockResolvedValue(pagina([pr(3)]));
+      await tocar('presupuestos-toggle-historial');
+      await act(async () => { soltar(); });
+      expect(tarjeta(3)).toBeTruthy();
+      expect(tarjeta(9)).toBeNull();
+      expect(screen.queryByTestId('presupuestos-error')).toBeNull();
+    },
+  );
+
+  it('(m) un servidor sin cursor no muestra el botón', async () => {
+    mockListar.mockResolvedValue(pagina([pr(2)]));
+    await montada();
+    expect(screen.queryByTestId('presupuestos-cargar-mas')).toBeNull();
+  });
+
+  it('(o) el aviso dice cuántos hay cargados y se va cuando están todos', async () => {
+    const todos = Array.from({ length: 230 }, (_, i) => pr(i + 1));
+    mockListar.mockImplementation(async (p) =>
+      p?.cursor ? pagina(todos.slice(200), undefined, 230) : pagina(todos.slice(0, 200), 'c1', 230),
+    );
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('presupuestos-resumen-aviso')).toBeTruthy());
+    expect(screen.getByTestId('presupuestos-resumen-aviso')).toHaveTextContent('200', { exact: false });
+    await tocar('presupuestos-cargar-mas');
+    expect(screen.queryByTestId('presupuestos-resumen-aviso')).toBeNull();
+    expect(screen.getByTestId('presupuestos-resumen-cifra')).toHaveTextContent('$230.000,00');
+  }, 30000);
+
+  it('(p) viendo los reemplazados, la segunda página se pide con el mismo filtro', async () => {
+    await montada();
+    await tocar('presupuestos-toggle-historial');
+    await tocar('presupuestos-cargar-mas');
+    expect(mockListar).toHaveBeenLastCalledWith({ limit: 200, incluirReemplazados: true, cursor: 'c1' });
+  });
+
+  it('con el cursor roto relee desde el principio', async () => {
+    await montada();
+    mockListar.mockRejectedValueOnce(new ApiError(400, 'cursor inválido'));
+    await tocar('presupuestos-cargar-mas');
+    expect(mockListar).toHaveBeenLastCalledWith({ limit: 200 });
+    expect(screen.queryByTestId('presupuestos-cargar-mas-error')).toBeNull();
+  });
+});
+
+describe('E1.33b · «Probar de nuevo»', () => {
+  beforeEach(() => {
+    mockListar.mockReset();
+    mockListar.mockResolvedValue({ status: 'ok', presupuestos: [presupuesto()] });
+  });
+
+  it.each([
+    ['no_disponible', () => mockListar.mockResolvedValueOnce({ status: 'no_disponible' }), 'presupuestos-no-disponible'],
+    ['un 500', () => mockListar.mockRejectedValueOnce(new ApiError(500, 'x')), 'presupuestos-error'],
+  ])('(a) %s: se ve el aviso y reintentar trae el contenido', async (_caso, fallar, testID) => {
+    fallar();
+    await montar();
+
+    expect(await screen.findByTestId(testID)).toHaveTextContent('No pudimos cargar tus presupuestos.');
+    expect(screen.queryByText(/Tirá hacia abajo|todavía no/i)).toBeNull();
+
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    expect(await screen.findByTestId('presupuestos-lista')).toBeTruthy();
+    expect(mockListar).toHaveBeenCalledTimes(2);
   });
 });

@@ -366,6 +366,30 @@ describe('TarjetaFacturaPropuesta', () => {
         expect(screen.queryByTestId('factura-propuesta-emitida')).toBeNull();
       });
 
+      it.each([
+        ['rechazo_afip', 'ARCA rechazó la factura.'],
+        ['emision_sin_confirmar', 'No sabemos si la factura salió.'],
+      ])('terminada con %s: dice «%s» y el motivo', async (motivoCodigo, titulo) => {
+        mockEstado.mockResolvedValue(
+          borrador({ estado: 'rechazada', motivo: 'Motivo del servidor', motivoCodigo, terminado: true }),
+        );
+        await montar();
+
+        await waitFor(() => expect(screen.getByText(titulo)).toBeTruthy());
+        expect(screen.getByText('Motivo del servidor')).toBeTruthy();
+        if (motivoCodigo !== 'rechazo_afip') expect(screen.queryByText(/rechaz/i)).toBeNull();
+      });
+
+      it('terminada sin motivo: sólo el título', async () => {
+        mockEstado.mockResolvedValue(borrador({ estado: 'rechazada', motivo: '  ', terminado: true }));
+        await montar();
+
+        await waitFor(() => expect(screen.getByTestId('factura-propuesta-rechazada')).toBeTruthy());
+        expect(screen.getByTestId('factura-propuesta-rechazada')).toHaveTextContent('La factura no salió.', {
+          exact: true,
+        });
+      });
+
       it('el workflow ya no existe (404): lo dice, sin botones que no pueden andar', async () => {
         mockEstado.mockRejectedValue(new ApiError(404, 'no encontrada'));
         await montar();
@@ -472,6 +496,39 @@ describe('TarjetaFacturaPropuesta', () => {
 
         await tocar('factura-propuesta-editar-items-volver');
         expect(textoDe('factura-propuesta-total')).toHaveTextContent('$70.000');
+      });
+
+      it('ítem: si el alta del reemplazo da 400, muestra su texto, conserva lo tipeado y no quita el viejo (E1.45)', async () => {
+        mockAgregar.mockRejectedValue(new ApiError(400, 'x', 'El precio es demasiado grande.'));
+        await montar();
+
+        await abrir('factura-propuesta-menu-items');
+        await tocar('factura-propuesta-editar-items-editar-0');
+        await fireEvent.changeText(screen.getByDisplayValue('50000'), '70000');
+        await tocar('factura-propuesta-editar-items-agregar');
+
+        await waitFor(() =>
+          expect(screen.getByTestId('factura-propuesta-editar-items-error')).toHaveTextContent(
+            'El precio es demasiado grande.',
+          ),
+        );
+        expect(screen.getByDisplayValue('70000')).toBeTruthy();
+        expect(mockQuitar).not.toHaveBeenCalled();
+        // Un solo aviso: el del paso. La card no agrega el suyo.
+        expect(screen.queryByTestId('factura-propuesta-error')).toBeNull();
+      });
+
+      it('un precio «1.500» del servidor no se muestra como mil quinientos (E1.45)', async () => {
+        mockEstado.mockResolvedValue(
+          borrador({
+            items: [{ descripcion: 'Cable', cantidad: '1', precioUnitario: '1.500', subtotal: '1.500' }],
+            total: '1.500',
+          }),
+        );
+        await montar();
+
+        await waitFor(() => expect(textoDe('factura-propuesta-total')).toHaveTextContent('$1,500'));
+        expect(screen.queryByText(/\$1\.500/)).toBeNull();
       });
 
       it('si guardar falla lo dice y no vuelve a la card como si hubiera andado', async () => {
@@ -702,5 +759,116 @@ describe('TarjetaFacturaPropuesta', () => {
 
       expect(onResolver).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('TarjetaFacturaPropuesta — «emitida» sólo cuando ARCA contestó (#195)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    mockEstado.mockResolvedValue(borrador());
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const emitiendo = () => borrador({ estado: 'emitiendo', tokenConfirmacion: null });
+  const cae = () => emitida({ estado: 'emitida', pdf: null, terminado: false });
+
+  async function avanzar(ms: number) {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  async function montarYLeer(opts: Parameters<typeof montar>[1] = {}) {
+    await montar(propuesta(), opts);
+    await avanzar(0);
+  }
+
+  async function confirmar() {
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('factura-propuesta-emitir'));
+    });
+    await avanzar(0);
+  }
+
+  function recibo(titulo: string) {
+    expect(screen.getByTestId('factura-propuesta-emitiendo-titulo')).toHaveTextContent(titulo);
+    expect(screen.queryByTestId('factura-propuesta-emitiendo-icono', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByText(/emitida|PDF/)).toBeNull();
+    expect(screen.queryByTestId('factura-propuesta-emitir')).toBeNull();
+  }
+
+  function yaNoSeConsulta() {
+    expect(screen.getByText('Esta factura ya no se consulta desde el chat.')).toBeTruthy();
+    expect(screen.getByText('Si salió, está en Facturación. Fijate ahí antes de hacerla de nuevo.')).toBeTruthy();
+    expect(screen.queryByText(/emitida|PDF/)).toBeNull();
+    expect(screen.queryByTestId('factura-propuesta-emitir')).toBeNull();
+  }
+
+  it('(b)(h) se confirma y sigue `emitiendo` → espera; con el CAE → «emitida»', async () => {
+    mockConfirmar.mockResolvedValue({ emitida: true, estado: emitiendo() });
+    const onResolver = jest.fn();
+    await montarYLeer({ onResolver });
+    mockEstado.mockResolvedValueOnce(borrador()).mockResolvedValue(cae());
+
+    await confirmar();
+
+    recibo('Emitiendo la factura…');
+    expect(screen.getByText('Todavía no sabemos si salió. Cuando ARCA conteste, lo vas a ver acá.')).toBeTruthy();
+    expect(onResolver).toHaveBeenCalledTimes(1);
+
+    await avanzar(1500);
+    expect(screen.getByTestId('factura-propuesta-emitida-titulo')).toHaveTextContent(/emitida\./);
+    expect(screen.getByTestId('factura-propuesta-emitida-cae')).toBeTruthy();
+    expect(onResolver).toHaveBeenCalledTimes(1);
+  });
+
+  it('(c) `emitiendo` y después `rechazada`: «emitida» no aparece nunca', async () => {
+    mockConfirmar.mockResolvedValue({ emitida: true, estado: emitiendo() });
+    await montarYLeer();
+    mockEstado
+      .mockResolvedValueOnce(borrador())
+      .mockResolvedValue(borrador({ estado: 'rechazada', motivoCodigo: 'rechazo_afip', terminado: true }));
+
+    await confirmar();
+    recibo('Emitiendo la factura…');
+
+    await avanzar(1500);
+    expect(screen.getByText('ARCA rechazó la factura.')).toBeTruthy();
+    expect(screen.queryByText(/emitida/)).toBeNull();
+  });
+
+  it('(e) ya confirmada y la primera lectura falla → consultando, y vuelve a consultar', async () => {
+    mockEstado.mockRejectedValueOnce(new Error('red')).mockResolvedValue(cae());
+    await montarYLeer({ resuelto: true });
+
+    recibo('Consultando la factura…');
+    expect(screen.getByText('Ya la mandaste a emitir. Estamos mirando cómo salió.')).toBeTruthy();
+
+    await avanzar(5000);
+    expect(screen.getByTestId('factura-propuesta-emitida-cae')).toBeTruthy();
+  });
+
+  it('(f) ya confirmada y 404 → manda a Facturación y no consulta más', async () => {
+    mockEstado.mockRejectedValue(new ApiError(404, 'no encontrada'));
+    await montarYLeer({ resuelto: true });
+
+    yaNoSeConsulta();
+    const consultas = mockEstado.mock.calls.length;
+    await avanzar(20000);
+    expect(mockEstado.mock.calls.length).toBe(consultas);
+  });
+
+  it('(f2)(g) confirmada por voz → recibo sin botones; si después da 404, lo mismo', async () => {
+    mockEstado.mockResolvedValueOnce(emitiendo()).mockRejectedValue(new ApiError(404, 'no encontrada'));
+    await montarYLeer();
+
+    recibo('Emitiendo la factura…');
+    expect(screen.queryByTestId('factura-propuesta-botones')).toBeNull();
+
+    await avanzar(1500);
+    yaNoSeConsulta();
   });
 });

@@ -1,4 +1,6 @@
+import { vigilarSesion } from '../api/client';
 import type { DatosCliente } from '../api/clientes';
+import { esSesionCambiada } from '../api/errors';
 import type { ContextoTranscripcion } from '../api/transcribir';
 import type { ChatRequest, ChatResponse, KindDictado, ReplyCard, ReplyResponse } from '../api/types';
 import { leerClientePropuesto } from './clientePropuesto';
@@ -32,6 +34,8 @@ import { leerPresupuestoPropuesto, type PresupuestoPropuesto } from './presupues
  * 🔴 **Nunca lanza.** Todo fallo vuelve como `sin_propuesta` con su `motivo`, para que la pantalla caiga
  * al comportamiento de antes (precarga cruda) y LO DIGA — un degradado silencioso hacia el caso benigno
  * es exactamente lo que envenena la medición.
+ *
+ * Si la sesión cambia, el dictado termina ahí, con `error_envio`: no manda ni lee nada más.
  */
 
 /** Los destinos con una propuesta que leer; `bi` (sólo preguntas) va al chat, sin lector. `factura` suma desde SM-P13: el backend lo resuelve a `emitir_factura`, que PROPONE (nunca emite). */
@@ -145,6 +149,7 @@ export async function dictarPorChat(pedido: PedidoDictado, puertos: PuertosDicta
   const timeoutMs = pedido.timeoutMs ?? TIMEOUT_MS;
   const intervaloMs = pedido.intervaloMs ?? INTERVALO_MS;
 
+  const vigilar = vigilarSesion();
   let sesionEfectiva: string;
   try {
     const res = await puertos.enviar({ session_id: sessionId, text: texto, kind: kindDictado(destino) });
@@ -154,6 +159,7 @@ export async function dictarPorChat(pedido: PedidoDictado, puertos: PuertosDicta
       return { status: 'sin_propuesta', motivo: 'error_envio' };
     }
     sesionEfectiva = res.session_id;
+    vigilar(); // `enviar` también tarda
   } catch {
     return { status: 'sin_propuesta', motivo: 'error_envio' };
   }
@@ -166,8 +172,10 @@ export async function dictarPorChat(pedido: PedidoDictado, puertos: PuertosDicta
     transcurrido += intervaloMs;
     let respuesta: ReplyResponse;
     try {
+      vigilar();
       respuesta = await puertos.leer(sesionEfectiva, cursor);
-    } catch {
+    } catch (err) {
+      if (esSesionCambiada(err)) return { status: 'sin_propuesta', motivo: 'error_envio' };
       continue; // transitorio: el próximo tick reintenta, hasta el plazo.
     }
     cursor = respuesta.next_id;

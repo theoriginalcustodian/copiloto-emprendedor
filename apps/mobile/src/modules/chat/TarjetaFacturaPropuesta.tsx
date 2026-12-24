@@ -10,12 +10,15 @@ import {
   esperarEcoDelSignal,
   estadoFactura as consultarEstadoFactura,
   etiquetaCondicionIva,
+  FACTURA_CONSULTANDO,
+  FACTURA_EMITIENDO,
+  facturaSalio,
   firmaDeEstado,
   formatearImporteSinCentavosCero,
-  normalizarDecimal,
   quitarItem,
   setCliente,
   setDatosVenta,
+  tituloDeFacturaNoEmitida,
   type ChatMessage,
   type DatosVentaInput,
   type EstadoFacturaResp,
@@ -99,7 +102,6 @@ type PasoEditable = 'datos_venta' | 'items' | 'cliente';
 const INTERVALO_POLL_EMISION_MS = 1500;
 /** Cada cuánto se entera la card de lo que pasó por chat o por voz. Se apaga en cuanto hay un estado final. */
 const INTERVALO_RELECTURA_MS = 5000;
-const ESTADOS_EMITIDOS: readonly string[] = ['emitida', 'entregada'];
 const PASOS_EDITABLES: readonly string[] = ['datos_venta', 'items', 'cliente'];
 
 export interface TarjetaFacturaPropuestaProps {
@@ -156,7 +158,7 @@ export function TarjetaFacturaPropuesta({
   function aplicar(nueva: EstadoFacturaResp) {
     if (!vivo.current) return;
     setLectura(nueva);
-    if (ESTADOS_EMITIDOS.includes(nueva.estado)) marcarEmitida();
+    if (facturaSalio(nueva)) marcarEmitida();
   }
 
   /** Un fallo de red no cambia nada: la próxima lectura reintenta. Un 404 es que ya no existe. */
@@ -179,20 +181,20 @@ export function TarjetaFacturaPropuesta({
     });
   }, []);
 
+  // Confirmada desde acá, o por voz (lo dice el workflow). No quiere decir que haya salido.
+  const confirmada = estado === 'emitida' || lectura?.estado === 'emitiendo';
   const terminada = lectura?.terminado === true;
-  useEffect(() => {
-    if (estado !== 'mostrando' || noDisponible || terminada) return;
-    const intervalo = setInterval(() => void releer(), INTERVALO_RELECTURA_MS);
-    return () => clearInterval(intervalo);
-  }, [estado, noDisponible, terminada]);
-
+  const rapida = confirmada && lectura != null;
   // Sigue leyendo hasta `terminado` — ver el docstring: el PDF llega después del CAE. Un fallo de red
-  // puntual no aborta el loop; el próximo tick reintenta.
+  // puntual no aborta el loop; el próximo tick reintenta, también si todavía no hubo ninguna lectura.
   useEffect(() => {
-    if (estado !== 'emitida' || lectura == null || lectura.terminado) return;
-    const intervalo = setInterval(() => void releer(), INTERVALO_POLL_EMISION_MS);
+    if (noDisponible || terminada) return;
+    const intervalo = setInterval(
+      () => void releer(),
+      rapida ? INTERVALO_POLL_EMISION_MS : INTERVALO_RELECTURA_MS,
+    );
     return () => clearInterval(intervalo);
-  }, [estado, lectura]);
+  }, [noDisponible, terminada, rapida]);
 
   // Antes que «emitida»: `confirmarConTokenFresco` da `emitida:true` apenas el workflow toma la
   // confirmación, y ARCA todavía puede rechazarla.
@@ -201,8 +203,8 @@ export function TarjetaFacturaPropuesta({
       <Recibo
         testID={`${testID}-rechazada`}
         tono="tenue"
-        titulo="ARCA rechazó la factura."
-        nota={lectura.motivo != null ? { texto: lectura.motivo } : undefined}
+        titulo={`${tituloDeFacturaNoEmitida(lectura.motivoCodigo)}.`}
+        nota={lectura.motivo?.trim() ? { texto: lectura.motivo } : undefined}
       />
     );
   }
@@ -218,14 +220,14 @@ export function TarjetaFacturaPropuesta({
     );
   }
 
-  if (estado === 'emitida') {
+  if (lectura != null && facturaSalio(lectura)) {
     return (
       <Recibo
         testID={`${testID}-emitida`}
         tono="exito"
-        titulo={`${lectura?.resultado != null ? nombreTipoComprobante(lectura.resultado.tipoCbte) : 'Factura'} emitida.`}
+        titulo={`${lectura.resultado != null ? nombreTipoComprobante(lectura.resultado.tipoCbte) : 'Factura'} emitida.`}
         nota={
-          lectura == null || !lectura.terminado
+          !lectura.terminado
             ? {
                 texto: 'Estamos preparando el PDF. En unos segundos lo vas a poder abrir o compartir desde acá.',
                 testID: `${testID}-preparando-pdf`,
@@ -233,11 +235,29 @@ export function TarjetaFacturaPropuesta({
             : undefined
         }
       >
-        {lectura != null && <DatosComprobante estado={lectura} testID={`${testID}-emitida`} />}
-        {lectura != null && lectura.terminado && (
+        <DatosComprobante estado={lectura} testID={`${testID}-emitida`} />
+        {lectura.terminado && (
           <AccionesComprobante estado={lectura} testID={`${testID}-emitida`} />
         )}
       </Recibo>
+    );
+  }
+
+  if (noDisponible && confirmada) {
+    return (
+      <Recibo
+        testID={`${testID}-no-disponible`}
+        tono="tenue"
+        titulo="Esta factura ya no se consulta desde el chat."
+        nota={{ texto: 'Si salió, está en Facturación. Fijate ahí antes de hacerla de nuevo.' }}
+      />
+    );
+  }
+
+  if (confirmada) {
+    const aviso = lectura == null ? FACTURA_CONSULTANDO : FACTURA_EMITIENDO;
+    return (
+      <Recibo testID={`${testID}-emitiendo`} tono="tenue" titulo={aviso.titulo} nota={{ texto: aviso.nota }} />
     );
   }
 
@@ -333,13 +353,29 @@ export function TarjetaFacturaPropuesta({
   }
 
   /**
+   * Como `guardar`, pero el fallo sube: el aviso lo pone `PasoItems`, que además conserva lo tipeado.
+   */
+  async function agregarYEsperar(item: NuevoItem): Promise<EstadoFacturaResp> {
+    setMotivo(null);
+    try {
+      await agregarItem(facturaId, item);
+      const { estado: nueva } = await esperarEcoDelSignal(facturaId, lectura);
+      aplicar(nueva);
+      return nueva;
+    } catch (error) {
+      await releer();
+      throw error;
+    }
+  }
+
+  /**
    * No hay señal de editar un ítem: se agrega el nuevo y se quita el viejo, en ese orden, para que el
    * borrador nunca quede sin ítems. Si lo segundo falla quedan los dos a la vista, nunca ninguno. El
    * nuevo se agrega al final, así que `indice` sigue siendo el del viejo.
    */
   async function reemplazarItem(indice: number, item: NuevoItem) {
-    const conLosDos = await guardar(() => agregarItem(facturaId, item));
-    if (conLosDos != null) await guardar(() => quitarItem(facturaId, indice), conLosDos);
+    const conLosDos = await agregarYEsperar(item);
+    await guardar(() => quitarItem(facturaId, indice), conLosDos);
   }
 
   const textoMotivo = motivo != null && (
@@ -367,7 +403,7 @@ export function TarjetaFacturaPropuesta({
             <PasoItems
               estado={lectura}
               onAgregar={async (item) => {
-                await guardar(() => agregarItem(facturaId, item));
+                await agregarYEsperar(item);
               }}
               onQuitar={async (indice) => {
                 await guardar(() => quitarItem(facturaId, indice));
@@ -396,8 +432,7 @@ export function TarjetaFacturaPropuesta({
   const items = lectura?.items ?? propuesta.items;
   const total = lectura?.total ?? propuesta.total;
   const lista = (lectura?.faltantes ?? propuesta.faltantes).length === 0;
-  const emitiendo = lectura?.estado === 'emitiendo';
-  const apagados = ocupado || !leyo || emitiendo;
+  const apagados = ocupado || !leyo;
 
   const documento = receptor != null && receptor.tipoDoc !== TIPO_DOC_CONSUMIDOR_FINAL ? receptor.nroDoc : null;
   const nombreCliente = (
@@ -417,9 +452,9 @@ export function TarjetaFacturaPropuesta({
   const delRegistro =
     propuesta.cliente?.delRegistro === true && (receptor == null || documento === propuesta.cliente.cuit);
 
-  // Los importes llegan como número en texto («50000»): se muestran como plata. Si algún día llegara otra
-  // cosa, se muestra tal cual antes que un «$NaN».
-  const plata = (v: string) => (/^-?\d+([.,]\d+)?$/.test(v.trim()) ? formatearImporteSinCentavosCero(normalizarDecimal(v)) : v);
+  // Los importes llegan como número del servidor («50000»): se muestran como plata. Lo que no sea un número,
+  // `formatearImporte` lo devuelve tal cual.
+  const plata = (v: string) => formatearImporteSinCentavosCero(v);
 
   return (
     // Martin 14/11: el mismo lenguaje que las otras cards (`theme/ResumenTarjeta`) —título que nombra, total
@@ -513,7 +548,7 @@ export function TarjetaFacturaPropuesta({
             {lista ? (
               <BotonLleno
                 testID={`${testID}-emitir`}
-                etiqueta={enviando || emitiendo ? 'Emitiendo…' : 'Emitir la factura'}
+                etiqueta={enviando ? 'Emitiendo…' : 'Emitir la factura'}
                 deshabilitado={apagados}
                 onPress={() => void emitir()}
               />

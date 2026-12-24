@@ -9,6 +9,10 @@ import {
   type MeResponse,
 } from '@copiloto/core';
 
+import { CLAVE_CUIT_AFIP } from '../modules/afip/claveCuit';
+import { borrarArchivoDeDatos } from '../modules/misDatos/compartirDatos';
+import { borrarArchivosTemporales } from './archivosTemporales';
+
 /**
  * Almacén clave-valor, async. Un solo adaptador para las dos plataformas: AsyncStorage usa
  * `localStorage` en web (verificado empíricamente en `almacen.test.web.ts` -- no se asume, ver esa
@@ -82,13 +86,20 @@ export const almacenTokens: Required<AlmacenTokens> = {
   guardarToken: (token) => almacenClave.guardar(CLAVE_TOKEN, token),
   leerRefresh: () => almacenClave.leer(CLAVE_REFRESH),
   guardarRefresh: (token) => almacenClave.guardar(CLAVE_REFRESH, token),
+  /**
+   * Fin de sesión. Regla: una clave nueva que no lleve la cuenta en su nombre se borra acá, o se anota
+   * con su motivo en el test (d) de `almacen.test.ts`.
+   */
   async limpiar() {
     sesion += 1; // antes de cualquier `await`
-    // Los tres borrados salen juntos: una escritura posterior (otra cuenta) queda detrás de todos.
+    // Todos los borrados salen juntos: una escritura posterior (otra cuenta) queda detrás de todos.
     await Promise.all([
       almacenClave.borrar(CLAVE_TOKEN),
       almacenClave.borrar(CLAVE_REFRESH),
       almacenIdentidad.borrar(),
+      almacenClave.borrar(CLAVE_CUIT_AFIP),
+      borrarArchivoDeDatos(),
+      borrarArchivosTemporales(),
     ]);
   },
 };

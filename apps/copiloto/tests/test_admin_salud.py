@@ -38,17 +38,22 @@ class _ScheduleIter:
         return self._items.pop(0)
 
 
-def _client(schedules, *, pollers: int = 1):
+def _client(schedules, *, pollers: int = 1, borrados=()):
     client = SimpleNamespace()
     client.workflow_service = SimpleNamespace(
         describe_task_queue=AsyncMock(return_value=SimpleNamespace(pollers=list(range(pollers)))))
     client.list_schedules = AsyncMock(return_value=_ScheduleIter(schedules))
+    client.list_workflows = lambda *a, **k: _ScheduleIter(borrados)
+    desc = SimpleNamespace(raw_description=SimpleNamespace(pending_activities=[]))
+    client.get_workflow_handle = lambda *a, **k: SimpleNamespace(describe=AsyncMock(return_value=desc))
     return client
 
 
 @pytest.mark.parametrize("id_,esperado", [
     ("autosanacion-global", True),
     ("grafo-sync-abc123", True),
+    ("grafo-barrido", True),
+    ("grafo-barrido-de-otra-app", False),
     ("mi-dia-abc123", True),
     ("soporte-feedback-abc123", True),
     ("documed-drenaje-grafo", False),
@@ -100,3 +105,21 @@ async def test_schedule_de_otra_app_no_se_cuenta():
     client = _client([_schedule("documed-drenaje-grafo"), _schedule("autosanacion-global")], pollers=1)
     r = await estado_salud(client, namespace="default", task_queue="agent-emprendedor")
     assert r["schedules"]["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_sin_borrados_demorados_la_clave_viene_vacia_y_ok():
+    r = await estado_salud(_client([]), namespace="default", task_queue="q")
+    assert r["ok"] is True
+    assert r["borrados"] == {"demorados": 0, "cuentas": [], "ok": True}
+
+
+@pytest.mark.asyncio
+async def test_un_borrado_demorado_pone_la_salud_en_falso_aunque_lo_demas_este_bien():
+    viejo = SimpleNamespace(id="borrado-tenant-abc", run_id="r1", start_time=AHORA)
+    r = await estado_salud(_client([_schedule("mi-dia-t1")], borrados=[viejo]),
+                           namespace="default", task_queue="q")
+    assert r["workers"]["ok"] is True and r["schedules"]["ok"] is True
+    assert r["ok"] is False
+    assert r["borrados"] == {"demorados": 1, "ok": False, "cuentas": [
+        {"cliente_id": "abc", "desde": AHORA.isoformat(), "paso": None, "intentos": 0}]}

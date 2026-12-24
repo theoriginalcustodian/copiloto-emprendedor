@@ -77,8 +77,9 @@ from web import (make_abrir_borrador_de_presupuesto, make_buscar_borrador_dictad
 from cliente_store import ClienteStore
 from mi_dia_schedule_activities import avanzar_tablero_mi_dia, set_mi_dia_deps
 from mi_dia_schedule_workflow import MiDiaDetectorWorkflow
-from grafo_sync_activities import set_grafo_sync_deps, sincronizar_grafo_negocio
-from grafo_sync_workflow import GrafoSyncWorkflow
+from grafo_sync_activities import (cuentas_con_novedades, set_grafo_sync_deps,
+                                   sincronizar_grafo_negocio)
+from grafo_sync_workflow import GrafoBarridoWorkflow, GrafoSyncWorkflow
 from onboarding import GoTrueAdmin
 from tenant_erasure_activities import ACTIVITIES as ACTIVITIES_TENANT_ERASURE, set_tenant_erasure_deps
 from tenant_erasure_workflow import TenantErasureWorkflow
@@ -444,7 +445,7 @@ def build_worker_config(env: Mapping[str, str], conn_factory: Callable, client=N
     return {"workflows": [ConversationWorkflow, MpRefreshWorkflow, AfipOnboardingWorkflow,
                           FacturaWorkflow, AnulacionWorkflow, MiDiaDetectorWorkflow,
                           AutosanacionWorkflow, GrafoSyncWorkflow, SoporteFeedbackWorkflow,
-                          TenantErasureWorkflow],
+                          TenantErasureWorkflow, GrafoBarridoWorkflow],
             "activities": _ACTIVITIES + [refresh_credential, dar_de_alta_afip,
                                          verificar_habilitacion_afip, purgar_secretos_vencidos,
                                          cargar_contexto_factura, reservar_numero_comprobante,
@@ -452,7 +453,7 @@ def build_worker_config(env: Mapping[str, str], conn_factory: Callable, client=N
                                          generar_pdf_comprobante, buscar_comprobante,
                                          listar_comprobantes, marcar_comprobante_anulado,
                                          archivar_factura_en_drive, avanzar_tablero_mi_dia,
-                                         sincronizar_grafo_negocio,
+                                         sincronizar_grafo_negocio, cuentas_con_novedades,
                                          clasificar_y_encolar_feedback,
                                          procesar_feedback_pendiente_de_tenant,
                                          registrar_trauma_de_turno]
@@ -462,7 +463,7 @@ def build_worker_config(env: Mapping[str, str], conn_factory: Callable, client=N
 
 async def main() -> None:
     db_url = os.environ["DATABASE_URL"]
-    minconn = int(os.environ.get("COPILOTO_DB_POOL_MIN", "1"))
+    minconn = int(os.environ.get("COPILOTO_DB_POOL_MIN", "10"))
     maxconn = int(os.environ.get("COPILOTO_DB_POOL_MAX", "10"))
     _conn_crudo = pool_de_conexiones(db_url, minconn=minconn, maxconn=maxconn)
 

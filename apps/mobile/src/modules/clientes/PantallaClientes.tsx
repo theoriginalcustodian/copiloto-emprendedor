@@ -19,11 +19,14 @@ import { TarjetaCliente } from './TarjetaCliente';
 import { DIBUJO_CLIENTE } from './dibujoCliente';
 import { IconoLupa } from '../actividad/BuscadorActividad';
 import { AvisoDictado, DockFuncion, useDictadoPorFuncion } from '../voz';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
 import { CampoTexto, FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
 import { BloqueCifra, elevacion } from '../../theme/BloqueCifra';
 import { MarcoGlass } from '../../theme/glass/MarcoGlass';
 import { useTema } from '../../theme/ThemeProvider';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 import { VacioFuncion } from '../../theme/VacioFuncion';
 
 const PLACEHOLDER_DOCK = 'Un cliente nuevo, o hablá…';
@@ -63,22 +66,6 @@ type EstadoLista = 'cargando' | 'ok' | 'error' | 'no_disponible';
 /** Lo que tarda en dispararse la búsqueda desde la última tecla. */
 const ESPERA_BUSQUEDA_MS = 350;
 
-/**
- * 🔴 **[CONNECT] Orden alfabético client-side — hasta que el store lo garantice.** El contrato de
- * «Clientes: listado completo, orden alfabético» pide alfabético, pero `GET /clientes` **no declara
- * garantizar el sort** (verificado con planificación: el orden del store está sin confirmar). Se ordena
- * acá para no depender de un orden que el backend no promete. `localeCompare('es', sensitivity:'base')`
- * agrupa como una guía telefónica: ignora mayúsculas y tildes (á junto a a), igual que el `unaccent`
- * con el que el backend busca — así el orden visible y el criterio de búsqueda hablan el mismo idioma.
- *
- * **La costura:** con paginación, esto ordena SÓLO la página cargada, no la cartera entera. El día que
- * el backend garantice `ORDER BY nombre`, se saca este sort (o queda como red de seguridad barata) y el
- * orden es global. Marcado `[CONNECT]` para que ese día sea un punto único.
- */
-export function ordenarAlfabetico(clientes: readonly Cliente[]): Cliente[] {
-  return [...clientes].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
-}
-
 export interface PantallaClientesProps {
   /** Id que llegó desde la lista de actividad — abre su ficha al montar. */
   clienteIdInicial?: number;
@@ -111,8 +98,6 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
   const [errorMic, setErrorMic] = useState<string | null>(null);
   const dictado = useDictadoPorFuncion('cliente');
   const [verArchivados, setVerArchivados] = useState(false);
-  /** Numera las cargas: sólo la respuesta (o el error) de la última llega a la pantalla. */
-  const ultimaCarga = useRef(0);
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
 
@@ -122,16 +107,30 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
     return () => clearTimeout(t);
   }, [busqueda]);
 
+  // La primera página y las siguientes piden lo mismo.
+  const filtro = {
+    ...(busquedaAplicada !== '' ? { q: busquedaAplicada } : {}),
+    ...(verArchivados ? { archivados: true } : {}),
+  };
+  const { cortar, empezar, cargarMas, hayMas, cargando, error } = usePaginas<Cliente>({
+    pedir: async (cursor) => {
+      const res = await listarClientes({ ...filtro, cursor });
+      return res.status === 'ok' ? { status: 'ok', filas: res.clientes, cursor: res.cursor } : res;
+    },
+    alSumar: (filas) => setClientes((prev) => [...prev, ...filas]),
+    alCursorRoto: () => void cargar(true),
+  });
+
   const cargar = useCallback(
     (silencioso = false): Promise<void> => {
       if (!silencioso) setEstado('cargando');
-      const carga = ++ultimaCarga.current;
+      const vigente = cortar();
       return listarClientes({
         ...(busquedaAplicada !== '' ? { q: busquedaAplicada } : {}),
         ...(verArchivados ? { archivados: true } : {}),
       })
         .then((res) => {
-          if (!vivo.current || carga !== ultimaCarga.current) return;
+          if (!vivo.current || !vigente()) return;
           if (res.status === 'no_disponible') {
             setEstado('no_disponible');
             setClientes([]);
@@ -139,6 +138,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
           }
           setClientes(res.clientes);
           setTotal(res.total);
+          empezar(res.cursor);
           setEstado('ok');
           if (busquedaAplicada === '' && !verArchivados) {
             setCarteraBase({
@@ -148,10 +148,10 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
           }
         })
         .catch(() => {
-          if (vivo.current && carga === ultimaCarga.current) setEstado('error');
+          if (vivo.current && vigente()) setEstado('error');
         });
     },
-    [busquedaAplicada, verArchivados],
+    [busquedaAplicada, verArchivados, cortar, empezar],
   );
 
   // La ficha avisa cambios cuando quizás ya se cambió de vista: hay que releer la de AHORA.
@@ -259,9 +259,6 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
 
   const hayClientes = clientes.length > 0;
   const buscando = busquedaAplicada !== '';
-  // Alfabético para MOSTRAR; el conteo («Mostrando X de Y») sigue saliendo de `clientes`/`total`, que
-  // el orden no cambia. Ver `ordenarAlfabetico` [CONNECT].
-  const clientesOrdenados = ordenarAlfabetico(clientes);
 
   return (
     <MarcoGlass titulo="Clientes" icono="clientes" sinIcono testID="pantalla-clientes">
@@ -273,20 +270,13 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
 
       {estado === 'error' && (
         <View style={styles.centro}>
-          <Text testID="clientes-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-            No pudimos cargar tu cartera. Tirá hacia abajo para reintentar.
-          </Text>
+          <AvisoReintentar testID="clientes-error" texto="No pudimos cargar tus clientes." onReintentar={() => cargar()} />
         </View>
       )}
 
       {estado === 'no_disponible' && (
         <View style={styles.centro}>
-          <Text
-            testID="clientes-no-disponible"
-            style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-          >
-            Tus clientes todavía no están disponibles en tu copiloto.
-          </Text>
+          <AvisoReintentar testID="clientes-no-disponible" texto="No pudimos cargar tus clientes." onReintentar={() => cargar()} />
         </View>
       )}
 
@@ -441,11 +431,19 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
                   testID="clientes-tarjeta"
                   style={[styles.tarjeta, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}
                 >
-                  {clientesOrdenados.map((c, i) => (
+                  {clientes.map((c, i) => (
                     <TarjetaCliente key={c.id} cliente={c} onPress={setFicha} conDivisor={i > 0} />
                   ))}
                 </View>
               )}
+
+              <CargarMas
+                hayMas={hayMas}
+                cargando={cargando}
+                error={error}
+                onCargarMas={() => void cargarMas()}
+                testID="clientes-cargar-mas"
+              />
             </>
           )}
 

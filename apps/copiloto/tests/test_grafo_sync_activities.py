@@ -30,8 +30,8 @@ class _FakeCur:
             cid, orden = params   # `_leer_evento`: la transición vigente de una corrida anterior
             self._row = next((r for r in self._db["eventos"] if r[0] == orden), None)
         elif s.startswith("SELECT ID, ENTIDAD_TIPO"):
-            cid, desde = params
-            self._rows = [r for r in self._db["eventos"] if r[0] > desde]
+            cid, desde, limite = params   # la última columna: ¿escrita recién? En el fake, no.
+            self._rows = [r + (False,) for r in self._db["eventos"] if r[0] > desde][:limite]
         elif s.startswith("SELECT ULTIMO_ORDEN"):
             cid, tipo, eid, campo = params
             fila = self._db["vigencias"].get((cid, tipo, eid, campo))
@@ -127,7 +127,7 @@ def test_sin_eventos_nuevos_es_noop():
     posts, patches = [], []
     r = sincronizar_tenant(lambda: _FakeConn(db), CID, negocio_nombre="Mi Negocio",
                            client=_cliente_mock(_handler_ok(posts, patches)))
-    assert r == {"sincronizados": 0, "cursor": 0}
+    assert r == {"sincronizados": 0, "cursor": 0, "quedan": False}
     assert posts == []
 
 

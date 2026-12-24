@@ -242,6 +242,11 @@ class AfipCredentialStore:
         return self.get(cuit) is not None
 
 
+def autorizado_para_facturar(creds: dict | None) -> bool:
+    """¿La credencial sirve para facturar? Tener el certificado no alcanza: falta `wsfe` autorizado."""
+    return bool(creds) and "wsfe" in (creds.get("ws_autorizados") or [])
+
+
 class AfipPerfilStore:
     """Perfil fiscal del emisor. Sin perfil completo no se habilita emitir (regla R7)."""
 
@@ -290,6 +295,17 @@ class AfipPerfilStore:
                   "ingresos_brutos", "inicio_actividades", "punto_venta", "guardar_en_drive",
                   "categoria_monotributo")
         return dict(zip(campos, row))
+
+    def ultimo_cuit(self) -> str | None:
+        """El CUIT del perfil que ESTE tenant guardó último. Para quien todavía no vinculó ARCA: no dice
+        con qué CUIT se factura, eso es `AfipCredentialStore.primer_cuit`."""
+        conn = self._conn_factory()
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT cuit FROM {_T_PERFIL} WHERE cliente_id=%s ORDER BY updated_at DESC LIMIT 1",
+                (self._cid,))
+            row = cur.fetchone()
+        return row[0] if row else None
 
     def categoria_monotributo(self) -> str | None:
         """SM-N36: categoría vigente del emprendedor para calcular el tope. Sólo cuenta si la condición ACTUAL

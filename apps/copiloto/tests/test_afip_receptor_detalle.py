@@ -22,8 +22,14 @@ class StoreEspia:
         self.registrado: dict = {}
         self.dedup = dedup   # si está, `por_idem_key` lo devuelve (simula el reintento post-éxito)
 
-    def por_idem_key(self, idem_key):
+    def por_idem_key(self, idem_key, *, ambiente=None):
         return self.dedup
+
+    def nros_sin_registrar(self, *, desde, hasta, tope, **kw):
+        return list(range(hasta, desde - 1, -1))[:tope]
+
+    def get(self, **kw):
+        return None
 
     def registrar(self, **kw):
         self.registrado = kw
@@ -35,9 +41,6 @@ class StoreEspia:
 class GatewayFake:
     def ultimo_comprobante(self, *, punto_venta, tipo_cbte):
         return 7
-
-    def existe_comprobante(self, *, numero, punto_venta, tipo_cbte):
-        return False
 
     def emitir(self, payload):
         class Res:
@@ -115,7 +118,7 @@ def test_el_resultado_de_una_emision_fresca_trae_el_id_de_fila(monkeypatch):
 def test_el_reintento_post_exito_tambien_trae_el_id(monkeypatch):
     """El camino de dedup (`por_idem_key` encuentra el comprobante ya emitido) también expone el `id`:
     si el usuario reintenta y cae en el dedup, la card sigue pudiendo ofrecer el cobro."""
-    ya_emitido = {"id": 99, "cae": "X", "nro": 8, "tipo_cbte": 11, "punto_venta": 1,
+    ya_emitido = {"id": 99, "ambiente": "dev", "cae": "X", "nro": 8, "tipo_cbte": 11, "punto_venta": 1,
                   "receptor_nombre": "Juan Pérez"}
     store = StoreEspia(dedup=ya_emitido)
     _cablear(monkeypatch, store)
@@ -142,8 +145,8 @@ class GatewayYaAutorizado(GatewayFake):
         self._info = info
         self.emitio = False
 
-    def existe_comprobante(self, *, numero, punto_venta, tipo_cbte):
-        return True
+    def ultimo_comprobante(self, *, punto_venta, tipo_cbte):
+        return 8
 
     def info_comprobante(self, *, numero, punto_venta, tipo_cbte):
         return self._info
@@ -170,7 +173,7 @@ def test_se_adopta_el_comprobante_venga_el_cae_en_el_campo_que_venga(monkeypatch
     _cablear(monkeypatch, store)
     monkeypatch.setattr(act, "_gateway_factory", lambda *a, **k: gw)
 
-    resultado = act._emitir_sync("t1", CUIT, PAYLOAD, "idem-adopta", "wf-1", "Juan Pérez")
+    resultado = act._emitir_sync("t1", CUIT, PAYLOAD, "idem-adopta", "wf-1", "Juan Pérez", nro_reservado=8)
 
     assert gw.emitio is False, "se reemitió sobre un comprobante que AFIP ya tenía autorizado"
     assert resultado["duplicado"] is True

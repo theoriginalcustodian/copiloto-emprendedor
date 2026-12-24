@@ -50,11 +50,11 @@ const mockVoz = {
 };
 jest.mock('../chat/useVozComando', () => ({ useVozComando: () => mockVoz }));
 
-import { archivarCliente, crearCliente, editarCliente, listarClientes, obtenerCliente, transcribir } from '@copiloto/core';
+import { ApiError, archivarCliente, crearCliente, editarCliente, listarClientes, obtenerCliente, transcribir } from '@copiloto/core';
 import type { Cliente, FichaCliente } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
-import { PantallaClientes, ordenarAlfabetico } from './PantallaClientes';
+import { PantallaClientes } from './PantallaClientes';
 
 const mockListar = listarClientes as jest.MockedFunction<typeof listarClientes>;
 const mockFicha = obtenerCliente as jest.MockedFunction<typeof obtenerCliente>;
@@ -577,50 +577,6 @@ describe('PantallaClientes', () => {
   });
 });
 
-describe('ordenarAlfabetico — [CONNECT] orden client-side hasta que el store lo garantice', () => {
-  it('ordena por nombre como una guía telefónica', () => {
-    const desordenados = [
-      cliente({ id: 1, nombre: 'Zapatería Norte' }),
-      cliente({ id: 2, nombre: 'Almacén Don Pepe' }),
-      cliente({ id: 3, nombre: 'Ferretería El Tornillo' }),
-    ];
-    expect(ordenarAlfabetico(desordenados).map((c) => c.nombre)).toEqual([
-      'Almacén Don Pepe',
-      'Ferretería El Tornillo',
-      'Zapatería Norte',
-    ]);
-  });
-
-  it('🔴 ignora mayúsculas y tildes (mismo criterio que el `unaccent` del backend)', () => {
-    // «álvarez» y «Alvarez» tienen que quedar juntos y antes de «bravo», sin que la tilde o la mayúscula
-    // los mande al fondo — que es lo que haría un sort byte a byte (los acentos ordenan después de la z).
-    const nombres = ordenarAlfabetico([
-      cliente({ id: 1, nombre: 'bravo' }),
-      cliente({ id: 2, nombre: 'Álvarez' }),
-      cliente({ id: 3, nombre: 'alvarez' }),
-    ]).map((c) => c.nombre);
-    expect(nombres.indexOf('bravo')).toBe(2);
-    expect(nombres.slice(0, 2).sort()).toEqual(['alvarez', 'Álvarez'].sort());
-  });
-
-  it('🔴 no muta el array de entrada (deriva uno nuevo)', () => {
-    const original = [cliente({ id: 1, nombre: 'Zeta' }), cliente({ id: 2, nombre: 'Alfa' })];
-    const copiaOrden = original.map((c) => c.nombre);
-    ordenarAlfabetico(original);
-    expect(original.map((c) => c.nombre)).toEqual(copiaOrden);
-  });
-
-  it('🔴 CONTROL — una lista ya ordenada queda igual', () => {
-    const yaOrdenados = [cliente({ id: 1, nombre: 'Alfa' }), cliente({ id: 2, nombre: 'Beta' })];
-    expect(ordenarAlfabetico(yaOrdenados).map((c) => c.nombre)).toEqual(['Alfa', 'Beta']);
-  });
-});
-
-/**
- * El bloque de la cartera. La regla que protege: «Le vendiste a N» es el tamaño de TODA la cartera,
- * así que buscar no puede cambiarlo — si se recalculara con el resultado de la búsqueda, escribir
- * tres letras haría que el emprendedor "pierda" clientes de golpe.
- */
 describe('PantallaClientes — el bloque de la cartera', () => {
   it('muestra el tamaño de la cartera y cuántos entraron solos', async () => {
     await montar();
@@ -949,5 +905,157 @@ describe('PantallaClientes — vista de archivados', () => {
     expect(await screen.findByTestId('formulario-cliente-homonimo-texto')).toHaveTextContent(
       /se llama Ana, que está archivado\./,
     );
+  });
+});
+
+describe('PantallaClientes — «Cargar más» (E1.21b)', () => {
+  /** Una respuesta que se contesta a mano, para que llegue después de otra. */
+  function retenida<T>() {
+    let soltar!: (v: T) => void;
+    const promesa = new Promise<T>((resolve) => { soltar = resolve; });
+    return {
+      promesa,
+      contestar: (v: T) => act(async () => { soltar(v); }),
+    };
+  }
+  
+  type Resp = Awaited<ReturnType<typeof listarClientes>>;
+  const uno = (id: number, nombre: string) => cliente({ id, nombre });
+  const resp = (clientes: Cliente[], cursor?: string, total = 120): Resp => ({
+    status: 'ok',
+    clientes,
+    total,
+    agregadosEsteMes: null,
+    ...(cursor ? { cursor } : {}),
+  });
+  const nombres = () =>
+    screen.queryAllByTestId(/^cliente-\d+-nombre$/).map((n) => String(n.props.children));
+  const tanda = (desde: number) => Array.from({ length: 50 }, (_, i) => uno(desde + i, `C${desde + i}`));
+  const tocarMas = async () => {
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('clientes-cargar-mas'));
+    });
+  };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('(g) respeta el orden del servidor y la segunda página va debajo', async () => {
+    mockListar.mockImplementation(async (p = {}) =>
+      p.cursor ? resp([uno(3, 'Ana')]) : resp([uno(1, 'Zoe'), uno(2, 'Mario')], 's'),
+    );
+    await montar();
+    await waitFor(() => expect(nombres()).toEqual(['Zoe', 'Mario']));
+
+    await tocarMas();
+
+    expect(nombres()).toEqual(['Zoe', 'Mario', 'Ana']);
+  });
+
+  it('(h) buscando y en archivados, la segunda página repite el filtro', async () => {
+    mockListar.mockImplementation(async (p = {}) => resp([uno(p.cursor ? 2 : 1, 'Ana')], p.cursor ? undefined : 's'));
+    await montar();
+    await waitFor(() => expect(nombres()).toHaveLength(1));
+
+    await act(async () => { fireEvent.changeText(screen.getByTestId('clientes-buscar-input'), 'ana'); });
+    await waitFor(() => expect(mockListar).toHaveBeenLastCalledWith({ q: 'ana' }));
+    await tocarMas();
+    expect(mockListar).toHaveBeenLastCalledWith({ q: 'ana', cursor: 's' });
+
+    await act(async () => { fireEvent.changeText(screen.getByTestId('clientes-buscar-input'), ''); });
+    await act(async () => { fireEvent.press(screen.getByTestId('clientes-ver-archivados')); });
+    await waitFor(() => expect(mockListar).toHaveBeenLastCalledWith({ archivados: true }));
+    await tocarMas();
+    expect(mockListar).toHaveBeenLastCalledWith({ archivados: true, cursor: 's' });
+  });
+
+  it('(i) cambiar la búsqueda con cargas viejas en vuelo no las mezcla', async () => {
+    const pagina2 = retenida<Resp>();
+    const refrescoViejo = retenida<Resp>();
+    mockListar.mockImplementation((p = {}) => {
+      if (p.cursor) return pagina2.promesa;
+      return Promise.resolve(p.q === 'an' ? resp([uno(9, 'Nueva')]) : resp([uno(1, 'Inicial')], 's'));
+    });
+    await montar();
+    await waitFor(() => expect(nombres()).toEqual(['Inicial']));
+    await tocarMas();
+    // Además de la página, un tirón para refrescar que todavía no contestó.
+    mockListar.mockReturnValueOnce(refrescoViejo.promesa);
+    await act(async () => {
+      screen.getByTestId('clientes-lista').props.refreshControl.props.onRefresh();
+    });
+
+    await act(async () => { fireEvent.changeText(screen.getByTestId('clientes-buscar-input'), 'an'); });
+    await waitFor(() => expect(nombres()).toEqual(['Nueva']));
+
+    await pagina2.contestar(resp([uno(2, 'Vieja')]));
+    await refrescoViejo.contestar(resp([uno(3, 'Otra')]));
+
+    expect(nombres()).toEqual(['Nueva']);
+  });
+
+  it('(j) «Mostrando 50 de 120» pasa a 100', async () => {
+    mockListar.mockImplementation(async (p = {}) => (p.cursor ? resp(tanda(100), 't') : resp(tanda(0), 's')));
+    await montar();
+    await waitFor(() => expect(screen.getByText('Mostrando 50 de 120 clientes.')).toBeTruthy());
+
+    await tocarMas();
+
+    expect(screen.getByText('Mostrando 100 de 120 clientes.')).toBeTruthy();
+  });
+});
+
+describe('E1.33b · «Probar de nuevo»', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockListar.mockResolvedValue({ status: 'ok', clientes: [cliente()], total: 1, agregadosEsteMes: 1 });
+  });
+
+  it.each([
+    ['no_disponible', () => mockListar.mockResolvedValueOnce({ status: 'no_disponible' }), 'clientes-no-disponible'],
+    ['un 500', () => mockListar.mockRejectedValueOnce(new ApiError(500, 'x')), 'clientes-error'],
+  ])('(a) %s: se ve el aviso y reintentar trae el contenido', async (_caso, fallar, testID) => {
+    fallar();
+    await montar();
+
+    expect(await screen.findByTestId(testID)).toHaveTextContent('No pudimos cargar tus clientes.');
+    expect(screen.queryByText(/Tirá hacia abajo|todavía no/i)).toBeNull();
+
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    expect(await screen.findByTestId('clientes-lista')).toBeTruthy();
+    expect(mockListar).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('E1.33b · reintentar conserva lo que se estaba mirando', () => {
+  const pagina = (nombre: string) => ({
+    status: 'ok' as const, clientes: [cliente({ id: 4, nombre })], total: 1, agregadosEsteMes: null,
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockListar.mockResolvedValue(pagina('Ana'));
+  });
+
+  it.each([
+    ['la cartera', false],
+    ['los archivados', true],
+  ])('(b) en %s con «ana» escrita, el reintento pide lo mismo', async (_vista, archivados) => {
+    await montar();
+    await screen.findByTestId('clientes-lista');
+    if (archivados) {
+      await fireEvent.press(screen.getByTestId('clientes-ver-archivados'));
+      await screen.findByTestId('clientes-lista');
+    }
+    mockListar.mockImplementation(async (p = {}) => (p.q === 'ana' ? { status: 'no_disponible' } : pagina('Ana')));
+    await fireEvent.changeText(screen.getByTestId('clientes-buscar-input'), 'ana');
+    await screen.findByTestId('clientes-no-disponible');
+
+    mockListar.mockResolvedValue(pagina('Ana'));
+    await fireEvent.press(screen.getByTestId('clientes-no-disponible-reintentar'));
+    await screen.findByTestId('clientes-lista');
+
+    expect(mockListar).toHaveBeenLastCalledWith(archivados ? { q: 'ana', archivados: true } : { q: 'ana' });
+    expect(screen.getByTestId('clientes-buscar-input').props.value).toBe('ana');
   });
 });

@@ -1258,6 +1258,15 @@ def test_adversarial_http_clientes_a_no_ve_ni_edita_el_de_b_y_su_documento_no_da
         assert r_cross.status_code == r_inex.status_code == 404
         assert r_cross.json() == r_inex.json()
 
+        for seccion in ("presupuestos", "facturas", "cobros"):
+            params = {"seccion": seccion}
+            r_cross = client.get(f"/clientes/{cliente_b}/historial", params=params, headers=h_a)
+            r_inex = client.get("/clientes/999999999/historial", params=params, headers=h_a)
+            assert r_cross.status_code == r_inex.status_code == 404, seccion
+            assert r_cross.json() == r_inex.json()
+            assert client.get(f"/clientes/{cliente_b}/historial", params=params,
+                              headers=h_b).status_code == 200
+
         r_cross = client.post(f"/clientes/{cliente_b}", json={"nombre": "pisado por A"}, headers=h_a)
         r_inex = client.post("/clientes/999999999", json={"nombre": "pisado por A"}, headers=h_a)
         assert r_cross.status_code == r_inex.status_code == 404

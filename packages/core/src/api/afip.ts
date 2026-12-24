@@ -1,5 +1,5 @@
 import { conSessionIdActividad } from './actividadAlHilo';
-import { apiClient, enviarAutenticado, mapearError as mapearErrorGenerico, safeJson } from './client';
+import { apiClient, enviarAutenticado, mapearError as mapearErrorGenerico, safeJson, vigilarSesion } from './client';
 import { ApiError, codigoDeConflicto, mensajeDeConflicto } from './errors';
 
 /**
@@ -196,6 +196,10 @@ export type MotivoCodigo =
   | 'token_desactualizado'
   | 'sin_certificado_afip'
   | 'rechazo_afip'
+  | 'emision_sin_confirmar'
+  | 'emision_no_iniciada'
+  | 'comprobante_por_revisar'
+  | 'factura_recuperada'
   | 'emitida_sin_pdf'
   | (string & {});
 
@@ -1126,11 +1130,22 @@ function normalizarComprobante(raw: ComprobanteRaw): Comprobante {
  * silencio. Si el backend no tiene `comprobante_store_factory` inyectado devuelve `{comprobantes:[]}`
  * con 200 (no un error) — eso NO es `no_disponible`, es "todavía no facturaste nada" indistinguible a
  * propósito del lado del backend; `no_disponible` acá sólo cubre la ruta sin montar. */
-export async function listarComprobantes(cuit: string, limite = 50): Promise<ConDisponibilidad<{ comprobantes: Comprobante[] }>> {
+export async function listarComprobantes(
+  cuit: string,
+  limite = 50,
+  cursor?: string,
+): Promise<ConDisponibilidad<{ comprobantes: Comprobante[]; cursor?: string }>> {
   const query = new URLSearchParams({ cuit, limite: String(limite) });
+  if (cursor !== undefined) query.set('cursor', cursor);
   try {
-    const raw = await apiClient.get<{ comprobantes: ComprobanteRaw[] }>(`/afip/comprobantes?${query.toString()}`);
-    return { status: 'ok', comprobantes: raw.comprobantes.map(normalizarComprobante) };
+    const raw = await apiClient.get<{ comprobantes: ComprobanteRaw[]; cursor?: unknown }>(
+      `/afip/comprobantes?${query.toString()}`,
+    );
+    return {
+      status: 'ok',
+      comprobantes: raw.comprobantes.map(normalizarComprobante),
+      ...(typeof raw.cursor === 'string' && raw.cursor !== '' ? { cursor: raw.cursor } : {}),
+    };
   } catch (err) {
     if (esNoDisponible(err)) return { status: 'no_disponible' };
     throw err;
@@ -1283,11 +1298,13 @@ export async function esperarEstadoEstable(
   const { topeMs = 3000 } = opts;
   let transcurrido = 0;
   let intento = 0;
+  const vigilar = vigilarSesion(); // la sesión de toda la espera es la del comienzo
   let estado = await estadoFactura(facturaId);
 
   while (tienePerfilAusente(estado) && transcurrido < topeMs) {
     const espera = BACKOFF_MS[Math.min(intento, BACKOFF_MS.length - 1)]!;
     await dormir(espera);
+    vigilar();
     transcurrido += espera;
     intento += 1;
     estado = await estadoFactura(facturaId);
@@ -1354,12 +1371,14 @@ export async function esperarEcoDelSignal(
   const firmaPrevia = estadoPrevio ? firmaDeEstado(estadoPrevio) : null;
   let transcurrido = 0;
   let intento = 0;
+  const vigilar = vigilarSesion(); // la sesión de toda la espera es la del comienzo
   let estado = await estadoFactura(facturaId);
 
   // Sin estado previo no hay con qué comparar: la primera lectura ES el resultado.
   while (firmaPrevia !== null && firmaDeEstado(estado) === firmaPrevia && transcurrido < topeMs) {
     const espera = BACKOFF_MS[Math.min(intento, BACKOFF_MS.length - 1)]!;
     await dormir(espera);
+    vigilar();
     transcurrido += espera;
     intento += 1;
     estado = await estadoFactura(facturaId);

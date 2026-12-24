@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from contextlib import closing
 from typing import Callable
 
 import httpx
@@ -278,22 +279,24 @@ class GoTrueAdmin:
         return resp.json()
 
 
-def _provision_tenant_row(*, auth_user_id: str, email: str, conn_factory: Callable) -> str:
+def _provision_tenant_row(*, auth_user_id: str, email: str, conn_factory: Callable) -> tuple[str, bool]:
     """INSERT idempotente de la fila de tenant (una sentencia atómica `ON CONFLICT (auth_user_id) DO
     NOTHING`, ver diseño en el docstring del módulo) y devuelve el `cliente_id` REAL: el recién
     insertado, o —si ya existía— el existente releído con `resolve_cliente_id` (nunca el candidato
-    descartado). Compartido por el alta admin-mediada (email) y el first-login OAuth (Google): la
+    descartado), más si ESTA llamada la creó (sólo una puede: lo decide el `ON CONFLICT`, también con dos
+    a la vez). Compartido por el alta admin-mediada (email) y el first-login OAuth (Google): la
     ÚNICA diferencia entre ambos caminos es si el user se crea en GoTrue (email) o ya existe (OAuth)."""
     candidate_cliente_id = str(uuid.uuid4())
-    conn = conn_factory()
-    with conn.cursor() as cur:
+    with closing(conn_factory()) as conn, conn.cursor() as cur:
         cur.execute(
             f"INSERT INTO {_TENANTS_TABLE} (auth_user_id, cliente_id, email, composio_user_id) "
             f"VALUES (%s,%s,%s,%s) ON CONFLICT (auth_user_id) DO NOTHING RETURNING cliente_id::text",
             (auth_user_id, candidate_cliente_id, email, candidate_cliente_id),
         )
         row = cur.fetchone()
-    return row[0] if row is not None else resolve_cliente_id(conn_factory, auth_user_id)
+    if row is not None:
+        return row[0], True
+    return resolve_cliente_id(conn_factory, auth_user_id), False
 
 
 def signup_and_provision(*, email: str, password: str, gotrue, conn_factory: Callable) -> dict:
@@ -301,13 +304,20 @@ def signup_and_provision(*, email: str, password: str, gotrue, conn_factory: Cal
     (idempotente por `auth_user_id`) y propaga el claim. `gotrue` es cualquier objeto con
     `admin_create_user`/`admin_set_claim` (el `GoTrueAdmin` real o un fake de test).
 
-    Devuelve `{cliente_id, auth_user_id, email}`. Una 2ª llamada con el mismo `auth_user_id`
-    (mismo email vía el mismo `gotrue`) NO duplica la fila y devuelve el `cliente_id` YA existente."""
+    Devuelve `{cliente_id, auth_user_id, email, cuenta_nueva}`. Una 2ª llamada con el mismo
+    `auth_user_id` (mismo email vía el mismo `gotrue`) NO duplica la fila, devuelve el `cliente_id` YA
+    existente y `cuenta_nueva: False`.
+
+    `cuenta_nueva` es `True` sólo en la llamada que insertó la fila de `uc_factory.tenants`. Límite: si
+    la respuesta del primer intento se pierde por un corte, o falla después de crear la fila, el
+    reintento da `False` aunque sea la misma persona."""
     user = gotrue.admin_create_user(email, password)
     auth_user_id = user["id"]
-    cliente_id = _provision_tenant_row(auth_user_id=auth_user_id, email=email, conn_factory=conn_factory)
+    cliente_id, cuenta_nueva = _provision_tenant_row(
+        auth_user_id=auth_user_id, email=email, conn_factory=conn_factory)
     gotrue.admin_set_claim(auth_user_id, cliente_id)
-    return {"cliente_id": cliente_id, "auth_user_id": auth_user_id, "email": email}
+    return {"cliente_id": cliente_id, "auth_user_id": auth_user_id, "email": email,
+            "cuenta_nueva": cuenta_nueva}
 
 
 def provision_oauth_tenant(*, auth_user_id: str, email: str, gotrue, conn_factory: Callable) -> dict:
@@ -315,6 +325,6 @@ def provision_oauth_tenant(*, auth_user_id: str, email: str, gotrue, conn_factor
     self-service del proveedor, NO admin-mediada) → solo falta la fila de tenant. Da de alta el
     tenant (idempotente por `auth_user_id`) y propaga el claim. NO llama a `admin_create_user`
     (esa es la única diferencia con `signup_and_provision`). Idempotente: 2ª llamada = mismo tenant."""
-    cliente_id = _provision_tenant_row(auth_user_id=auth_user_id, email=email, conn_factory=conn_factory)
+    cliente_id, _ = _provision_tenant_row(auth_user_id=auth_user_id, email=email, conn_factory=conn_factory)
     gotrue.admin_set_claim(auth_user_id, cliente_id)
     return {"cliente_id": cliente_id, "auth_user_id": auth_user_id, "email": email}

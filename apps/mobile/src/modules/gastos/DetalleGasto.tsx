@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -20,6 +20,7 @@ import {
   type TrabajoImputable,
 } from '@copiloto/core';
 
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { CampoSelect, FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
 import { useRevelarCampo } from '../../theme/glass/campos/ScrollFormulario';
 import { useTema } from '../../theme/ThemeProvider';
@@ -121,13 +122,17 @@ function BloqueTrabajo({ gasto }: { gasto: Gasto }) {
   const abrir = async () => {
     setError(null);
     setLista('cargando');
-    const res = await listarTrabajosImputables();
-    if (res.status !== 'ok') {
+    try {
+      const res = await listarTrabajosImputables();
+      if (res.status !== 'ok') {
+        setLista('no_disponible');
+        return;
+      }
+      setTrabajos(res.trabajos);
+      setLista('abierta');
+    } catch {
       setLista('no_disponible');
-      return;
     }
-    setTrabajos(res.trabajos);
-    setLista('abierta');
   };
 
   const escribir = async (nuevo: DestinoTrabajo | null) => {
@@ -200,12 +205,11 @@ function BloqueTrabajo({ gasto }: { gasto: Gasto }) {
       )}
 
       {lista === 'no_disponible' && (
-        <Text
+        <AvisoReintentar
           testID="detalle-gasto-trabajos-no-disponible"
-          style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}
-        >
-          No pudimos traer tus trabajos.
-        </Text>
+          texto="No pudimos traer tus trabajos."
+          onReintentar={abrir}
+        />
       )}
 
       {lista === 'abierta' && trabajos.length === 0 && (
@@ -284,11 +288,16 @@ export function DetalleGasto({ gasto, onCerrar, onCorregir, onBorrado, onReleer 
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
 
-  useEffect(() => {
-    let cancelado = false;
-    obtenerGasto(gasto.id)
+  // Sólo vale la respuesta del último pedido.
+  const pedido = useRef(0);
+  // Depende del objeto y no del `id`: la pantalla pasa una copia para que se vuelva a leer. No se
+  // limpia nada antes de pedir: lo que está a la vista sigue hasta que llegue lo nuevo.
+  const cargar = useCallback((): Promise<void> => {
+    const numero = ++pedido.current;
+    const vigente = () => vivo.current && numero === pedido.current;
+    return obtenerGasto(gasto.id)
       .then((res) => {
-        if (cancelado || !vivo.current) return;
+        if (!vigente()) return;
         if (res.status === 'ok') {
           setFresco(res.gasto);
           setEstado('ok');
@@ -297,12 +306,18 @@ export function DetalleGasto({ gasto, onCerrar, onCorregir, onBorrado, onReleer 
         setEstado(res.status === 'no_encontrado' ? 'no_encontrado' : 'no_disponible');
       })
       .catch(() => {
-        if (!cancelado && vivo.current) setEstado('error');
+        if (vigente()) setEstado('error');
       });
-    return () => { cancelado = true; };
-    // Depende del objeto y no del `id`: la pantalla pasa una copia para que se vuelva a leer. No se
-    // limpia nada antes de pedir: lo que está a la vista sigue hasta que llegue lo nuevo.
   }, [gasto]);
+
+  useEffect(() => {
+    void cargar();
+  }, [cargar]);
+
+  const reintentar = () => {
+    setEstado('cargando');
+    return cargar();
+  };
 
   // Mientras llega el fresco se muestra el de la lista: es el mismo gasto y evita un salto en blanco.
   // Cuando llega, gana el del servidor.
@@ -372,15 +387,11 @@ export function DetalleGasto({ gasto, onCerrar, onCorregir, onBorrado, onReleer 
         )}
 
         {estado === 'no_disponible' && (
-          <Text testID="detalle-gasto-no-disponible" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
-            El detalle todavía no está disponible en tu copiloto.
-          </Text>
+          <AvisoReintentar testID="detalle-gasto-no-disponible" texto="No pudimos cargar el detalle." onReintentar={reintentar} />
         )}
 
         {estado === 'error' && (
-          <Text testID="detalle-gasto-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-            No pudimos cargar el detalle.
-          </Text>
+          <AvisoReintentar testID="detalle-gasto-error" texto="No pudimos cargar el detalle." onReintentar={reintentar} />
         )}
 
         <View style={{ gap: tema.espacio.sm }}>

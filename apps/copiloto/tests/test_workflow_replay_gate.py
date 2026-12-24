@@ -67,8 +67,10 @@ FIXTURES: dict[str, tuple[str, str]] = {
 SIN_FIXTURE_TODAVIA: dict[str, str] = {
     "AfipOnboardingWorkflow": "de una sola vez por tenant, volumen bajo, se corre a demanda",
     "AutosanacionWorkflow": "global, sin HITL ni ramas por tool-call -- superficie chica",
-    "GrafoSyncWorkflow": "idempotente por diseño (BETA-G0); un patch roto se autocorrige en el "
-        "próximo tick de 15 min, no queda una ejecución colgada esperando",
+    "GrafoBarridoWorkflow": "E1.24b: una corrida trabada se corta sola en 6 horas y la siguiente retoma "
+        "desde los cursores",
+    "GrafoSyncWorkflow": "idempotente por diseño (BETA-G0); una corrida trabada se corta sola en 10 "
+        "minutos (tope del barrido) y la siguiente sigue desde el cursor",
     "MiDiaDetectorWorkflow": "schedule read-only, sin mutación ni HITL",
     "SoporteFeedbackWorkflow": "volumen bajo, sin HITL",
     "MpRefreshWorkflow": "corto, sin HITL",

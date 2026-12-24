@@ -58,6 +58,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { Gesture } from 'react-native-gesture-handler';
 
 import {
+  ApiError,
   borrarIngreso,
   completarIngreso,
   listarIngresos,
@@ -67,6 +68,7 @@ import {
   type Ingreso,
 } from '@copiloto/core';
 
+import { FormularioIngreso } from './FormularioIngreso';
 import { PantallaIngresos } from './PantallaIngresos';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 
@@ -257,6 +259,34 @@ describe('PantallaIngresos — anotar', () => {
     expect(registrarMock.mock.calls[0][0].monto).toBe('5678.90');
   });
 
+  it('«12.000» son doce mil (E1.45)', async () => {
+    await abrirFormulario();
+    await tipear('ingreso-form-monto-input', '12.000');
+    await fireEvent.press(screen.getByTestId('ingreso-form-guardar'));
+    await waitFor(() => expect(registrarMock).toHaveBeenCalled());
+    expect(registrarMock.mock.calls[0][0].monto).toBe('12000');
+  });
+
+  it('«12.34.5» no sale a la red, y lo dice (E1.45)', async () => {
+    await abrirFormulario();
+    await tipear('ingreso-form-monto-input', '12.34.5');
+    await fireEvent.press(screen.getByTestId('ingreso-form-guardar'));
+    await waitFor(() => expect(screen.getByText('Revisá el monto: escribilo como 1.500,50.')).toBeTruthy());
+    expect(registrarMock).not.toHaveBeenCalled();
+  });
+
+  it('card resumida: con un monto que no sirve, el campo sigue abierto al salir y mientras se corrige (E1.45)', async () => {
+    await render(
+      <ThemeProvider>
+        <FormularioIngreso resumido onGuardado={jest.fn()} onCancelar={jest.fn()} />
+      </ThemeProvider>,
+    );
+    await tipear('ingreso-form-monto-input', '12.34.5');
+    await fireEvent(screen.getByTestId('ingreso-form-monto-input'), 'blur');
+    await tipear('ingreso-form-monto-input', '12.34');
+    expect(screen.getByTestId('ingreso-form-monto-input')).toBeTruthy();
+  });
+
   it('sin monto no sale a la red, y lo dice', async () => {
     await abrirFormulario();
 
@@ -423,7 +453,7 @@ describe('PantallaIngresos — dictado por chat (contrato 2026-10-13)', () => {
     await waitFor(() => expect(screen.getByTestId('ingreso-form-monto-input')).toBeTruthy());
     expect(mockUseDictado).toHaveBeenCalledWith('ingreso');
     expect(mockDictar).toHaveBeenCalledWith('me pagó Kiosco 85 mil en efectivo');
-    expect(screen.getByTestId('ingreso-form-monto-input').props.value).toBe('85000.00');
+    expect(screen.getByTestId('ingreso-form-monto-input').props.value).toBe('85000,00');
     expect(screen.getByTestId('ingreso-form-cliente-input').props.value).toBe('Kiosco');
     expect(screen.getByTestId('ingreso-form-concepto-input').props.value).toBe('pan dulce');
     // La card se REVISA: dictar no guarda.
@@ -495,5 +525,123 @@ describe('PantallaIngresos — período junto al título y rótulo «Últimos»'
 
     await waitFor(() => expect(screen.getByTestId('ingresos-busqueda-rotulo')).toBeTruthy());
     expect(screen.getByTestId('ingresos-busqueda-rotulo')).toHaveTextContent('Últimos');
+  });
+});
+
+describe('PantallaIngresos — «Cargar más» (E1.21a)', () => {
+  const ing = (id: number): Ingreso => ({ ...DICTADO, id });
+  const pagina = (ingresos: Ingreso[], cursor?: string) => ({
+    status: 'ok' as const,
+    ingresos,
+    total: '1.00',
+    ...(cursor ? { cursor } : {}),
+  });
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  const refrescar = async () => {
+    const onRefresh = screen.getByTestId('ingresos-lista').props.refreshControl.props.onRefresh as () => void;
+    await act(async () => { onRefresh(); });
+  };
+  const fila = (id: number) => screen.queryByTestId(`ingresos-fila-${id}`);
+
+  beforeEach(() => {
+    [listarMock, resumenMock, borrarMock].forEach((m) => m.mockReset());
+    listarMock.mockImplementation(async (p) => (p?.cursor === 'c1' ? pagina([ing(1)]) : pagina([ing(2)], 'c1')));
+    resumenMock.mockResolvedValue({ status: 'no_disponible' });
+    borrarMock.mockResolvedValue({ status: 'ok' });
+  });
+
+  async function montada() {
+    await render(
+      <ThemeProvider>
+        <PantallaIngresos />
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(fila(2)).toBeTruthy());
+  }
+
+  it('(j) trae la página siguiente con su cursor, la agrega abajo y el botón se va', async () => {
+    await montada();
+    await tocar('ingresos-cargar-mas');
+    expect(listarMock).toHaveBeenLastCalledWith({ cursor: 'c1' });
+    expect(fila(2)).toBeTruthy();
+    expect(fila(1)).toBeTruthy();
+    expect(screen.queryByTestId('ingresos-cargar-mas')).toBeNull();
+  });
+
+  it('(k) falla la segunda página: la primera sigue a la vista, con el error', async () => {
+    await montada();
+    listarMock.mockResolvedValueOnce({ status: 'no_disponible' });
+    await tocar('ingresos-cargar-mas');
+    expect(fila(2)).toBeTruthy();
+    expect(screen.getByTestId('ingresos-cargar-mas-error')).toBeTruthy();
+  });
+
+  it('(l) refrescar con una página en vuelo deja sólo la primera página nueva', async () => {
+    await montada();
+    let soltar!: (v: ReturnType<typeof pagina>) => void;
+    listarMock.mockImplementationOnce(() => new Promise((ok) => { soltar = ok; }));
+    await tocar('ingresos-cargar-mas');
+    listarMock.mockResolvedValue(pagina([ing(3)], 'c3'));
+    await refrescar();
+    await act(async () => { soltar(pagina([ing(1)])); });
+    expect(fila(3)).toBeTruthy();
+    expect(fila(1)).toBeNull();
+  });
+
+  it.each([['contesta', false], ['falla', true]])(
+    '(l2) una recarga vieja que %s después de borrar no pisa la nueva',
+    async (_que, falla) => {
+      await montada();
+      let soltar!: () => void;
+      listarMock.mockImplementationOnce(
+        () => new Promise((ok, mal) => { soltar = () => (falla ? mal(new Error('sin red')) : ok(pagina([ing(9)]))); }),
+      );
+      await refrescar();
+      listarMock.mockResolvedValue(pagina([ing(3)]));
+      await tocar('ingresos-borrar-2');
+      await act(async () => { soltar(); });
+      expect(fila(3)).toBeTruthy();
+      expect(fila(9)).toBeNull();
+      expect(screen.queryByTestId('ingresos-no-disponible')).toBeNull();
+    },
+  );
+
+  it('(m) un servidor sin cursor no muestra el botón', async () => {
+    listarMock.mockResolvedValue(pagina([ing(2)]));
+    await montada();
+    expect(screen.queryByTestId('ingresos-cargar-mas')).toBeNull();
+  });
+
+  it('con el cursor roto relee desde el principio', async () => {
+    await montada();
+    listarMock.mockRejectedValueOnce(new ApiError(400, 'cursor inválido'));
+    await tocar('ingresos-cargar-mas');
+    expect(listarMock).toHaveBeenLastCalledWith();
+    expect(screen.queryByTestId('ingresos-cargar-mas-error')).toBeNull();
+  });
+});
+
+describe('E1.33b · «Probar de nuevo»', () => {
+  beforeEach(() => {
+    listarMock.mockReset();
+    listarMock.mockResolvedValue({ status: 'ok', ingresos: [DICTADO], total: '95000.00' });
+  });
+
+  it.each([
+    ['no_disponible', () => listarMock.mockResolvedValueOnce({ status: 'no_disponible' }), 'ingresos-no-disponible'],
+    ['un 500', () => listarMock.mockRejectedValueOnce(new ApiError(500, 'x')), 'ingresos-no-disponible'],
+  ])('(a) %s: se ve el aviso y reintentar trae el contenido', async (_caso, fallar, testID) => {
+    fallar();
+    await montar();
+
+    expect(await screen.findByTestId(testID)).toHaveTextContent('No pudimos cargar tus ingresos.');
+    expect(screen.queryByText(/Tirá hacia abajo|todavía no/i)).toBeNull();
+
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    expect(await screen.findByTestId('ingresos-lista')).toBeTruthy();
+    expect(listarMock).toHaveBeenCalledTimes(2);
   });
 });

@@ -30,6 +30,7 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 20  # máximo medido 9 min 8 s (backend, 24/12); sin límite GitHub corta a las 6 h
 
     # ⚠️ Postgres EFÍMERO — el hallazgo más caro de este frente (2026-07-28).
     #
@@ -109,6 +110,7 @@ jobs:
   # Actions esté caído, el gate local no es una aproximación al CI, es el CI.
   core:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -118,6 +120,7 @@ jobs:
 
   mobile:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       # `fetch-depth: 0` — sin esto el guard de congelamiento nativo NO EVALUABA NUNCA.
       # `scripts/ci/nativo-freeze.sh` necesita `merge-base HEAD origin/main` para saber si
@@ -137,6 +140,7 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -146,6 +150,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       # `fetch-depth: 0` — el default de checkout@v4 es un clone SHALLOW (depth 1), y el bucle de
       # `scripts/tests/test-*.sh` que corre este job necesita historia: `test-gate-args-y-recibo.sh`
@@ -163,6 +168,7 @@ jobs:
 
   drift:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       # Primero el CONTROL POSITIVO: un guard que nunca vio un rojo no esta verificado.

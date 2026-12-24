@@ -184,7 +184,8 @@ def sembrar(conn_factory, cid: str) -> None:
     #    e2e-device (verificado read-only: 0 filas), asi que activarlo no pisa ninguna credencial
     #    real usada por otro E2E.
     cert_pem, key_pem = _generar_cert_fake(dias_para_vencer=10)
-    afip_cred.save(CUIT_SEED, cert=cert_pem, key=key_pem, ambiente="dev", activar=True)
+    afip_cred.save(CUIT_SEED, cert=cert_pem, key=key_pem, ambiente="dev",
+                   ws_autorizados=["wsfe"], activar=True)
     print(f"7. certificado por vencer: cuit={CUIT_SEED} ambiente=dev notAfter=+10d")
 
     # 8. conexion_caida: mp_credentials con reauth_desde seteado. Vacio hoy en e2e-device

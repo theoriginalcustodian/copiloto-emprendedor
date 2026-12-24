@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { borrarIngreso, formatearFechaCorta, listarIngresos, obtenerResumenIngresos, type Ingreso, type ResumenIngresos as ResumenIngresosDato } from '@copiloto/core';
 
 import { Button, Skeleton } from '../../design-system';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 import { DockDictadoFuncion, inicialesDeIngreso, useDictadoFuncion, type PropuestaDe } from '../voz';
 import type { ValoresInicialesIngreso } from './FormularioIngreso';
 import { FormularioIngreso } from './FormularioIngreso';
@@ -62,11 +64,21 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
     return () => { vivo.current = false; };
   }, []);
 
+  const { cortar, empezar, cargarMas, hayMas, cargando, error: errorPagina } = usePaginas<Ingreso>({
+    pedir: async (cursor) => {
+      const res = await listarIngresos({ cursor });
+      return res.status === 'ok' ? { status: 'ok', filas: res.ingresos, cursor: res.cursor } : res;
+    },
+    alSumar: (filas) => setIngresos((prev) => [...prev, ...filas]),
+    alCursorRoto: () => void cargar(true),
+  });
+
   const cargar = useCallback((silencioso = false): Promise<void> => {
     if (!silencioso) setEstado('cargando');
+    const vigente = cortar();
     return Promise.all([listarIngresos(), obtenerResumenIngresos()])
       .then(([res, resResumen]) => {
-        if (!vivo.current) return;
+        if (!vigente()) return;
         if (res.status === 'no_disponible') {
           setEstado('no_disponible');
           setIngresos([]);
@@ -74,13 +86,14 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
           return;
         }
         setIngresos(res.ingresos);
+        empezar(res.cursor);
         setResumen(resResumen.status === 'ok' ? resResumen.resumen : null);
         setEstado('ok');
       })
       .catch(() => {
-        if (vivo.current) setEstado('error');
+        if (vigente()) setEstado('error');
       });
-  }, []);
+  }, [cortar, empezar]);
 
   useEffect(() => {
     void cargar();
@@ -209,6 +222,14 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
                   <TarjetaIngreso key={i.id} ingreso={i} onBorrar={(ing) => void borrar(ing)} />
                 ))}
               </div>
+
+              <CargarMas
+                hayMas={hayMas}
+                cargando={cargando}
+                error={errorPagina}
+                onCargarMas={() => void cargarMas()}
+                data-testid="ingresos-cargar-mas"
+              />
 
               {error != null && (
                 <p className="ingresos-screen__error" data-testid="ingresos-error" role="alert">

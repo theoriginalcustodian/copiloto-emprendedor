@@ -294,6 +294,8 @@ function esGastoPelado(raw: unknown): boolean {
 export interface ListarGastosParams {
   /** Default 50 del lado del backend. */
   limit?: number;
+  /** El `cursor` de la página anterior. Opaco. */
+  cursor?: string;
 }
 
 /**
@@ -305,18 +307,24 @@ export interface ListarGastosParams {
  */
 export async function listarGastos(
   params: ListarGastosParams = {},
-): Promise<ConDisponibilidad<{ gastos: Gasto[]; total: number }>> {
+): Promise<ConDisponibilidad<{ gastos: Gasto[]; total: number; cursor?: string }>> {
   const query = new URLSearchParams();
   if (params.limit !== undefined) query.set('limit', String(params.limit));
+  if (params.cursor !== undefined) query.set('cursor', params.cursor);
   const qs = query.toString();
   try {
-    const raw = await apiClient.get<{ gastos: GastoCrudo[]; total: number }>(
+    const raw = await apiClient.get<{ gastos: GastoCrudo[]; total: number; cursor?: unknown }>(
       qs ? `/gastos?${qs}` : '/gastos',
     );
     if (!esRespuestaDelEndpoint(raw, 'gastos')) return { status: 'no_disponible' };
     const gastos = (raw.gastos ?? []).map(normalizar);
     // `?? gastos.length` y no al revés: `total` es el conteo real y la página puede ser más corta.
-    return { status: 'ok', gastos, total: raw.total ?? gastos.length };
+    return {
+      status: 'ok',
+      gastos,
+      total: raw.total ?? gastos.length,
+      ...(typeof raw.cursor === 'string' && raw.cursor !== '' ? { cursor: raw.cursor } : {}),
+    };
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
     // Un 200 con HTML explota en `res.json()`, no en `mapearError`: llega acá como error de parseo.
@@ -542,8 +550,7 @@ export type CambiosGasto = Partial<{
 }>;
 
 /** «1500», «1500,00» y «1500.00» son el mismo importe. Se compara como texto, nunca con `Number`. */
-function importeComparable(monto: string): string {
-  const n = normalizarDecimal(monto);
+function importeComparable(n: string): string {
   return n.includes('.') ? n.replace(/0+$/, '').replace(/\.$/, '') : n;
 }
 
@@ -566,7 +573,7 @@ export function cambiosDeGasto(
   siempre: ReadonlySet<keyof CambiosGasto> = new Set(),
 ): CambiosGasto {
   const cambios: CambiosGasto = {};
-  if (siempre.has('monto') || importeComparable(editado.monto) !== importeComparable(original.monto)) {
+  if (siempre.has('monto') || importeComparable(normalizarDecimal(editado.monto)) !== importeComparable(original.monto)) {
     cambios.monto = normalizarDecimal(editado.monto);
   }
   if (siempre.has('fecha') || editado.fecha !== original.fecha) cambios.fecha = editado.fecha;

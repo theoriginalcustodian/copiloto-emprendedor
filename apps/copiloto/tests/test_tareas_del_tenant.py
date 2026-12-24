@@ -1,4 +1,4 @@
-"""E1.1 — las tareas programadas de cada cuenta se crean en el alta y se reparten en la hora.
+"""E1.1 — la tarea programada de cada cuenta se crea en el alta y se reparte en la hora.
 
 Tres niveles: el módulo contra un cliente de Temporal falso, el alta por las dos rutas reales de
 `create_web_app`, y el módulo contra un Temporal de verdad (dev server: el de salto de tiempo no
@@ -80,17 +80,14 @@ def _spec_viejo_mi_dia() -> ScheduleSpec:
 
 # --- módulo ---------------------------------------------------------------------------------
 
-def test_crea_las_dos_tareas_con_sus_ids_y_corridas():
+def test_crea_la_tarea_de_la_cuenta_con_su_id_y_su_corrida():
     fake = _FakeTemporal()
     resultado = _correr(tareas.asegurar_tareas(fake, "c1", task_queue=COLA))
-    assert resultado == {"mi_dia": "creado", "grafo": "creado"}
-    assert set(fake.schedules) == {"mi-dia-c1", "grafo-sync-c1"}
+    assert resultado == {"mi_dia": "creado"}
+    assert set(fake.schedules) == {"mi-dia-c1"}
     accion = fake.schedules["mi-dia-c1"].action
     assert (accion.workflow, accion.args, accion.id, accion.task_queue) == (
         "MiDiaDetectorWorkflow", ["c1"], "mi-dia-run-c1", COLA)
-    accion = fake.schedules["grafo-sync-c1"].action
-    assert (accion.workflow, accion.args, accion.id) == (
-        "GrafoSyncWorkflow", ["c1"], "grafo-sync-run-c1")
 
 
 def test_tarea_vieja_pasa_al_minuto_de_su_cuenta_y_sigue_pausada():
@@ -114,22 +111,15 @@ def test_segunda_pasada_no_actualiza_nada():
     fake = _FakeTemporal()
     _correr(tareas.asegurar_tareas(fake, "c1", task_queue=COLA))
     resultado = _correr(tareas.asegurar_tareas(fake, "c1", task_queue=COLA))
-    assert resultado == {"mi_dia": "ya existía", "grafo": "ya existía"}
-    assert len(fake.schedules) == 2
+    assert resultado == {"mi_dia": "ya existía"}
+    assert len(fake.schedules) == 1
     assert fake.actualizados == []
 
 
-def test_si_falla_una_igual_intenta_la_otra_y_propaga():
-    class _SoloFallaMiDia(_FakeTemporal):
-        async def create_schedule(self, schedule_id, schedule):
-            if schedule_id.startswith("mi-dia-"):
-                raise RuntimeError("boom")
-            await super().create_schedule(schedule_id, schedule)
-
-    fake = _SoloFallaMiDia()
+def test_si_falla_la_tarea_el_error_se_propaga():
     with pytest.raises(RuntimeError):
-        _correr(tareas.asegurar_tareas(fake, "c1", task_queue=COLA))
-    assert set(fake.schedules) == {"grafo-sync-c1"}
+        _correr(tareas.asegurar_tareas(_FakeTemporal(falla=RuntimeError("boom")), "c1",
+                                       task_queue=COLA))
 
 
 def _cuentas() -> list[str]:
@@ -141,23 +131,17 @@ def test_mil_cuentas_se_reparten_en_los_sesenta_minutos():
     assert set(minutos) == set(range(60))
     assert max(minutos.values()) <= 40
 
-    intervalo = timedelta(minutes=tareas.INTERVALO_GRAFO_MINUTOS)
-    offsets = [tareas.spec_grafo(c).intervals[0].offset for c in _cuentas()]
-    assert all(timedelta(0) <= o < intervalo for o in offsets)
-    assert len({o // timedelta(minutes=1) for o in offsets}) == tareas.INTERVALO_GRAFO_MINUTOS
-
 
 def test_el_reparto_es_el_mismo_en_otro_proceso():
     """Mata el mutante `hash()`: Python lo siembra distinto en cada proceso."""
     cuentas = _cuentas()[:20]
     codigo = ("import json,sys; sys.path.insert(0, sys.argv[1]); import tareas_del_tenant as t\n"
-              "print(json.dumps([[t.spec_mi_dia(c).calendars[0].minute[0].start,"
-              " t.spec_grafo(c).intervals[0].offset.total_seconds()] for c in sys.argv[2:]]))")
+              "print(json.dumps([t.spec_mi_dia(c).calendars[0].minute[0].start"
+              " for c in sys.argv[2:]]))")
     app = str(Path(tareas.__file__).parent)
     otro = subprocess.run([sys.executable, "-c", codigo, app, *cuentas], capture_output=True,
                           text=True, check=True, env={"PYTHONHASHSEED": "1", "PATH": ""})
-    aca = [[_minuto(tareas.spec_mi_dia(c)),
-            tareas.spec_grafo(c).intervals[0].offset.total_seconds()] for c in cuentas]
+    aca = [_minuto(tareas.spec_mi_dia(c)) for c in cuentas]
     assert json.loads(otro.stdout) == aca
 
 
@@ -199,7 +183,7 @@ def _app(monkeypatch, temporal, *, claims: dict | None = None):
     monkeypatch.setenv("COPILOTO_FERNET_KEY", FernetCrypto.generate_key())
     monkeypatch.setenv(web_module.SIGNUP_ALLOWLIST_ENV, "g@test.com")
     filas: dict = {}
-    conn = SimpleNamespace(cursor=lambda: _Cursor(filas))
+    conn = SimpleNamespace(cursor=lambda: _Cursor(filas), close=lambda: None)
 
     def _sin_tenant():
         raise HTTPException(status_code=401)
@@ -247,7 +231,7 @@ _ALTAS = [("/auth/signup", {"email": "a@test.com", "password": "secreta-1"}),
 
 
 @pytest.mark.parametrize("ruta,cuerpo", _ALTAS)
-def test_el_alta_deja_las_dos_tareas_y_repetirla_no_duplica(monkeypatch, ruta, cuerpo):
+def test_el_alta_deja_solo_la_de_mi_dia_y_repetirla_no_duplica(monkeypatch, ruta, cuerpo):
     temporal = _FakeTemporal()
     app, filas = _app(monkeypatch, temporal, claims=_CLAIMS_GOOGLE)
     for _ in range(2):
@@ -255,10 +239,10 @@ def test_el_alta_deja_las_dos_tareas_y_repetirla_no_duplica(monkeypatch, ruta, c
         assert status == 200, respuesta
     (cliente_id,) = filas.values()
     assert respuesta["cliente_id"] == cliente_id
-    assert set(temporal.schedules) == {f"mi-dia-{cliente_id}", f"grafo-sync-{cliente_id}"}
+    assert set(temporal.schedules) == {f"mi-dia-{cliente_id}"}
 
 
-def test_dos_altas_simultaneas_dejan_dos_tareas(monkeypatch):
+def test_dos_altas_simultaneas_dejan_una_tarea(monkeypatch):
     temporal = _FakeTemporal()
     app, _ = _app(monkeypatch, temporal)
 
@@ -266,7 +250,7 @@ def test_dos_altas_simultaneas_dejan_dos_tareas(monkeypatch):
         return await asyncio.gather(_post(app, *_ALTAS[0]), _post(app, *_ALTAS[0]))
 
     assert [s for s, _ in _correr(_dos())] == [200, 200]
-    assert len(temporal.schedules) == 2
+    assert len(temporal.schedules) == 1
 
 
 def test_la_cuenta_sale_de_la_fila_creada_no_del_cuerpo(monkeypatch):
@@ -276,7 +260,7 @@ def test_la_cuenta_sale_de_la_fila_creada_no_del_cuerpo(monkeypatch):
         "email": "a@test.com", "password": "secreta-1", "cliente_id": "cuenta-ajena"}))
     assert status == 200
     (cliente_id,) = filas.values()
-    assert set(temporal.schedules) == {f"mi-dia-{cliente_id}", f"grafo-sync-{cliente_id}"}
+    assert set(temporal.schedules) == {f"mi-dia-{cliente_id}"}
 
 
 @pytest.mark.parametrize("ruta,cuerpo", _ALTAS)
@@ -314,8 +298,7 @@ def test_lo_que_el_alta_no_pudo_crear_lo_repara_la_publicacion(monkeypatch):
     temporal.falla = None
     (cliente_id,) = filas.values()
     _correr(tareas.asegurar_mi_dia(temporal, cliente_id, COLA))
-    _correr(tareas.asegurar_grafo(temporal, cliente_id, COLA))
-    assert len(temporal.schedules) == 2
+    assert len(temporal.schedules) == 1
 
 
 # --- Temporal de verdad ---------------------------------------------------------------------
@@ -328,9 +311,9 @@ def test_temporal_real_crear_repetir_y_actualizar_sin_perder_la_pausa():
                 cliente = str(uuid.uuid4())
 
             creado = await tareas.asegurar_tareas(env.client, cliente, task_queue=COLA)
-            assert creado == {"mi_dia": "creado", "grafo": "creado"}
+            assert creado == {"mi_dia": "creado"}
             repetido = await tareas.asegurar_tareas(env.client, cliente, task_queue=COLA)
-            assert repetido == {"mi_dia": "ya existía", "grafo": "ya existía"}
+            assert repetido == {"mi_dia": "ya existía"}
 
             handle = env.client.get_schedule_handle(tareas.id_mi_dia(cliente))
             await handle.delete()

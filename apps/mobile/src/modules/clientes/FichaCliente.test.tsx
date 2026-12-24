@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Linking } from 'react-native';
+import { Alert, Linking } from 'react-native';
 
 /** Partial mock: sólo la red. Los textos y las reglas de deuda, contacto e importes son los reales. */
 jest.mock('@copiloto/core', () => {
@@ -7,13 +7,7 @@ jest.mock('@copiloto/core', () => {
   return { ...actual, obtenerCliente: jest.fn(), archivarCliente: jest.fn() };
 });
 
-import {
-  archivarCliente,
-  enlaceMail,
-  obtenerCliente,
-  type Cliente,
-  type FichaCliente as Ficha,
-} from '@copiloto/core';
+import { ApiError, archivarCliente, enlaceMail, obtenerCliente, type Cliente, type FichaCliente as Ficha, configurarApi } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { FichaCliente } from './FichaCliente';
@@ -216,5 +210,128 @@ describe('FichaCliente — deuda, historial, archivo y contacto', () => {
 
     await waitFor(() => expect(screen.getByTestId('ficha-cliente-error')).toBeTruthy());
     expect(screen.getByTestId('ficha-cliente-llamar')).toBeTruthy();
+  });
+});
+
+describe('FichaCliente — «Cargar más» del historial (E1.21b)', () => {
+  const op = (id: number, fecha: string) => ({ id, fecha, total: '100.00', detalle: `m${id}` });
+  const pedidos: string[] = [];
+  let rotas: string[] = [];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    pedidos.length = 0;
+    rotas = [];
+    configurarApi({
+      tokens: { leerToken: async () => 't', guardarToken: async () => {}, leerRefresh: async () => null, guardarRefresh: async () => {}, limpiar: async () => {} },
+      http: {
+        async enviar(p) {
+          pedidos.push(p.path);
+          const seccion = p.path.includes('seccion=facturas') ? 'facturas' : 'cobros';
+          if (rotas.includes(seccion)) return { ok: false, status: 500, json: async () => ({ detail: 'x' }) };
+          const items = seccion === 'facturas' ? [op(20, '2026-01-10')] : [op(30, '2026-02-10')];
+          return { ok: true, status: 200, json: async () => ({ seccion, items, cursor: null }) };
+        },
+      },
+    });
+  });
+
+  const conCursores = () =>
+    ficha({
+      deuda: '500.00',
+      facturas: [op(2, '2026-03-01')],
+      cobros: [op(3, '2026-01-01')],
+      cursores: { facturas: 'f1', cobros: 'c1' },
+      // El servidor manda las dos cosas: el aviso tiene que irse igual cuando ya no quedan cursores.
+      hayMas: { presupuestos: false, facturas: true, cobros: true },
+    });
+  const renglones = () =>
+    screen.queryAllByTestId(/^ficha-(facturas|cobros)-\d+$/).map((n) => String(n.props.testID).split('-').pop());
+  const tocarMas = async () => {
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('ficha-historial-cargar-mas'));
+    });
+  };
+
+  it('(k) un toque trae las dos, intercaladas por fecha; aviso y botón se van; la deuda no cambia', async () => {
+    await abrir(conCursores());
+    expect(screen.getByTestId('ficha-historial-hay-mas')).toBeTruthy();
+    const deuda = String(screen.getByTestId('ficha-cliente-deuda').props.children);
+    expect(deuda).toContain('500');
+
+    await tocarMas();
+
+    expect(renglones()).toEqual(['2', '30', '20', '3']);
+    expect(screen.queryByTestId('ficha-historial-hay-mas')).toBeNull();
+    expect(screen.queryByTestId('ficha-historial-cargar-mas')).toBeNull();
+    expect(String(screen.getByTestId('ficha-cliente-deuda').props.children)).toBe(deuda);
+  });
+
+  it('(l)(n) si una sección falla no entra nada; el segundo toque trae todo sin repetir', async () => {
+    rotas = ['cobros'];
+    await abrir(conCursores());
+
+    await tocarMas();
+    expect(renglones()).toEqual(['2', '3']);
+    expect(screen.getByTestId('ficha-historial-cargar-mas-error')).toBeTruthy();
+
+    rotas = [];
+    await tocarMas();
+    expect(renglones()).toEqual(['2', '30', '20', '3']);
+  });
+
+  it('(m) un servidor de antes: aviso sin botón', async () => {
+    await abrir(ficha({ hayMas: { presupuestos: false, facturas: true, cobros: false } }));
+
+    expect(screen.getByTestId('ficha-historial-hay-mas')).toBeTruthy();
+    expect(screen.queryByTestId('ficha-historial-cargar-mas')).toBeNull();
+  });
+});
+
+describe('E1.33b · ficha: reintentar y contacto', () => {
+  beforeEach(() => jest.clearAllMocks());
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ['no_disponible', () => mockObtener.mockResolvedValueOnce({ status: 'no_disponible' }), 'ficha-cliente-no-disponible'],
+    ['un 500', () => mockObtener.mockRejectedValueOnce(new ApiError(500, 'x')), 'ficha-cliente-error'],
+  ])('(a) %s: se ve el aviso y reintentar trae la ficha', async (_caso, fallar, testID) => {
+    fallar();
+    mockObtener.mockResolvedValue({ status: 'ok', ficha: ficha() });
+    await montar(cliente());
+
+    expect(await screen.findByTestId(testID)).toHaveTextContent('No pudimos cargar la ficha.');
+    await tocar(`${testID}-reintentar`);
+
+    expect(await screen.findByTestId('ficha-historial')).toBeTruthy();
+    expect(screen.queryByTestId(testID)).toBeNull();
+    expect(mockObtener).toHaveBeenCalledTimes(2);
+  });
+
+  const contacto = cliente({ telefono: '11 5555-4444', email: 'ana@example.com' });
+
+  it.each([
+    ['ficha-cliente-llamar', 'No se pudo abrir el teléfono', '11 5555-4444'],
+    ['ficha-cliente-mail', 'No se pudo abrir el correo', 'ana@example.com'],
+  ])('(i) %s sin app: se avisa con el dato', async (testID, titulo, dato) => {
+    const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('sin app'));
+    await abrir(ficha({ cliente: contacto }));
+
+    await tocar(testID);
+
+    await waitFor(() => expect(alerta).toHaveBeenCalledWith(titulo, expect.stringContaining(dato)));
+  });
+
+  it('(j) si abre, no hay aviso', async () => {
+    const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const abrirUrl = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await abrir(ficha({ cliente: contacto }));
+
+    await tocar('ficha-cliente-llamar');
+    await tocar('ficha-cliente-mail');
+
+    expect(abrirUrl).toHaveBeenCalledTimes(2);
+    expect(alerta).not.toHaveBeenCalled();
   });
 });

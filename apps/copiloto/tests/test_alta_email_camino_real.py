@@ -145,3 +145,22 @@ def test_SMC2_INVERTIDO_sin_env_del_invite_el_alta_funciona(alta_real, monkeypat
     r = cli.post("/auth/signup", json={"email": email, "password": "clave-real-sm-c2-3"})
     assert r.status_code == 200, r.text
     assert admin.password_grant(email, "clave-real-sm-c2-3")
+
+
+@necesita_real
+def test_E127a_ADVERSARIAL_alta_con_el_correo_de_otro_no_cambia_su_clave(alta_real):
+    cli, admin, creados = alta_real
+    email = _email()
+    creados.append(email)
+    primera = cli.post("/auth/signup", json={"email": email, "password": "clave-del-dueno-1"})
+    assert primera.status_code == 200, primera.text
+    assert primera.json()["cuenta_nueva"] is True
+
+    segunda = cli.post("/auth/signup", json={"email": email, "password": "clave-de-otro-2"})
+
+    assert segunda.status_code == 200, segunda.text
+    assert segunda.json()["cuenta_nueva"] is False
+    assert segunda.json()["cliente_id"] == primera.json()["cliente_id"]
+    assert admin.password_grant(email, "clave-del-dueno-1")
+    with pytest.raises(InvalidCredentials):
+        admin.password_grant(email, "clave-de-otro-2")
