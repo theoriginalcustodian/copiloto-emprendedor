@@ -7,7 +7,7 @@ la bypassea; el filtro explícito es la barrera efectiva, y hay un test adversar
 from __future__ import annotations
 
 import datetime
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from decimal import Decimal, InvalidOperation
 from typing import Callable
 
@@ -208,8 +208,7 @@ class GastoStore:
     def _insertar(self, *, monto: Decimal, fecha: datetime.date | None, categoria: str,
                   proveedor: str, medio_pago: str, descripcion: str, origen: str,
                   monto_sugerido: Decimal | None, idem_key: str | None) -> dict:
-        conn = self._conn_factory()
-        with _transaccion(conn), conn.cursor() as cur:
+        with closing(self._conn_factory()) as conn, _transaccion(conn), conn.cursor() as cur:
             cur.execute(
                 f"INSERT INTO {_TABLE} (cliente_id, monto, fecha, categoria, proveedor, "
                 f"medio_pago, descripcion, origen, monto_sugerido, idem_key) "

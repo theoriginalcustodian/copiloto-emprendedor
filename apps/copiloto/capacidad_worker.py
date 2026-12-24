@@ -7,8 +7,8 @@ from typing import Mapping
 
 from backend.agent.cupo_modelo import POR_CUENTA_DEFAULT, TOTAL_DEFAULT, configurar_cupo
 
-# Menos que `COPILOTO_DB_POOL_MAX` (10): algunas operaciones de los stores retienen una conexión mientras piden
-# otra, y con tantos hilos como conexiones ninguno consigue la segunda (bloqueo mutuo, `TimeoutError`).
+# Menos que `COPILOTO_DB_POOL_MAX` (10) por prudencia, hasta medir la carga (E1.31: cada operación usa ya
+# una sola conexión a la vez).
 HILOS_TRABAJO_DEFAULT = 8
 # Más que las llamadas al modelo en curso: las que esperan turno también ocupan cupo de Temporal.
 ACTIVIDADES_MAX_DEFAULT = 200

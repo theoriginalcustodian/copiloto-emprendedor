@@ -55,6 +55,9 @@ import psycopg2.pool
 class _ConexionPooleada:
     """Proxy transparente sobre una conexión real del pool.
 
+    Salir del `with` **devuelve** la conexión (además de cerrar la transacción como siempre): quien
+    sigue trabajando con la variable viva no retiene un lugar del pool. Devuelta, `cursor` ya no anda.
+
     Todo se reenvía tal cual al objeto envuelto (`.cursor()`, `.autocommit`, `.closed`, el
     `__enter__`/`__exit__` de la transacción) salvo `close()`, que **devuelve la conexión al pool en
     vez de cortar el socket** — tanto si se llama a mano (3 stores lo hacen hoy) como si dispara sola
@@ -62,7 +65,7 @@ class _ConexionPooleada:
     `close()`). Cubre los dos idiomas que ya existen en el código sin que ninguno tenga que cambiar.
     """
 
-    __slots__ = ("_conn", "_pool", "_cupo", "_devuelta")
+    __slots__ = ("_conn", "_pool", "_cupo", "_devuelta", "__weakref__")
 
     def __init__(self, conn, pool: "psycopg2.pool.AbstractConnectionPool",
                  cupo: threading.Semaphore) -> None:
@@ -72,6 +75,9 @@ class _ConexionPooleada:
         object.__setattr__(self, "_devuelta", False)
 
     def __getattr__(self, name):
+        # La conexión física puede estar ya prestada a otra cuenta: leer por acá cruzaría datos.
+        if name == "cursor" and self._devuelta:
+            raise psycopg2.InterfaceError("la conexión ya se devolvió al pool")
         return getattr(self._conn, name)
 
     def __setattr__(self, name, value):
@@ -82,7 +88,10 @@ class _ConexionPooleada:
         return self
 
     def __exit__(self, exc_type, exc, tb):
-        return self._conn.__exit__(exc_type, exc, tb)
+        try:
+            return self._conn.__exit__(exc_type, exc, tb)
+        finally:
+            self.close()
 
     def close(self) -> None:
         if self._devuelta:

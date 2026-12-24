@@ -58,11 +58,11 @@ _MOTIVOS_CONOCIDOS = (
     ("handle_invalido_o_vencido", CAUSA_DATO,
      "La sesión de vinculación venció. Volvé a ingresar tu clave fiscal."),
     # El certificado YA existe en ARCA y ya está guardado acá: lo único que faltó fue habilitar el
-    # web service. Decirlo importa porque cambia lo que el usuario tiene que hacer — reintentar SIN
-    # volver a gastar una clave fiscal, que es one-shot.
+    # web service. El reintento reusa el certificado, pero pide la clave fiscal de nuevo (es one-shot
+    # y no se guarda): el texto lo tiene que decir.
     ("certificado_ok_falta_autorizar_wsfe", CAUSA_SERVICIO,
-     "Tu certificado quedó creado, pero no llegamos a habilitar la facturación electrónica. Probá de "
-     "nuevo en unos minutos: no hace falta que vuelvas a ingresar tu clave fiscal."),
+     "Tu certificado quedó creado, pero no llegamos a habilitar la facturación electrónica. Volvé a "
+     "ingresar tu clave fiscal para terminar: no la guardamos."),
     ("alias", CAUSA_SERVICIO,
      "El certificado no se pudo crear por un problema de configuración nuestro. Ya estamos al tanto."),
     ("timeout", CAUSA_SERVICIO, "ARCA tardó demasiado en responder. Probá de nuevo en unos minutos."),
@@ -72,7 +72,7 @@ _MOTIVOS_CONOCIDOS = (
      "No encontramos tu certificado después del alta. Probá de nuevo en unos minutos."),
     ("wsfe_no_autorizado", CAUSA_SERVICIO,
      "El certificado se creó, pero ARCA todavía no habilita la facturación electrónica. Probá de "
-     "nuevo en unos minutos: no hace falta que vuelvas a ingresar tu clave fiscal."),
+     "nuevo en unos minutos: te vamos a pedir la clave fiscal otra vez, porque no la guardamos."),
     ("ws_inaccesible", CAUSA_SERVICIO, "No pudimos comunicarnos con ARCA. Probá de nuevo en unos minutos."),
     ("ws_degradado", CAUSA_SERVICIO, "ARCA está respondiendo con problemas. Probá de nuevo en unos minutos."),
 )
@@ -92,7 +92,7 @@ def _clasificar(codigo: str) -> tuple[str, str]:
     return CAUSA_DESCONOCIDA, _MOTIVO_GENERICO
 
 
-def _motivo_legible(exc: Exception) -> str:
+def _motivo_legible(exc: BaseException) -> str:
     """Traduce el fallo a algo que el usuario pueda accionar, SIN volcar el error crudo.
 
     Dos razones para no exponer el texto original: (1) puede arrastrar el cuerpo HTTP de AfipSDK, que
@@ -168,8 +168,10 @@ class AfipOnboardingWorkflow:
             # Un fallo del alta es un RESULTADO del negocio, no una excepción a propagar: acá termina
             # el workflow, no revienta.
             self._paso = "fallido"
-            self._motivo = _motivo_legible(exc)
-            self._causa = _causa_de_codigo(str(exc))
+            # El texto de `ActivityError` es genérico: lo que dijo la activity viaja en `cause`.
+            origen = getattr(exc, "cause", None) or exc
+            self._motivo = _motivo_legible(origen)
+            self._causa = _causa_de_codigo(str(origen))
             return self.progreso()
 
         if not alta.get("ok"):

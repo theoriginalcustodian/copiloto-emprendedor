@@ -13,6 +13,7 @@ proceso usa el rol owner de `DATABASE_URL`, que BYPASSA la policy RLS (mismo cri
 """
 from __future__ import annotations
 
+from contextlib import closing
 from typing import Callable
 
 _SCHEMA = "uc_factory"
@@ -118,8 +119,7 @@ class PerfilNegocioStore:
         if not campos:
             raise ValueError("no hay ningún campo para actualizar")
         fila = {**_DEFAULTS, **{c: cambios[c] for c in campos}}
-        conn = self._conn_factory()
-        with conn.cursor() as cur:
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
             cur.execute(
                 f"INSERT INTO {_TABLE} (cliente_id, {', '.join(CAMPOS)}) "
                 f"VALUES (%s{', %s' * len(CAMPOS)}) "

@@ -5,6 +5,7 @@ notification_url (la notificación de MercadoPago no trae cliente_id)."""
 from __future__ import annotations
 
 import asyncio
+import datetime
 import time
 from typing import Callable
 
@@ -14,6 +15,7 @@ from fastapi.responses import HTMLResponse
 from backend.agent.observabilidad import log_evento
 from cobro_store import ORIGEN_MP, CobroInvalido
 from contexto_tenant import declarar_tenant
+from gasto_store import hoy_del_negocio
 
 
 def create_mp_app(*, gateway, crypto, cred_store_factory: Callable, payment_store_factory: Callable,
@@ -74,12 +76,27 @@ def create_mp_app(*, gateway, crypto, cred_store_factory: Callable, payment_stor
     return app
 
 
+def _dia_del_pago(instante: str | None) -> str | None:
+    """El día de Argentina en que MercadoPago aprobó el pago. `None` si no vino la fecha."""
+    if not instante:
+        return None
+    if len(instante) > 10:
+        try:
+            momento = datetime.datetime.fromisoformat(instante)
+            if momento.tzinfo is not None:
+                return hoy_del_negocio(momento).isoformat()
+        except ValueError:
+            # Ilegible: el día que trae escrito es lo mejor que hay; perder el ingreso sería peor.
+            pass
+    return instante[:10]
+
+
 def _registrar_ingreso_mp(cobro_store, payment: dict) -> None:
     pid = str(payment.get("id"))
     try:
         cobro_store.registrar_suelto(
             monto=payment.get("transaction_amount"), medio="mercadopago",
-            fecha=(payment.get("date_approved") or "")[:10] or None,
+            fecha=_dia_del_pago(payment.get("date_approved")),
             idem_key=f"mp:{pid}", origen=ORIGEN_MP)
     except CobroInvalido:
         # Monto nulo o ≤ 0: no es un ingreso. El pago crudo ya quedó en `mp_payments`. NO se propaga:

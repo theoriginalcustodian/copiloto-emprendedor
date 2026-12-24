@@ -494,21 +494,23 @@ class InteligenciaQueries:
         ts = TrabajoStore(self._conn_factory, self._cliente_id)
         with self._conn_factory() as conn, conn.cursor() as cur:
             candidatos = self._candidatos_de_trabajo(cur)
-            raices: dict[tuple, tuple[str, int]] = {}
-            for eslabon, ref in candidatos:
-                cadena = ts.resolver(eslabon, ref)
-                clave = (cadena["presupuesto"], cadena["comprobante"], tuple(sorted(cadena["cobros"])))
-                if clave in raices:
-                    continue
-                if cadena["presupuesto"] is not None:
-                    raices[clave] = ("presupuesto", cadena["presupuesto"])
-                elif cadena["comprobante"] is not None:
-                    raices[clave] = ("comprobante", cadena["comprobante"])
-                else:
-                    raices[clave] = ("cobro", cadena["cobros"][0])
-            # El rótulo sale de `trabajo_etiqueta` — la MISMA función que arma `gasto.imputacion.etiqueta`
-            # y que el selector de imputación consume tal cual: un solo texto por trabajo en todas las
-            # pantallas. Antes era `cliente · fecha` (a veces sólo la fecha, y idéntico para dos trabajos).
+        # Sin conexión tomada: `resolver` pide la suya.
+        raices: dict[tuple, tuple[str, int]] = {}
+        for eslabon, ref in candidatos:
+            cadena = ts.resolver(eslabon, ref)
+            clave = (cadena["presupuesto"], cadena["comprobante"], tuple(sorted(cadena["cobros"])))
+            if clave in raices:
+                continue
+            if cadena["presupuesto"] is not None:
+                raices[clave] = ("presupuesto", cadena["presupuesto"])
+            elif cadena["comprobante"] is not None:
+                raices[clave] = ("comprobante", cadena["comprobante"])
+            else:
+                raices[clave] = ("cobro", cadena["cobros"][0])
+        # El rótulo sale de `trabajo_etiqueta` — la MISMA función que arma `gasto.imputacion.etiqueta`
+        # y que el selector de imputación consume tal cual: un solo texto por trabajo en todas las
+        # pantallas. Antes era `cliente · fecha` (a veces sólo la fecha, y idéntico para dos trabajos).
+        with self._conn_factory() as conn, conn.cursor() as cur:
             etiquetas = etiquetas_de_trabajo(cur, self._cliente_id, set(raices.values()))
         trabajos, sin_ingreso = [], []
         for eslabon, ref in raices.values():
