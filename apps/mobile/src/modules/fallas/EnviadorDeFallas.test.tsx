@@ -8,7 +8,6 @@ import { armarFalla, enviarPendientes, type Falla } from './registroDeFallas';
 jest.mock('expo-router', () => ({ usePathname: () => '/gastos' }));
 
 const mockUseSession = jest.fn();
-jest.mock('../auth/useSession', () => ({ useSession: () => mockUseSession() }));
 jest.mock('../auth', () => ({
   useSession: () => mockUseSession(),
   EntradaSesion: () => null,

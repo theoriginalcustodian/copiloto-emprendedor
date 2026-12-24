@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { useSession } from '../auth/useSession';
+import { useSession } from '../auth';
 import { enviarPendientes } from './registroDeFallas';
 
 /** Manda las fallas guardadas cuando hay sesión. No dibuja nada. */
