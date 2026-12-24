@@ -44,6 +44,7 @@ from fingerprint import fingerprint_de_error  # noqa: E402
 # el LLM y lo que la base acepta tienen que ser la MISMA lista o el modelo propone `stock`, el `POST`
 # devuelve 400, y el emprendedor ve fallar algo que el copiloto le ofreció.
 from gasto_store import CATEGORIAS, LIMITES, dos_decimales, hoy_del_negocio  # noqa: E402
+from importes import CANTIDAD_MAXIMA, MONTO_MAXIMO  # noqa: E402
 # Mismo criterio para clientes. `LIMITES` colisiona con el de gastos y por eso viaja con alias: son dos
 # tablas con dos topes distintos, y el día que uno cambie, importar el que no es recortaría un nombre a
 # 200 caracteres porque así lo pide la columna de OTRA tabla.
@@ -848,7 +849,13 @@ def _monto_dictado(bruto) -> "Decimal | None":
         monto = Decimal(texto)
     except InvalidOperation:
         return None
-    return monto if monto > 0 else None
+    return monto if 0 < monto <= MONTO_MAXIMO else None
+
+
+def _cantidad_dictada(bruto) -> Decimal:
+    """La cantidad de un ítem dictado; 1 si no se entendió o si pasa el máximo (la tarjeta se corrige)."""
+    cantidad = _monto_dictado(bruto)
+    return cantidad if cantidad is not None and cantidad <= CANTIDAD_MAXIMA else Decimal("1")
 
 
 def _literal(texto: str) -> dict:
@@ -1050,7 +1057,7 @@ def _run_registrar_presupuesto(arguments, ctx, idem_key):
         # Un ítem sin descripción NO se descarta — decisión explícita del operador (§1 del contrato):
         # viaja igual, vacío y editable, para que se corrija en la card en vez de desaparecer.
         precio = _monto_dictado(it.get("precio_unitario"))
-        cantidad = _monto_dictado(it.get("cantidad")) or Decimal("1")
+        cantidad = _cantidad_dictada(it.get("cantidad"))
         items.append({"descripcion": str(it.get("descripcion") or "").strip()[:200],
                       "cantidad": dos_decimales(cantidad),
                       # Sin precio dictado → "" (blanco en la card), NUNCA inventado (§2 del contrato).
@@ -1664,7 +1671,7 @@ def _borrador_desde_dictado(arguments: dict, now_iso_provider, cliente_registro:
         if not isinstance(it, dict):
             continue
         precio = _monto_dictado(it.get("precio_unitario"))
-        cantidad = _monto_dictado(it.get("cantidad")) or Decimal("1")
+        cantidad = _cantidad_dictada(it.get("cantidad"))
         items.append(Item(descripcion=str(it.get("descripcion") or "").strip()[:200],
                           cantidad=cantidad, precio_unitario=precio or Decimal("0")))
 

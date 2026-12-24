@@ -17,11 +17,12 @@ test.
 """
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Callable
 
 from cliente_store import normalizar_nombre
 from evento_store import registrar_evento
+from importes import ImporteInvalido, leer_monto
 
 _SCHEMA = "uc_factory"
 _TABLE = f"{_SCHEMA}.copiloto_conceptos"
@@ -50,9 +51,9 @@ def _precio(valor):
     if valor in (None, ""):
         return None
     try:
-        d = Decimal(str(valor)).quantize(Decimal("0.01"))
-    except (InvalidOperation, ValueError, TypeError):
-        raise ConceptoInvalido("el precio de referencia no es un número válido")
+        d = leer_monto(valor, "el precio de referencia")
+    except ImporteInvalido as exc:
+        raise ConceptoInvalido(str(exc)) from None
     if d < 0:
         raise ConceptoInvalido("el precio de referencia no puede ser negativo")
     return d
