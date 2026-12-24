@@ -286,7 +286,8 @@ def test_la_nota_de_credito_registra_a_QUIEN_anula(monkeypatch):
 
     monkeypatch.setattr(act, "_comprobante_store_factory", lambda cid: Store())
     monkeypatch.setattr(act, "_cred_store_factory",
-                        lambda cid: type("C", (), {"get": lambda self, c: {"cert": "x", "key": "y"}})())
+                        lambda cid: type("C", (), {"get": lambda self, c: {"cert": "x", "key": "y"},
+                                                   "ambientes_vinculados": lambda self, c: ["prod"]})())
     monkeypatch.setattr(act, "_gateway_factory", lambda *a, **k: Gateway())
 
     payload_nc = {"PtoVta": 1, "CbteTipo": 13, "DocTipo": 96, "DocNro": 20111111112,

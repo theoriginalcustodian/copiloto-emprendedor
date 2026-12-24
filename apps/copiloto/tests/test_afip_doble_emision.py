@@ -36,6 +36,9 @@ class StoreVacio:
     def nros_sin_registrar(self, *, desde, hasta, tope, **kw):
         return list(range(hasta, desde - 1, -1))[:tope]
 
+    def get(self, **kw):
+        return None
+
     def registrar(self, **kw):
         self.registrado = kw
         return 4242

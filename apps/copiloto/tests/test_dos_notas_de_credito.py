@@ -108,6 +108,10 @@ class Libro:
 class Credenciales:
     def __init__(self):
         self.valor = dict(CREDENCIAL)
+        self.ambientes = ["prod"]
+
+    def ambientes_vinculados(self, cuit):
+        return self.ambientes
 
     def get(self, cuit):
         return self.valor
@@ -493,3 +497,138 @@ def test_fecha_de_la_factura_se_usa_como_corte(mundo):
 
     assert emitir(nota(1), "nc")["nro"] == 2
     assert arca.consultas == 1
+
+
+# -- el libro tiene comprobantes de homologación, que repiten números de producción ----------------
+
+
+def _homologacion(libro, tipo, hasta, fecha=date(2026, 12, 1)):
+    for nro in range(1, hasta + 1):
+        libro.filas[(tipo, 1, nro)] = {"tipo_cbte": tipo, "punto_venta": 1, "nro": nro, "cae": f"HOMO-{nro}",
+                                       "idem_key": f"h-{tipo}-{nro}", "fecha_emision": fecha}
+
+
+def _registrar_como_la_base(libro, monkeypatch):
+    """El upsert real no cambia el CAE ni la clave de una fila que ya está."""
+    original = libro.registrar
+    monkeypatch.setattr(libro, "registrar", lambda **kw: 1 if (kw["tipo_cbte"], kw["punto_venta"], kw["nro"])
+                        in libro.filas else original(**kw))
+
+
+@pytest.mark.parametrize("ambientes", [["prod"], ["dev", "prod"]])
+@pytest.mark.parametrize("payload", [factura(), nota(1)], ids=["factura", "nota"])
+def test_o_la_respuesta_perdida_con_homologacion_en_el_libro(mundo, monkeypatch, payload, ambientes):
+    arca, libro, cred = mundo
+    cred.ambientes = ambientes
+    _homologacion(libro, payload["CbteTipo"], 3)
+    _registrar_como_la_base(libro, monkeypatch)
+    arca.perder = 1
+
+    r = emitir(payload, "x")
+
+    assert len(arca.comprobantes) == 1
+    assert (r["duplicado"], r["nro"], r["cae"]) == (True, 1, f"CAE{payload['CbteTipo']}-1")
+
+
+@pytest.mark.parametrize("fecha", [date(2026, 12, 1), date(2026, 12, 23)], ids=["antes", "despues"])
+def test_o_otra_anulacion_recupera_la_nota_con_homologacion_en_el_libro(mundo, monkeypatch, fecha):
+    arca, libro, cred = mundo
+    cred.ambientes = ["dev", "prod"]
+    emitir(factura(), "f1")
+    _homologacion(libro, NOTA, 5, fecha)
+    _registrar_como_la_base(libro, monkeypatch)
+    arca.perder = 1
+    with pytest.raises(ErrorAfip):
+        emitir(nota(1), "nc-1", intentos=1)
+
+    r = emitir(nota(1), "nc-2")
+
+    assert arca.notas() == [1] and r["duplicado"] is True
+
+
+def test_o_con_un_solo_ambiente_no_se_consultan_las_notas_registradas(mundo):
+    arca, libro, _ = mundo
+    for i in range(1, 41):
+        emitir(factura(), f"f{i}")
+        emitir(nota(i), f"nc{i}")
+    emitir(factura(), "f41")
+    arca.consultas = 0
+
+    assert emitir(nota(41), "nc41")["nro"] == 41
+    assert arca.consultas == 0
+
+
+def test_o_dos_ventas_iguales_a_la_vez_salen_las_dos(mundo):
+    arca, _, _ = mundo
+    a = act._emitir_sync("t", CUIT, factura(), "A", "A", "a", 1)
+    b = act._emitir_sync("t", CUIT, factura(), "B", "B", "b", 1)
+
+    assert (a["nro"], b["nro"], b["duplicado"]) == (1, 2, False)
+
+
+def test_o_si_arca_va_por_un_numero_menor_que_al_reservar_no_se_emite(mundo):
+    """Cambió el ambiente entre la reserva y la emisión: el número reservado es de otra numeración."""
+    arca, _, _ = mundo
+    with pytest.raises(RuntimeError):
+        act._emitir_sync("t", CUIT, factura(), "A", "A", "a", 8)
+    assert arca.comprobantes == {}
+
+
+@pytest.mark.parametrize("respuesta", [None, {}, {"ResultGet": {}}, {"ResultGet": {"CbteFch": "20261220"}}])
+@pytest.mark.parametrize("payload", [factura(), nota(1)], ids=["factura", "nota"])
+def test_p_una_consulta_vacia_o_sin_cae_no_deja_emitir(mundo, payload, respuesta):
+    arca, _, _ = mundo
+    arca.perder = 1
+    with pytest.raises(ErrorAfip):
+        emitir(payload, "x", intentos=1)
+    arca.getVoucherInfo = lambda *a: respuesta
+
+    with pytest.raises((RuntimeError, ErrorAfip)):
+        act._emitir_sync("t", CUIT, payload, "x", "x", "x", 1)
+
+    assert len(arca.comprobantes) == 1
+
+
+@pytest.mark.parametrize("ambientes", [["prod"], ["dev", "prod"]])
+def test_q_la_nota_de_una_factura_con_fecha_adelantada_se_encuentra(mundo, ambientes):
+    """La factura lleva fecha del 30 y se anula el 21: la nota es anterior a la factura."""
+    arca, libro, cred = mundo
+    cred.ambientes = ambientes
+    emitir({**factura(), "CbteFch": 20261230}, "f1")
+    temprana = {**nota(1), "CbteFch": 20261221}
+    arca.perder = 1
+    with pytest.raises(ErrorAfip):
+        emitir(temprana, "nc-1", intentos=1)
+
+    assert emitir(temprana, "nc-2")["duplicado"] is True
+    assert arca.notas() == [1]
+
+
+def test_r_dos_ventas_iguales_con_la_respuesta_perdida_toman_cada_una_la_suya(mundo):
+    arca, _, _ = mundo
+    for clave, reservado in (("A", 1), ("B", 2)):
+        arca.perder = 1
+        with pytest.raises(ErrorAfip):
+            act._emitir_sync("t", CUIT, factura(), clave, clave, "x", reservado)
+
+    a = act._emitir_sync("t", CUIT, factura(), "A", "A", "x", 1)
+    b = act._emitir_sync("t", CUIT, factura(), "B", "B", "x", 2)
+
+    assert (a["nro"], b["nro"]) == (1, 2)
+    assert len(arca.comprobantes) == 2
+
+
+@pytest.mark.parametrize("ambientes", [["prod"], ["dev", "prod"]])
+@pytest.mark.parametrize("dice_que_anula", [True, False])
+def test_r_la_misma_nota_ya_registrada_con_otra_clave_no_se_repite(mundo, ambientes, dice_que_anula):
+    """Dos anulaciones a la vez reservan el mismo número: la segunda encuentra la nota ya registrada."""
+    arca, _, cred = mundo
+    cred.ambientes = ambientes
+    emitir(factura(), "f1")
+    act._emitir_sync("t", CUIT, nota(1), "nc-1", "nc-1", "x", 1)
+    if not dice_que_anula:
+        del arca.comprobantes[(1, NOTA, 1)]["CbtesAsoc"]
+
+    r = act._emitir_sync("t", CUIT, nota(1), "nc-2", "nc-2", "x", 1)
+
+    assert arca.notas() == [1] and (r["duplicado"], r["nro"]) == (True, 1)

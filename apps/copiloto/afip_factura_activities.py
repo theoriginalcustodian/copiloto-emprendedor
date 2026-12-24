@@ -140,12 +140,18 @@ def _mismos_datos(info: dict, payload: dict, campos: tuple[str, ...]) -> bool:
 
 
 def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int,
-                        desde: int) -> tuple[int, dict] | None:
-    """El comprobante de este mismo pedido que ARCA autorizó y el libro no tiene, o `None`.
+                        desde: int, libro_confiable: bool) -> tuple[int, dict] | None:
+    """El comprobante de este mismo pedido que ARCA autorizó y Odobi no registró, o `None`.
 
     Una factura se busca desde el número que reservó el workflow. Una nota de crédito, desde la fecha
     de la factura que anula: la que quedó sin registrar puede ser de una anulación anterior.
+
+    ⚠️ El libro no dice en qué ambiente se emitió, y cada ambiente numera desde 1: que un número figure
+    ahí no prueba que sea éste. Desde el reservado se pregunta siempre en ARCA. Más atrás, el libro
+    ahorra consultas sólo si la cuenta tuvo un solo ambiente.
     """
+    if ultimo < desde - 1:
+        raise RuntimeError(f"ARCA iba por el {desde - 1} al reservar y ahora va por el {ultimo}")
     pv, tipo = int(payload["PtoVta"]), int(payload["CbteTipo"])
     asoc = _asociados(payload)
     limite = None
@@ -154,14 +160,18 @@ def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int
         original = store.get(cuit=cuit, tipo_cbte=tipo_o, punto_venta=pv_o, nro=nro_o) or {}
         limite = _fecha(original.get("fecha_emision"))
         limite = limite - MARGEN_FECHA if limite else None
-        desde = 1
-    if ultimo < desde:
-        return None
-    faltan = store.nros_sin_registrar(cuit=cuit, tipo_cbte=tipo, punto_venta=pv, desde=desde,
-                                      hasta=ultimo, despues_de=limite, tope=MAX_SIN_REGISTRAR + 1)
-    for vistos, nro in enumerate(faltan):
+    tope = MAX_SIN_REGISTRAR + 1
+    if asoc:
+        mirar = list(range(ultimo, desde - 1 if libro_confiable else 0, -1)[:tope])
+    else:
+        # De menor a mayor: si dos ventas iguales quedaron sin registrar, cada una toma la suya.
+        mirar = list(range(desde, ultimo + 1)[:tope])
+    if asoc and libro_confiable:
+        mirar += store.nros_sin_registrar(cuit=cuit, tipo_cbte=tipo, punto_venta=pv, desde=1,
+                                          hasta=desde - 1, despues_de=limite, tope=tope - len(mirar))
+    for vistos, nro in enumerate(mirar):
         if vistos == MAX_SIN_REGISTRAR:
-            raise _por_revisar(f"hay más de {MAX_SIN_REGISTRAR} comprobantes que Odobi no registró")
+            raise _por_revisar(f"hay más de {MAX_SIN_REGISTRAR} comprobantes para comparar")
         info = gateway.info_comprobante(numero=nro, punto_venta=pv, tipo_cbte=tipo)
         if not _cae(info):
             raise RuntimeError(f"ARCA no devolvió el comprobante {pv}-{nro}")
@@ -174,6 +184,12 @@ def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int
                 if not _mismos_datos(info, payload, ("ImpTotal",)):
                     raise _por_revisar(f"la nota de crédito {nro} es de esta factura por otro importe")
                 return nro, info
+        fila = store.get(cuit=cuit, tipo_cbte=tipo, punto_venta=pv, nro=nro) or {}
+        if _cae(info) == fila.get("cae"):
+            if asoc and not de_quien and fila.get("cbte_asoc_nro") == asoc[0][2]:
+                return nro, info
+            continue                                    # ya registrado: es de otro pedido
+        if asoc:
             if not de_quien and _mismos_datos(info, payload, ("DocTipo", "DocNro", "ImpTotal")):
                 raise _por_revisar(f"la nota de crédito {nro} no dice qué factura anula")
         elif _mismos_datos(info, payload, ("DocTipo", "DocNro", "ImpTotal", "CbteFch")):
@@ -219,9 +235,12 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
     cbte_asoc_nro = (int(_asoc["Nro"])
                      if isinstance(_asoc, dict) and _asoc.get("Nro") is not None else None)
 
+    libro_confiable = bool(_asoc) and len(
+        _cred_store_factory(cliente_id).ambientes_vinculados(cuit)) == 1
     ultimo = gateway.ultimo_comprobante(punto_venta=punto_venta, tipo_cbte=tipo_cbte)
     previo = _ya_emitido_en_arca(gateway, store, cuit, payload, ultimo=ultimo,
-                                 desde=nro_reservado if nro_reservado is not None else ultimo + 1)
+                                 desde=nro_reservado if nro_reservado is not None else ultimo + 1,
+                                 libro_confiable=libro_confiable)
     if previo is not None:
         nro, info = previo
         activity.logger.warning("el comprobante %s-%s ya estaba autorizado en ARCA: se adopta en vez "

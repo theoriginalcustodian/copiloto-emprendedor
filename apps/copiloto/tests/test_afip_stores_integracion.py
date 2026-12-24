@@ -629,3 +629,31 @@ def test_adversarial_E136_los_numeros_de_otra_cuenta_no_cuentan(conn_de_tenant, 
     # Con la conexión declarada como B, la RLS deja ver las filas de B: sólo el filtro por cuenta las
     # descarta. Sin él, la cuenta A daría por registrados los números de B.
     assert _faltan(AfipComprobanteStore(conn_de_tenant(tenant_b), tenant_a)) == [6, 5, 4, 3, 2, 1]
+
+
+@pytest.mark.parametrize("tipo", [11, 13], ids=["factura", "nota"])
+def test_E136_la_respuesta_perdida_con_homologacion_en_el_libro_real(conn_de_tenant, tenant_a, monkeypatch, tipo):
+    """El libro no guarda el ambiente: los números 1 a 3 son de homologación y ARCA de producción está vacía."""
+    import afip_factura_activities as acts
+    from afip_gateway import AfipGateway, ErrorAfip
+    from test_dos_notas_de_credito import Arca, factura, nota
+
+    cuit, arca = "20111111112", Arca()
+    credenciales = AfipCredentialStore(conn_de_tenant(tenant_a), tenant_a, CryptoFake())
+    for ambiente in ("dev", "prod"):
+        credenciales.save(cuit, cert="c", key="k", ambiente=ambiente, ws_autorizados=["wsfe"])
+    libro = AfipComprobanteStore(conn_de_tenant(tenant_a), tenant_a)
+    _registrar_nros(libro, [1, 2, 3], tipo=tipo)
+    monkeypatch.setattr(acts, "_comprobante_store_factory", lambda cid: libro)
+    monkeypatch.setattr(acts, "_cred_store_factory", lambda cid: credenciales)
+    monkeypatch.setattr(acts, "_gateway_factory", lambda *a, **k: AfipGateway(
+        cuit=cuit, access_token="t", cliente_factory=lambda: type("C", (), {"ElectronicBilling": arca})()))
+    pedido = factura() if tipo == 11 else nota(1)
+    arca.perder = 1
+    with pytest.raises(ErrorAfip):
+        acts._emitir_sync(tenant_a, cuit, pedido, "x", "x", "", 1)
+
+    r = acts._emitir_sync(tenant_a, cuit, pedido, "x", "x", "", 1)
+
+    assert len(arca.comprobantes) == 1
+    assert (r["duplicado"], r["nro"], r["cae"]) == (True, 1, f"CAE{tipo}-1")
