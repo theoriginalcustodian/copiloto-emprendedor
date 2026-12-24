@@ -9,6 +9,7 @@ Mismo gate HITL que la emisión: anular es tan irreversible como facturar.
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import date, timedelta
 
 from temporalio import workflow
@@ -25,6 +26,10 @@ with workflow.unsafe.imports_passed_through():
         validar_anulacion,
     )
 
+# La misma ventana que el borrador de factura: una anulación sin confirmar no queda abierta para siempre.
+VENTANA_VIDA_ANULACION = timedelta(hours=24)
+MOTIVO_ANULACION_VENCIDA = ("La anulación venció sin confirmarse y no se emitió nada. "
+                            "Si querés anular, empezala de nuevo.")
 TIMEOUT_EMISION = timedelta(minutes=3)
 # Latido de las activities LARGAS (item #12). 60 s con latido cada 20 s deja margen para dos
 # latidos perdidos. Sin esto, una caída del worker recién se detecta al vencer el
@@ -77,6 +82,10 @@ class AnulacionWorkflow:
         autorizado una anulación que nunca iba a ocurrir."""
         if self._confirmado:
             return {"aceptado": True, "motivo": None, "motivo_codigo": None}
+        # Recién abierta, el `run` todavía está leyendo la factura: se espera esa lectura en vez de
+        # contestar «fuera de gate» a quien ya eligió anular.
+        if self._paso == "iniciado" and workflow.patched("confirmar-espera-la-busqueda"):
+            await workflow.wait_condition(lambda: self._paso != "iniciado")
         self.confirmar()
         if self._confirmado:
             return {"aceptado": True, "motivo": None, "motivo_codigo": None}
@@ -104,7 +113,16 @@ class AnulacionWorkflow:
             return self.estado()
 
         self._paso = "esperando_confirmacion"
-        await workflow.wait_condition(lambda: self._confirmado or self._cancelado)
+        if workflow.patched("ventana-de-vida-anulacion"):
+            try:
+                await workflow.wait_condition(lambda: self._confirmado or self._cancelado,
+                                              timeout=VENTANA_VIDA_ANULACION)
+            except asyncio.TimeoutError:
+                self._paso = "cancelada"
+                self._motivo = MOTIVO_ANULACION_VENCIDA
+                return self.estado()
+        else:
+            await workflow.wait_condition(lambda: self._confirmado or self._cancelado)
         if self._cancelado:
             self._paso = "cancelada"
             return self.estado()
