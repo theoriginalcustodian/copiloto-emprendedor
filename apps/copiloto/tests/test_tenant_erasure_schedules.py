@@ -22,6 +22,8 @@ def test_todo_schedule_por_tenant_de_deploy_esta_en_PREFIJOS_SCHEDULE():
     prefijos = set()
     for a in archivos:
         prefijos |= set(_RE.findall(a.read_text(encoding="utf8")))
-    assert {"grafo-sync-", "mi-dia-", "soporte-feedback-"} <= prefijos   # control positivo
+    assert {"mi-dia-", "soporte-feedback-"} <= prefijos   # control positivo
+    # Desde E1.24b no se crean tareas de grafo por cuenta, pero las de antes se siguen borrando.
+    assert "grafo-sync-" in PREFIJOS_SCHEDULE
     faltan = prefijos - set(PREFIJOS_SCHEDULE)
     assert not faltan, f"schedules por tenant NO cubiertos por el borrado: {sorted(faltan)}"

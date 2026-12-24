@@ -121,7 +121,7 @@ def _rpc(status):
 
 def _consultar(exc, cliente_id="t-n55"):
     import web
-    return asyncio.run(web.make_consultar_onboarding(_Client(exc))(cliente_id, "20111111112", "dev"))
+    return asyncio.run(web.make_consultar_onboarding(_Client(exc))(cliente_id, "20111111112"))
 
 
 def test_N55_UNAVAILABLE_se_distingue_de_NOT_FOUND_y_deja_rastro_con_tenant(monkeypatch):
@@ -137,6 +137,28 @@ def test_N55_UNAVAILABLE_se_distingue_de_NOT_FOUND_y_deja_rastro_con_tenant(monk
     assert caido["paso"] == web.PASO_CONSULTA_NO_DISPONIBLE and caido["terminado"] is False
     assert caido["paso"] != "dando_de_alta"                # y NO es el «está tardando» legítimo
     assert len(logs) == 1 and logs[0]["cliente_id"] == "t-n55"   # DoD 2: una línea, con el tenant
+
+
+@pytest.mark.parametrize("caida", ["", "-prod"])
+def test_E149_si_no_se_pudo_preguntar_por_una_de_las_dos_altas_no_se_muestra_la_otra(caida):
+    """La que no contestó puede ser la última: mostrar la otra sería contar un alta vieja como la actual."""
+    import web
+    from temporalio.service import RPCStatusCode
+
+    class _Contesta:
+        async def describe(self):
+            return type("D", (), {"status": type("S", (), {"name": "COMPLETED"})(), "start_time": 0})()
+
+        async def query(self, _nombre):
+            return {"paso": "habilitado", "terminado": True}
+
+    class _Una:
+        def get_workflow_handle(self, wf_id):
+            sufijo = "-prod" if wf_id.endswith("-prod") else ""
+            return _Handle(_rpc(RPCStatusCode.UNAVAILABLE)) if sufijo == caida else _Contesta()
+
+    r = asyncio.run(web.make_consultar_onboarding(_Una())("t", "20111111112"))
+    assert r["paso"] == web.PASO_CONSULTA_NO_DISPONIBLE
 
 
 def test_N55_CONTROL_NOT_FOUND_no_deja_ruido(monkeypatch):

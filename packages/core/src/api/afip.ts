@@ -196,6 +196,10 @@ export type MotivoCodigo =
   | 'token_desactualizado'
   | 'sin_certificado_afip'
   | 'rechazo_afip'
+  | 'emision_sin_confirmar'
+  | 'emision_no_iniciada'
+  | 'comprobante_por_revisar'
+  | 'factura_recuperada'
   | 'emitida_sin_pdf'
   | (string & {});
 

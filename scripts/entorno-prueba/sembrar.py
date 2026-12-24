@@ -13,8 +13,7 @@ N = 60
 def main() -> list[str]:
     import fingidos
     from afip_comprobante_store import AfipComprobanteStore
-    from afip_credential_store import AfipCredentialStore, AfipPerfilStore
-    from clients.agent.providers.crypto import FernetCrypto
+    from afip_credential_store import AfipPerfilStore
     from cliente_store import ClienteStore
     from cobro_store import CobroStore
     from concepto_store import ConceptoStore
@@ -52,10 +51,6 @@ def main() -> list[str]:
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         mod.sembrar(cf, c)
-        # Facturar pide el certificado Y `wsfe` autorizado, y esa siembra guarda sólo el certificado.
-        credenciales = AfipCredentialStore(cf, c, FernetCrypto())
-        guardada = credenciales.get(mod.CUIT_SEED, "dev")
-        credenciales.save(mod.CUIT_SEED, cert=guardada["cert"], key=guardada["key"], ambiente="dev", ws_autorizados=["wsfe"])
 
         cl, co, ga, pr, cb = ClienteStore(cf, c), ConceptoStore(cf, c), GastoStore(cf, c), PresupuestoStore(cf, c), CobroStore(cf, c)
         cbtes, arca = AfipComprobanteStore(cf, c), fingidos.ArcaDePrueba(CUIT).ElectronicBilling

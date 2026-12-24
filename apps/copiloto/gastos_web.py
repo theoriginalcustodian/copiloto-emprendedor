@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Callable
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from actividad_al_hilo import SESSION_ID_MAX
 from gasto_store import CATEGORIAS, LIMITES, ORIGENES
+from importes import ImporteInvalido, leer_monto
 from paginado import leer_cursor
 from trabajo_store import TrabajoInexistente
 
@@ -54,12 +55,9 @@ def _monto_o_400(valor, campo: str = "monto") -> Decimal:
     if valor is None or str(valor).strip() == "":
         raise HTTPException(status_code=400, detail=f"falta {campo}")
     try:
-        d = Decimal(str(valor))
-    except (InvalidOperation, ValueError, TypeError):
-        raise HTTPException(status_code=400, detail=f"{campo} no es un número: {valor!r}") from None
-    # `Decimal("NaN")` parsea y revienta recién al compararlo; infinito parsea y pasaba el `<= 0`.
-    if not d.is_finite():
-        raise HTTPException(status_code=400, detail=f"{campo} no es un número: {valor!r}")
+        d = leer_monto(valor, campo)
+    except ImporteInvalido as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     if d <= 0:
         raise HTTPException(status_code=400, detail=f"{campo} tiene que ser mayor a cero")
     return d

@@ -27,12 +27,13 @@ adversarial que lo ejercita.
 from __future__ import annotations
 
 import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Callable
 
 from afip_rules import NOTAS_CREDITO, facturado_filtro_sql
 from evento_store import registrar_evento
 from gasto_store import dos_decimales, hoy_del_negocio
+from importes import ImporteInvalido, leer_monto
 from paginado import cursor_siguiente
 
 _SCHEMA = "uc_factory"
@@ -69,9 +70,9 @@ class CobroInvalido(ValueError):
 
 def _decimal(valor, campo: str) -> Decimal:
     try:
-        return Decimal(str(valor)).quantize(Decimal("0.01"))
-    except (InvalidOperation, ValueError, TypeError):
-        raise CobroInvalido(f"{campo} no es un número válido")
+        return leer_monto(valor, campo)
+    except ImporteInvalido as exc:
+        raise CobroInvalido(str(exc)) from None
 
 
 def _snapshot_grafo(cobro: dict) -> dict:

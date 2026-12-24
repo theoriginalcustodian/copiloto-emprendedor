@@ -215,10 +215,12 @@ export function useChat(clienteId: string): UseChatResult {
 
   const actualizarEstado = useCallback((next: EstadoChat) => {
     estadoRef.current = next;
+    // La conversación activa la publica sólo el chat montado: un envío que termina tarde no la repone.
+    if (!montadoRef.current) return;
     // SM-P19 B: los guardados de las funciones (gasto, cobro, factura, presupuesto, cliente) mandan este
     // `session_id` para que su actividad aparezca como turno en ESTE hilo. Cubre hidratación y rotación.
     fijarSessionIdActividad(next.sessionId);
-    if (montadoRef.current) setEstado(next);
+    setEstado(next);
   }, []);
 
   const detenerPolling = useCallback(() => {
@@ -294,6 +296,10 @@ export function useChat(clienteId: string): UseChatResult {
   }, [clienteId]);
 
   const iniciarEsperaDeRespuesta = useCallback(() => {
+    // Un envío que termina con el chat cerrado no deja un intervalo que nadie corta: al volver, la
+    // hidratación pide la respuesta. Y con dos envíos solapados, queda un solo intervalo.
+    if (!montadoRef.current) return;
+    detenerPolling();
     pollTimerRef.current = setInterval(() => {
       void poll();
     }, POLL_INTERVAL_MS);
@@ -313,7 +319,7 @@ export function useChat(clienteId: string): UseChatResult {
     }, WAIT_TIMEOUT_MS);
 
     void poll(); // primer intento inmediato — no esperar un intervalo completo para el 1er check.
-  }, [poll, actualizarEstado]);
+  }, [poll, actualizarEstado, detenerPolling]);
 
   // Al volver a primer plano, preguntar YA. Android congela los timers de una app en background:
   // volver tras 10 minutos significaría esperar hasta un intervalo entero más para ver una respuesta
