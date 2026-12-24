@@ -231,7 +231,7 @@ def create_presupuestos_app(
                                     extra={"costura": "cuit_del_tenant"})
             depositar(traumas, fingerprint=fingerprint, workflow="facturar_presupuesto",
                       error_type=type(exc).__name__, cliente_id=cliente_id,
-                      costura="cuit_del_tenant", contexto={})
+                      costura="cuit_del_tenant", contexto={}, exc=exc)
             raise HTTPException(status_code=503,
                                 detail="no pude leer tu perfil fiscal ahora: reintentá en unos segundos") from exc
 
@@ -323,7 +323,7 @@ def create_presupuestos_app(
                 depositar(traumas, fingerprint=fingerprint, workflow="crear_presupuesto",
                           error_type=type(exc).__name__, cliente_id=cliente_id,
                           costura="presupuesto_doc_degradado",
-                          contexto={"presupuesto_id": presupuesto["id"], "degradado": "sin_doc"})
+                          contexto={"presupuesto_id": presupuesto["id"], "degradado": "sin_doc"}, exc=exc)
                 _log.warning("presupuesto %s creado SIN Doc (cliente=%s): %s",
                              presupuesto["id"], cliente_id, exc)
         return await _publicar({"presupuesto": presupuesto, "repetido": False,

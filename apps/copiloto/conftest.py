@@ -43,6 +43,9 @@ ensure_paths()
 # (schema o base separada para tests) es infra y está escalada.
 
 import os  # noqa: E402
+import threading  # noqa: E402
+import weakref  # noqa: E402
+from contextlib import contextmanager  # noqa: E402
 
 import pytest  # noqa: E402
 
@@ -74,19 +77,67 @@ _TABLAS_CON_TENANT = {
 # de lo que hace el borde real (`require_tenant` en HTTP, la costura C3 en activities): declarar de
 # quién es la operación ANTES de tocar la base. El tenant sigue sin ser un parámetro del store — se
 # declara alrededor de la conexión, igual que en producción.
-@pytest.fixture
-def conn_de_tenant():
-    """`conn_de_tenant(cliente_id)` → conn_factory que declara ESE tenant, como el borde real.
+_ARCHIVOS_DEL_PRESTAMO = {"conftest.py", "conn_pool.py", "contexto_tenant.py"}
+_pool_de_tests = None
+_pool_de_tests_lock = threading.Lock()
 
-    Usar en vez de un `psycopg2.connect` crudo: con `FORCE ROW LEVEL SECURITY` una conexión sin
-    tenant declarado no lee ni escribe **nada**, que es precisamente el punto del mecanismo.
-    """
-    import psycopg2
 
+def _prestar_del_pool():
+    """Un solo pool de 40 por corrida, creado en el primer pedido (sin `DATABASE_URL` no se arma)."""
+    global _pool_de_tests
+    with _pool_de_tests_lock:
+        if _pool_de_tests is None:
+            from conn_pool import pool_de_conexiones
+
+            _pool_de_tests = pool_de_conexiones(os.environ["DATABASE_URL"], maxconn=40)
+    return _pool_de_tests()
+
+
+def _quien_pide() -> tuple[str, str]:
+    """`(archivo, "archivo:línea función")` de quien pidió la conexión."""
+    marco = sys._getframe(1)
+    while marco is not None:
+        archivo = os.path.basename(marco.f_code.co_filename)
+        if archivo not in _ARCHIVOS_DEL_PRESTAMO and marco.f_code.co_name != "<lambda>":
+            return archivo, f"{archivo}:{marco.f_lineno} {marco.f_code.co_name}"
+        marco = marco.f_back
+    return "", "desconocido"
+
+
+@contextmanager
+def _una_por_operacion():
+    """Entrega `conn_de_tenant` y falla si una operación pide una conexión con otra suya sin devolver.
+
+    El aviso se anota además de lanzarse: varios caminos del producto se tragan las excepciones (por ejemplo
+    `TraumaStore.depositar`), y sin eso el test quedaría en verde.
+
+    Límites: ve sólo las operaciones que los tests recorren con este fixture, y un `pytest.raises(...) as e`
+    que guarda el error de un store sin `with` retiene su conexión y puede hacerlo saltar."""
     from contexto_tenant import conexion_con_tenant, tenant
 
+    prestamos: list[tuple] = []       # (referencia débil, hilo, quién la pidió)
+    avisos: list[str] = []
+    cerrojo = threading.Lock()
+
+    def prestar():
+        archivo, quien = _quien_pide()
+        if archivo.startswith("test_"):      # los pedidos que hace un test no cuentan
+            return _prestar_del_pool()
+        hilo = threading.get_ident()
+        with cerrojo:
+            prestamos[:] = [p for p in prestamos if (c := p[0]()) is not None and not c._devuelta]
+            tomada = next((q for _, h, q in prestamos if h == hilo), None)
+        if tomada is not None:
+            aviso = f"{quien} pide una segunda conexión con la de {tomada} sin devolver"
+            avisos.append(aviso)
+            raise AssertionError(aviso)
+        conn = _prestar_del_pool()
+        with cerrojo:
+            prestamos.append((weakref.ref(conn), hilo, quien))
+        return conn
+
     def factory_de(cliente_id: str):
-        envuelta = conexion_con_tenant(lambda: psycopg2.connect(os.environ["DATABASE_URL"]))
+        envuelta = conexion_con_tenant(prestar)
 
         def factory():
             # El scope se abre y se cierra alrededor de la APERTURA: `conexion_con_tenant` lee el
@@ -97,7 +148,22 @@ def conn_de_tenant():
 
         return factory
 
-    return factory_de
+    yield factory_de
+    if avisos:
+        raise AssertionError("\n".join(avisos))
+
+
+@pytest.fixture
+def conn_de_tenant():
+    """`conn_de_tenant(cliente_id)` → conn_factory que declara ESE tenant, como el borde real.
+
+    Usar en vez de un `psycopg2.connect` crudo: con `FORCE ROW LEVEL SECURITY` una conexión sin
+    tenant declarado no lee ni escribe **nada**, que es precisamente el punto del mecanismo. Las
+    conexiones salen del mismo pool que en producción, y `_una_por_operacion` controla que ninguna
+    operación pida una segunda.
+    """
+    with _una_por_operacion() as factory_de:
+        yield factory_de
 
 
 @pytest.fixture(scope="session", autouse=True)

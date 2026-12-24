@@ -349,3 +349,28 @@ def test_un_cupo_menor_que_1_es_ValueError(total, por_cuenta):
         CupoDelModelo(total, por_cuenta)
     with pytest.raises(ValueError):
         cupo_modelo.configurar_cupo(total, por_cuenta)
+
+
+@pytest.mark.asyncio
+async def test_h_call_llm_corre_en_los_hilos_del_modelo_y_respeta_el_tope_de_la_cuenta():
+    cerrojo, hilos, maximo, corriendo = threading.Lock(), [], [0], [0]
+
+    class _ModeloTexto:
+        def complete(self, system, user, history=None):
+            with cerrojo:
+                corriendo[0] += 1
+                maximo[0] = max(maximo[0], corriendo[0])
+                hilos.append(threading.current_thread().name)
+            time.sleep(0.05)
+            with cerrojo:
+                corriendo[0] -= 1
+            return {"raw": f"respuesta a {user}"}
+
+    register_domain("d", system_prompt="SYS", llm_provider=_ModeloTexto(), dispatcher=None)
+    cupo_modelo.configurar_cupo(10, 3)
+    respuestas = await asyncio.wait_for(asyncio.gather(*(
+        A.call_llm({"domain": "d", "user": f"m{i}", "cliente_id": "cuenta"}) for i in range(8))), 20)
+
+    assert [r["raw"] for r in respuestas] == [f"respuesta a m{i}" for i in range(8)]
+    assert len(hilos) == 8 and all(n.startswith("modelo") for n in hilos), hilos
+    assert maximo[0] <= 3, maximo[0]

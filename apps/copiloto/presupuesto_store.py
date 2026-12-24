@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import datetime
 import os
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from decimal import Decimal
 from typing import Callable
 
@@ -260,8 +260,7 @@ class PresupuestoStore:
             raise
 
     def _por_idem_key(self, idem_key: str) -> dict | None:
-        conn = self._conn_factory()
-        with conn.cursor() as cur:
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
             cur.execute(f"SELECT id FROM {_TABLE} WHERE cliente_id=%s AND idem_key=%s",
                         (self._cid, idem_key))
             fila = cur.fetchone()
@@ -284,8 +283,7 @@ class PresupuestoStore:
         """
         total = sum(Decimal(str(i.get("cantidad", 1))) * Decimal(str(i.get("precio_unitario", 0)))
                     for i in items)
-        conn = self._conn_factory()
-        with _transaccion(conn), conn.cursor() as cur:
+        with closing(self._conn_factory()) as conn, _transaccion(conn), conn.cursor() as cur:
             cur.execute(f"SELECT COALESCE(max(numero), 0) + 1 FROM {_TABLE} WHERE cliente_id=%s",
                         (self._cid,))
             numero = cur.fetchone()[0]
@@ -369,33 +367,31 @@ class PresupuestoStore:
         """
         if nuevo not in ESTADOS:
             raise ValueError(f"estado desconocido: {nuevo!r}")
-        conn = self._conn_factory()
-        with conn.cursor() as cur:
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
             cur.execute(f"SELECT estado FROM {_TABLE} WHERE cliente_id=%s AND id=%s",
                         (self._cid, presupuesto_id))
             fila = cur.fetchone()
             if fila is None:
                 return None
             actual = fila[0] or PENDIENTE
-            if nuevo == actual:
-                return self.detalle(presupuesto_id)      # idempotente: re-marcar lo mismo no es error
-            if nuevo not in TRANSICIONES.get(actual, ()):
-                raise TransicionInvalida(actual, nuevo)
-            cur.execute(f"UPDATE {_TABLE} SET estado=%s, estado_actualizado_en=now() "
-                        f"WHERE cliente_id=%s AND id=%s AND estado=%s",
-                        (nuevo, self._cid, presupuesto_id, actual))
-            if cur.rowcount == 0:
-                # Alguien lo movió entre el SELECT y el UPDATE. Se relee y se decide con el valor real
-                # en vez de responder un éxito que no ocurrió.
-                cur.execute(f"SELECT estado FROM {_TABLE} WHERE cliente_id=%s AND id=%s",
-                            (self._cid, presupuesto_id))
-                otro = cur.fetchone()
-                raise TransicionInvalida((otro[0] if otro else actual), nuevo)
-            # `ESTADO_PRESUPUESTO` cambió (§2.2): el derivador invalida la arista de estado anterior y
-            # crea la nueva. Se loggea sólo acá —después del UPDATE que sí movió una fila—: el camino
-            # idempotente `nuevo == actual` de arriba devolvió sin tocar nada y no es un cambio.
-            registrar_evento(cur, self._cid, entidad_tipo="presupuesto", entidad_id=presupuesto_id,
-                             evento="estado_cambiado", campo="estado", valor_de=actual, valor_a=nuevo)
+            if nuevo != actual:      # idempotente: re-marcar lo mismo no es error y no toca nada
+                if nuevo not in TRANSICIONES.get(actual, ()):
+                    raise TransicionInvalida(actual, nuevo)
+                cur.execute(f"UPDATE {_TABLE} SET estado=%s, estado_actualizado_en=now() "
+                            f"WHERE cliente_id=%s AND id=%s AND estado=%s",
+                            (nuevo, self._cid, presupuesto_id, actual))
+                if cur.rowcount == 0:
+                    # Alguien lo movió entre el SELECT y el UPDATE. Se relee y se decide con el valor real
+                    # en vez de responder un éxito que no ocurrió.
+                    cur.execute(f"SELECT estado FROM {_TABLE} WHERE cliente_id=%s AND id=%s",
+                                (self._cid, presupuesto_id))
+                    otro = cur.fetchone()
+                    raise TransicionInvalida((otro[0] if otro else actual), nuevo)
+                # `ESTADO_PRESUPUESTO` cambió (§2.2): el derivador invalida la arista de estado anterior y
+                # crea la nueva. Se loggea sólo acá —después del UPDATE que sí movió una fila—: el camino
+                # idempotente `nuevo == actual` de arriba devolvió sin tocar nada y no es un cambio.
+                registrar_evento(cur, self._cid, entidad_tipo="presupuesto", entidad_id=presupuesto_id,
+                                 evento="estado_cambiado", campo="estado", valor_de=actual, valor_a=nuevo)
         return self.detalle(presupuesto_id)
 
     # --- lectura -----------------------------------------------------------------
