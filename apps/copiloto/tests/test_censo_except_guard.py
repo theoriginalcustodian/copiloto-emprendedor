@@ -31,7 +31,8 @@ _CENSO = _RAIZ / "scripts" / "censo-except.py"
 #: evaporados vivos. Si tocás uno y el número cambia, actualizá ESTA constante en el mismo commit,
 #: con el porqué en el mensaje.
 #: 2026-12-24 (E1.36): 27. Salió `AfipGateway.existe_comprobante`, que tragaba el error de la consulta.
-BASELINE_EVAPORA_MUDO = 27
+#: 2026-12-24 (E1.53): 26. Salió el `except` de `_monto_dictado`, que ya no hace falta.
+BASELINE_EVAPORA_MUDO = 26
 
 
 def _correr_censo() -> dict:
