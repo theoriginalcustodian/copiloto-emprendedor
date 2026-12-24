@@ -592,3 +592,68 @@ def test_adversarial_E13_el_alta_no_reusa_el_certificado_de_otra_cuenta(
     de_b = AfipCredentialStore(conn_de_tenant(tenant_b), tenant_b, CryptoFake()).get(cuit)
     assert (de_a["cert"], de_a["key"]) == (propio, "key-a")
     assert (de_b["cert"], de_b["ws_autorizados"]) == (ajeno, [])
+
+
+# ---------------------------------------------------------------------------
+# E1.36: los números que ARCA cuenta y el libro no tiene
+# ---------------------------------------------------------------------------
+
+
+def _registrar_nros(store, nros, *, tipo=13, fecha=date(2026, 12, 20)):
+    for nro in nros:
+        store.registrar(cuit="20111111112", tipo_cbte=tipo, punto_venta=1, nro=nro, cae=f"CAE-{tipo}-{nro}",
+                        cae_vto=None, fecha_emision=fecha, doc_tipo=99, doc_nro="0", total=1)
+
+
+def _faltan(store, **kw):
+    base = dict(cuit="20111111112", tipo_cbte=13, punto_venta=1, desde=1, hasta=6, despues_de=None, tope=10)
+    return store.nros_sin_registrar(**{**base, **kw})
+
+
+def test_E136_nros_sin_registrar_huecos_fecha_tope_y_tipo(conn_de_tenant, tenant_a):
+    store = AfipComprobanteStore(conn_de_tenant(tenant_a), tenant_a)
+    _registrar_nros(store, [2], fecha=date(2026, 1, 1))
+    _registrar_nros(store, [4])
+    _registrar_nros(store, [5, 6], tipo=11)          # otro tipo no cuenta
+
+    assert _faltan(store) == [6, 5, 3, 1]
+    assert _faltan(store, despues_de=date(2026, 6, 1)) == [6, 5, 3]
+    assert _faltan(store, tope=2) == [6, 5]
+    assert _faltan(store, desde=4) == [6, 5]
+
+
+def test_adversarial_E136_los_numeros_de_otra_cuenta_no_cuentan(conn_de_tenant, tenant_a, tenant_b):
+    _registrar_nros(AfipComprobanteStore(conn_de_tenant(tenant_b), tenant_b), range(1, 7))
+
+    assert _faltan(AfipComprobanteStore(conn_de_tenant(tenant_a), tenant_a)) == [6, 5, 4, 3, 2, 1]
+    # Con la conexión declarada como B, la RLS deja ver las filas de B: sólo el filtro por cuenta las
+    # descarta. Sin él, la cuenta A daría por registrados los números de B.
+    assert _faltan(AfipComprobanteStore(conn_de_tenant(tenant_b), tenant_a)) == [6, 5, 4, 3, 2, 1]
+
+
+@pytest.mark.parametrize("tipo", [11, 13], ids=["factura", "nota"])
+def test_E136_la_respuesta_perdida_con_homologacion_en_el_libro_real(conn_de_tenant, tenant_a, monkeypatch, tipo):
+    """El libro no guarda el ambiente: los números 1 a 3 son de homologación y ARCA de producción está vacía."""
+    import afip_factura_activities as acts
+    from afip_gateway import AfipGateway, ErrorAfip
+    from test_dos_notas_de_credito import Arca, factura, nota
+
+    cuit, arca = "20111111112", Arca()
+    credenciales = AfipCredentialStore(conn_de_tenant(tenant_a), tenant_a, CryptoFake())
+    for ambiente in ("dev", "prod"):
+        credenciales.save(cuit, cert="c", key="k", ambiente=ambiente, ws_autorizados=["wsfe"])
+    libro = AfipComprobanteStore(conn_de_tenant(tenant_a), tenant_a)
+    _registrar_nros(libro, [1, 2, 3], tipo=tipo)
+    monkeypatch.setattr(acts, "_comprobante_store_factory", lambda cid: libro)
+    monkeypatch.setattr(acts, "_cred_store_factory", lambda cid: credenciales)
+    monkeypatch.setattr(acts, "_gateway_factory", lambda *a, **k: AfipGateway(
+        cuit=cuit, access_token="t", cliente_factory=lambda: type("C", (), {"ElectronicBilling": arca})()))
+    pedido = factura() if tipo == 11 else nota(1)
+    arca.perder = 1
+    with pytest.raises(ErrorAfip):
+        acts._emitir_sync(tenant_a, cuit, pedido, "x", "x", "", 1)
+
+    r = acts._emitir_sync(tenant_a, cuit, pedido, "x", "x", "", 1)
+
+    assert len(arca.comprobantes) == 1
+    assert (r["duplicado"], r["nro"], r["cae"]) == (True, 1, f"CAE{tipo}-1")

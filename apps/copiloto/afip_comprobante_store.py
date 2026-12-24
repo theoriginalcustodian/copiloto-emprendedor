@@ -160,6 +160,25 @@ class AfipComprobanteStore:
             row = cur.fetchone()
         return self._fila(row, con_params_pdf=True)
 
+    def nros_sin_registrar(self, *, cuit: str, tipo_cbte: int, punto_venta: int, desde: int,
+                           hasta: int, despues_de: date | None, tope: int) -> list[int]:
+        """Números entre `desde` y `hasta` que no están en el libro, del más nuevo al más viejo.
+
+        Con `despues_de` arranca después del último registrado con fecha anterior: ARCA no numera
+        hacia atrás en el tiempo, así que más abajo no puede haber nada de esa fecha en adelante.
+        """
+        clave = (self._cid, cuit, tipo_cbte, punto_venta)
+        de = "cliente_id=%s AND cuit=%s AND tipo_cbte=%s AND punto_venta=%s"
+        conn = self._conn_factory()
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT n FROM generate_series(GREATEST(%s, 1 + COALESCE((SELECT max(nro) FROM {_TABLE} "
+                f"WHERE {de} AND fecha_emision < %s), 0)), %s) AS n "
+                f"WHERE NOT EXISTS (SELECT 1 FROM {_TABLE} WHERE {de} AND nro = n) "
+                f"ORDER BY n DESC LIMIT %s",
+                (desde, *clave, despues_de, hasta, *clave, tope))
+            return [int(f[0]) for f in cur.fetchall()]
+
     def por_idem_key(self, idem_key: str) -> dict | None:
         """Dedup: ¿esta misma operación ya emitió un comprobante?
 

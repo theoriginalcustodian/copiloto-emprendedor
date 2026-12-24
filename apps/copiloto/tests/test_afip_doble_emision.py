@@ -33,6 +33,12 @@ class StoreVacio:
     def por_idem_key(self, idem_key):
         return None            # nunca se registró — la capa 1 no puede ayudar
 
+    def nros_sin_registrar(self, *, desde, hasta, tope, **kw):
+        return list(range(hasta, desde - 1, -1))[:tope]
+
+    def get(self, **kw):
+        return None
+
     def registrar(self, **kw):
         self.registrado = kw
         return 4242
@@ -50,9 +56,6 @@ class GatewayAutorizacionPerdida:
 
     def ultimo_comprobante(self, *, punto_venta, tipo_cbte):
         return 11                                   # AFIP ya cuenta el 11 que autorizó
-
-    def existe_comprobante(self, *, numero, punto_venta, tipo_cbte):
-        return numero == 11                         # sólo el 11 existe
 
     def info_comprobante(self, *, numero, punto_venta, tipo_cbte):
         if numero != 11:
@@ -121,8 +124,8 @@ def test_el_numero_reservado_se_usa_tal_cual_aunque_afip_no_lo_tenga(monkeypatch
     store = StoreVacio()
 
     class GatewayLimpio(GatewayAutorizacionPerdida):
-        def existe_comprobante(self, *, numero, punto_venta, tipo_cbte):
-            return False                              # nada autorizado todavía
+        def ultimo_comprobante(self, *, punto_venta, tipo_cbte):
+            return 10                                 # el 11 no está autorizado todavía
 
     gw = GatewayLimpio()
     _cablear(monkeypatch, store, gw)

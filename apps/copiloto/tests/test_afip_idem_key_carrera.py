@@ -48,9 +48,6 @@ class GatewayEmiteUnaVez:
     def ultimo_comprobante(self, *, punto_venta, tipo_cbte):
         return 10
 
-    def existe_comprobante(self, *, numero, punto_venta, tipo_cbte):
-        return False
-
     def emitir(self, payload):
         class Res:
             cae = "CAE-CARRERA-11"
