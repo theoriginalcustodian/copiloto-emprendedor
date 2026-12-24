@@ -1,0 +1,66 @@
+# Criterio 10 del MVP: bajar los datos propios y borrar la cuenta.
+appId: app.copiloto.emprendedor.e2e
+name: cuenta
+tags: [cuenta]
+---
+- runFlow:
+    file: _alta.yaml
+- tapOn:
+    id: panel-funciones-pestana
+- waitForAnimationToEnd
+- tapOn:
+    id: escritorio-avatar
+- waitForAnimationToEnd
+- tapOn:
+    id: ajuste-tile-cuenta
+- extendedWaitUntil:
+    visible:
+      id: pantalla-cuenta
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: misdatos-exportar
+- tapOn:
+    id: misdatos-exportar
+# En web no hay archivos ni hoja de compartir y la app muestra `misdatos-error`: se comprueba sólo el pedido.
+# En Android se comprueba lo que ve la persona: sin error y con la hoja de compartir abierta, que se cierra con «atrás».
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - waitForAnimationToEnd
+      - assertNotVisible:
+          id: misdatos-exportar
+      - back
+      - assertNotVisible:
+          id: misdatos-error
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: exportar
+- scrollUntilVisible:
+    element:
+      id: misdatos-borrar
+- tapOn:
+    id: misdatos-borrar
+- scrollUntilVisible:
+    element:
+      id: misdatos-confirmacion-input
+- tapOn:
+    id: misdatos-confirmacion-input
+- inputText: BORRAR MI CUENTA
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: misdatos-borrar-si
+- tapOn:
+    id: misdatos-borrar-si
+- extendedWaitUntil:
+    visible:
+      id: misdatos-borrada
+    timeout: 60000
+- takeScreenshot: cuenta-borrada
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: ya_no_entra

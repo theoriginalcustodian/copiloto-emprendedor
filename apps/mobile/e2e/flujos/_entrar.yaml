@@ -1,0 +1,36 @@
+# Entra con una cuenta que ya existe, en una app limpia.
+appId: app.copiloto.emprendedor.e2e
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: reveal-entrada-primario
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: reveal-entrada-primario
+- tapOn:
+    id: metodo-mail
+- tapOn:
+    id: registro-ir-ingreso
+- tapOn:
+    id: login-email
+- inputText: ${CORREO}
+- tapOn:
+    id: login-password
+- inputText: ${CLAVE}
+- hideKeyboard
+- tapOn:
+    id: login-submit
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana|tutorial-saltar
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: tutorial-saltar
+    commands:
+      - tapOn:
+          id: tutorial-saltar

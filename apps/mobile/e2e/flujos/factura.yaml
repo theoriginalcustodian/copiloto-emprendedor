@@ -1,0 +1,116 @@
+# Criterios 3 y 4 del MVP: emitir una factura (en homologación, con ARCA de mentira) y anularla.
+# alto-web: 7000
+appId: app.copiloto.emprendedor.e2e
+name: factura
+tags: [factura]
+---
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
+# Un importe distinto por corrida: así se reconoce la factura creada acá entre las de la cuenta.
+- evalScript: ${output.monto = String(100000 + (Math.floor(Date.now() / 1000) % 800000))}
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: facturacion
+- extendedWaitUntil:
+    visible:
+      id: facturacion-nueva-factura-pill
+    timeout: 60000
+- tapOn:
+    id: facturacion-nueva-factura-pill
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-datos-venta-fecha-dia
+    timeout: 60000
+- tapOn:
+    id: facturacion-paso-datos-venta-fecha-dia
+- inputText: ${DIA}
+- tapOn:
+    id: facturacion-paso-datos-venta-fecha-mes
+- inputText: ${MES}
+- tapOn:
+    id: facturacion-paso-datos-venta-fecha-anio
+- inputText: ${ANIO}
+- hideKeyboard
+- tapOn:
+    id: facturacion-paso-datos-venta-condicion-venta-opcion-contado
+- tapOn:
+    id: facturacion-paso-datos-venta-continuar
+- takeScreenshot: paso-2
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-items-descripcion-input
+    timeout: 60000
+- tapOn:
+    id: facturacion-paso-items-descripcion-input
+- inputText: Servicio de recorrido
+- tapOn:
+    id: facturacion-paso-items-cantidad-input
+- inputText: "1"
+- tapOn:
+    id: facturacion-paso-items-precio-unitario-input
+- inputText: ${output.monto}
+- hideKeyboard
+- tapOn:
+    id: facturacion-paso-items-agregar
+- takeScreenshot: paso-3
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-cliente-continuar
+    timeout: 60000
+- tapOn:
+    id: facturacion-paso-cliente-condicion-iva-opcion-5
+- tapOn:
+    id: facturacion-paso-cliente-tipo-doc-opcion-99
+- tapOn:
+    id: facturacion-paso-cliente-continuar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-resumen-confirmar
+    timeout: 60000
+- tapOn:
+    id: facturacion-paso-resumen-confirmar
+- extendedWaitUntil:
+    visible:
+      # Con número: un aviso de rechazo también puede nombrar el CAE.
+      text: "CAE: [0-9]+"
+    timeout: 120000
+- takeScreenshot: emitida
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: factura_emitida
+      CORREO: completo@copiloto.test
+      MONTO: ${output.monto}
+# Anulación. El panel de la factura está debajo de las que se deben.
+- scrollUntilVisible:
+    element:
+      id: facturacion-mis-comprobantes-anular-${output.clave}
+    direction: DOWN
+    timeout: 120000
+- tapOn:
+    id: facturacion-mis-comprobantes-anular-${output.clave}
+- extendedWaitUntil:
+    visible:
+      id: facturacion-mis-comprobantes-anulacion-${output.clave}-si
+    timeout: 60000
+- tapOn:
+    id: facturacion-mis-comprobantes-anulacion-${output.clave}-si
+- extendedWaitUntil:
+    visible:
+      id: facturacion-mis-comprobantes-anulacion-${output.clave}-confirmar
+    timeout: 120000
+- tapOn:
+    id: facturacion-mis-comprobantes-anulacion-${output.clave}-confirmar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-mis-comprobantes-anulacion-${output.clave}-resultado
+    timeout: 120000
+- takeScreenshot: anulada
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: factura_anulada
+      CORREO: completo@copiloto.test
