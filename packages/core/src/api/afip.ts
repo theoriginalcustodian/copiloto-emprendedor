@@ -138,6 +138,8 @@ export interface Faltante {
 /** Un ítem YA cargado en el borrador (`FacturaWorkflow._item_dict`) — trae `subtotal`, que lo calcula
  * el backend. Distinto de `NuevoItem` (lo que el caller manda para AGREGAR un ítem). */
 export interface ItemFactura {
+  /** Identifica al ítem para corregirlo o quitarlo sin depender de su posición. `null` si el servidor no la manda. */
+  clave: string | null;
   descripcion: string;
   cantidad: string;
   precioUnitario: string;
@@ -500,6 +502,8 @@ export interface DatosVentaInput {
 
 /** Payload de `agregar_item` (signal). Sin `subtotal`: lo calcula el backend. */
 export interface NuevoItem {
+  /** La misma en cada reintento de un alta: el servidor no la duplica. Con la de un ítem cargado, lo corrige. */
+  clave: string;
   descripcion: string;
   cantidad: string;
   precioUnitario: string;
@@ -803,7 +807,7 @@ function normalizarResultadoEmision(raw: ResultadoEmisionRaw): ResultadoEmision 
 interface EstadoFacturaRaw {
   estado: string;
   faltantes: Faltante[];
-  items: { descripcion: string; cantidad: string; precio_unitario: string; subtotal: string }[];
+  items: { descripcion: string; cantidad: string; precio_unitario: string; subtotal: string; clave?: string | null }[];
   total: string;
   token_confirmacion: string | null;
   resultado: ResultadoEmisionRaw | null;
@@ -840,6 +844,7 @@ function normalizarEstadoFactura(raw: EstadoFacturaRaw): EstadoFacturaResp {
     estado: raw.estado,
     faltantes: raw.faltantes,
     items: raw.items.map((i) => ({
+      clave: i.clave ?? null,
       descripcion: i.descripcion,
       cantidad: i.cantidad,
       precioUnitario: i.precio_unitario,
@@ -1018,7 +1023,9 @@ export async function agregarItem(facturaId: string, item: NuevoItem): Promise<{
     descripcion: item.descripcion,
     cantidad: item.cantidad,
     precio_unitario: item.precioUnitario,
-    codigo: item.codigo ?? '',
+    clave: item.clave,
+    // Sin `codigo` cuando no vino: mandarlo vacío borraría el que el ítem ya tenía al corregirlo.
+    ...(item.codigo ? { codigo: item.codigo } : {}),
   };
   return apiClient.post<{ ok: true }>(`/afip/facturas/${encodeURIComponent(facturaId)}/items`, cuerpo);
 }
@@ -1027,6 +1034,13 @@ export async function agregarItem(facturaId: string, item: NuevoItem): Promise<{
  * path (único uso de `apiClient.del` en el core hoy, junto con éste). */
 export async function quitarItem(facturaId: string, indice: number): Promise<{ ok: true }> {
   return apiClient.del<{ ok: true }>(`/afip/facturas/${encodeURIComponent(facturaId)}/items/${indice}`);
+}
+
+/** `DELETE /afip/facturas/{id}/items/clave/{clave}` — signal `quitar_item_por_clave`: repetirlo no quita otro. */
+export async function quitarItemPorClave(facturaId: string, clave: string): Promise<{ ok: true }> {
+  return apiClient.del<{ ok: true }>(
+    `/afip/facturas/${encodeURIComponent(facturaId)}/items/clave/${encodeURIComponent(clave)}`,
+  );
 }
 
 /** `POST /afip/facturas/{id}/cliente` — signal `cargar_cliente`. */
@@ -1277,6 +1291,8 @@ function tienePerfilAusente(estado: EstadoFacturaResp): boolean {
 export interface EsperarEstadoEstableOpts {
   /** Tope total del backoff, en ms. Default 3000. */
   topeMs?: number;
+  /** Sólo `esperarEcoDelSignal`: esperar a que se cumpla esto, en vez de a que el estado cambie. */
+  hasta?: (estado: EstadoFacturaResp) => boolean;
 }
 
 export interface EsperarEstadoEstableResultado {
@@ -1373,15 +1389,16 @@ export async function esperarEcoDelSignal(
   estadoPrevio: EstadoFacturaResp | null,
   opts: EsperarEstadoEstableOpts = {},
 ): Promise<EcoDelSignalResultado> {
-  const { topeMs = 3000 } = opts;
+  const { topeMs = 3000, hasta } = opts;
   const firmaPrevia = estadoPrevio ? firmaDeEstado(estadoPrevio) : null;
+  // Sin estado previo no hay con qué comparar: la primera lectura ES el resultado.
+  const listo = hasta ?? ((e: EstadoFacturaResp) => firmaPrevia === null || firmaDeEstado(e) !== firmaPrevia);
   let transcurrido = 0;
   let intento = 0;
   const vigilar = vigilarSesion(); // la sesión de toda la espera es la del comienzo
   let estado = await estadoFactura(facturaId);
 
-  // Sin estado previo no hay con qué comparar: la primera lectura ES el resultado.
-  while (firmaPrevia !== null && firmaDeEstado(estado) === firmaPrevia && transcurrido < topeMs) {
+  while (!listo(estado) && transcurrido < topeMs) {
     const espera = BACKOFF_MS[Math.min(intento, BACKOFF_MS.length - 1)]!;
     await dormir(espera);
     vigilar();
@@ -1390,7 +1407,75 @@ export async function esperarEcoDelSignal(
     estado = await estadoFactura(facturaId);
   }
 
-  return { estado, cambio: firmaPrevia === null || firmaDeEstado(estado) !== firmaPrevia };
+  return { estado, cambio: listo(estado) };
+}
+
+/** ¿Está este ítem, con estos valores? Los números se comparan por valor: el servidor puede reescribirlos. */
+export function itemEnLaLista(estado: EstadoFacturaResp, item: NuevoItem): boolean {
+  return estado.items.some(
+    (i) =>
+      i.clave === item.clave &&
+      i.descripcion === item.descripcion &&
+      Number(i.cantidad) === Number(item.cantidad) &&
+      Number(i.precioUnitario) === Number(item.precioUnitario),
+  );
+}
+
+/** La factura ya no admite cambios: el servidor descarta los que le lleguen. */
+function facturaCerrada(estado: EstadoFacturaResp): boolean {
+  return confirmacionTomada(estado) || estado.estado === 'cancelada';
+}
+
+/**
+ * Espera a ver un cambio de ítems ya aceptado. `null`: entró, pero no se vio — nunca se afirma que se
+ * guardó, porque el servidor contesta `ok` también cuando descarta la señal.
+ */
+async function verCambioDeItems(
+  facturaId: string,
+  previo: EstadoFacturaResp,
+  seVe: (estado: EstadoFacturaResp) => boolean,
+): Promise<EstadoFacturaResp | null> {
+  try {
+    const { estado, cambio } = await esperarEcoDelSignal(facturaId, previo, {
+      hasta: (e) => seVe(e) || facturaCerrada(e),
+    });
+    return cambio ? estado : null;
+  } catch (error) {
+    if (esSesionCambiada(error)) throw error;
+    return null;
+  }
+}
+
+/** Agrega un ítem, o corrige el que tenga su `clave`. Lanza si el pedido falla; `null` si no se pudo ver. */
+export async function guardarItem(
+  facturaId: string,
+  item: NuevoItem,
+  previo: EstadoFacturaResp,
+): Promise<EstadoFacturaResp | null> {
+  await agregarItem(facturaId, item);
+  const antes = firmaDeEstado(previo);
+  return verCambioDeItems(
+    facturaId,
+    previo,
+    // Un servidor anterior no devuelve claves: alcanza con que algo haya cambiado.
+    (e) => itemEnLaLista(e, item) || (e.items.some((i) => i.clave === null) && firmaDeEstado(e) !== antes),
+  );
+}
+
+/** Quita un ítem por su clave (por posición si no la tiene). Mismo contrato que `guardarItem`. */
+export async function quitarItemYLeer(
+  facturaId: string,
+  item: ItemFactura,
+  indice: number,
+  previo: EstadoFacturaResp,
+): Promise<EstadoFacturaResp | null> {
+  const { clave } = item;
+  if (clave === null) {
+    await quitarItem(facturaId, indice);
+    return verCambioDeItems(facturaId, previo, (e) => e.items.length < previo.items.length);
+  }
+  await quitarItemPorClave(facturaId, clave);
+  return verCambioDeItems(facturaId, previo, (e) => !e.items.some((i) => i.clave === clave));
 }
 
 export interface ConfirmarResultado {

@@ -6,7 +6,6 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { RefreshControl } from 'react-native-gesture-handler';
 
 import {
-  agregarItem,
   cancelarFactura,
   confirmacionTomada,
   confirmarConTokenFresco,
@@ -16,9 +15,10 @@ import {
   TEXTO_FACTURACION_MOTIVO_DESCONOCIDO,
   type MotivoNoPuedeFacturar,
   esperarEcoDelSignal,
+  guardarItem,
   esperarEstadoEstable,
   estadoFactura as consultarEstadoFactura,
-  quitarItem,
+  quitarItemYLeer,
   setCliente,
   setDatosVenta,
   type AmbienteAfip,
@@ -29,6 +29,7 @@ import {
   type ConfirmarResultado,
   type DatosVentaInput,
   type EstadoFacturaResp,
+  type ItemFactura,
   type NuevoItem,
   type ReceptorInput,
   esSesionCambiada,
@@ -515,9 +516,10 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
 
   /** Relectura simple, sin esperar nada. Para refrescos que NO siguen a un signal. */
   const actualizarEstado = useCallback(async () => {
-    if (!facturaId) return;
+    if (!facturaId) throw new Error('no hay una factura activa');
     const nuevo = await consultarEstadoFactura(facturaId);
     if (vivo.current) setEstadoFacturaActual(nuevo);
+    return nuevo;
   }, [facturaId]);
 
   /**
@@ -550,22 +552,22 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
 
   const agregarItemYActualizar = useCallback(
     async (item: NuevoItem) => {
-      if (!facturaId) return;
-      const previo = estadoFacturaActual;
-      await agregarItem(facturaId, item);
-      await actualizarEstadoTrasSignal(previo);
+      if (!facturaId || !estadoFacturaActual) throw new Error('no hay una factura activa');
+      const leido = await guardarItem(facturaId, item, estadoFacturaActual);
+      if (leido && vivo.current) setEstadoFacturaActual(leido);
+      return leido;
     },
-    [facturaId, actualizarEstadoTrasSignal, estadoFacturaActual],
+    [facturaId, estadoFacturaActual],
   );
 
   const quitarItemYActualizar = useCallback(
-    async (indice: number) => {
-      if (!facturaId) return;
-      const previo = estadoFacturaActual;
-      await quitarItem(facturaId, indice);
-      await actualizarEstadoTrasSignal(previo);
+    async (item: ItemFactura, indice: number) => {
+      if (!facturaId || !estadoFacturaActual) throw new Error('no hay una factura activa');
+      const leido = await quitarItemYLeer(facturaId, item, indice, estadoFacturaActual);
+      if (leido && vivo.current) setEstadoFacturaActual(leido);
+      return leido;
     },
-    [facturaId, actualizarEstadoTrasSignal, estadoFacturaActual],
+    [facturaId, estadoFacturaActual],
   );
 
   const guardarClienteYActualizar = useCallback(
@@ -717,6 +719,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
             onGuardarDatosVenta={guardarDatosVenta}
             onAgregarItem={agregarItemYActualizar}
             onQuitarItem={quitarItemYActualizar}
+            onActualizarItems={actualizarEstado}
             onGuardarCliente={guardarClienteYActualizar}
             onConfirmar={confirmarYEmitir}
             onCancelar={cancelarYActualizar}
@@ -863,8 +866,9 @@ interface PasoActivoProps {
   datosVentaLocal: DatosVentaInput | null;
   clienteLocal: ReceptorInput | null;
   onGuardarDatosVenta: (datos: DatosVentaInput) => Promise<void>;
-  onAgregarItem: (item: NuevoItem) => Promise<void>;
-  onQuitarItem: (indice: number) => Promise<void>;
+  onAgregarItem: (item: NuevoItem) => Promise<EstadoFacturaResp | null>;
+  onQuitarItem: (item: ItemFactura, indice: number) => Promise<EstadoFacturaResp | null>;
+  onActualizarItems: () => Promise<EstadoFacturaResp>;
   onGuardarCliente: (receptor: ReceptorInput) => Promise<void>;
   onConfirmar: () => Promise<ConfirmarResultado>;
   onCancelar: () => Promise<void>;
@@ -889,6 +893,7 @@ function PasoActivo({
   onGuardarDatosVenta,
   onAgregarItem,
   onQuitarItem,
+  onActualizarItems,
   onGuardarCliente,
   onConfirmar,
   onCancelar,
@@ -917,6 +922,7 @@ function PasoActivo({
           estado={estado}
           onAgregar={onAgregarItem}
           onQuitar={onQuitarItem}
+          onActualizar={onActualizarItems}
           modoEdicion={enEdicionDesdeResumen}
           onVolverResumen={onVolverResumen}
         />

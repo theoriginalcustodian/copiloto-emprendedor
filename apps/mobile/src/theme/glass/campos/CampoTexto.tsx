@@ -32,6 +32,8 @@ export interface CampoTextoProps {
   multiline?: boolean;
   keyboardType?: KeyboardTypeOptions;
   maxLength?: number;
+  /** Fija el valor: no se puede escribir. */
+  deshabilitado?: boolean;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   /** Sólo lo fija `CampoSecreto` -- oculta el valor tipiado. */
   secureTextEntry?: boolean;
@@ -60,6 +62,7 @@ export function CampoTexto({
   multiline = false,
   keyboardType = 'default',
   maxLength,
+  deshabilitado = false,
   autoCapitalize = 'sentences',
   secureTextEntry,
   autoCorrect,
@@ -109,6 +112,7 @@ export function CampoTexto({
           ]}
           value={valor}
           onChangeText={onChange}
+          editable={!deshabilitado}
           onFocus={() => revelarCampo(revelarJunto?.current ?? refContenedor.current)}
           onBlur={onBlur}
           placeholder={placeholder}

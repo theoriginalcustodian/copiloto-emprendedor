@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import {
-  agregarItem,
   ApiError,
   AVISO_FACTURA_ANULACION,
   cancelarFactura,
+  confirmacionTomada,
   confirmarConTokenFresco,
   esperarEcoDelSignal,
   esSesionCambiada,
@@ -16,8 +16,9 @@ import {
   facturaSalio,
   firmaDeEstado,
   formatearImporteSinCentavosCero,
+  guardarItem,
   MOTIVO_EN_DUDA,
-  quitarItem,
+  quitarItemYLeer,
   setCliente,
   setDatosVenta,
   tituloDeFacturaNoEmitida,
@@ -162,6 +163,8 @@ export function TarjetaFacturaPropuesta({
   function aplicar(nueva: EstadoFacturaResp) {
     if (!vivo.current) return;
     setLectura(nueva);
+    // Confirmada acá o en otro lado: ya no se puede cambiar, el paso abierto se cierra.
+    if (confirmacionTomada(nueva)) setEdicion(null);
     if (facturaSalio(nueva)) marcarEmitida();
   }
 
@@ -335,7 +338,8 @@ export function TarjetaFacturaPropuesta({
   }
 
   /** Manda el cambio y espera su eco. `false` si falló: el paso sigue abierto y lo dice. */
-  async function guardar(mandar: () => Promise<unknown>, previo = lectura): Promise<EstadoFacturaResp | null> {
+  async function guardar(mandar: () => Promise<unknown>): Promise<EstadoFacturaResp | null> {
+    const previo = lectura;
     setMotivo(null);
     try {
       await mandar();
@@ -358,30 +362,21 @@ export function TarjetaFacturaPropuesta({
     }
   }
 
-  /**
-   * Como `guardar`, pero el fallo sube: el aviso lo pone `PasoItems`, que además conserva lo tipeado.
-   */
-  async function agregarYEsperar(item: NuevoItem): Promise<EstadoFacturaResp> {
+  /** Los cambios de ítems: el fallo sube y el aviso lo pone `PasoItems`, que conserva lo tipeado. */
+  async function cambiarItems(
+    cambio: (previo: EstadoFacturaResp) => Promise<EstadoFacturaResp | null>,
+  ): Promise<EstadoFacturaResp | null> {
+    if (lectura == null) throw new Error('no hay una factura leída');
     setMotivo(null);
-    try {
-      await agregarItem(facturaId, item);
-      const { estado: nueva } = await esperarEcoDelSignal(facturaId, lectura);
-      aplicar(nueva);
-      return nueva;
-    } catch (error) {
-      await releer();
-      throw error;
-    }
+    const nueva = await cambio(lectura);
+    if (nueva) aplicar(nueva);
+    return nueva;
   }
 
-  /**
-   * No hay señal de editar un ítem: se agrega el nuevo y se quita el viejo, en ese orden, para que el
-   * borrador nunca quede sin ítems. Si lo segundo falla quedan los dos a la vista, nunca ninguno. El
-   * nuevo se agrega al final, así que `indice` sigue siendo el del viejo.
-   */
-  async function reemplazarItem(indice: number, item: NuevoItem) {
-    const conLosDos = await agregarYEsperar(item);
-    await guardar(() => quitarItem(facturaId, indice), conLosDos);
+  async function actualizarItems(): Promise<EstadoFacturaResp> {
+    const nueva = await releer();
+    if (nueva == null) throw new Error('no se pudo releer');
+    return nueva;
   }
 
   const textoMotivo = motivo != null && (
@@ -408,13 +403,10 @@ export function TarjetaFacturaPropuesta({
           {edicion === 'items' && (
             <PasoItems
               estado={lectura}
-              onAgregar={async (item) => {
-                await agregarYEsperar(item);
-              }}
-              onQuitar={async (indice) => {
-                await guardar(() => quitarItem(facturaId, indice));
-              }}
-              onReemplazar={reemplazarItem}
+              onAgregar={(item) => cambiarItems((previo) => guardarItem(facturaId, item, previo))}
+              onQuitar={(item, indice) => cambiarItems((previo) => quitarItemYLeer(facturaId, item, indice, previo))}
+              onActualizar={actualizarItems}
+              permiteEditar
               modoEdicion
               onVolverResumen={volver}
               testID={`${testID}-editar-items`}

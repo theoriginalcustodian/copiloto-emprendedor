@@ -1,15 +1,21 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import {
   ApiError,
   esDecimal,
   esResultadoIncierto,
+  esSesionCambiada,
+  itemEnLaLista,
   normalizarDecimal,
   type EstadoFacturaResp,
+  type ItemFactura,
   type NuevoItem,
 } from '@copiloto/core';
 
 import { Button, useFocoAlMontar } from '../../design-system';
+import { generarId } from '../../util/id';
+
+const SIN_VER = 'Mandamos el cambio, pero no pudimos actualizar la lista.';
 
 /**
  * Paso 2 — Ítems. Port de `apps/mobile/src/modules/facturacion/PasoItems.tsx` — lista + alta + borrado.
@@ -20,8 +26,11 @@ import { Button, useFocoAlMontar } from '../../design-system';
  */
 export interface PasoItemsProps {
   estado: EstadoFacturaResp;
-  onAgregar: (item: NuevoItem) => Promise<void>;
-  onQuitar: (indice: number) => Promise<void>;
+  /** Agrega el ítem de esa `clave`. Devuelve el estado leído; `null` si no se pudo ver. */
+  onAgregar: (item: NuevoItem) => Promise<EstadoFacturaResp | null>;
+  onQuitar: (item: ItemFactura, indice: number) => Promise<EstadoFacturaResp | null>;
+  /** Relee y muestra lo leído; lanza si no pudo. */
+  onActualizar: () => Promise<EstadoFacturaResp>;
   modoEdicion?: boolean;
   onVolverResumen?: () => void;
   testID?: string;
@@ -31,6 +40,7 @@ export function PasoItems({
   estado,
   onAgregar,
   onQuitar,
+  onActualizar,
   modoEdicion = false,
   onVolverResumen,
   testID = 'facturacion-paso-items',
@@ -39,44 +49,128 @@ export function PasoItems({
   const [descripcion, setDescripcion] = useState('');
   const [cantidad, setCantidad] = useState('');
   const [precioUnitario, setPrecioUnitario] = useState('');
-  const [enviando, setEnviando] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
   const [quitando, setQuitando] = useState<number | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  /** El pedido que se mandó y no contestó. */
+  const [enDuda, setEnDuda] = useState<NuevoItem | null>(null);
+  const [sinVer, setSinVer] = useState(false);
+  const [ofreceActualizar, setOfreceActualizar] = useState(false);
+  const enCurso = useRef(false);
 
   const listoLocal = descripcion.trim() !== '' && cantidad !== '' && precioUnitario !== '';
+  const enviando = ocupado && quitando === null;
 
-  async function agregar() {
+  function limpiar() {
     setAviso(null);
-    if (!esDecimal(cantidad)) return setAviso('Revisá la cantidad: escribila como 1.500,50.');
-    if (!esDecimal(precioUnitario)) return setAviso('Revisá el precio: escribilo como 1.500,50.');
-    setEnviando(true);
+    setEnDuda(null);
+    setOfreceActualizar(false);
+    setDescripcion('');
+    setCantidad('');
+    setPrecioUnitario('');
+  }
+
+  /** Un pedido por vez: el `ref` corta el segundo toque del mismo instante, antes de deshabilitar. */
+  async function deAUno(tarea: () => Promise<boolean>): Promise<boolean> {
+    if (enCurso.current) return false;
+    enCurso.current = true;
+    setOcupado(true);
     try {
-      await onAgregar({
-        descripcion,
-        cantidad: normalizarDecimal(cantidad),
-        precioUnitario: normalizarDecimal(precioUnitario),
-      });
-      setDescripcion('');
-      setCantidad('');
-      setPrecioUnitario('');
-    } catch (err) {
-      if (esResultadoIncierto(err)) {
-        setAviso('No pudimos confirmar si el ítem se guardó. Probá de nuevo y, si queda repetido, eliminá uno.');
-      } else {
-        setAviso((err instanceof ApiError && err.detail) || 'No pudimos guardar el ítem. Probá de nuevo.');
-      }
+      return await tarea();
     } finally {
-      setEnviando(false);
+      enCurso.current = false;
+      setOcupado(false);
+      setQuitando(null);
     }
   }
 
-  async function quitar(indice: number) {
-    setQuitando(indice);
-    try {
-      await onQuitar(indice);
-    } finally {
-      setQuitando(null);
-    }
+  /** `null` = el cambio entró pero no se pudo ver en la lista. */
+  function anotarLectura(leido: EstadoFacturaResp | null) {
+    setSinVer(leido === null);
+    if (leido === null) setAviso(SIN_VER);
+  }
+
+  function fallo(err: unknown, enDudaTexto: string, texto: string) {
+    const incierto = esResultadoIncierto(err);
+    setAviso(incierto ? enDudaTexto : (err instanceof ApiError && err.detail) || texto);
+    // 404: la factura ya no está abierta; releer muestra cómo quedó.
+    setOfreceActualizar(err instanceof ApiError && err.status === 404);
+    return incierto;
+  }
+
+  function agregar() {
+    void deAUno(async () => {
+      let item = enDuda;
+      if (item === null) {
+        setAviso(null);
+        if (!esDecimal(cantidad)) return (setAviso('Revisá la cantidad: escribila como 1.500,50.'), false);
+        if (!esDecimal(precioUnitario)) return (setAviso('Revisá el precio: escribilo como 1.500,50.'), false);
+        item = {
+          clave: generarId(),
+          descripcion,
+          cantidad: normalizarDecimal(cantidad),
+          precioUnitario: normalizarDecimal(precioUnitario),
+        };
+      }
+      setAviso(null);
+      setOfreceActualizar(false);
+      try {
+        const leido = await onAgregar(item);
+        limpiar();
+        anotarLectura(leido);
+        return true;
+      } catch (err) {
+        if (esSesionCambiada(err)) return false;
+        // Sin respuesta se guarda el pedido entero: repetirlo es mandar lo mismo, con la misma clave.
+        setEnDuda(fallo(err, 'No pudimos confirmar si el ítem se guardó.', 'No pudimos guardar el ítem. Probá de nuevo.') ? item : null);
+        return false;
+      }
+    });
+  }
+
+  function quitar(item: ItemFactura, indice: number) {
+    void deAUno(async () => {
+      setQuitando(indice);
+      limpiar();
+      try {
+        anotarLectura(await onQuitar(item, indice));
+        return true;
+      } catch (err) {
+        if (esSesionCambiada(err)) return false;
+        if (fallo(err, 'No pudimos confirmar si el ítem se quitó.', 'No pudimos quitar el ítem. Probá de nuevo.')) {
+          setOfreceActualizar(true);
+        }
+        return false;
+      }
+    });
+  }
+
+  function actualizar(): Promise<boolean> {
+    return deAUno(async () => {
+      let leido: EstadoFacturaResp;
+      try {
+        leido = await onActualizar();
+      } catch {
+        return false; // todo queda como estaba: el aviso y el botón siguen
+      }
+      setSinVer(false);
+      setOfreceActualizar(false);
+      if (enDuda === null) setAviso(null);
+      else if (itemEnLaLista(leido, enDuda)) limpiar();
+      else {
+        setEnDuda(null);
+        setAviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
+      }
+      return true;
+    });
+  }
+
+  const faltaLeer = enDuda !== null || sinVer || ofreceActualizar;
+
+  /** Con la lista sin ver no se llega al resumen: mostraría algo que la persona no vio. */
+  async function volver() {
+    if (faltaLeer && !(await actualizar())) return;
+    onVolverResumen?.();
   }
 
   return (
@@ -91,7 +185,7 @@ export function PasoItems({
 
       <div className="paso-items__lista">
         {estado.items.map((item, indice) => (
-          <div className="paso-items__fila" data-testid={`${testID}-fila-${indice}`} key={`${item.descripcion}-${indice}`}>
+          <div className="paso-items__fila" data-testid={`${testID}-fila-${indice}`} key={item.clave ?? `${item.descripcion}-${indice}`}>
             <div className="paso-items__fila-textos">
               <p className="paso-items__fila-descripcion">{item.descripcion}</p>
               <p className="paso-items__fila-detalle">
@@ -100,8 +194,8 @@ export function PasoItems({
             </div>
             <Button
               variant="danger"
-              onClick={() => void quitar(indice)}
-              disabled={quitando === indice}
+              onClick={() => quitar(item, indice)}
+              disabled={ocupado || enDuda !== null}
               data-testid={`${testID}-eliminar-${indice}`}
             >
               {quitando === indice ? 'Quitando…' : 'Eliminar'}
@@ -116,6 +210,7 @@ export function PasoItems({
           <input
             data-testid={`${testID}-descripcion`}
             type="text"
+            disabled={enDuda !== null}
             value={descripcion}
             onChange={(e) => setDescripcion(e.target.value)}
           />
@@ -125,6 +220,7 @@ export function PasoItems({
           <input
             data-testid={`${testID}-cantidad`}
             type="text"
+            disabled={enDuda !== null}
             inputMode="decimal"
             value={cantidad}
             onChange={(e) => setCantidad(e.target.value)}
@@ -135,6 +231,7 @@ export function PasoItems({
           <input
             data-testid={`${testID}-precio-unitario`}
             type="text"
+            disabled={enDuda !== null}
             inputMode="decimal"
             value={precioUnitario}
             onChange={(e) => setPrecioUnitario(e.target.value)}
@@ -147,12 +244,17 @@ export function PasoItems({
         )}
         <Button
           variant="ghost"
-          onClick={() => void agregar()}
-          disabled={!listoLocal || enviando}
+          onClick={agregar}
+          disabled={!listoLocal || ocupado}
           data-testid={`${testID}-agregar`}
         >
-          {enviando ? 'Agregando…' : 'Agregar ítem'}
+          {enviando ? 'Agregando…' : enDuda !== null ? 'Probar de nuevo' : 'Agregar ítem'}
         </Button>
+        {faltaLeer && (
+          <Button variant="ghost" onClick={() => void actualizar()} disabled={ocupado} data-testid={`${testID}-actualizar`}>
+            Actualizar
+          </Button>
+        )}
       </div>
 
       <p className="paso-items__total" data-testid={`${testID}-total`}>
@@ -161,7 +263,7 @@ export function PasoItems({
 
       {modoEdicion && onVolverResumen && (
         <div className="paso-items__acciones" data-testid={`${testID}-volver-botones`}>
-          <Button variant="cancel" onClick={onVolverResumen} data-testid={`${testID}-volver`}>
+          <Button variant="cancel" onClick={() => void volver()} disabled={ocupado} data-testid={`${testID}-volver`}>
             Volver al resumen
           </Button>
         </div>
