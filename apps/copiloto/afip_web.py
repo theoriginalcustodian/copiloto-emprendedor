@@ -11,6 +11,7 @@ y nunca vuelve en una respuesta.
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import date, datetime, timezone
 from typing import Callable, Literal
 
@@ -143,6 +144,10 @@ class NuevaFacturaBody(BaseModel):
     # antes (factura_id aleatorio). El cliente debería generarlo una sola vez por intento real de
     # facturar (ej. al montar la pantalla) y reenviar el MISMO valor en reintentos/dos pestañas.
     idem_key: str | None = Field(default=None, max_length=200)
+
+
+# La clave de un ítem: un UUID en minúsculas (la app) o la que pone el workflow cuando no llega ninguna.
+_CLAVE_DE_ITEM = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|srv-[1-9][0-9]{0,5}")
 
 
 class ConfirmarBody(BaseModel):
@@ -405,6 +410,10 @@ def create_afip_app(
         await _maybe_async(signal_factura, cliente_id, factura_id, "cargar_datos_venta", body)
         return {"ok": True}
 
+    def _validar_clave(clave: object) -> None:
+        if not (isinstance(clave, str) and _CLAVE_DE_ITEM.fullmatch(clave)):
+            raise HTTPException(status_code=400, detail="La clave del ítem no es válida.")
+
     @app.post("/afip/facturas/{factura_id}/items")
     async def agregar_item(factura_id: str, body: dict,
                            cliente_id: str = Depends(require_tenant)) -> dict:
@@ -414,6 +423,8 @@ def create_afip_app(
             leer_decimal(body.get("precio_unitario", "0"), "el precio")
         except ImporteInvalido as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
+        if body.get("clave") is not None:
+            _validar_clave(body["clave"])
         await _maybe_async(signal_factura, cliente_id, factura_id, "agregar_item", body)
         return {"ok": True}
 
@@ -421,6 +432,13 @@ def create_afip_app(
     async def quitar_item(factura_id: str, indice: int,
                           cliente_id: str = Depends(require_tenant)) -> dict:
         await _maybe_async(signal_factura, cliente_id, factura_id, "quitar_item", indice)
+        return {"ok": True}
+
+    @app.delete("/afip/facturas/{factura_id}/items/clave/{clave}")
+    async def quitar_item_por_clave(factura_id: str, clave: str,
+                                    cliente_id: str = Depends(require_tenant)) -> dict:
+        _validar_clave(clave)
+        await _maybe_async(signal_factura, cliente_id, factura_id, "quitar_item_por_clave", clave)
         return {"ok": True}
 
     @app.post("/afip/facturas/{factura_id}/cliente")

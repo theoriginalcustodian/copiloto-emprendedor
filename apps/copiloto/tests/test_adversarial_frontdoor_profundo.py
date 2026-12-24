@@ -56,6 +56,7 @@ _NO_LLEGAN: dict[tuple[str, str], str] = {
     ("POST", "/afip/facturas/{factura_id}/confirmar"): _SERVICIO,
     ("POST", "/afip/facturas/{factura_id}/cancelar"): _SERVICIO,
     ("DELETE", "/afip/facturas/{factura_id}/items/{indice}"): _SERVICIO,
+    ("DELETE", "/afip/facturas/{factura_id}/items/clave/{clave}"): _SERVICIO,
     ("POST", "/afip/comprobantes/anular"): _SERVICIO,
     ("GET", "/afip/anulaciones/{anulacion_id}"): _SERVICIO,
     ("POST", "/afip/anulaciones/{anulacion_id}/confirmar"): _SERVICIO,
