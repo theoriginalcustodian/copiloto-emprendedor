@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Text } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as Linking from 'expo-linking';
+import { Alert, Text } from 'react-native';
 
 /**
  * `Guard` (K-14 / BL-X8 resto, ANEXO 2026-09-22): único punto de montaje del onboarding conversacional
@@ -11,7 +12,22 @@ import { Text } from 'react-native';
  * adentro entra al bundle como pantalla y tumba la app en device (ver `appSoloRutas.test.ts`, incidente
  * 2026-07-21). El import cruza a `../../app/_layout`, el archivo no.
  */
-jest.mock('expo-router', () => ({ usePathname: () => '/' }));
+jest.mock('expo-router', () => ({
+  usePathname: () => '/',
+  Stack: Object.assign(() => null, { Screen: () => null }),
+}));
+jest.mock('@expo-google-fonts/inter', () => ({ useFonts: () => [true] }));
+jest.mock('../modules/fallas/EnviadorDeFallas', () => ({ EnviadorDeFallas: () => null }));
+jest.mock('../modules/actualizacion/AvisoActualizacion', () => ({ AvisoActualizacion: () => null }));
+jest.mock('expo-linking', () => ({
+  ...jest.requireActual('expo-linking'),
+  getInitialURL: jest.fn(),
+  addEventListener: jest.fn(),
+}));
+jest.mock('@copiloto/core', () => ({
+  ...jest.requireActual('@copiloto/core'),
+  completarMercadoPago: jest.fn(),
+}));
 
 const mockUseSession = jest.fn();
 jest.mock('../modules/auth', () => {
@@ -39,9 +55,9 @@ jest.mock('../modules/onboarding', () => {
   };
 });
 
-import { conSessionIdActividad, dejarPendiente, fijarSessionIdActividad, tomarPendiente } from '@copiloto/core';
+import { completarMercadoPago, conSessionIdActividad, dejarPendiente, fijarSessionIdActividad, tomarPendiente } from '@copiloto/core';
 
-import { Guard } from '../../app/_layout';
+import LayoutRaiz, { Guard } from '../../app/_layout';
 import { dejarAvisoParaElChat, tomarAvisoParaElChat } from './avisoParaElChat';
 import { pedirTutorial, tomarTutorialPendiente } from '../shell/tutorialPendiente';
 
@@ -166,5 +182,94 @@ describe('Guard — cada sesión empieza de cero (E1.10f)', () => {
     sesion(fin);
     await vista.rerender(arbol());
     expect(leerMarcas()).toEqual({ pendiente: null, aviso: null, tutorial: false, hilo: {} });
+  });
+});
+
+describe('Vuelta de MercadoPago a la app (E1.7c)', () => {
+  const enBienvenida = { estado: 'autenticado', me: { onboarding_completado: false } };
+  const enlace = (v: string) => `copiloto://apps?mp_vuelta=${v}`;
+  let abrir: (url: string) => Promise<void>;
+  let aviso: jest.SpyInstance;
+
+  beforeEach(() => {
+    mockUseSession.mockReset().mockReturnValue(enBienvenida);
+    jest.mocked(completarMercadoPago).mockReset().mockResolvedValue({ status: 'ok' });
+    jest.mocked(Linking.getInitialURL).mockReset().mockResolvedValue(null);
+    jest.mocked(Linking.addEventListener).mockReset().mockImplementation(((_tipo: string, cb: (e: { url: string }) => void) => {
+      abrir = async (url) => {
+        await act(async () => cb({ url }));
+      };
+      return { remove: () => {} };
+    }) as never);
+    aviso = jest.spyOn(Alert, 'alert').mockReset().mockImplementation(() => {});
+  });
+
+  const montarApp = async () => {
+    await render(<LayoutRaiz />);
+    await act(async () => {});
+  };
+
+  it('(c)(g) con la app cerrada, en la bienvenida: llama una sola vez aunque el enlace llegue dos', async () => {
+    jest.mocked(Linking.getInitialURL).mockResolvedValue(enlace('cerrada%3D'));
+    await montarApp();
+    await abrir(enlace('cerrada%3D'));
+
+    expect(screen.getByText('onboarding-stub')).toBeTruthy();
+    expect(completarMercadoPago).toHaveBeenCalledTimes(1);
+    expect(completarMercadoPago).toHaveBeenCalledWith('cerrada=');
+    expect(aviso).not.toHaveBeenCalled();
+  });
+
+  it('(c)(g) con la app abierta: llama una sola vez aunque se abra dos veces', async () => {
+    await montarApp();
+    await abrir(enlace('abierta'));
+    await abrir(enlace('abierta'));
+
+    expect(completarMercadoPago).toHaveBeenCalledTimes(1);
+    expect(completarMercadoPago).toHaveBeenCalledWith('abierta');
+  });
+
+  it('un enlace sin vuelta no llama', async () => {
+    await montarApp();
+    await abrir('copiloto://apps');
+    expect(completarMercadoPago).not.toHaveBeenCalled();
+  });
+
+  it('con la sesión todavía verificando espera, y llama al confirmarse', async () => {
+    mockUseSession.mockReturnValue({ estado: 'verificando' });
+    jest.mocked(Linking.getInitialURL).mockResolvedValue(enlace('espera'));
+    await render(<LayoutRaiz />);
+    await act(async () => {});
+    expect(completarMercadoPago).not.toHaveBeenCalled();
+
+    mockUseSession.mockReturnValue(enBienvenida);
+    await screen.rerender(<LayoutRaiz />);
+    await act(async () => {});
+    expect(completarMercadoPago).toHaveBeenCalledTimes(1);
+  });
+
+  it('(b) sin sesión no llama, y al entrar pide conectar de nuevo', async () => {
+    mockUseSession.mockReturnValue({ estado: 'anon' });
+    await montarApp();
+    await abrir(enlace('sin-sesion'));
+
+    mockUseSession.mockReturnValue(enBienvenida);
+    await screen.rerender(<LayoutRaiz />);
+    await act(async () => {});
+
+    expect(completarMercadoPago).not.toHaveBeenCalled();
+    expect(aviso).toHaveBeenCalledTimes(1);
+    expect(aviso).toHaveBeenCalledWith('El enlace venció. Tocá Conectar otra vez');
+  });
+
+  it.each([
+    ['otra_cuenta', 'Ese enlace se pidió desde otra cuenta'],
+    ['vencido', 'El enlace venció. Tocá Conectar otra vez'],
+    ['no_respondio', 'MercadoPago no contestó. Probá de nuevo'],
+  ] as const)('(d) %s muestra su texto', async (status, texto) => {
+    jest.mocked(completarMercadoPago).mockResolvedValue({ status });
+    await montarApp();
+    await abrir(enlace(`resp-${status}`));
+    expect(aviso).toHaveBeenCalledWith(texto);
   });
 });
