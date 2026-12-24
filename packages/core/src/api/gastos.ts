@@ -1,5 +1,6 @@
 import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
+import { normalizarDecimal } from '../dinero/formatoDinero';
 import { ApiError } from './errors';
 import type { ConDisponibilidad } from './afip';
 import { nombreDeEslabon, type DestinoTrabajo } from './trabajos';
@@ -23,9 +24,8 @@ import { nombreDeEslabon, type DestinoTrabajo } from './trabajos';
  * explícita; cuando la omite, confía en ese default. *(Verificado por accidente afortunado: la sonda
  * corrió 01:41 UTC = 22:41 ART del día anterior, y el gasto salió con la fecha argentina.)*
  *
- * 🔴 **No hay `PATCH` ni `DELETE` en Fase 1** — decisión escrita del contrato §12, no un olvido. Un
- * gasto se corrige **antes** de guardarlo, en la card editable de la voz. Este módulo no expone
- * edición ni borrado, y no hay que "agregarlo por las dudas".
+ * **Corregir y borrar** (`PATCH` / `DELETE /gastos/{id}`, E1.4 en el backend) sirven para cualquier
+ * origen del gasto. A qué trabajo pertenece se sigue cambiando por `imputarGasto`, no por acá.
  */
 
 /**
@@ -491,11 +491,9 @@ export async function obtenerResumenGastos(
 /**
  * Imputa el gasto a un trabajo, o lo **desimputa** con `destino: null`.
  *
- * 🔴 **Esto NO es la edición del gasto que el contrato §12 prohíbe**, y vale decirlo porque el
- * docstring de arriba declara «no hay `PATCH` ni `DELETE`, y no hay que agregarlo por las dudas». No
- * toca ningún campo del gasto: escribe **a qué trabajo pertenece**, por su propio endpoint
- * (`PUT /gastos/{id}/imputacion`, addendum del hito 3), que el backend expone aparte justamente
- * porque es otra decisión. El monto, la fecha y la categoría siguen sin ser editables.
+ * 🔴 **Esto NO es la corrección del gasto** (`corregirGasto`): no toca ningún campo del gasto, escribe
+ * **a qué trabajo pertenece**, por su propio endpoint (`PUT /gastos/{id}/imputacion`, addendum del
+ * hito 3), que el backend expone aparte justamente porque es otra decisión.
  *
  * 🔴 **Imputar nunca es obligatorio** — lo dice el endpoint en su propio docstring
  * (`apps/copiloto/gastos_web.py:162`): *«el gasto ya entró a la caja sin esto; si imputar se volviera
@@ -526,6 +524,87 @@ export async function imputarGasto(
     // objeto vacío que la UI mostraría como desimputado exitoso.
     if (imputacion === null) return { status: 'no_disponible' };
     return { status: 'ok', imputacion };
+  } catch (err) {
+    if (noDesplegado(err)) return { status: 'no_disponible' };
+    if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
+    throw err;
+  }
+}
+
+/** Sólo lo que cambia. En los tres opcionales, `null` vacía el dato. */
+export type CambiosGasto = Partial<{
+  monto: string;
+  fecha: string;
+  categoria: CategoriaGasto;
+  proveedor: string | null;
+  medioPago: string | null;
+  descripcion: string | null;
+}>;
+
+/** «1500», «1500,00» y «1500.00» son el mismo importe. Se compara como texto, nunca con `Number`. */
+function importeComparable(monto: string): string {
+  const n = normalizarDecimal(monto);
+  return n.includes('.') ? n.replace(/0+$/, '').replace(/\.$/, '') : n;
+}
+
+/** Qué cambió entre el gasto y lo que quedó en el formulario. `{}` = no cambió nada. */
+export function cambiosDeGasto(
+  original: Gasto,
+  editado: {
+    monto: string;
+    fecha: string;
+    categoria: CategoriaGasto;
+    proveedor: string;
+    medioPago: string;
+    descripcion: string;
+  },
+): CambiosGasto {
+  const cambios: CambiosGasto = {};
+  if (importeComparable(editado.monto) !== importeComparable(original.monto)) {
+    cambios.monto = normalizarDecimal(editado.monto);
+  }
+  if (editado.fecha !== original.fecha) cambios.fecha = editado.fecha;
+  if (editado.categoria !== original.categoria) cambios.categoria = editado.categoria;
+  for (const campo of ['proveedor', 'medioPago', 'descripcion'] as const) {
+    const nuevo = editado[campo].trim();
+    if (nuevo !== (original[campo] ?? '').trim()) cambios[campo] = nuevo === '' ? null : nuevo;
+  }
+  return cambios;
+}
+
+/**
+ * Corrige un gasto. **200** con el gasto pelado, igual que `GET /gastos/{id}`.
+ *
+ * A diferencia de las lecturas, **una red caída no se convierte en `no_disponible`**: el servidor pudo
+ * haber guardado, así que se lanza y la pantalla lo distingue con `esResultadoIncierto`. Lo mismo un
+ * `200` ilegible o con otra forma. Un 400 llega como `ApiError` con el `detail` mostrable.
+ */
+export async function corregirGasto(
+  id: number,
+  cambios: CambiosGasto,
+): Promise<{ status: 'ok'; gasto: Gasto } | { status: 'no_encontrado' } | { status: 'no_disponible' }> {
+  const { medioPago, ...resto } = cambios;
+  const body: Record<string, unknown> = medioPago === undefined ? resto : { ...resto, medio_pago: medioPago };
+  try {
+    const raw = await apiClient.patch<GastoCrudo>(`/gastos/${id}`, body);
+    if (!esGastoPelado(raw)) throw new Error('respuesta inesperada al corregir el gasto');
+    return { status: 'ok', gasto: normalizar(raw) };
+  } catch (err) {
+    if (noDesplegado(err)) return { status: 'no_disponible' };
+    if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
+    throw err;
+  }
+}
+
+/** Borra un gasto. **200** con `{"borrado": id}`; `404` = no existe, es ajeno o ya se borró. */
+export async function borrarGasto(
+  id: number,
+): Promise<{ status: 'ok' } | { status: 'no_encontrado' } | { status: 'no_disponible' }> {
+  try {
+    const raw = await apiClient.del<{ borrado?: number } | null>(`/gastos/${id}`);
+    // Sin `borrado` con ese id no se sabe qué pasó: es un resultado incierto, no «no disponible».
+    if (raw?.borrado !== id) throw new Error('respuesta inesperada al borrar el gasto');
+    return { status: 'ok' };
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
     if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };

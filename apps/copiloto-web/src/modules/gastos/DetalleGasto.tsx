@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
 import {
+  ApiError,
+  borrarGasto,
   destinoDeImputacion,
+  esResultadoIncierto,
   ETIQUETA_CATEGORIA,
   formatearFechaLarga,
   formatearImporte,
@@ -20,8 +23,8 @@ import { Button, Skeleton } from '../../design-system';
 /**
  * Port de `apps/mobile/src/modules/gastos/DetalleGasto.tsx` — mismo criterio: se RE-PIDE por id
  * aunque la lista ya tenga el objeto (puede estar viejo), y mientras llega el fresco se pinta el
- * de la lista para evitar un salto en blanco. Sin editar ni borrar (contrato §12 del móvil, ídem
- * acá): un gasto se corrige antes de guardarlo, no en el detalle.
+ * de la lista para evitar un salto en blanco. Corregir y borrar (E1.11) sólo aparecen con el gasto
+ * recién leído.
  */
 type Estado = 'cargando' | 'ok' | 'no_encontrado' | 'no_disponible' | 'error';
 
@@ -34,6 +37,11 @@ export interface DetalleGastoProps {
   /** El de la lista — se usa para pintar de entrada mientras llega el fresco. */
   gasto: Gasto;
   onCerrar: () => void;
+  /** Recibe el gasto recién leído, no el de la lista. */
+  onCorregir?: (gasto: Gasto) => void;
+  onBorrado?: (id: number) => void;
+  /** Se sale después de un borrado incierto: el servidor pudo haber borrado. */
+  onReleer?: () => void;
 }
 
 function Dato({ etiqueta, valor, testID }: { etiqueta: string; valor: string; testID: string }) {
@@ -202,9 +210,15 @@ function BloqueTrabajo({ gasto }: { gasto: Gasto }) {
   );
 }
 
-export function DetalleGasto({ gasto, onCerrar }: DetalleGastoProps) {
+export function DetalleGasto({ gasto, onCerrar, onCorregir, onBorrado, onReleer }: DetalleGastoProps) {
   const [estado, setEstado] = useState<Estado>('cargando');
   const [fresco, setFresco] = useState<Gasto | null>(null);
+  const [confirmando, setConfirmando] = useState(false);
+  const [borrando, setBorrando] = useState(false);
+  const [errorBorrar, setErrorBorrar] = useState<string | null>(null);
+  // Corta el segundo toque del mismo turno, antes de que el botón llegue a deshabilitarse.
+  const candado = useRef(false);
+  const incierto = useRef(false);
   const vivo = useRef(true);
   useEffect(() => {
     vivo.current = true;
@@ -233,6 +247,40 @@ export function DetalleGasto({ gasto, onCerrar }: DetalleGastoProps) {
   // blanco. Cuando llega, gana el del servidor.
   const g = fresco ?? gasto;
   const origen = ETIQUETA_ORIGEN[g.origen];
+
+  const liberar = (mensaje: string) => {
+    candado.current = false;
+    setBorrando(false);
+    setErrorBorrar(mensaje);
+  };
+
+  const borrar = async () => {
+    if (candado.current) return;
+    candado.current = true;
+    setBorrando(true);
+    setErrorBorrar(null);
+    try {
+      const res = await borrarGasto(g.id);
+      if (res.status === 'no_disponible') {
+        liberar('Todavía no se puede borrar gastos en tu copiloto.');
+        return;
+      }
+      // `ok` y `no_encontrado`: en los dos casos el gasto ya no está.
+      onBorrado?.(g.id);
+    } catch (err) {
+      if (esResultadoIncierto(err)) {
+        incierto.current = true;
+        liberar('No pudimos confirmar si se borró. Probá de nuevo.');
+        return;
+      }
+      liberar((err instanceof ApiError && err.detail) || 'No pudimos borrar el gasto.');
+    }
+  };
+
+  const salir = (accion: () => void) => {
+    if (incierto.current) onReleer?.();
+    accion();
+  };
 
   return (
     <div className="detalle-gasto" data-testid="detalle-gasto">
@@ -298,8 +346,57 @@ export function DetalleGasto({ gasto, onCerrar }: DetalleGastoProps) {
             está completo. */}
         <BloqueTrabajo gasto={g} />
 
+        {estado === 'ok' && confirmando && (
+          <div className="detalle-gasto__confirmar" data-testid="detalle-gasto-confirmar">
+            <p className="detalle-gasto__aviso">
+              ¿Borramos este gasto de {formatearImporte(g.monto)}? No se puede deshacer.
+            </p>
+            <div className="detalle-gasto__confirmar-acciones">
+              <Button
+                variant="danger"
+                onClick={() => void borrar()}
+                disabled={borrando}
+                data-testid="detalle-gasto-borrar-si"
+              >
+                Sí, borrar
+              </Button>
+              <Button
+                variant="cancel"
+                onClick={() => { setConfirmando(false); setErrorBorrar(null); }}
+                disabled={borrando}
+                data-testid="detalle-gasto-borrar-no"
+              >
+                No
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {errorBorrar != null && (
+          <p className="detalle-gasto__error" data-testid="detalle-gasto-borrar-error" role="alert">
+            {errorBorrar}
+          </p>
+        )}
+
         <div className="detalle-gasto__acciones" data-testid="detalle-gasto-acciones">
-          <Button variant="cancel" onClick={onCerrar} data-testid="detalle-gasto-cerrar">
+          {estado === 'ok' && (
+            <>
+              <Button
+                variant="ghost"
+                onClick={() => salir(() => onCorregir?.(g))}
+                disabled={borrando}
+                data-testid="detalle-gasto-corregir"
+              >
+                Corregir
+              </Button>
+              {!confirmando && (
+                <Button variant="ghost" onClick={() => setConfirmando(true)} data-testid="detalle-gasto-borrar">
+                  Borrar el gasto
+                </Button>
+              )}
+            </>
+          )}
+          <Button variant="cancel" onClick={() => salir(onCerrar)} data-testid="detalle-gasto-cerrar">
             Cerrar
           </Button>
         </div>

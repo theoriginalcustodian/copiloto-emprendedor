@@ -140,3 +140,12 @@ export function mensajeDeConflicto(body: unknown): string | null {
  * `ApiError.body` es lo que resuelve este caso hoy (ver su docstring). No revivir esto.
  */
 
+/**
+ * `true` si después de un pedido que escribe **no se sabe** si el servidor lo hizo: se cortó la red (o
+ * la respuesta no se pudo leer), venció el tiempo (408) o falló el servidor (5xx). En esos casos nunca
+ * se dice «no se guardó».
+ */
+export function esResultadoIncierto(err: unknown): boolean {
+  return !(err instanceof ApiError) || err.status === 408 || err.status >= 500;
+}
+
