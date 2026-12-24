@@ -6,9 +6,11 @@
  * Terceros verificados contra el código real (no contra el backlog) el 2026-09-22:
  * Composio (`motor/clients/agent/providers/composio_gateway.py`), ARCA/AFIP
  * (`apps/copiloto/afip_gateway.py`), Mercado Pago (`motor/clients/agent/providers/mercadopago_gateway.py`),
- * OpenRouter/OpenAI/Groq (`motor/clients/agent/providers/{llm,vision,stt}.py` — el LLM del chat NO
- * es uno solo) y Google (login OAuth, `apps/mobile/src/modules/auth/oauth.ts`). Graphity queda
- * fuera de "terceros": es infraestructura propia self-hosted, no un proveedor externo.
+ * OpenAI (conversación, lectura de fotos y memoria del asistente), Groq (puede procesar una parte de
+ * la conversación y transcribir voz), OpenRouter (puede transcribir voz)
+ * (`motor/clients/agent/providers/{llm,vision,stt}.py`) y Google (login OAuth,
+ * `apps/mobile/src/modules/auth/oauth.ts`). Graphity es infraestructura propia self-hosted, pero usa
+ * modelos de OpenAI.
  *
  * AfipSDK (2026-12-23) es el proveedor que hay detrás de `afip_gateway.py`: recibe la clave fiscal
  * al vincular, y el certificado con su clave privada en cada operación. La clave fiscal no se guarda
@@ -48,7 +50,7 @@ export interface LegalParrafo {
 }
 
 /**
- * Términos de Odobi (2026-11-13): mismo texto que `web/terminos.html` de la landing, en prosa porque
+ * Términos de Odobi (2026-11-13): parte de `web/terminos.html` de la landing, en prosa porque
  * `LegalParrafo` no tiene listas. Reemplaza la plantilla genérica del 2026-09-22. Redactados para el
  * producto real (encargo + confirmación, factura a nombre del usuario, la plata no pasa por Odobi,
  * prueba de 30 días); siguen SIN revisión de un abogado matriculado, por eso `LEGAL_AVISO_PLANTILLA`
@@ -78,7 +80,7 @@ export const TOS_PARRAFOS: readonly LegalParrafo[] = [
   {
     titulo: '5. Inteligencia artificial.',
     cuerpo:
-      'Odobi entiende lo que le decís usando modelos de inteligencia artificial de otros proveedores: OpenRouter (la conversación), OpenAI (la lectura de las fotos que mandás) y Groq (la transcripción de tu voz). Esos modelos se pueden equivocar: escuchar mal un nombre, leer mal un importe o entender otra cosa. Por eso existe la confirmación del punto 4. Si algo no coincide con lo que pediste, corregilo antes de confirmar.',
+      'Odobi entiende lo que le decís usando modelos de inteligencia artificial de otros proveedores: OpenAI (la conversación, la lectura de las fotos que mandás y la memoria del asistente), Groq (puede procesar una parte de la conversación y transcribir tu voz) y OpenRouter (puede transcribir tu voz). Esos modelos se pueden equivocar: escuchar mal un nombre, leer mal un importe o entender otra cosa. Por eso existe la confirmación del punto 4. Si algo no coincide con lo que pediste, corregilo antes de confirmar.',
   },
   {
     titulo: '6. Las cuentas que conectás.',
@@ -118,7 +120,7 @@ export const TOS_PARRAFOS: readonly LegalParrafo[] = [
   {
     titulo: '13. Baja y suspensión.',
     cuerpo:
-      'Podés irte cuando quieras. Para borrar tu cuenta escribinos a martin.acairo@gmail.com desde el correo con el que te registraste. Eliminamos tus datos dentro de los 30 días, salvo lo que la ley nos obligue a conservar. Las facturas que emitiste siguen registradas en ARCA, porque son tuyas y del organismo. Podemos suspender o cerrar una cuenta que incumpla estos términos: salvo que haya una urgencia (un fraude, un riesgo de seguridad o una orden de autoridad), te avisamos antes y te damos la posibilidad de corregirlo y de llevarte tus datos.',
+      'Podés irte cuando quieras. Para borrar tu cuenta escribinos a martin.acairo@gmail.com desde el correo con el que te registraste, o desde Mi cuenta. Eliminamos tus datos dentro de los 30 días, salvo lo que la ley nos obligue a conservar. Las facturas que emitiste siguen registradas en ARCA, porque son tuyas y del organismo. Podemos suspender o cerrar una cuenta que incumpla estos términos: salvo que haya una urgencia (un fraude, un riesgo de seguridad o una orden de autoridad), te avisamos antes y te damos la posibilidad de corregirlo y de llevarte tus datos.',
   },
   {
     titulo: '14. Cambios en estos términos.',
@@ -156,7 +158,7 @@ export const PRIVACIDAD_PARRAFOS: readonly LegalParrafo[] = [
   {
     titulo: '3. Con quién los compartimos.',
     cuerpo:
-      'Con los proveedores que vos conectás explícitamente (Composio, ARCA, a través de AfipSDK, Mercado Pago), con los proveedores de inteligencia artificial que procesan tus mensajes para que el asistente funcione (OpenRouter para el chat, OpenAI para leer fotos de comprobantes, Groq para transcribir notas de voz), y con Google cuando elegís iniciar sesión con esa cuenta. Cada proveedor externo procesa datos bajo su propia política de privacidad. La memoria de conversación del asistente (Graphity) es infraestructura propia: no es un tercero externo.',
+      'Con los proveedores que vos conectás explícitamente (Composio, ARCA, a través de AfipSDK, Mercado Pago), con los proveedores de inteligencia artificial que procesan tus mensajes y los datos de tu negocio y de tus cuentas conectadas que hagan falta para responderte (OpenAI para el chat, las fotos de comprobantes y la memoria del asistente; Groq, que puede procesar una parte del chat y transcribir tu voz; y OpenRouter, que puede transcribir tu voz a través de otros proveedores), y con Google cuando elegís iniciar sesión con esa cuenta. Cada proveedor externo procesa datos bajo su propia política de privacidad. La memoria de conversación del asistente (Graphity) es infraestructura propia, pero para armarla se usan modelos de OpenAI.',
   },
   {
     titulo: '4. Aislamiento entre cuentas.',
