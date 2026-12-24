@@ -88,32 +88,30 @@ class Libro:
     def __init__(self):
         self.filas: dict[tuple[int, int, int], dict] = {}
 
-    def por_idem_key(self, clave):
+    def por_idem_key(self, clave, *, ambiente=None):
         return next((dict(f) for f in self.filas.values() if f["idem_key"] == clave), None)
 
-    def get(self, *, cuit, tipo_cbte, punto_venta, nro):
+    def get(self, *, cuit, tipo_cbte, punto_venta, nro, ambiente=None):
         return self.filas.get((tipo_cbte, punto_venta, nro))
 
     def registrar(self, **kw):
         self.filas[(kw["tipo_cbte"], kw["punto_venta"], kw["nro"])] = kw
         return len(self.filas)
 
-    def nros_sin_registrar(self, *, cuit, tipo_cbte, punto_venta, desde, hasta, despues_de, tope):
-        viejos = [n for (t, p, n), f in self.filas.items()
+    def nros_sin_registrar(self, *, cuit, tipo_cbte, punto_venta, desde, hasta, despues_de, tope,
+                           ambiente=None):
+        cuentan = {k: f for k, f in self.filas.items() if f.get("ambiente") == ambiente}
+        viejos = [n for (t, p, n), f in cuentan.items()
                   if (t, p) == (tipo_cbte, punto_venta) and despues_de and f["fecha_emision"] < despues_de]
         piso = max(desde, max(viejos, default=0) + 1)
-        return [n for n in range(hasta, piso - 1, -1) if (tipo_cbte, punto_venta, n) not in self.filas][:tope]
+        return [n for n in range(hasta, piso - 1, -1) if (tipo_cbte, punto_venta, n) not in cuentan][:tope]
 
 
 class Credenciales:
     def __init__(self):
         self.valor = dict(CREDENCIAL)
-        self.ambientes = ["prod"]
 
-    def ambientes_vinculados(self, cuit):
-        return self.ambientes
-
-    def get(self, cuit):
+    def get(self, cuit, ambiente=None):
         return self.valor
 
 
@@ -515,11 +513,9 @@ def _registrar_como_la_base(libro, monkeypatch):
                         in libro.filas else original(**kw))
 
 
-@pytest.mark.parametrize("ambientes", [["prod"], ["dev", "prod"]])
 @pytest.mark.parametrize("payload", [factura(), nota(1)], ids=["factura", "nota"])
-def test_o_la_respuesta_perdida_con_homologacion_en_el_libro(mundo, monkeypatch, payload, ambientes):
-    arca, libro, cred = mundo
-    cred.ambientes = ambientes
+def test_o_la_respuesta_perdida_con_homologacion_en_el_libro(mundo, monkeypatch, payload):
+    arca, libro, _ = mundo
     _homologacion(libro, payload["CbteTipo"], 3)
     _registrar_como_la_base(libro, monkeypatch)
     arca.perder = 1
@@ -532,8 +528,7 @@ def test_o_la_respuesta_perdida_con_homologacion_en_el_libro(mundo, monkeypatch,
 
 @pytest.mark.parametrize("fecha", [date(2026, 12, 1), date(2026, 12, 23)], ids=["antes", "despues"])
 def test_o_otra_anulacion_recupera_la_nota_con_homologacion_en_el_libro(mundo, monkeypatch, fecha):
-    arca, libro, cred = mundo
-    cred.ambientes = ["dev", "prod"]
+    arca, libro, _ = mundo
     emitir(factura(), "f1")
     _homologacion(libro, NOTA, 5, fecha)
     _registrar_como_la_base(libro, monkeypatch)
@@ -589,11 +584,9 @@ def test_p_una_consulta_vacia_o_sin_cae_no_deja_emitir(mundo, payload, respuesta
     assert len(arca.comprobantes) == 1
 
 
-@pytest.mark.parametrize("ambientes", [["prod"], ["dev", "prod"]])
-def test_q_la_nota_de_una_factura_con_fecha_adelantada_se_encuentra(mundo, ambientes):
+def test_q_la_nota_de_una_factura_con_fecha_adelantada_se_encuentra(mundo):
     """La factura lleva fecha del 30 y se anula el 21: la nota es anterior a la factura."""
-    arca, libro, cred = mundo
-    cred.ambientes = ambientes
+    arca, libro, _ = mundo
     emitir({**factura(), "CbteFch": 20261230}, "f1")
     temprana = {**nota(1), "CbteFch": 20261221}
     arca.perder = 1
@@ -618,12 +611,10 @@ def test_r_dos_ventas_iguales_con_la_respuesta_perdida_toman_cada_una_la_suya(mu
     assert len(arca.comprobantes) == 2
 
 
-@pytest.mark.parametrize("ambientes", [["prod"], ["dev", "prod"]])
 @pytest.mark.parametrize("dice_que_anula", [True, False])
-def test_r_la_misma_nota_ya_registrada_con_otra_clave_no_se_repite(mundo, ambientes, dice_que_anula):
+def test_r_la_misma_nota_ya_registrada_con_otra_clave_no_se_repite(mundo, dice_que_anula):
     """Dos anulaciones a la vez reservan el mismo número: la segunda encuentra la nota ya registrada."""
-    arca, _, cred = mundo
-    cred.ambientes = ambientes
+    arca, _, _ = mundo
     emitir(factura(), "f1")
     act._emitir_sync("t", CUIT, nota(1), "nc-1", "nc-1", "x", 1)
     if not dice_que_anula:

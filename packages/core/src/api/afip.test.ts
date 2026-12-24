@@ -705,6 +705,26 @@ describe('afip.ts', () => {
   });
 
   describe('listarComprobantes — GET /afip/comprobantes', () => {
+    it('E1.21b (a): sin cursor el pedido es el de hoy; con cursor va codificado y vuelve el que sigue', async () => {
+      const pedidos: string[] = [];
+      let cursor: string | null = null;
+      responder = (req) => {
+        pedidos.push(req.path);
+        return respuesta(200, { comprobantes: [], cursor });
+      };
+
+      const sin = await listarComprobantes('20111111112');
+      cursor = 'sigue';
+      const con = await listarComprobantes('20111111112', 50, 'a b+c');
+
+      expect(pedidos).toEqual([
+        '/afip/comprobantes?cuit=20111111112&limite=50',
+        '/afip/comprobantes?cuit=20111111112&limite=50&cursor=a+b%2Bc',
+      ]);
+      expect(sin).not.toHaveProperty('cursor');
+      expect(con).toMatchObject({ cursor: 'sigue' });
+    });
+
     it('normaliza cada fila a camelCase', async () => {
       responder = () =>
         respuesta(200, {

@@ -1,5 +1,6 @@
 import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
+import type { Pagina } from './paginas';
 import { ApiError } from './errors';
 import type { ConDisponibilidad } from './afip';
 import { formatearImporte } from '../dinero/formatoDinero';
@@ -298,6 +299,8 @@ export interface ListarClientesParams {
   limit?: number;
   /** `true` = sólo los archivados. */
   archivados?: boolean;
+  /** El `cursor` de la página anterior. Opaco. */
+  cursor?: string;
 }
 
 /**
@@ -309,14 +312,17 @@ export interface ListarClientesParams {
  */
 export async function listarClientes(
   params: ListarClientesParams = {},
-): Promise<ConDisponibilidad<{ clientes: Cliente[]; total: number; agregadosEsteMes: number | null }>> {
+): Promise<
+  ConDisponibilidad<{ clientes: Cliente[]; total: number; agregadosEsteMes: number | null; cursor?: string }>
+> {
   const query = new URLSearchParams();
   if (params.q !== undefined && params.q !== '') query.set('q', params.q);
   if (params.limit !== undefined) query.set('limit', String(params.limit));
   if (params.archivados === true) query.set('archivados', 'true');
+  if (params.cursor !== undefined) query.set('cursor', params.cursor);
   const qs = query.toString();
   try {
-    const raw = await apiClient.get<{ clientes: ClienteCrudo[]; total: number; agregados_este_mes?: number | null }>(
+    const raw = await apiClient.get<{ clientes: ClienteCrudo[]; total: number; agregados_este_mes?: number | null; cursor?: unknown }>(
       qs ? `/clientes?${qs}` : '/clientes',
     );
     if (!esRespuestaDelEndpoint(raw, 'clientes')) return { status: 'no_disponible' };
@@ -332,6 +338,7 @@ export async function listarClientes(
       clientes,
       total: raw.total ?? clientes.length,
       agregadosEsteMes: typeof agregados === 'number' && Number.isFinite(agregados) ? agregados : null,
+      ...(typeof raw.cursor === 'string' && raw.cursor !== '' ? { cursor: raw.cursor } : {}),
     };
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
@@ -620,6 +627,13 @@ export interface OperacionCliente {
   tipo?: 'factura' | 'nota_credito';
 }
 
+export type SeccionHistorial = 'presupuestos' | 'facturas' | 'cobros';
+/** Sólo las secciones que tienen más para pedir. */
+export type CursoresHistorial = Partial<Record<SeccionHistorial, string>>;
+export type PaginaHistorial = Partial<Record<SeccionHistorial, OperacionCliente[]>>;
+
+const SECCIONES_HISTORIAL: readonly SeccionHistorial[] = ['presupuestos', 'facturas', 'cobros'];
+
 export interface FichaCliente {
   cliente: Cliente;
   presupuestos: OperacionCliente[];
@@ -629,6 +643,8 @@ export interface FichaCliente {
   /** `null` = sin documento, no se puede saber. **Nunca es cero.** Ver `deudaDeCliente`. */
   deuda?: string | null;
   hayMas?: { presupuestos: boolean; facturas: boolean; cobros: boolean };
+  /** Desde dónde sigue cada sección. Falta si ninguna tiene más, o si el servidor es de antes. */
+  cursores?: CursoresHistorial;
 }
 
 interface OperacionCruda {
@@ -654,6 +670,15 @@ function normalizarOperacion(o: OperacionCruda, indice: number): OperacionClient
   };
 }
 
+function cursoresDe(crudos: Partial<Record<SeccionHistorial, unknown>>): CursoresHistorial | undefined {
+  const cursores: CursoresHistorial = {};
+  for (const seccion of SECCIONES_HISTORIAL) {
+    const cursor = crudos[seccion];
+    if (typeof cursor === 'string' && cursor !== '') cursores[seccion] = cursor;
+  }
+  return Object.keys(cursores).length > 0 ? cursores : undefined;
+}
+
 /**
  * La ficha: datos + qué compró. `no_encontrado` cubre el 404 semántico.
  *
@@ -672,11 +697,14 @@ export async function obtenerCliente(
       cobros?: OperacionCruda[] | null;
       deuda?: unknown;
       hay_mas?: { presupuestos?: unknown; facturas?: unknown; cobros?: unknown } | null;
+      cursores?: Partial<Record<SeccionHistorial, unknown>> | null;
     }>(`/clientes/${id}`);
     if (!esRespuestaDelEndpoint(raw, 'cliente')) return { status: 'no_disponible' };
+    const cursores = raw.cursores != null ? cursoresDe(raw.cursores) : undefined;
     return {
       status: 'ok',
       ficha: {
+        ...(cursores ? { cursores } : {}),
         cliente: normalizar(raw.cliente),
         presupuestos: (raw.presupuestos ?? []).map(normalizarOperacion),
         facturas: (raw.facturas ?? []).map(normalizarOperacion),
@@ -701,6 +729,30 @@ export async function obtenerCliente(
     if (!(err instanceof ApiError)) return { status: 'no_disponible' };
     throw err;
   }
+}
+
+/**
+ * La página que sigue de cada sección con cursor, todas a la vez (E1.21b). Entra entera o no entra: si una
+ * falla se lanza, y los cursores de quien llama quedan como estaban.
+ */
+export async function cargarMasHistorial(
+  id: number,
+  cursores: CursoresHistorial,
+): Promise<Pagina<PaginaHistorial, CursoresHistorial>> {
+  const paginas = await Promise.all(
+    SECCIONES_HISTORIAL.filter((seccion) => cursores[seccion] !== undefined).map(async (seccion) => {
+      const query = new URLSearchParams({ seccion, cursor: cursores[seccion]! });
+      const raw = await apiClient.get<{ items?: unknown; cursor?: unknown }>(
+        `/clientes/${id}/historial?${query.toString()}`,
+      );
+      if (!Array.isArray(raw?.items)) throw new ApiError(502, 'el historial llegó sin renglones');
+      return { seccion, items: (raw.items as OperacionCruda[]).map(normalizarOperacion), cursor: raw.cursor };
+    }),
+  );
+  const filas: PaginaHistorial = {};
+  for (const p of paginas) filas[p.seccion] = p.items;
+  const siguen = cursoresDe(Object.fromEntries(paginas.map((p) => [p.seccion, p.cursor])));
+  return { status: 'ok', filas: [filas], ...(siguen ? { cursor: siguen } : {}) };
 }
 
 /**

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   archivarCliente,
+  cargarMasHistorial,
   deudaDeCliente,
   enlaceMail,
   enlaceTelefono,
@@ -14,6 +15,8 @@ import {
   textoComprobantes,
   textoDeuda,
   type Cliente,
+  type CursoresHistorial,
+  type PaginaHistorial,
   type FichaCliente as Ficha,
   type OperacionCliente,
 } from '@copiloto/core';
@@ -25,6 +28,8 @@ import { conAlfa } from '../../theme/glass/conAlfa';
 import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
 import { inicialesDe } from './TarjetaCliente';
 import { useTema } from '../../theme/ThemeProvider';
+import { CargarMas } from '../paginas/CargarMas';
+import { usePaginas } from '../paginas/usePaginas';
 
 /**
  * `FichaCliente` — el overlay con los datos del cliente y **qué compró**. Rediseño (Martin 15/11), mismo molde
@@ -174,23 +179,48 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
 
+  const paginas = usePaginas<PaginaHistorial, CursoresHistorial>({
+    pedir: (cursores) => cargarMasHistorial(cliente.id, cursores),
+    alSumar: ([pagina]) =>
+      setFicha((f) =>
+        f == null || pagina == null
+          ? f
+          : {
+              ...f,
+              presupuestos: [...f.presupuestos, ...(pagina.presupuestos ?? [])],
+              facturas: [...f.facturas, ...(pagina.facturas ?? [])],
+              ...(pagina.cobros ? { cobros: [...(f.cobros ?? []), ...pagina.cobros] } : {}),
+            },
+      ),
+    alCursorRoto: () => void cargar(true),
+  });
+  const { cortar, empezar } = paginas;
+
+  /** `silencioso` = releer sin volver a «cargando»; si falla, la ficha queda como estaba. */
+  const cargar = useCallback(
+    (silencioso = false): Promise<void> => {
+      const vigente = cortar();
+      return obtenerCliente(cliente.id)
+        .then((res) => {
+          if (!vigente() || !vivo.current) return;
+          if (res.status === 'ok') {
+            setFicha(res.ficha);
+            empezar(res.ficha.cursores);
+            setEstado('ok');
+            return;
+          }
+          if (!silencioso) setEstado(res.status === 'no_encontrado' ? 'no_encontrado' : 'no_disponible');
+        })
+        .catch(() => {
+          if (!silencioso && vigente() && vivo.current) setEstado('error');
+        });
+    },
+    [cliente.id, cortar, empezar],
+  );
+
   useEffect(() => {
-    let cancelado = false;
-    obtenerCliente(cliente.id)
-      .then((res) => {
-        if (cancelado || !vivo.current) return;
-        if (res.status === 'ok') {
-          setFicha(res.ficha);
-          setEstado('ok');
-          return;
-        }
-        setEstado(res.status === 'no_encontrado' ? 'no_encontrado' : 'no_disponible');
-      })
-      .catch(() => {
-        if (!cancelado && vivo.current) setEstado('error');
-      });
-    return () => { cancelado = true; };
-  }, [cliente.id]);
+    void cargar();
+  }, [cargar]);
 
   // El `ref` corta el segundo toque del mismo instante.
   const archivandoRef = useRef(false);
@@ -227,7 +257,10 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
   const deuda = estado === 'ok' && ficha != null ? textoDeuda(deudaDeCliente(ficha)) : null;
   const telefono = enlaceTelefono(datos.telefono);
   const mail = enlaceMail(datos.email);
-  const hayMas = ficha?.hayMas != null && Object.values(ficha.hayMas).some(Boolean);
+  // Con un servidor sin cursores sólo queda el `hayMas` de la primera página.
+  const faltaHistorial =
+    paginas.hayMas ||
+    (ficha?.cursores == null && ficha?.hayMas != null && Object.values(ficha.hayMas).some(Boolean));
   const facturacion = facturacionDeCliente(cliente);
   const desde = mesDeAlta(datos.creadoEn);
 
@@ -412,11 +445,19 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
             )}
 
             <Historial presupuestos={ficha.presupuestos} facturas={ficha.facturas} cobros={ficha.cobros} />
-            {hayMas && (
+            {faltaHistorial && (
               <Text testID="ficha-historial-hay-mas" style={tenue}>
                 Hay movimientos más viejos que todavía no se ven acá.
               </Text>
             )}
+
+            <CargarMas
+              hayMas={paginas.hayMas}
+              cargando={paginas.cargando}
+              error={paginas.error}
+              onCargarMas={() => void paginas.cargarMas()}
+              testID="ficha-historial-cargar-mas"
+            />
 
             {archivadoEn !== undefined && (
               <View style={{ gap: tema.espacio.sm }}>
