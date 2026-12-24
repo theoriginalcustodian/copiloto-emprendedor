@@ -148,3 +148,68 @@ describe('al terminar la sesión se olvida lo guardado de la cuenta (E1.10d)', (
     expect(NOMBRE_ARCHIVO_DATOS).toBe('odobi-mis-datos.json');
   });
 });
+
+describe('al terminar la sesión se borran los temporales de la app (E1.10g)', () => {
+  const PEDIDOS = ['Audio', 'ExpoAudio', 'ImagePicker'].map((c) => [`file:///cache/${c}`, { idempotent: true }]);
+  const pideLasTres = () => PEDIDOS.forEach((p) => expect(deleteAsync).toHaveBeenCalledWith(...p));
+
+  it('(a) limpiar() pide las tres carpetas en el mismo paso', async () => {
+    const borrado = almacenTokens.limpiar();
+    pideLasTres();
+    await borrado;
+  });
+
+  it('(b) si una falla y otra tarda, se piden todas, se espera a la que tarda y no lanza', async () => {
+    let soltar!: () => void;
+    jest.mocked(deleteAsync).mockImplementation((ruta) => {
+      if (ruta.endsWith('/Audio')) return Promise.reject(new Error('sin permiso'));
+      if (ruta.endsWith('/ImagePicker')) return new Promise<void>((r) => (soltar = r));
+      return Promise.resolve();
+    });
+    let terminado = false;
+    const borrado = almacenTokens.limpiar().then(() => void (terminado = true));
+    pideLasTres();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(terminado).toBe(false);
+    soltar();
+    await expect(borrado).resolves.toBeUndefined();
+  });
+
+  it('(c) al salir', async () => {
+    const sesion = await sesionAbierta();
+    jest.mocked(deleteAsync).mockClear();
+    await act(async () => { sesion.current.logout(); });
+    pideLasTres();
+  });
+
+  it('(c) al vencer la sesión', async () => {
+    const sesion = await sesionAbierta();
+    jest.mocked(deleteAsync).mockClear();
+    configurarApi({
+      tokens: almacenTokens,
+      http: { enviar: async () => ({ ok: false, status: 401, json: async () => ({}) }) },
+    });
+    await act(async () => {
+      await apiClient.get('/algo').catch(() => undefined);
+    });
+    await waitFor(() => expect(sesion.current.estado).toBe('anon'));
+    pideLasTres();
+  });
+
+  it('(c) al entrar otra cuenta sin salir antes', async () => {
+    const sesion = await sesionAbierta();
+    jest.mocked(deleteAsync).mockClear();
+    jest.mocked(api.login).mockResolvedValue({ access_token: 'tok-B', refresh_token: 'rt-B' } as never);
+    await act(async () => {
+      await sesion.current.login('beto@copiloto.test', 'secreta');
+    });
+    pideLasTres();
+  });
+
+  it('(d) no se pide borrar nada más', async () => {
+    await almacenTokens.limpiar();
+    expect(jest.mocked(deleteAsync).mock.calls.map(([ruta]) => ruta).sort()).toEqual(
+      [...PEDIDOS.map(([ruta]) => ruta), `file:///cache/${NOMBRE_ARCHIVO_DATOS}`].sort(),
+    );
+  });
+});
