@@ -22,7 +22,7 @@ mal** — reportalo como hallazgo. La regla existe porque entre dos artefactos c
 gana el que circula, y el que circula es el corto: sin esta línea, el resumen se vuelve la ley de
 hecho.
 
-⚠️ **`coordinacion/` no se versiona en este repo**, que es público: tiene datos de clientes y de
+⚠️ **`coordinacion/` no se versiona en este repo**: tiene datos de clientes y de
 producción. Su copia completa está en `buzon/` del repo privado.
 
 ---
