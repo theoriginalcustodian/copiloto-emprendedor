@@ -734,7 +734,7 @@ def create_afip_app(
         """Lo que la pantalla de Ajustes muestra: si ya puede facturar y, si está en curso, en qué paso.
 
         `cuit` es OPCIONAL a propósito. Si no viene, se resuelve con el CUIT vinculado por este tenant
-        y se DEVUELVE en la respuesta. Sin esto, el CUIT sería estado derivado viviendo en el cliente:
+        —o, si todavía no vinculó ARCA, con el de su último perfil guardado— y se DEVUELVE en la respuesta. Sin esto, el CUIT sería estado derivado viviendo en el cliente:
         el emprendedor cambia de teléfono, la app no lo encuentra en el almacenamiento local, y le
         muestra "cargá tus datos fiscales" sobre un perfil que existe — empujándolo a rehacer un alta
         que ya hizo. La app puede cachearlo igual; lo que no puede es ser la fuente de verdad.
@@ -743,7 +743,11 @@ def create_afip_app(
         if cuit is None:
             cuit = await asyncio.to_thread(cred_store.primer_cuit)
         if cuit is None:
-            # Tenant nuevo: todavía no vinculó nada. No es un error — es el estado inicial de Ajustes.
+            # E1.48: guardó su perfil y todavía no vinculó ARCA. Sale por la rama normal, que sin
+            # certificado ya contesta `conectado: False`.
+            cuit = await asyncio.to_thread(perfil_store_factory(cliente_id).ultimo_cuit)
+        if cuit is None:
+            # Tenant nuevo: ni vinculó ARCA ni guardó un perfil. No es un error — es el estado inicial de Ajustes.
             # `drive_conectado` va TAMBIÉN acá: esta rama devuelve un dict aparte, y omitir el campo
             # lo dejaría `undefined` justo en la pantalla del usuario nuevo, que es donde el aviso de
             # conectar Drive más hace falta. Dos returns con formas distintas es una trampa —
