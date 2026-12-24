@@ -218,20 +218,24 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
               </p>
             )}
 
-            {datos.archivadoEn === null && (
-              <Button variant="ghost" onClick={() => void archivar(true)} data-testid="ficha-cliente-archivar">
-                Archivar cliente
-              </Button>
-            )}
-            {datos.archivadoEn != null && (
-              <Button variant="ghost" onClick={() => void archivar(false)} data-testid="ficha-cliente-recuperar">
-                Recuperar cliente
-              </Button>
-            )}
-            {errorArchivo != null && (
-              <p className="ficha-cliente__error" data-testid="ficha-cliente-archivar-error" role="alert">
-                {errorArchivo}
-              </p>
+            {datos.archivadoEn !== undefined && (
+              <div className="ficha-cliente__archivo" data-testid="ficha-cliente-archivo">
+              {datos.archivadoEn === null && (
+                <Button variant="ghost" onClick={() => void archivar(true)} data-testid="ficha-cliente-archivar">
+                  Archivar cliente
+                </Button>
+              )}
+              {datos.archivadoEn != null && (
+                <Button variant="ghost" onClick={() => void archivar(false)} data-testid="ficha-cliente-recuperar">
+                  Recuperar cliente
+                </Button>
+              )}
+              {errorArchivo != null && (
+                <p className="ficha-cliente__error" data-testid="ficha-cliente-archivar-error" role="alert">
+                  {errorArchivo}
+                </p>
+              )}
+              </div>
             )}
           </>
         )}

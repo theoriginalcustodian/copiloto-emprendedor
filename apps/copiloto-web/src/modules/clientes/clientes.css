@@ -562,3 +562,9 @@
   color: var(--heading);
   margin: 0;
 }
+
+.ficha-cliente__archivo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

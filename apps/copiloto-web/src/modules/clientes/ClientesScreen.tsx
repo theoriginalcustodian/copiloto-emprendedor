@@ -291,7 +291,7 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
                 </div>
               )}
 
-              <div className="clientes-screen__buscar-fila">
+              <div className="clientes-screen__buscar-fila" data-testid="clientes-archivados-fila">
                 <label className="clientes-screen__buscar">
                   <span>Buscar</span>
                   <input
