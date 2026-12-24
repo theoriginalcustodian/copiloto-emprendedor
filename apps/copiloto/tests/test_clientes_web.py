@@ -55,6 +55,15 @@ class _FakeClienteStore:
             mios = [c for c in mios if normalizar_nombre(q) in normalizar_nombre(c["nombre"])]
         return mios[:limit], len(mios)
 
+    def pagina(self, *, q="", limit=50, archivados=False, desde=None):
+        clientes, total = self.listar(q=q, limit=limit, archivados=archivados)
+        return {"clientes": clientes, "total": total, "cursor": None}
+
+    def historial_seccion(self, cliente: int, seccion: str, *, limite=50, desde=None):
+        if self.detalle(cliente) is None:
+            return None
+        return {"seccion": seccion, "items": [], "cursor": None}
+
     def agregados_este_mes(self) -> int:
         return sum(1 for c in self._b.get(self._cid, {}).values() if c["origen"] == "derivado")
 
@@ -68,7 +77,8 @@ class _FakeClienteStore:
             return None
         return {"cliente": ficha, "presupuestos": [], "facturas": [], "cobros": [],
                 "facturas_atribuibles": False, "deuda": None,
-                "hay_mas": {"presupuestos": False, "facturas": False, "cobros": False}}
+                "hay_mas": {"presupuestos": False, "facturas": False, "cobros": False},
+                "cursores": {"presupuestos": None, "facturas": None, "cobros": None}}
 
     def archivar(self, cliente: int, archivado: bool):
         actual = self.detalle(cliente)
@@ -152,7 +162,7 @@ def test_la_cartera_vacia_es_200_con_lista_vacia_no_404():
     hay clientes» como «algo salió mal»."""
     cli, _ = _app()
     r = cli.get("/clientes")
-    assert r.status_code == 200 and r.json() == {"clientes": [], "total": 0, "agregados_este_mes": 0}
+    assert r.status_code == 200 and r.json() == {"clientes": [], "total": 0, "agregados_este_mes": 0, "cursor": None}
 
 
 def test_una_ficha_inexistente_es_404():
@@ -169,7 +179,7 @@ def test_la_ficha_devuelve_SECCIONES_no_un_objeto_plano():
     r = cli.get("/clientes/1")
     assert r.status_code == 200
     assert set(r.json()) == {"cliente", "presupuestos", "facturas", "cobros", "facturas_atribuibles",
-                             "deuda", "hay_mas"}
+                             "deuda", "hay_mas", "cursores"}
 
 
 def test_el_total_del_listado_es_el_del_TENANT_no_el_de_la_pagina():
@@ -214,6 +224,32 @@ def test_el_guard_del_orden_de_rutas_DISCRIMINA():
         "si esto deja de ser int_parsing, el guard del comentario en clientes_web.py quedó obsoleto"
 
 
+# --- E1.20c: seguir bajando en la ficha ---
+
+@pytest.mark.parametrize("url, codigo, detalle", [
+    ("/clientes/1/historial?seccion=pagos", 400, "sección inválida"),
+    ("/clientes/1/historial?seccion=cobros&cursor=roto", 400, "cursor inválido"),
+    ("/clientes/1/historial?seccion=presupuestos&cursor=2026-01-01|5", 400, "cursor inválido"),  # de otra
+    ("/clientes?cursor=roto", 400, "cursor inválido"),
+    ("/clientes/999/historial?seccion=cobros", 404, "cliente no encontrado"),
+    ("/clientes/1/historial", 422, None),
+])
+def test_los_errores_de_las_paginas(url, codigo, detalle):
+    cli, bucket = _app()
+    _FakeClienteStore(bucket, "cid-A").sembrar("Panadería Los Tilos")
+    r = cli.get(url)
+    assert r.status_code == codigo
+    if detalle:
+        assert detalle in r.json()["detail"]
+
+
+def test_la_pagina_del_historial_llega_con_su_seccion():
+    cli, bucket = _app()
+    _FakeClienteStore(bucket, "cid-A").sembrar("Panadería Los Tilos")
+    r = cli.get("/clientes/1/historial?seccion=facturas&limit=999")
+    assert (r.status_code, r.json()) == (200, {"seccion": "facturas", "items": [], "cursor": None})
+
+
 # --- 🔴 aislamiento cross-tenant (regla dura del proyecto) ---
 
 def test_ADVERSARIAL_un_tenant_no_ve_la_ficha_de_otro():
@@ -228,7 +264,8 @@ def test_ADVERSARIAL_el_listado_de_uno_no_trae_los_del_otro():
     bucket: dict = {}
     _FakeClienteStore(bucket, "cid-B").sembrar("Cliente de B")
     cli_a, _ = _app(cliente_id="cid-A", bucket=bucket)
-    assert cli_a.get("/clientes").json() == {"clientes": [], "total": 0, "agregados_este_mes": 0}
+    assert cli_a.get("/clientes").json() == {"clientes": [], "total": 0, "agregados_este_mes": 0,
+                                           "cursor": None}
 
 
 def test_CONTROL_el_test_adversarial_PUEDE_fallar():
@@ -620,7 +657,8 @@ def test_el_alta_de_un_tenant_no_aparece_en_la_cartera_del_otro():
     cli_a, _ = _app(cliente_id="cid-A", bucket=bucket)
     cli_b, _ = _app(cliente_id="cid-B", bucket=bucket)
     cli_a.post("/clientes", json={"nombre": "Sólo de A"})
-    assert cli_b.get("/clientes").json() == {"clientes": [], "total": 0, "agregados_este_mes": 0}
+    assert cli_b.get("/clientes").json() == {"clientes": [], "total": 0, "agregados_este_mes": 0,
+                                           "cursor": None}
 
 
 def test_el_mismo_nombre_en_DOS_tenants_no_choca():

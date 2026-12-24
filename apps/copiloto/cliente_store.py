@@ -17,6 +17,7 @@ from afip_rules import NOTAS_CREDITO, facturado_filtro_sql, facturado_monto_sql
 from cobro_store import cobrado_sql, impago_filtro_sql
 from evento_store import registrar_evento
 from gasto_store import ZONA_DEL_NEGOCIO, dos_decimales, hoy_del_negocio
+from paginado import cursor_siguiente, formatear_cursor
 
 _SCHEMA = "uc_factory"
 _TABLE = f"{_SCHEMA}.copiloto_clientes"
@@ -30,6 +31,9 @@ LIMITES = {"nombre": 200, "doc_nro": 20, "domicilio": 200,
 DOC_CUIT = 80
 DOC_DNI = 96
 DOC_CONSUMIDOR_FINAL = 99
+
+# Las listas de la ficha que se pueden seguir bajando, y el tipo de la fecha de su cursor.
+SECCIONES_HISTORIAL = {"presupuestos": datetime.datetime, "facturas": datetime.date, "cobros": datetime.date}
 
 _COLS = ("id", "nombre", "nombre_normalizado", "doc_tipo", "doc_nro", "condicion_iva",
          "domicilio", "email", "telefono", "notas", "origen", "created_at",
@@ -69,18 +73,27 @@ def _es_atribuible(doc_tipo, doc_nro) -> bool:
     return bool(normalizar_documento(doc_nro)) and doc_tipo is not None
 
 
-# Facturado por cliente en el LISTADO (BL-V18 + C-D1). UN scan de `afip_comprobantes` por cliente que da
-# cantidad Y monto (mismo WHERE, imposible que diverjan). Sin documento = 0 / 0.00: un `doc_nro` vacío no
-# puede matchear comprobantes de consumidor final sin identificar.
+# Facturado por cliente en el LISTADO (BL-V18 + C-D1, E1.38). UNA pasada por los comprobantes de la cuenta,
+# agrupados por documento, que da cantidad Y monto (mismo WHERE, imposible que diverjan) y se une a la
+# página ya cortada. Sin documento = 0 / 0.00: un `doc_nro` vacío no puede matchear comprobantes de
+# consumidor final sin identificar.
 _DOC_DEL_CLIENTE_SQL = _DOC_NORMALIZADO_SQL.format("c.doc_nro")
 _FACTURADO_DEL_CLIENTE_JOIN = (
-    f"CROSS JOIN LATERAL (SELECT count(*) AS cantidad, "
-    f"coalesce(sum({facturado_monto_sql('a')}), 0) AS monto "
+    f"LEFT JOIN (SELECT a.doc_tipo, {_DOC_NORMALIZADO_SQL.format('a.doc_nro')} AS doc, "
+    f"count(*) AS cantidad, coalesce(sum({facturado_monto_sql('a')}), 0) AS monto "
     f"FROM {_SCHEMA}.afip_comprobantes a "
-    f"WHERE a.cliente_id = c.cliente_id AND {_DOC_DEL_CLIENTE_SQL} <> '' "
-    f"AND {_facturas_del_documento_sql('a', 'c.doc_tipo', _DOC_DEL_CLIENTE_SQL)}) f")
-# Las dos últimas columnas del SELECT, en este orden: `f.cantidad`, `f.monto`.
-_COLS_CON_FACTURADO = ", ".join(f"c.{col}" for col in _COLS) + ", f.cantidad, f.monto"
+    f"WHERE a.cliente_id = %s AND {facturado_filtro_sql('a')} GROUP BY 1, 2) f "
+    f"ON f.doc <> '' AND f.doc_tipo = c.doc_tipo AND f.doc = {_DOC_DEL_CLIENTE_SQL}")
+# Las dos últimas columnas del SELECT, en este orden: cantidad y monto.
+_COLS_CON_FACTURADO = (", ".join(f"c.{col}" for col in _COLS)
+                       + ", coalesce(f.cantidad, 0), coalesce(f.monto, 0)")
+
+
+def _cortar(filas: list[tuple], limite: int) -> tuple[list[dict], str | None]:
+    """`filas` son `(clave_de_orden, id, item)` y traen una de más que `limite` si hay más."""
+    pagina = filas[:limite]
+    cursor = formatear_cursor(*pagina[-1][:2]) if len(filas) > limite else None
+    return [item for _, _, item in pagina], cursor
 
 
 def clave_de_cobro(ficha, nombre: str, doc_tipo, doc_nro) -> tuple[str | None, tuple | None]:
@@ -375,40 +388,51 @@ class ClienteStore:
 
     def listar(self, *, q: str = "", limit: int = 50,
                archivados: bool = False) -> tuple[list[dict], int]:
-        """`(pagina, total_del_tenant)`. El total es el conteo completo, NO el largo de la página.
+        """`(pagina, total_del_tenant)`: la primera página de `pagina`, sin cursor."""
+        pagina = self.pagina(q=q, limit=limit, archivados=archivados)
+        return pagina["clientes"], pagina["total"]
+
+    def pagina(self, *, q: str = "", limit: int = 50, archivados: bool = False,
+               desde: tuple[str, int] | None = None) -> dict:
+        """`{"clientes", "total", "cursor"}`, por `(nombre_normalizado, id)`. El total es el conteo
+        completo de la lista, sin mirar `q` ni `desde`.
 
         `archivados` elige una de las dos listas, activos o archivados, y el total cuenta la misma. Es la
         única lectura que arma la cartera (pantalla, búsqueda y voz): el filtro va acá y en ningún otro
         lado, así archivar no le cambia un número al negocio."""
         estado = "IS NOT NULL" if archivados else "IS NULL"
-        patron = f"%{normalizar_nombre(q)}%" if q else None
+        filtro, params = "", [self._cliente_id]
+        if q:
+            filtro += " AND nombre_normalizado LIKE %s"
+            params.append(f"%{normalizar_nombre(q)}%")
+        if desde:
+            filtro += " AND (nombre_normalizado, id) > (%s, %s)"
+            params.extend(desde)
+        # La página se corta ANTES de calcular lo facturado. El orden se repite afuera: el join no lo
+        # conserva.
+        sql = (f"SELECT {_COLS_CON_FACTURADO} FROM (SELECT {', '.join(_COLS)} FROM {_TABLE} "
+               f"WHERE cliente_id = %s AND archivado_en {estado}{filtro} "
+               f"ORDER BY nombre_normalizado, id LIMIT %s) c {_FACTURADO_DEL_CLIENTE_JOIN} "
+               f"ORDER BY c.nombre_normalizado, c.id")
         with self._conn_factory() as conn, conn.cursor() as cur:
-            if patron:
-                cur.execute(f"SELECT {_COLS_CON_FACTURADO} FROM {_TABLE} c {_FACTURADO_DEL_CLIENTE_JOIN} "
-                            f"WHERE c.cliente_id = %s AND c.archivado_en {estado} "
-                            f"AND c.nombre_normalizado LIKE %s "
-                            f"ORDER BY c.nombre_normalizado LIMIT %s",
-                            (self._cliente_id, patron, limit))
-            else:
-                cur.execute(f"SELECT {_COLS_CON_FACTURADO} FROM {_TABLE} c {_FACTURADO_DEL_CLIENTE_JOIN} "
-                            f"WHERE c.cliente_id = %s AND c.archivado_en {estado} "
-                            f"ORDER BY c.nombre_normalizado LIMIT %s",
-                            (self._cliente_id, limit))
+            cur.execute(sql, (*params, limit, self._cliente_id))
             # `comprobantes_cantidad`, `monto_facturado` y `facturas_atribuibles` van sólo en el listado:
             # en detalle/alta/edición no se calculan, y un `0` allí mentiría. Por eso se agregan acá y no
             # dentro de `_fila` (que lo comparten). `monto_facturado` es SIEMPRE un string decimal (nunca
             # null): la UI no tiene que defenderse de dos formas. Si `facturas_atribuibles` es false, ese
             # «0.00» significa «no se puede saber», y la UI no pinta número.
-            filas = []
+            filas, claves = [], []
             for r in cur.fetchall():
                 fila = self._fila(r[:-2])
                 fila["comprobantes_cantidad"] = int(r[-2])
                 fila["monto_facturado"] = f"{r[-1]:.2f}"
                 fila["facturas_atribuibles"] = _es_atribuible(fila["doc_tipo"], fila["doc_nro"])
                 filas.append(fila)
+                claves.append((r[_COLS.index("nombre_normalizado")], fila["id"]))
             cur.execute(f"SELECT count(*) FROM {_TABLE} WHERE cliente_id = %s AND archivado_en {estado}",
                         (self._cliente_id,))
-            return filas, int(cur.fetchone()[0])
+            return {"clientes": filas, "total": int(cur.fetchone()[0]),
+                    "cursor": cursor_siguiente(claves, limit)}
 
     def agregados_este_mes(self) -> int:
         """Cuántos clientes se agregaron SOLOS (`origen='derivado'`) en el mes corriente del negocio.
@@ -805,6 +829,7 @@ class ClienteStore:
         Se atan con las mismas reglas que `resumen_operaciones` (presupuestos por `cliente_ref`, facturas por
         documento, cobros por `agrupar_cobros`) y la deuda usa el predicado de «Te deben»
         (`impago_filtro_sql`). La deuda se calcula sobre TODAS las facturas, no sólo las listadas.
+        `cursores` trae, por lista, desde dónde seguir con `historial_seccion`, o `None` si no hay más.
 
         Sin documento no se le pueden atar facturas: `facturas` va vacía y `deuda` en `None`, nunca "0.00".
         `total` es siempre positivo; que sea una nota de crédito lo dicen `tipo` y `detalle`.
@@ -813,53 +838,87 @@ class ClienteStore:
         if ficha is None:
             return None
 
-        doc = normalizar_documento(ficha.get("doc_nro"))
-        doc_tipo = ficha.get("doc_tipo")
+        doc_tipo, doc = ficha.get("doc_tipo"), normalizar_documento(ficha.get("doc_nro"))
         atribuible = _es_atribuible(doc_tipo, doc)
-        facturas: list[dict] = []
         deuda = None
-        # Una fila de más que el tope: alcanza para saber si hay más sin contarlas.
-        tope = limite + 1
-
         with self._conn_factory() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT id, fecha, concepto, total FROM {_SCHEMA}.copiloto_presupuestos "
-                        f"WHERE cliente_id = %s AND cliente_ref = %s "
-                        f"ORDER BY fecha DESC NULLS LAST, id DESC LIMIT %s", (self._cliente_id, cliente, tope))
-            presupuestos = [{"id": pid, "fecha": f.isoformat() if f else None,
-                             "detalle": concepto or "Presupuesto", "total": dos_decimales(total)}
-                            for pid, f, concepto, total in cur.fetchall()]
-
+            secciones = {s: self._seccion(cur, ficha, s, limite, None) for s in SECCIONES_HISTORIAL}
             if atribuible:
-                comunes = (self._cliente_id, doc_tipo, doc)
-                cur.execute(
-                    f"SELECT id, fecha_emision, tipo_cbte, punto_venta, nro, total "
-                    f"  FROM {_SCHEMA}.afip_comprobantes a "
-                    f" WHERE a.cliente_id = %s AND {_facturas_del_documento_sql('a', '%s', '%s')} "
-                    f" ORDER BY fecha_emision DESC NULLS LAST, id DESC LIMIT %s", (*comunes, tope))
-                for fid, fecha, tipo_cbte, pv, nro, total in cur.fetchall():
-                    es_nc = int(tipo_cbte) in NOTAS_CREDITO
-                    facturas.append({
-                        "id": fid, "fecha": fecha.isoformat() if fecha else None,
-                        "detalle": f"{'Nota de crédito' if es_nc else 'Factura'} {pv}-{nro}",
-                        "total": dos_decimales(total), "tipo": "nota_credito" if es_nc else "factura"})
-
                 cur.execute(
                     f"SELECT coalesce(sum(a.total - {cobrado_sql('a')}), 0) "
                     f"  FROM {_SCHEMA}.afip_comprobantes a "
                     f" WHERE a.cliente_id = %s AND {_facturas_del_documento_sql('a', '%s', '%s')} "
-                    f"   AND {impago_filtro_sql('a')}", comunes)
+                    f"   AND {impago_filtro_sql('a')}", (self._cliente_id, doc_tipo, doc))
                 deuda = dos_decimales(cur.fetchone()[0])
 
-            ficha_t = (cliente, ficha.get("nombre"), ficha.get("nombre_normalizado"), doc_tipo, ficha.get("doc_nro"))
+        cursores = {k: v["cursor"] for k, v in secciones.items()}
+        return {"cliente": ficha, **{k: v["items"] for k, v in secciones.items()},
+                "facturas_atribuibles": atribuible, "deuda": deuda,
+                "hay_mas": {k: v is not None for k, v in cursores.items()}, "cursores": cursores}
+
+    def historial_seccion(self, cliente: int, seccion: str, *, limite: int = 50,
+                          desde: tuple | None = None) -> dict | None:
+        """Una de las listas de la ficha a partir de `desde`: `{"seccion", "items", "cursor"}`, o `None`
+        si el cliente no existe o es de otro tenant."""
+        ficha = self.detalle(cliente)
+        if ficha is None:
+            return None
+        with self._conn_factory() as conn, conn.cursor() as cur:
+            return self._seccion(cur, ficha, seccion, limite, desde)
+
+    def _seccion(self, cur, ficha: dict, seccion: str, limite: int, desde: tuple | None) -> dict:
+        """La única definición de cada lista: la usan la ficha y `historial_seccion`."""
+        cliente, doc_tipo = ficha["id"], ficha.get("doc_tipo")
+        doc = normalizar_documento(ficha.get("doc_nro"))
+        # Una fila de más que el tope: alcanza para saber si hay más sin contarlas.
+        tope = limite + 1
+        filas: list[tuple] = []
+
+        if seccion == "presupuestos":
+            clave = "coalesce(fecha, 'epoch'::timestamptz)"    # sin fecha, al final
+            filtro = f" AND ({clave}, id) < (%s, %s)" if desde else ""
+            cur.execute(f"SELECT {clave}, id, fecha, concepto, total FROM {_SCHEMA}.copiloto_presupuestos "
+                        f"WHERE cliente_id = %s AND cliente_ref = %s{filtro} "
+                        f"ORDER BY 1 DESC, id DESC LIMIT %s",
+                        (self._cliente_id, cliente, *(desde or ()), tope))
+            filas = [(orden, pid, {"id": pid, "fecha": f.isoformat() if f else None,
+                                   "detalle": concepto or "Presupuesto", "total": dos_decimales(total)})
+                     for orden, pid, f, concepto, total in cur.fetchall()]
+
+        elif seccion == "facturas":
+            if _es_atribuible(doc_tipo, doc):
+                # Una factura sin fecha de emisión se ubica por el día en que se registró.
+                clave = "coalesce(a.fecha_emision, a.created_at::date, 'epoch'::date)"
+                filtro = f" AND ({clave}, a.id) < (%s, %s)" if desde else ""
+                cur.execute(
+                    f"SELECT {clave}, a.id, a.fecha_emision, a.tipo_cbte, a.punto_venta, a.nro, a.total "
+                    f"  FROM {_SCHEMA}.afip_comprobantes a "
+                    f" WHERE a.cliente_id = %s AND {_facturas_del_documento_sql('a', '%s', '%s')}{filtro} "
+                    f" ORDER BY 1 DESC, a.id DESC LIMIT %s",
+                    (self._cliente_id, doc_tipo, doc, *(desde or ()), tope))
+                for orden, fid, fecha, tipo_cbte, pv, nro, total in cur.fetchall():
+                    es_nc = int(tipo_cbte) in NOTAS_CREDITO
+                    filas.append((orden, fid, {
+                        "id": fid, "fecha": fecha.isoformat() if fecha else None,
+                        "detalle": f"{'Nota de crédito' if es_nc else 'Factura'} {pv}-{nro}",
+                        "total": dos_decimales(total), "tipo": "nota_credito" if es_nc else "factura"}))
+
+        else:
+            # Los cobros se cortan acá y no en la base: de quién es cada uno lo decide `agrupar_cobros`.
+            ficha_t = (cliente, ficha.get("nombre"), None, doc_tipo, ficha.get("doc_nro"))
             clave, _ = clave_de_cobro(ficha_t, ficha.get("nombre") or "", None, None)
             grupo = agrupar_cobros(cur, self._cliente_id).get(clave) if clave else None
-            cobros = [{"id": c["id"], "fecha": c["fecha"], "detalle": "Cobro", "total": c["monto"]}
-                      for c in (grupo or {}).get("cobros", [])[:tope]]
+            for c in (grupo or {}).get("cobros", []):
+                orden = datetime.date.fromisoformat(c["fecha"])     # `fecha` es NOT NULL
+                if desde and (orden, c["id"]) >= desde:
+                    continue
+                filas.append((orden, c["id"], {"id": c["id"], "fecha": c["fecha"], "detalle": "Cobro",
+                                               "total": c["monto"]}))
+                if len(filas) == tope:
+                    break
 
-        listas = {"presupuestos": presupuestos, "facturas": facturas, "cobros": cobros}
-        return {"cliente": ficha, **{k: v[:limite] for k, v in listas.items()},
-                "facturas_atribuibles": atribuible, "deuda": deuda,
-                "hay_mas": {k: len(v) > limite for k, v in listas.items()}}
+        items, cursor = _cortar(filas, limite)
+        return {"seccion": seccion, "items": items, "cursor": cursor}
 
     def duplicados_probables(self) -> list[dict]:
         """El `[ASSUMED_PENDING_VERIFY @ 2026-11-03 vigente: nadie corrió `derivar_clientes.py` contra tenants reales; el número sigue sin medirse]` de §3.4: **cuántos duplicados reales genera esto**.

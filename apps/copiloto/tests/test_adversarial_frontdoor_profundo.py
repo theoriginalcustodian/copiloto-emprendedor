@@ -25,6 +25,7 @@ _CAMPO = {
     "modo_ceremonia": "confirmacion", "telefono": "1155555555", "cantidad": "1", "precio_unitario": "100",
     "precio": "100", "monto": "100", "monto_sugerido": "100", "importe": "100", "origen": "manual",
     "service": "gmail", "funcion": "soporte_tecnico", "fecha": "2026-01-15", "categoria": "mercaderia",
+    "seccion": "presupuestos",
 }
 
 # `estado` significa algo distinto en cada ruta: se pisa sólo en el body de estas dos.
