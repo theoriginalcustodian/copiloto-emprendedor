@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { obtenerMiTicket, type MensajeTicketPropio, type TicketPropio } from '@copiloto/core';
 
 import { MarcoGlass } from '../../theme/glass/MarcoGlass';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { useTema } from '../../theme/ThemeProvider';
 import { ETIQUETA_ESTADO_TICKET } from './etiquetasTicket';
 
@@ -41,9 +42,9 @@ export function PantallaTicket({ ticketId }: PantallaTicketProps) {
     return () => { vivo.current = false; };
   }, []);
 
-  const cargar = useCallback(() => {
+  const cargar = useCallback((): Promise<void> => {
     setEstado('cargando');
-    obtenerMiTicket(ticketId)
+    return obtenerMiTicket(ticketId)
       .then((r) => {
         if (!vivo.current) return;
         if (r.status === 'ok') {
@@ -62,7 +63,7 @@ export function PantallaTicket({ ticketId }: PantallaTicketProps) {
   }, [ticketId]);
 
   useEffect(() => {
-    cargar();
+    void cargar();
   }, [cargar]);
 
   const titulo = ticket != null ? `${ticket.codigo} · ${ETIQUETA_ESTADO_TICKET[ticket.estado]}` : 'Tu ticket';
@@ -80,19 +81,8 @@ export function PantallaTicket({ ticketId }: PantallaTicketProps) {
           </Text>
         )}
 
-        {estado === 'error' && (
-          <Text style={{ color: tema.color.textoTenue, fontFamily: tema.fuente.ui }}>
-            No pudimos cargar tu ticket.
-          </Text>
-        )}
-
-        {estado === 'no_disponible' && (
-          <Text
-            testID="ticket-no-disponible"
-            style={{ color: tema.color.textoTenue, fontFamily: tema.fuente.ui }}
-          >
-            Tu ticket todavía no está disponible acá.
-          </Text>
+        {(estado === 'error' || estado === 'no_disponible') && (
+          <AvisoReintentar testID="ticket-no-disponible" texto="No pudimos cargar tu ticket." onReintentar={cargar} />
         )}
 
         {estado === 'no_encontrado' && (

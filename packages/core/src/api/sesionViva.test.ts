@@ -12,12 +12,14 @@
  * verlo en rojo — un test de sesión que pasa con el fix revertido no prueba nada, porque el estado
  * "deslogueado" se parece demasiado a un estado legítimo.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { apiClient } from './client';
+import { conectarArca } from './afip';
+import { apiClient, postMultipart } from './client';
 import { configurarApi } from './config';
-import { UnauthorizedError } from './errors';
+import { ApiError, UnauthorizedError } from './errors';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
+import { alExpirarSesion, marcarSesionViva } from './sesion';
 import type { AlmacenTokens } from './tokens';
 
 let peticiones: PeticionHttp[] = [];
@@ -104,7 +106,7 @@ describe('access token AUSENTE con refresh guardado — el caso que dejó al ope
 describe('un 401 sólo destruye la sesión cuando la sesión es el problema', () => {
   it('401 que persiste DESPUÉS de un refresh exitoso → NO borra los tokens', async () => {
     // El access token tiene un instante de vida: si el endpoint igual contesta 401, el problema es
-    // del endpoint. Antes (`limpiarTokens: auth`) cualquier 401 deslogueaba, y el usuario se
+    // del endpoint. Antes cualquier 401 deslogueaba, y el usuario se
     // encontraba en el login sin haber hecho nada.
     const { estado, tokens } = almacen({ token: 'tok-viejo', refresh: 'rt-vivo' });
     configurarApi({ http: httpFake, tokens });
@@ -178,5 +180,178 @@ describe('single-flight del refresh — el mecanismo YA existía y no tenía qui
     await Promise.all([apiClient.get('/a'), apiClient.get('/b'), apiClient.get('/c')]);
 
     expect(refrescos()).toBe(1);
+  });
+});
+
+describe('E1.10 — «no pude confirmar» no es «credencial rechazada»', () => {
+  const avisos = vi.fn();
+  let desuscribir: () => void = () => {};
+
+  beforeEach(() => {
+    marcarSesionViva();
+    avisos.mockReset();
+    desuscribir();
+    desuscribir = alExpirarSesion(avisos);
+  });
+
+  const respuesta = (status: number, cuerpo: unknown = {}): RespuestaHttp => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => cuerpo,
+  });
+  const PAR = { access_token: 'tok-nuevo', refresh_token: 'rt-rotado' };
+
+  /** El pedido da 401 con el token viejo y la renovación hace lo que diga `renovar`. */
+  function preparar(renovar: () => RespuestaHttp | Promise<RespuestaHttp>, token: string | null = 'tok-viejo') {
+    const { estado, tokens } = almacen({ token, refresh: 'rt-vivo' });
+    configurarApi({ http: httpFake, tokens });
+    responder = (p) => {
+      if (p.path === '/auth/refresh') return renovar();
+      return p.headers?.Authorization === 'Bearer tok-nuevo' ? respuesta(200, { items: [] }) : respuesta(401);
+    };
+    return { estado, tokens };
+  }
+
+  const intactos = (estado: { token: string | null; refresh: string | null; limpiados: number }) => {
+    expect(estado).toEqual({ token: 'tok-viejo', refresh: 'rt-vivo', limpiados: 0 });
+    expect(avisos).not.toHaveBeenCalled();
+  };
+
+  it('(a) la renovación falla por red: sale el error de red y nada se borra', async () => {
+    const caida = new TypeError('Network request failed');
+    const { estado } = preparar(() => Promise.reject(caida));
+    await expect(apiClient.get('/clientes')).rejects.toBe(caida);
+    intactos(estado);
+  });
+
+  it('la renovación que se corta por tiempo da 408', async () => {
+    const { estado } = preparar(() => Promise.reject(Object.assign(new Error('abort'), { name: 'AbortError' })));
+    await expect(apiClient.get('/clientes')).rejects.toMatchObject({ status: 408, detail: 'timeout' });
+    intactos(estado);
+  });
+
+  it.each([500, 503, 429, 408, 400, 403, 201])('(b) renovación en %i: 502, sin aviso', async (status) => {
+    const { estado } = preparar(() => respuesta(status, PAR));
+    const error = await apiClient.get('/clientes').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).not.toBeInstanceOf(UnauthorizedError);
+    expect(error).toMatchObject({ status: 502 });
+    intactos(estado);
+  });
+
+  it('(b) un 200 con cuerpo ilegible o sin los dos tokens: 502', async () => {
+    const ilegible: RespuestaHttp = { ok: true, status: 200, json: async () => Promise.reject(new Error('html')) };
+    for (const r of [ilegible, respuesta(200, { access_token: 'solo-uno' }), respuesta(200, null)]) {
+      const { estado } = preparar(() => r);
+      await expect(apiClient.get('/clientes')).rejects.toMatchObject({ status: 502 });
+      intactos(estado);
+    }
+  });
+
+  it('(c) renovación en 401: limpia, avisa una vez y lanza UnauthorizedError', async () => {
+    const { estado } = preparar(() => respuesta(401));
+    await expect(apiClient.get('/clientes')).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(estado).toEqual({ token: null, refresh: null, limpiados: 1 });
+    expect(avisos).toHaveBeenCalledTimes(1);
+  });
+
+  it('(d) sin token de acceso y sin red: el pedido original no sale', async () => {
+    const { estado } = preparar(() => Promise.reject(new TypeError('sin red')), null);
+    await expect(apiClient.get('/clientes')).rejects.toBeInstanceOf(TypeError);
+    expect(peticiones.map((p) => p.path)).toEqual(['/auth/refresh']);
+    expect(estado).toEqual({ token: null, refresh: 'rt-vivo', limpiados: 0 });
+  });
+
+  it('(e) tres pedidos con la red caída: una renovación; al volver la red, el siguiente sale bien', async () => {
+    let hayRed = false;
+    const { estado } = preparar(() => (hayRed ? respuesta(200, PAR) : Promise.reject(new TypeError('sin red'))));
+    const fallidos = await Promise.allSettled([apiClient.get('/a'), apiClient.get('/b'), apiClient.get('/c')]);
+    expect(fallidos.map((f) => f.status)).toEqual(['rejected', 'rejected', 'rejected']);
+    expect(refrescos()).toBe(1);
+    intactos(estado);
+
+    hayRed = true;
+    await expect(apiClient.get('/a')).resolves.toEqual({ items: [] });
+    expect(estado).toEqual({ token: 'tok-nuevo', refresh: 'rt-rotado', limpiados: 0 });
+  });
+
+  it.each([
+    ['200 y la persona ya salió', 200, null],
+    ['200 y ya entró otra cuenta', 200, 'rt-de-otra'],
+    ['401 y la persona ya salió', 401, null],
+    ['401 y ya entró otra cuenta', 401, 'rt-de-otra'],
+  ])('(f) %s: 502, no pisa ni borra lo guardado', async (_caso, status, nuevo) => {
+    const armado = preparar(() => {
+      armado.estado.refresh = nuevo;
+      armado.estado.token = nuevo === null ? null : 'tok-de-otra';
+      return respuesta(status, PAR);
+    });
+    await expect(apiClient.get('/clientes')).rejects.toMatchObject({ status: 502 });
+    expect(armado.estado).toEqual({ token: nuevo === null ? null : 'tok-de-otra', refresh: nuevo, limpiados: 0 });
+    expect(avisos).not.toHaveBeenCalled();
+  });
+
+  const audio = () =>
+    postMultipart('/chat/audio', {}, 'audio', { nombre: 'a.m4a', tipo: 'audio/mp4', datos: 'file:///a.m4a' } as never);
+
+  it('`postMultipart`: con la renovación sin confirmar sale ese error y nada se borra', async () => {
+    const caida = new TypeError('Network request failed');
+    const { estado } = preparar(() => Promise.reject(caida));
+    await expect(audio()).rejects.toBe(caida);
+    intactos(estado);
+  });
+
+  /** Sale un pedido de A que queda colgado; antes de que conteste 401 entra B. */
+  async function tardio(pedir: () => Promise<unknown>, token: string | null) {
+    const { estado, tokens } = almacen({ token, refresh: 'rt-de-A' });
+    configurarApi({ http: httpFake, tokens });
+    let soltar: (r: RespuestaHttp) => void = () => {};
+    responder = (p) =>
+      p.path === '/auth/refresh' ? respuesta(401) : new Promise<RespuestaHttp>((ok) => { soltar = ok; });
+    const resultado = pedir().catch((e: unknown) => e);
+    await new Promise((seguir) => setTimeout(seguir, 0));
+    avisos.mockReset();
+    marcarSesionViva();
+    estado.token = 'tok-de-B';
+    estado.refresh = 'rt-de-B';
+    estado.limpiados = 0;
+    soltar(respuesta(401));
+    await resultado;
+    expect(estado).toEqual({ token: 'tok-de-B', refresh: 'rt-de-B', limpiados: 0 });
+    expect(avisos).not.toHaveBeenCalled();
+  }
+
+  /** Como `tardio`, pero el pedido de A nunca puede salir sin credencial: se corta al renovar. */
+  it.each([
+    ['apiClient', () => apiClient.get('/me')],
+    ['postMultipart', audio],
+  ])('con el token rechazado, %s no manda el pedido y sale UnauthorizedError', async (_nombre, pedir) => {
+    const { estado } = preparar(() => respuesta(401), null);
+    await expect(pedir()).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(peticiones.map((p) => p.path)).toEqual(['/auth/refresh']);
+    expect(estado).toEqual({ token: null, refresh: null, limpiados: 1 });
+    expect(avisos).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['apiClient', () => apiClient.get('/me')],
+    ['postMultipart', audio],
+  ])('sin access y con el refresh rechazado, un %s lento no saca a la cuenta que entró después', async (_n, pedir) => {
+    const { estado, tokens } = almacen({ token: null, refresh: 'rt-de-A' });
+    configurarApi({ http: httpFake, tokens });
+    let soltar: ((r: RespuestaHttp) => void) | undefined;
+    responder = (p) =>
+      p.path === '/auth/refresh' ? respuesta(401) : new Promise<RespuestaHttp>((ok) => { soltar = ok; });
+    const resultado = pedir().catch((e: unknown) => e);
+    await new Promise((seguir) => setTimeout(seguir, 0));
+    estado.token = 'tok-de-B';
+    estado.refresh = 'rt-de-B';
+    soltar?.(respuesta(401));
+    await resultado;
+    expect(estado).toMatchObject({ token: 'tok-de-B', refresh: 'rt-de-B' });
+  });
+
+  it('el 401 tardío de un pedido directo (ARCA) no toca la sesión de la cuenta que entró después', async () => {
+    await tardio(() => conectarArca({ cuit: '20111111112', usuario: 'u', claveFiscal: 'inventada' }), 'tok-de-A');
   });
 });

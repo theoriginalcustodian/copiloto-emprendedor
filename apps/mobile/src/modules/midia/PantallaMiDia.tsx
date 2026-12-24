@@ -31,6 +31,7 @@ import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
 import { elevacion } from '../../theme/BloqueCifra';
 import { conAlfa } from '../../theme/glass/conAlfa';
 import { useTema } from '../../theme/ThemeProvider';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 
 /**
  * `PantallaMiDia` — la base de la app: *«el copiloto habla primero»*. Se lee de reojo, en el orden en que se
@@ -330,12 +331,7 @@ export function PantallaMiDia({
 
         {estado === 'no_disponible' && (
           <View style={styles.centro}>
-            <Text
-              testID="midia-no-disponible"
-              style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-            >
-              Tu día todavía no está disponible en tu copiloto.
-            </Text>
+            <AvisoReintentar testID="midia-no-disponible" texto="No pudimos cargar tu día." onReintentar={cargar} />
           </View>
         )}
 

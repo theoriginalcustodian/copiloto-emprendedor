@@ -118,7 +118,7 @@ describe('PantallaPerfilNegocio', () => {
     expect(screen.queryByTestId('perfil-negocio-cancelar')).toBeNull();
   });
 
-  it('cuando el endpoint no está desplegado lo dice, sin ofrecer reintentar', async () => {
+  it('cuando no pudo leer el perfil lo dice y no pinta el formulario', async () => {
     mockLeer.mockResolvedValue({ status: 'no_disponible' });
 
     await montar();
@@ -328,5 +328,57 @@ describe('PantallaPerfilNegocio', () => {
       const enviado = mockGuardar.mock.calls[0][0];
       expect(Object.keys(enviado)).toEqual(['modoCeremonia']);
     });
+  });
+});
+
+describe('PantallaPerfilNegocio — no pudo cargar o guardar (E1.33a)', () => {
+  beforeEach(() => {
+    mockLeer.mockReset();
+    mockGuardar.mockReset();
+    mockLeer.mockResolvedValue({ status: 'ok', perfil: PERFIL });
+  });
+
+  it.each([
+    ['perfil-negocio-no-disponible', () => mockLeer.mockResolvedValueOnce({ status: 'no_disponible' })],
+    ['perfil-negocio-error', () => mockLeer.mockRejectedValueOnce(new ApiError(500, 'error'))],
+  ])('%s: ofrece probar de nuevo y los campos traen el perfil guardado', async (testID, fallar) => {
+    fallar();
+    await montar();
+
+    await waitFor(() => expect(screen.getByTestId(testID)).toHaveTextContent('No pudimos cargar tu perfil.'));
+    expect(screen.queryByText(/todavía no está disponible/)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    await abrirEdicion();
+    expect(screen.getByTestId('perfil-negocio-que-vende-input').props.value).toBe('Instalaciones eléctricas');
+    expect(screen.getByTestId('perfil-negocio-nombre-comercial-input').props.value).toBe('Electricidad Pérez');
+    expect(screen.queryByTestId(testID)).toBeNull();
+  });
+
+  it('si al GUARDAR no hay respuesta, lo dice sin borrar lo escrito', async () => {
+    mockGuardar.mockResolvedValue({ status: 'no_disponible' });
+    await montar();
+    await abrirEdicion();
+
+    await fireEvent.changeText(screen.getByTestId('perfil-negocio-nombre-comercial-input'), 'Otro nombre');
+    await fireEvent.press(screen.getByTestId('perfil-negocio-guardar-negocio'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('perfil-negocio-error-guardado')).toHaveTextContent('No pudimos guardar los cambios. Probá de nuevo.'),
+    );
+    expect(screen.getByTestId('perfil-negocio-nombre-comercial-input').props.value).toBe('Otro nombre');
+    expect(screen.queryByTestId('perfil-negocio-no-disponible')).toBeNull();
+  });
+
+  it('si al volver a pedir confirmación no hay respuesta, lo dice y la vista sigue', async () => {
+    mockLeer.mockResolvedValue({ status: 'ok', perfil: { ...PERFIL, modoCeremonia: 'automatico' } });
+    mockGuardar.mockResolvedValue({ status: 'no_disponible' });
+    await montar();
+    await abrirModo();
+
+    await fireEvent.press(screen.getByTestId('perfil-negocio-volver-confirmacion'));
+
+    await waitFor(() => expect(screen.getByTestId('perfil-negocio-error-guardado')).toBeTruthy());
+    expect(screen.getByTestId('pantalla-modo')).toBeTruthy();
   });
 });
