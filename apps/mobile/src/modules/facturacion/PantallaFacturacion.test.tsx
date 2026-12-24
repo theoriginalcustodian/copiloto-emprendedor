@@ -1031,3 +1031,33 @@ describe('PantallaFacturacion (mobile) — idem_key en "Nueva factura" (FACTID)'
     });
   });
 });
+
+describe('E1.33c — la verificación inicial falla', () => {
+  beforeEach(() => {
+    jest.mocked(almacenClave.leer).mockReset().mockResolvedValue(null);
+    jest.mocked(almacenClave.guardar).mockReset().mockResolvedValue(undefined);
+    jest.mocked(estadoAfip).mockReset();
+    jest.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'no_disponible' });
+  });
+
+  it.each([
+    ['(a) con CUIT guardado', CUIT, CUIT],
+    ['(b) sin CUIT guardado', null, undefined],
+  ])('%s: «Probar de nuevo» vuelve a preguntar igual y sigue como siempre', async (_caso, guardado, pedido) => {
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave) => (clave === CLAVE_CUIT_AFIP ? guardado : null));
+    jest
+      .mocked(estadoAfip)
+      .mockRejectedValueOnce(new Error('Network request failed'))
+      .mockResolvedValue(estadoAfipMock({ cuit: CUIT }));
+
+    await montar();
+    expect(await screen.findByTestId('facturacion-error-estado')).toHaveTextContent(
+      'No pudimos verificar tu estado de facturación.',
+    );
+    await fireEvent.press(screen.getByTestId('facturacion-error-estado-reintentar'));
+
+    await waitFor(() => expect(screen.getByTestId('facturacion-nueva-factura-pill')).toBeTruthy());
+    expect(jest.mocked(estadoAfip).mock.calls).toEqual([[pedido], [pedido]]);
+    expect(screen.queryByTestId('facturacion-error-estado')).toBeNull();
+  });
+});
