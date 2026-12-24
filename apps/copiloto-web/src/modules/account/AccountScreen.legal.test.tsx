@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../lib/api', async (importOriginal) => {
@@ -12,12 +12,13 @@ vi.mock('../../lib/api', async (importOriginal) => {
       connect: vi.fn(),
       sendChat: vi.fn(),
       getReply: vi.fn(),
+      aceptarLegal: vi.fn(),
     },
   };
 });
 
 import '../../design-system/themes.css';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import { setToken } from '../../auth/session';
 import { SessionProvider } from '../../auth/SessionProvider';
 import { ThemeProvider } from '../../design-system/ThemeProvider';
@@ -130,5 +131,122 @@ describe('AccountScreen — versión legal aceptada (LEGALVERMICUENTA)', () => {
     fireEvent.click(screen.getByTestId('account-legal-privacidad'));
     expect(await screen.findByTestId('legal-screen-privacidad')).toBeInTheDocument();
     expect(screen.queryByTestId('legal-screen-tos')).toBeNull();
+  });
+});
+
+describe('AccountScreen — aceptar la versión vigente (E1.35a)', () => {
+  const NOMBRE = `Aceptar la versión vigente (${LEGAL_VERSION})`;
+  const boton = () => screen.queryByRole('button', { name: NOMBRE });
+  const fila = () => screen.getByTestId('account-legal-estado');
+  const VIGENTE = `Aceptaste la versión vigente (${LEGAL_VERSION}).`;
+  // Lo aceptado se recuerda por cuenta: cada test usa la suya.
+  let n = 0;
+  let cuenta = '';
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.mocked(api.me).mockReset();
+    vi.mocked(api.aceptarLegal).mockReset().mockResolvedValue({ version: LEGAL_VERSION } as never);
+    setToken('tok-valido');
+    cuenta = `cuenta-${++n}`;
+  });
+
+  const conMe = (extra: object, cliente_id = cuenta) =>
+    vi.mocked(api.me).mockResolvedValue({ ...BASE_ME, cliente_id, ...extra } as never);
+  const NUNCA = { legal_aceptado: false, legal_version_aceptada: null };
+  const esperarBoton = () => screen.findByRole('button', { name: NOMBRE });
+
+  it.each([
+    ['(a) nunca aceptó', NUNCA],
+    ['(b) aceptó una vieja', { legal_aceptado: false, legal_version_aceptada: '2026-06-01' }],
+  ])('%s → botón; al tocarlo queda la vigente y se va', async (_caso, extra) => {
+    conMe(extra);
+    renderCuenta();
+    fireEvent.click(await esperarBoton());
+
+    await waitFor(() => expect(fila()).toHaveTextContent(VIGENTE));
+    expect(api.aceptarLegal).toHaveBeenCalledTimes(1);
+    expect(api.aceptarLegal).toHaveBeenCalledWith(LEGAL_VERSION);
+    expect(boton()).toBeNull();
+  });
+
+  it.each([
+    ['aceptó la vigente', { legal_aceptado: true, legal_version_aceptada: LEGAL_VERSION }],
+    ['campo ausente', { legal_aceptado: true }],
+  ])('(c) %s → sin botón', async (_caso, extra) => {
+    conMe(extra);
+    renderCuenta();
+    await waitFor(() => expect(fila()).not.toHaveTextContent('Cargando'));
+    expect(boton()).toBeNull();
+  });
+
+  it('(c) sin que llegue /me → sin botón', () => {
+    vi.mocked(api.me).mockReturnValue(new Promise(() => {}));
+    renderCuenta();
+    expect(boton()).toBeNull();
+  });
+
+  it('(d) dos toques en el mismo instante → un pedido', async () => {
+    conMe(NUNCA);
+    vi.mocked(api.aceptarLegal).mockReturnValue(new Promise(() => {}));
+    renderCuenta();
+    const b = await esperarBoton();
+    act(() => {
+      b.click();
+      b.click();
+    });
+    expect(api.aceptarLegal).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Registrando…' })).toBeDisabled();
+  });
+
+  it('(e) 409 → pide recargar y el botón sigue', async () => {
+    conMe(NUNCA);
+    vi.mocked(api.aceptarLegal).mockRejectedValue(new ApiError(409, 'versión vieja'));
+    renderCuenta();
+    fireEvent.click(await esperarBoton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Los términos cambiaron mientras los leías. Recargá la página para ver la versión nueva.',
+    );
+    expect(boton()).toBeInTheDocument();
+  });
+
+  it.each([
+    ['red', new TypeError('Failed to fetch')],
+    ['500', new ApiError(500, 'boom')],
+  ])('(f) %s → aviso; el segundo toque registra y lo saca', async (_caso, error) => {
+    conMe(NUNCA);
+    vi.mocked(api.aceptarLegal).mockRejectedValueOnce(error);
+    renderCuenta();
+    fireEvent.click(await esperarBoton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No pudimos registrar tu aceptación. Probá de nuevo en un rato.',
+    );
+
+    fireEvent.click(await esperarBoton());
+    await waitFor(() => expect(fila()).toHaveTextContent(VIGENTE));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('(g) y (p): sigue aceptada al volver y al montar de nuevo; otra cuenta no la hereda', async () => {
+    conMe(NUNCA);
+    const primera = renderCuenta();
+    fireEvent.click(await esperarBoton());
+    await waitFor(() => expect(fila()).toHaveTextContent(VIGENTE));
+
+    fireEvent.click(screen.getByTestId('account-legal-tos'));
+    fireEvent.click(within(await screen.findByTestId('legal-screen-tos')).getByRole('button'));
+    await waitFor(() => expect(fila()).toHaveTextContent(VIGENTE));
+
+    primera.unmount();
+    const segunda = renderCuenta();
+    await waitFor(() => expect(fila()).toHaveTextContent(VIGENTE));
+    expect(boton()).toBeNull();
+
+    segunda.unmount();
+    conMe(NUNCA, `${cuenta}-otra`);
+    renderCuenta();
+    expect(await esperarBoton()).toBeInTheDocument();
+    expect(fila()).toHaveTextContent('Todavía no aceptaste ninguna versión.');
   });
 });

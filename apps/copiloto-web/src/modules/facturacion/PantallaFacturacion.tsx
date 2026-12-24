@@ -39,7 +39,7 @@ import { PasoCliente } from './PasoCliente';
 import { PasoDatosVenta } from './PasoDatosVenta';
 import { PasoItems } from './PasoItems';
 import { PasoResumen } from './PasoResumen';
-import { ResumenFacturacion } from './ResumenFacturacion';
+import { ResumenFacturacion, type ResumenFacturacionHandle } from './ResumenFacturacion';
 import { SeccionMeDeben, type SeccionMeDebenHandle } from './SeccionMeDeben';
 import { SeccionMisComprobantes, type SeccionMisComprobantesHandle } from './SeccionMisComprobantes';
 import { TarjetaComprobante } from './TarjetaComprobante';
@@ -214,6 +214,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
    *  hay montado, y refrescar «Te deben» tras un cobro necesita llegar hasta acá de cualquier forma). */
   const [detalleComprobante, setDetalleComprobante] = useState<Comprobante | null>(null);
   const refComprobantes = useRef<SeccionMisComprobantesHandle>(null);
+  const refResumen = useRef<ResumenFacturacionHandle>(null);
   const refMeDeben = useRef<SeccionMeDebenHandle>(null);
   /** `idem_key` en vuelo -- ver docstring de `leerClaveIdemGuardada` más arriba. */
   const claveIdem = useRef<string | null>(null);
@@ -388,7 +389,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   }, [facturaId, enDuda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado]);
 
   /**
-   * 6. La factura recién emitida entra en "Mis comprobantes".
+   * 6. La factura recién emitida entra en "Mis comprobantes" y en «Facturado este mes».
    *
    * Corta por `terminado` y no por `estado === 'emitida'`, por la misma razón que el poll de arriba:
    * entre el CAE y el PDF hay una ventana, y releer en el medio trae el comprobante a medio hacer.
@@ -396,6 +397,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   useEffect(() => {
     if (estadoFacturaActual?.terminado !== true) return;
     void refComprobantes.current?.recargar();
+    void refResumen.current?.recargar();
   }, [estadoFacturaActual?.terminado, estadoFacturaActual?.estado]);
 
   /** Relectura simple, sin esperar nada. Para refrescos que NO siguen a un signal. */
@@ -584,7 +586,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
           sentido y generaría llamadas condenadas a `no_disponible`. */}
       {cuitConocido && (
         <>
-          <ResumenFacturacion cuit={cuitConocido} />
+          <ResumenFacturacion ref={refResumen} />
 
           <SeccionMeDeben ref={refMeDeben} />
 

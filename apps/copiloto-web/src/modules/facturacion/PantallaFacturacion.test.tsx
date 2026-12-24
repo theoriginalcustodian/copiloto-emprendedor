@@ -14,6 +14,7 @@ vi.mock('@copiloto/core', async (importOriginal) => {
     esperarEcoDelSignal: vi.fn(),
     esperarEstadoEstable: vi.fn(),
     estadoFactura: vi.fn(),
+    leerPortada: vi.fn(),
     quitarItem: vi.fn(),
     setCliente: vi.fn(),
     setDatosVenta: vi.fn(),
@@ -33,6 +34,7 @@ import {
   estadoAfip,
   estadoFactura,
   esperarEstadoEstable,
+  leerPortada,
   MOTIVO_EN_DUDA,
   tomarPendiente,
   type EstadoAfip,
@@ -768,5 +770,28 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
 
     esta('facturacion-paso-datos-venta');
     expect(screen.queryByTestId('facturacion-paso-emitiendo')).toBeNull();
+  });
+});
+
+describe('PantallaFacturacion — «Facturado este mes» (E1.35a)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(estadoAfip).mockResolvedValue(estadoAfipMock());
+    vi.mocked(leerPortada).mockResolvedValue({ status: 'ok', portada: { mes: { facturado: '10.00' } } } as never);
+  });
+
+  it('(n) una factura que termina vuelve a pedir la portada', async () => {
+    let terminar!: () => void;
+    vi.mocked(esperarEstadoEstable).mockReturnValue(
+      new Promise((ok) => {
+        terminar = () => ok({ convergio: true, estado: estadoMock({ estado: 'emitida', terminado: true }) });
+      }),
+    );
+    render(<PantallaFacturacion facturaIdInicial="presu-12" />);
+    await waitFor(() => expect(screen.getByTestId('facturacion-resumen-total')).toHaveTextContent('$10,00'));
+    expect(leerPortada).toHaveBeenCalledTimes(1);
+
+    await act(async () => terminar());
+    await waitFor(() => expect(leerPortada).toHaveBeenCalledTimes(2));
   });
 });
