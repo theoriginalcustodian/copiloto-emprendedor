@@ -542,8 +542,7 @@ export type CambiosGasto = Partial<{
 }>;
 
 /** «1500», «1500,00» y «1500.00» son el mismo importe. Se compara como texto, nunca con `Number`. */
-function importeComparable(monto: string): string {
-  const n = normalizarDecimal(monto);
+function importeComparable(n: string): string {
   return n.includes('.') ? n.replace(/0+$/, '').replace(/\.$/, '') : n;
 }
 
@@ -566,7 +565,7 @@ export function cambiosDeGasto(
   siempre: ReadonlySet<keyof CambiosGasto> = new Set(),
 ): CambiosGasto {
   const cambios: CambiosGasto = {};
-  if (siempre.has('monto') || importeComparable(editado.monto) !== importeComparable(original.monto)) {
+  if (siempre.has('monto') || importeComparable(normalizarDecimal(editado.monto)) !== importeComparable(original.monto)) {
     cambios.monto = normalizarDecimal(editado.monto);
   }
   if (siempre.has('fecha') || editado.fecha !== original.fecha) cambios.fecha = editado.fecha;

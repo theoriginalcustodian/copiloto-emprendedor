@@ -600,6 +600,12 @@ describe('gastos.ts', () => {
       expect(cambiosDeGasto(original, { ...igual, monto })).toEqual({});
     });
 
+    it('el original «1.500» viene del servidor: es uno y medio, no mil quinientos (E1.45)', () => {
+      const unoYMedio = { ...original, monto: '1.500' };
+      expect(cambiosDeGasto(unoYMedio, { ...igual, monto: '1,5' })).toEqual({});
+      expect(cambiosDeGasto(unoYMedio, { ...igual, monto: '1.500' })).toEqual({ monto: '1500' });
+    });
+
     it('cambiar el monto manda sólo el monto', () => {
       expect(cambiosDeGasto(original, { ...igual, monto: '15000' })).toEqual({ monto: '15000' });
     });

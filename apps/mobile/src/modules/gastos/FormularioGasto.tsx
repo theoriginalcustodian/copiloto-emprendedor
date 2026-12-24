@@ -9,6 +9,8 @@ import {
   crearGasto,
   ETIQUETA_CATEGORIA,
   ETIQUETA_ORIGEN_GASTO,
+  decimalParaEditar,
+  esDecimal,
   esDecimalPositivo,
   esResultadoIncierto,
   formatearImporte,
@@ -113,6 +115,9 @@ export interface FormularioGastoProps {
   enDuda?: Map<number, Set<keyof CambiosGasto>>;
 }
 
+/** Se dice al salir del campo: el botón queda deshabilitado y sin esto no se sabría por qué. */
+const AVISO_MONTO = 'Revisá el monto: escribilo como 1.500,50.';
+
 type CampoResumen = 'monto' | 'categoria' | 'descripcion' | 'proveedor' | 'medioPago';
 
 export function FormularioGasto({
@@ -129,7 +134,7 @@ export function FormularioGasto({
   enDuda,
 }: FormularioGastoProps) {
   const tema = useTema();
-  const [monto, setMonto] = useState(corrige?.monto ?? iniciales?.monto ?? '');
+  const [monto, setMonto] = useState(decimalParaEditar(corrige?.monto ?? iniciales?.monto ?? ''));
   const [categoria, setCategoria] = useState<CategoriaGasto>(corrige?.categoria ?? iniciales?.categoria ?? 'otros');
   const [proveedor, setProveedor] = useState(corrige?.proveedor ?? iniciales?.proveedor ?? '');
   const [medioPago, setMedioPago] = useState(corrige?.medioPago ?? iniciales?.medioPago ?? '');
@@ -166,6 +171,11 @@ export function FormularioGasto({
     candado.current = false;
     setGuardando(false);
     setError(mensaje);
+  }
+
+  function salirDelMonto() {
+    if (normalizarDecimal(monto) !== '' && !esDecimal(monto)) setError(AVISO_MONTO);
+    else setError((actual) => (actual === AVISO_MONTO ? null : actual));
   }
 
   function cancelar() {
@@ -312,7 +322,11 @@ export function FormularioGasto({
               etiqueta="Cuánto gastaste"
               valor={monto}
               onChange={setMonto}
-              onBlur={() => cerrar('monto')}
+              onBlur={() => {
+                salirDelMonto();
+                // Con un monto que no sirve queda abierto: si no, se cerraría a mitad de la corrección.
+                if (esDecimalPositivo(monto)) cerrar('monto');
+              }}
               placeholder="15000,50"
               testID="gasto-monto"
             />
@@ -330,7 +344,7 @@ export function FormularioGasto({
           {iniciales?.montoSugerido != null && (
             <Pressable
               testID="gasto-monto-sugerido"
-              onPress={() => setMonto(iniciales.montoSugerido as string)}
+              onPress={() => setMonto(decimalParaEditar(iniciales.montoSugerido as string))}
               style={pressableStyle(undefined, PRESS_FADE)}
               hitSlop={8}
             >
@@ -446,6 +460,7 @@ export function FormularioGasto({
         etiqueta="Cuánto gastaste"
         valor={monto}
         onChange={setMonto}
+        onBlur={salirDelMonto}
         placeholder="15000,50"
         testID="gasto-monto"
       />
@@ -459,7 +474,7 @@ export function FormularioGasto({
       {corrige == null && iniciales?.montoSugerido != null && (
         <Pressable
           testID="gasto-monto-sugerido"
-          onPress={() => setMonto(iniciales.montoSugerido as string)}
+          onPress={() => setMonto(decimalParaEditar(iniciales.montoSugerido as string))}
           style={pressableStyle(undefined, PRESS_FADE)}
           hitSlop={8}
         >
