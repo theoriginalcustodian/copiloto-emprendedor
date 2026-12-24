@@ -6,19 +6,19 @@ jest.mock('@copiloto/core', () => {
   const actual = jest.requireActual('@copiloto/core');
   return {
     ...actual,
-    agregarItem: jest.fn(),
+    guardarItem: jest.fn(),
     cancelarFactura: jest.fn(),
     confirmarConTokenFresco: jest.fn(),
     esperarEcoDelSignal: jest.fn(),
     estadoFactura: jest.fn(),
-    quitarItem: jest.fn(),
+    quitarItemYLeer: jest.fn(),
     setCliente: jest.fn(),
     setDatosVenta: jest.fn(),
   };
 });
 
 import {
-  agregarItem,
+  guardarItem,
   ApiError,
   cancelarFactura,
   confirmarConTokenFresco,
@@ -26,7 +26,7 @@ import {
   estadoFactura,
   leerFacturaPropuesta,
   MOTIVO_EN_DUDA,
-  quitarItem,
+  quitarItemYLeer,
   setCliente,
   setDatosVenta,
   type ChatMessage,
@@ -40,8 +40,8 @@ const mockConfirmar = confirmarConTokenFresco as jest.MockedFunction<typeof conf
 const mockEstado = estadoFactura as jest.MockedFunction<typeof estadoFactura>;
 const mockEco = esperarEcoDelSignal as jest.MockedFunction<typeof esperarEcoDelSignal>;
 const mockCancelar = cancelarFactura as jest.MockedFunction<typeof cancelarFactura>;
-const mockAgregar = agregarItem as jest.MockedFunction<typeof agregarItem>;
-const mockQuitar = quitarItem as jest.MockedFunction<typeof quitarItem>;
+const mockAgregar = guardarItem as jest.MockedFunction<typeof guardarItem>;
+const mockQuitar = quitarItemYLeer as jest.MockedFunction<typeof quitarItemYLeer>;
 const mockSetCliente = setCliente as jest.MockedFunction<typeof setCliente>;
 const mockSetDatosVenta = setDatosVenta as jest.MockedFunction<typeof setDatosVenta>;
 
@@ -98,7 +98,7 @@ function emitida(over: Partial<EstadoFacturaResp> = {}): EstadoFacturaResp {
 function borrador(over: Partial<EstadoFacturaResp> = {}): EstadoFacturaResp {
   return emitida({
     estado: 'esperando_confirmacion',
-    items: [{ descripcion: 'Service de aire', cantidad: '1', precioUnitario: '50000', subtotal: '50000.00' }],
+    items: [{ clave: 'c-1', descripcion: 'Service de aire', cantidad: '1', precioUnitario: '50000', subtotal: '50000.00' }],
     total: '50000',
     tokenConfirmacion: 'tok',
     resultado: null,
@@ -464,49 +464,61 @@ describe('TarjetaFacturaPropuesta', () => {
         await waitFor(() => expect(screen.queryByTestId('factura-propuesta-cliente-registro')).toBeNull());
       });
 
-      it('ítem: se reemplaza agregando primero y quitando después, y la card muestra el total nuevo', async () => {
-        const conLosDos = borrador({
-          items: [
-            { descripcion: 'Service de aire', cantidad: '1', precioUnitario: '50000', subtotal: '50000.00' },
-            { descripcion: 'Service de aire', cantidad: '1', precioUnitario: '70000', subtotal: '70000.00' },
-          ],
-          total: '120000',
-        });
-        const final = borrador({
-          items: [{ descripcion: 'Service de aire', cantidad: '1', precioUnitario: '70000', subtotal: '70000.00' }],
+      const corregido = () =>
+        borrador({
+          items: [{ clave: 'c-1', descripcion: 'Service de aire', cantidad: '1', precioUnitario: '70000', subtotal: '70000.00' }],
           total: '70000',
         });
-        mockAgregar.mockResolvedValue({ ok: true });
-        mockQuitar.mockResolvedValue({ ok: true });
-        mockEco.mockResolvedValueOnce({ estado: conLosDos, cambio: true }).mockResolvedValueOnce({ estado: final, cambio: true });
-        await montar();
-
+      const corregir = async () => {
         await abrir('factura-propuesta-menu-items');
         await tocar('factura-propuesta-editar-items-editar-0');
         await fireEvent.changeText(screen.getByDisplayValue('50000'), '70000');
         await tocar('factura-propuesta-editar-items-agregar');
+      };
 
-        await waitFor(() => expect(mockQuitar).toHaveBeenCalledWith('presu-12', 0));
+      // E1.47b: corregir es un solo pedido con la clave del ítem (antes, un alta y una baja).
+      it('ítem: se corrige con un solo pedido, y la card muestra el total nuevo', async () => {
+        mockAgregar.mockResolvedValue(corregido());
+        await montar();
+        await corregir();
+
+        await waitFor(() => expect(mockAgregar).toHaveBeenCalledTimes(1));
         expect(mockAgregar).toHaveBeenCalledWith(
           'presu-12',
-          expect.objectContaining({ descripcion: 'Service de aire', cantidad: '1', precioUnitario: '70000' }),
+          { clave: 'c-1', descripcion: 'Service de aire', cantidad: '1', precioUnitario: '70000' },
+          expect.objectContaining({ total: '50000' }),
         );
-        expect(mockAgregar.mock.invocationCallOrder[0]!).toBeLessThan(mockQuitar.mock.invocationCallOrder[0]!);
-        // La segunda espera compara contra el estado con los dos ítems, no contra el de antes de agregar.
-        expect(mockEco.mock.calls[1]![1]).toBe(conLosDos);
-
+        expect(mockQuitar).not.toHaveBeenCalled();
         await tocar('factura-propuesta-editar-items-volver');
         expect(textoDe('factura-propuesta-total')).toHaveTextContent('$70.000');
       });
 
-      it('ítem: si el alta del reemplazo da 400, muestra su texto, conserva lo tipeado y no quita el viejo (E1.45)', async () => {
+      it('(i) ítem sin ver: «Actualizar» relee y se ve una sola vez', async () => {
+        mockAgregar.mockResolvedValue(null);
+        await montar();
+        await corregir();
+        await screen.findByTestId('factura-propuesta-editar-items-actualizar');
+
+        mockEstado.mockResolvedValue(corregido());
+        await tocar('factura-propuesta-editar-items-actualizar');
+        await waitFor(() => expect(screen.getByText(/1 × 70000/)).toBeTruthy());
+        expect(screen.getAllByText(/1 × 70000/)).toHaveLength(1);
+        expect(screen.queryByTestId('factura-propuesta-editar-items-actualizar')).toBeNull();
+      });
+
+      it('(l) si al guardar la factura ya se está emitiendo, el paso se cierra', async () => {
+        mockAgregar.mockResolvedValue(borrador({ estado: 'emitiendo', tokenConfirmacion: null }));
+        await montar();
+        await corregir();
+
+        await screen.findByTestId('factura-propuesta-emitiendo-titulo');
+        expect(screen.queryByTestId('factura-propuesta-editar-items')).toBeNull();
+      });
+
+      it('ítem: si la corrección da 400, muestra su texto, conserva lo tipeado y no quita nada (E1.45)', async () => {
         mockAgregar.mockRejectedValue(new ApiError(400, 'x', 'El precio es demasiado grande.'));
         await montar();
-
-        await abrir('factura-propuesta-menu-items');
-        await tocar('factura-propuesta-editar-items-editar-0');
-        await fireEvent.changeText(screen.getByDisplayValue('50000'), '70000');
-        await tocar('factura-propuesta-editar-items-agregar');
+        await corregir();
 
         await waitFor(() =>
           expect(screen.getByTestId('factura-propuesta-editar-items-error')).toHaveTextContent(
@@ -522,7 +534,7 @@ describe('TarjetaFacturaPropuesta', () => {
       it('un precio «1.500» del servidor no se muestra como mil quinientos (E1.45)', async () => {
         mockEstado.mockResolvedValue(
           borrador({
-            items: [{ descripcion: 'Cable', cantidad: '1', precioUnitario: '1.500', subtotal: '1.500' }],
+            items: [{ clave: 'c-1', descripcion: 'Cable', cantidad: '1', precioUnitario: '1.500', subtotal: '1.500' }],
             total: '1.500',
           }),
         );
@@ -550,7 +562,7 @@ describe('TarjetaFacturaPropuesta', () => {
       await waitFor(() => expect(mockEstado).toHaveBeenCalled());
       mockEstado.mockResolvedValue(
         borrador({
-          items: [{ descripcion: 'Otro', cantidad: '1', precioUnitario: '99', subtotal: '99.00' }],
+          items: [{ clave: 'c-1', descripcion: 'Otro', cantidad: '1', precioUnitario: '99', subtotal: '99.00' }],
           total: '99',
         }),
       );

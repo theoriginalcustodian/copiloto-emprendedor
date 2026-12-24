@@ -6,7 +6,7 @@ vi.mock('@copiloto/core', async (importOriginal) => {
   const original = await importOriginal<typeof import('@copiloto/core')>();
   return {
     ...original,
-    agregarItem: vi.fn(),
+    guardarItem: vi.fn(),
     cancelarFactura: vi.fn(),
     confirmarConTokenFresco: vi.fn(),
     crearFactura: vi.fn(),
@@ -15,7 +15,7 @@ vi.mock('@copiloto/core', async (importOriginal) => {
     esperarEstadoEstable: vi.fn(),
     estadoFactura: vi.fn(),
     leerPortada: vi.fn(),
-    quitarItem: vi.fn(),
+    quitarItemYLeer: vi.fn(),
     setCliente: vi.fn(),
     setDatosVenta: vi.fn(),
   };
@@ -34,6 +34,7 @@ import {
   estadoAfip,
   estadoFactura,
   esperarEstadoEstable,
+  guardarItem,
   leerPortada,
   MOTIVO_EN_DUDA,
   tomarPendiente,
@@ -793,5 +794,41 @@ describe('PantallaFacturacion — «Facturado este mes» (E1.35a)', () => {
 
     await act(async () => terminar());
     await waitFor(() => expect(leerPortada).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('PantallaFacturacion — ítem sin ver (E1.47b)', () => {
+  const item = (clave: string, descripcion: string) => ({
+    clave, descripcion, cantidad: '1', precioUnitario: '100', subtotal: '100.00',
+  });
+  const VIEJO = item('c-0', 'Cable');
+  const resumenCon = (...items: ReturnType<typeof item>[]) =>
+    estadoMock({ estado: 'esperando_confirmacion', items, total: '100.00', tokenConfirmacion: 'tok' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(estadoAfip).mockResolvedValue(estadoAfipMock());
+    vi.mocked(esperarEstadoEstable).mockResolvedValue({ convergio: true, estado: resumenCon(VIEJO) });
+    vi.mocked(guardarItem).mockReset().mockResolvedValue(null);
+  });
+
+  it('(i) «Actualizar» relee y el ítem se ve una sola vez', async () => {
+    vi.mocked(estadoFactura).mockResolvedValue(resumenCon(VIEJO, item('c-1', 'Mano de obra')));
+    render(<PantallaFacturacion facturaIdInicial="presu-12" />);
+    await screen.findByTestId('facturacion-paso-resumen');
+    fireEvent.click(screen.getByTestId('facturacion-paso-resumen-editar'));
+    fireEvent.click(screen.getByTestId('facturacion-paso-resumen-editar-items'));
+    await screen.findByTestId('facturacion-paso-items');
+    fireEvent.change(screen.getByTestId('facturacion-paso-items-descripcion'), { target: { value: 'Mano de obra' } });
+    fireEvent.change(screen.getByTestId('facturacion-paso-items-cantidad'), { target: { value: '1' } });
+    fireEvent.change(screen.getByTestId('facturacion-paso-items-precio-unitario'), { target: { value: '100' } });
+    fireEvent.click(screen.getByTestId('facturacion-paso-items-agregar'));
+    await screen.findByTestId('facturacion-paso-items-actualizar');
+    fireEvent.click(screen.getByTestId('facturacion-paso-items-actualizar'));
+
+    await screen.findByTestId('facturacion-paso-items-fila-1');
+    expect(screen.queryByTestId('facturacion-paso-items-fila-2')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('facturacion-paso-items-actualizar')).toBeNull());
+    expect(guardarItem).toHaveBeenCalledTimes(1);
   });
 });
