@@ -594,6 +594,8 @@ describe('PantallaAfipSetup', () => {
       jest.mocked(conectarArca).mockResolvedValueOnce({ status: 'ok', ok: true, workflowId: 'w1', mensaje: 'ok' });
       jest
         .mocked(estadoAfip)
+        // La primera es la del montaje, sin CUIT guardado.
+        .mockResolvedValueOnce(estadoOk({ cuit: null }))
         .mockResolvedValueOnce(estadoOk({ onboarding: onboardingMock({ paso: 'dando_de_alta' }) }))
         .mockResolvedValueOnce(
           estadoOk({ conectado: true, onboarding: onboardingMock({ paso: 'habilitado', terminado: true, ok: true }) }),
@@ -624,7 +626,7 @@ describe('PantallaAfipSetup', () => {
       // Terminó: ya no hay vista de progreso, y el bloque muestra el resumen "conectado".
       expect(screen.queryByTestId('afip-arca-progreso')).toBeNull();
       expect(screen.getByTestId('afip-arca-conectado')).toBeTruthy();
-      expect(estadoAfip).toHaveBeenCalledTimes(2);
+      expect(estadoAfip).toHaveBeenCalledTimes(3);
     } finally {
       jest.useRealTimers();
     }
@@ -949,6 +951,274 @@ describe('PantallaAfipSetup', () => {
     await fireEvent.press(screen.getByTestId('afip-ambiente-prod-usar'));
 
     await waitFor(() => expect(cambiarAmbiente).toHaveBeenCalledWith(CUIT, 'prod'));
+  });
+
+  // -----------------------------------------------------------------------------------------
+  // E1.33c — la primera carga: se dice cuando no se pudo leer, y se le pregunta al servidor el
+  // CUIT de la cuenta en un teléfono que no lo tiene guardado.
+  // -----------------------------------------------------------------------------------------
+  describe('E1.33c — la primera carga', () => {
+    const PROPIO = '20111111112';
+    const sinRed = () => new Error('Network request failed');
+
+    function pendiente<T>() {
+      let resolver!: (v: T) => void;
+      let rechazar!: (e: Error) => void;
+      const promesa = new Promise<T>((res, rej) => {
+        resolver = res;
+        rechazar = rej;
+      });
+      return { promesa, resolver, rechazar };
+    }
+    type Estado = Awaited<ReturnType<typeof estadoAfip>>;
+    type Perfil = Awaited<ReturnType<typeof leerPerfil>>;
+    const perfilOk = (): Perfil => ({ status: 'ok', perfil: perfilMock() });
+
+    function conCuitGuardado() {
+      jest.mocked(almacenClave.leer).mockResolvedValue(CUIT);
+      jest.mocked(leerPerfil).mockResolvedValue(perfilOk());
+      jest.mocked(estadoAfip).mockResolvedValue(estadoOk({ cuit: CUIT, conectado: true }));
+    }
+
+    const aviso = () => screen.findByTestId('afip-carga-error');
+    const reintentar = () => fireEvent.press(screen.getByTestId('afip-carga-error-reintentar'));
+
+    function esperarSinFormulario() {
+      for (const id of ['afip-bloque-perfil', 'afip-perfil-botones', 'afip-perfil-error', 'afip-bloque-arca']) {
+        expect(screen.queryByTestId(id)).toBeNull();
+      }
+    }
+
+    async function esperarFormularioCargado() {
+      await waitFor(() => expect(screen.getByTestId('afip-perfil-razon-social-input').props.value).toBe('Panadería Ana'));
+      expect(screen.queryByTestId('afip-carga-error')).toBeNull();
+    }
+
+    it('(c) falla el perfil: el aviso, sin formulario y sin pedir el estado', async () => {
+      conCuitGuardado();
+      jest.mocked(leerPerfil).mockRejectedValue(sinRed());
+      await montar();
+      expect(await aviso()).toHaveTextContent('No pudimos cargar tu configuración de ARCA.');
+      esperarSinFormulario();
+      expect(estadoAfip).not.toHaveBeenCalled();
+    });
+
+    it('(d) falla el estado: el mismo aviso, sin nada que ofrezca vincular', async () => {
+      conCuitGuardado();
+      jest.mocked(estadoAfip).mockRejectedValue(sinRed());
+      await montar();
+      await aviso();
+      esperarSinFormulario();
+    });
+
+    it('(e) «Probar de nuevo» con las dos bien: el formulario con los datos, también la fecha', async () => {
+      conCuitGuardado();
+      jest.mocked(leerPerfil).mockRejectedValueOnce(sinRed());
+      await montar();
+      await aviso();
+      await reintentar();
+      await esperarFormularioCargado();
+      expect(screen.getByTestId('afip-perfil-inicio-actividades-dia').props.value).toBe('15');
+      expect(screen.getByTestId('afip-perfil-inicio-actividades-anio').props.value).toBe('2020');
+    });
+
+    it('(f) falla otra vez: el aviso sigue mientras espera y el botón vuelve a estar disponible', async () => {
+      conCuitGuardado();
+      const segunda = pendiente<Estado>();
+      jest.mocked(estadoAfip).mockRejectedValueOnce(sinRed()).mockReturnValueOnce(segunda.promesa);
+      await montar();
+      await aviso();
+      await reintentar();
+      await waitFor(() => expect(estadoAfip).toHaveBeenCalledTimes(2));
+      expect(screen.getByTestId('afip-carga-error')).toBeTruthy();
+      expect(screen.getByText('Probando…')).toBeTruthy();
+      await act(async () => {
+        segunda.rechazar(sinRed());
+      });
+      expect(screen.getByTestId('afip-carga-error')).toBeTruthy();
+      expect(screen.getByText('Probar de nuevo')).toBeTruthy();
+    });
+
+    it('(g) falla el guardado: «No pudimos guardar tu perfil», con lo escrito', async () => {
+      conCuitGuardado();
+      jest.mocked(guardarPerfil).mockRejectedValue(sinRed());
+      await montar();
+      await esperarFormularioCargado();
+      await fireEvent.changeText(screen.getByTestId('afip-perfil-razon-social-input'), 'Otra razón');
+      await fireEvent.press(screen.getByTestId('afip-perfil-guardar'));
+      expect(await screen.findByTestId('afip-perfil-error')).toHaveTextContent(/No pudimos guardar tu perfil/);
+      expect(screen.getByTestId('afip-perfil-razon-social-input').props.value).toBe('Otra razón');
+    });
+
+    it('(h) después de una carga buena, un fallo del estado al guardar no tapa el formulario', async () => {
+      conCuitGuardado();
+      jest.mocked(guardarPerfil).mockResolvedValue({ status: 'ok' } as Awaited<ReturnType<typeof guardarPerfil>>);
+      await montar();
+      await esperarFormularioCargado();
+      jest.mocked(estadoAfip).mockRejectedValue(sinRed());
+      await fireEvent.press(screen.getByTestId('afip-perfil-guardar'));
+      await waitFor(() => expect(estadoAfip).toHaveBeenCalledTimes(2));
+      expect(screen.queryByTestId('afip-carga-error')).toBeNull();
+      expect(screen.getByTestId('afip-perfil-botones')).toBeTruthy();
+    });
+
+    it('(i) perfil `no_disponible`: el texto de hoy, sin el aviso nuevo', async () => {
+      conCuitGuardado();
+      jest.mocked(leerPerfil).mockResolvedValue({ status: 'no_disponible' });
+      await montar();
+      expect(await screen.findByTestId('afip-perfil-no-disponible')).toBeTruthy();
+      expect(screen.queryByTestId('afip-carga-error')).toBeNull();
+    });
+
+    it('(i) estado `no_disponible`: tampoco hay aviso', async () => {
+      conCuitGuardado();
+      jest.mocked(estadoAfip).mockResolvedValue({ status: 'no_disponible' });
+      await montar();
+      await waitFor(() =>
+        expect(screen.getByTestId('afip-ambiente-no-disponible')).toHaveTextContent(
+          'La configuración de ARCA todavía no está disponible.',
+        ),
+      );
+      expect(screen.queryByTestId('afip-carga-error')).toBeNull();
+    });
+
+    it.each(['perfil', 'estado'])(
+      '(j) CUIT ajeno guardado y falla la segunda lectura del %s: aviso; el reintento va sólo con el vinculado',
+      async (cual) => {
+        let guardado = CUIT;
+        jest.mocked(almacenClave.leer).mockImplementation(async () => guardado);
+        jest.mocked(almacenClave.guardar).mockImplementation(async (_clave, valor) => {
+          guardado = valor;
+        });
+        jest.mocked(leerPerfil).mockResolvedValue(perfilOk());
+        const ajeno = estadoOk({ cuit: CUIT, conectado: false, cuitVinculado: PROPIO });
+        const propio = estadoOk({ cuit: PROPIO, conectado: true });
+        jest.mocked(estadoAfip).mockResolvedValueOnce(ajeno).mockResolvedValue(propio);
+        if (cual === 'perfil') {
+          jest.mocked(leerPerfil).mockResolvedValueOnce(perfilOk()).mockRejectedValueOnce(sinRed());
+        } else {
+          jest.mocked(estadoAfip).mockReset().mockResolvedValueOnce(ajeno).mockRejectedValueOnce(sinRed()).mockResolvedValue(propio);
+        }
+        await montar();
+        await aviso();
+        esperarSinFormulario();
+
+        jest.mocked(leerPerfil).mockClear();
+        jest.mocked(estadoAfip).mockClear();
+        await reintentar();
+        await esperarFormularioCargado();
+        expect(jest.mocked(leerPerfil).mock.calls).toEqual([[PROPIO]]);
+        expect(jest.mocked(estadoAfip).mock.calls).toEqual([[PROPIO]]);
+      },
+    );
+
+    it('(k) sin CUIT guardado y con la cuenta vinculada: CUIT fijo, perfil, «ARCA vinculada» y queda guardado', async () => {
+      jest.mocked(leerPerfil).mockResolvedValue(perfilOk());
+      jest.mocked(estadoAfip).mockResolvedValue(estadoOk({ cuit: CUIT, conectado: true }));
+      await montar();
+      await esperarFormularioCargado();
+      expect(screen.getByTestId('afip-perfil-cuit-fijo')).toHaveTextContent(CUIT_FORMATEADO);
+      expect(screen.getByTestId('afip-estado-vinculo')).toHaveTextContent(`ARCA vinculada · CUIT ${CUIT_FORMATEADO}`);
+      expect(jest.mocked(estadoAfip).mock.calls).toEqual([[undefined]]);
+      expect(almacenClave.guardar).toHaveBeenCalledWith(expect.any(String), CUIT);
+    });
+
+    it('(k) con `conectado:false` se muestra igual y no se guarda', async () => {
+      jest.mocked(leerPerfil).mockResolvedValue(perfilOk());
+      jest.mocked(estadoAfip).mockResolvedValue(estadoOk({ cuit: CUIT, conectado: false }));
+      await montar();
+      await esperarFormularioCargado();
+      expect(screen.getByTestId('afip-perfil-cuit-fijo')).toHaveTextContent(CUIT_FORMATEADO);
+      expect(almacenClave.guardar).not.toHaveBeenCalled();
+    });
+
+    it('(l) `cuit: null`: el formulario vacío y editable, sin aviso y sin guardar nada', async () => {
+      jest.mocked(estadoAfip).mockResolvedValue(estadoOk({ cuit: null }));
+      await montar();
+      expect(await screen.findByTestId('afip-perfil-cuit-input')).toBeTruthy();
+      expect(screen.getByTestId('afip-perfil-razon-social-input').props.value).toBe('');
+      expect(screen.queryByTestId('afip-carga-error')).toBeNull();
+      expect(screen.queryByTestId('afip-drive-apagado-motivo')).toBeNull();
+      expect(leerPerfil).not.toHaveBeenCalled();
+      expect(almacenClave.guardar).not.toHaveBeenCalled();
+    });
+
+    it('(m) mientras el servidor no contesta: el indicador y ningún campo', async () => {
+      const estado = pendiente<Estado>();
+      jest.mocked(estadoAfip).mockReturnValue(estado.promesa);
+      await montar();
+      expect(screen.getByTestId('afip-cargando')).toBeTruthy();
+      expect(screen.queryByTestId('afip-perfil-cuit-input')).toBeNull();
+      expect(screen.queryByTestId('afip-arca-cuit-input')).toBeNull();
+      await act(async () => {
+        estado.resolver(estadoOk({ cuit: null }));
+      });
+      expect(screen.queryByTestId('afip-cargando')).toBeNull();
+      expect(screen.getByTestId('afip-perfil-cuit-input')).toBeTruthy();
+    });
+
+    it('(n) falla la pregunta por la cuenta: el aviso; al reintentar, entra', async () => {
+      jest.mocked(leerPerfil).mockResolvedValue(perfilOk());
+      jest
+        .mocked(estadoAfip)
+        .mockRejectedValueOnce(sinRed())
+        .mockResolvedValue(estadoOk({ cuit: CUIT, conectado: true }));
+      await montar();
+      await aviso();
+      esperarSinFormulario();
+      await reintentar();
+      await esperarFormularioCargado();
+    });
+
+    it('(ñ) vino el CUIT y falla el perfil: el CUIT no se guarda y el reintento vuelve a preguntar', async () => {
+      jest.mocked(leerPerfil).mockRejectedValueOnce(sinRed()).mockResolvedValue(perfilOk());
+      jest.mocked(estadoAfip).mockResolvedValue(estadoOk({ cuit: CUIT, conectado: true }));
+      await montar();
+      await aviso();
+      expect(almacenClave.guardar).not.toHaveBeenCalled();
+      await reintentar();
+      await esperarFormularioCargado();
+      expect(jest.mocked(estadoAfip).mock.calls).toEqual([[undefined], [undefined]]);
+      expect(almacenClave.guardar).toHaveBeenCalledWith(expect.any(String), CUIT);
+    });
+
+    it('(o) sin CUIT guardado y `no_disponible`: el texto de hoy, el formulario y ningún aviso', async () => {
+      jest.mocked(estadoAfip).mockResolvedValue({ status: 'no_disponible' });
+      await montar();
+      await waitFor(() =>
+        expect(screen.getByTestId('afip-ambiente-no-disponible')).toHaveTextContent(
+          'La configuración de ARCA todavía no está disponible.',
+        ),
+      );
+      expect(screen.getByTestId('afip-perfil-cuit-input')).toBeTruthy();
+      expect(screen.queryByTestId('afip-carga-error')).toBeNull();
+    });
+
+    it('(p) se sale antes de que conteste el estado: no se pide el perfil ni se guarda', async () => {
+      const estado = pendiente<Estado>();
+      jest.mocked(estadoAfip).mockReturnValue(estado.promesa);
+      const pantalla = await montar();
+      await waitFor(() => expect(estadoAfip).toHaveBeenCalled());
+      await pantalla.unmount();
+      await act(async () => {
+        estado.resolver(estadoOk({ cuit: CUIT, conectado: true }));
+      });
+      expect(leerPerfil).not.toHaveBeenCalled();
+      expect(almacenClave.guardar).not.toHaveBeenCalled();
+    });
+
+    it('(p) se sale mientras llega el perfil: no se guarda', async () => {
+      const perfil = pendiente<Perfil>();
+      jest.mocked(estadoAfip).mockResolvedValue(estadoOk({ cuit: CUIT, conectado: true }));
+      jest.mocked(leerPerfil).mockReturnValue(perfil.promesa);
+      const pantalla = await montar();
+      await waitFor(() => expect(leerPerfil).toHaveBeenCalled());
+      await pantalla.unmount();
+      await act(async () => {
+        perfil.resolver(perfilOk());
+      });
+      expect(almacenClave.guardar).not.toHaveBeenCalled();
+    });
   });
 });
 
