@@ -14,7 +14,7 @@ import { debeMostrarOnboarding } from '@copiloto/core';
 import { Inter_400Regular, Inter_500Medium, useFonts } from '@expo-google-fonts/inter';
 import { Stack, usePathname } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -24,12 +24,29 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 import '../src/adapters/plataforma';
 import { AvisoActualizacion } from '../src/modules/actualizacion/AvisoActualizacion';
 import { EntradaSesion, SessionProvider, useSession } from '../src/modules/auth';
+import { EnviadorDeFallas } from '../src/modules/fallas/EnviadorDeFallas';
+import {
+  enviarPendientes,
+  fijarRutaActual,
+  instalarCapturaGlobal,
+  registrarFalla,
+} from '../src/modules/fallas/registroDeFallas';
 import { PantallaOnboarding } from '../src/modules/onboarding';
 import { pedirTutorial } from '../src/shell/tutorialPendiente';
 import { LimiteDeError } from '../src/shell/LimiteDeError';
 import { EntradaDiaria } from '../src/modules/splash/EntradaDiaria';
 import { BarraEstado } from '../src/theme/BarraEstado';
 import { ThemeProvider, useTema } from '../src/theme/ThemeProvider';
+
+// E1.13c: en desarrollo no se informa nada (son errores de quien programa). En web no hay `ErrorUtils`.
+if (!__DEV__ && Platform.OS !== 'web') {
+  const { ErrorUtils } = globalThis as { ErrorUtils?: Parameters<typeof instalarCapturaGlobal>[0] };
+  if (ErrorUtils) instalarCapturaGlobal(ErrorUtils);
+}
+
+function informarFallaDeDibujo(error: Error) {
+  void registrarFalla(error, 'render').then(enviarPendientes);
+}
 
 /**
  * `<NavigationBar hidden />` de `expo-navigation-bar` — oculta la barra de botones de Android
@@ -90,6 +107,7 @@ function sinOp() {}
 export function Guard({ children }: { children: React.ReactNode }) {
   const { estado, me } = useSession();
   const ruta = usePathname();
+  fijarRutaActual(ruta); // al dibujar y no en un efecto: si la pantalla falla, el efecto no corre
   const [onboardingCerrado, setOnboardingCerrado] = useState(false);
 
   if (RUTAS_LIBRES.includes(ruta)) return <>{children}</>;
@@ -134,7 +152,7 @@ export default function LayoutRaiz() {
     // o cualquier pantalla lanza en render, el árbol entero se desmonta y queda la pantalla negra.
     // Envolviéndolo desde afuera, el fallback sobrevive a la caída de cualquiera de esas capas.
     // Ojo: NO captura errores de handlers ni de código asíncrono (límite de React, no decisión).
-    <LimiteDeError>
+    <LimiteDeError alFallar={__DEV__ ? undefined : informarFallaDeDibujo}>
       <GestureHandlerRootView style={styles.root}>
         <SafeAreaProvider initialMetrics={initialWindowMetrics}>
           <BarraNavegacionOculta />
@@ -142,6 +160,7 @@ export default function LayoutRaiz() {
           <BarraEstado />
           {fuentesListas ? (
             <SessionProvider>
+              <EnviadorDeFallas />
               <Guard>
                 <Stack screenOptions={{ headerShown: false }}>
                   <Stack.Screen name="index" />
