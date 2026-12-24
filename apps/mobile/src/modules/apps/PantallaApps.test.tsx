@@ -15,6 +15,7 @@ import { ApiError, desconectarServicio, listarCatalogo, pedirLinkDeVinculacion, 
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { ICONO_POR_SERVICIO, PantallaApps } from './PantallaApps';
+import * as vuelta from './vueltaMercadoPago';
 
 function servicioMock(over: Partial<ServicioCatalogo> = {}): ServicioCatalogo {
   return {
@@ -169,7 +170,7 @@ describe('PantallaApps', () => {
 
     await fireEvent.press(screen.getByTestId('app-mercadopago-conectar'));
 
-    await waitFor(() => expect(pedirLinkDeVinculacion).toHaveBeenCalledWith('/mp/connect'));
+    await waitFor(() => expect(pedirLinkDeVinculacion).toHaveBeenCalledWith('/mp/connect', { origen: 'app' }));
     await waitFor(() => expect(Linking.openURL).toHaveBeenCalledWith('https://connect.composio.dev/link/lk_abc'));
   });
 
@@ -179,6 +180,23 @@ describe('PantallaApps', () => {
    * por haber iniciado la acción que lo produciría — el error que este repo ya pagó dos veces esta
    * semana. Lo correcto es re-preguntar y creerle al backend.
    */
+  it('E1.7c (e): al terminar la vuelta relee el catálogo y pinta lo que diga el backend', async () => {
+    jest.mocked(listarCatalogo)
+      .mockResolvedValueOnce({ status: 'ok', servicios: [servicioMock({ conectado: false })] })
+      .mockResolvedValue({ status: 'ok', servicios: [servicioMock({ conectado: true })] });
+    const avisos = jest.spyOn(vuelta, 'alTerminarVueltaMercadoPago');
+
+    await envolver();
+    await waitFor(() => expect(screen.getByTestId('app-googledrive-conectar')).toBeTruthy());
+
+    await act(async () => {
+      avisos.mock.calls.at(-1)![0]();
+    });
+
+    await waitFor(() => expect(screen.getByTestId('app-googledrive-conectada')).toBeTruthy());
+    avisos.mockRestore();
+  });
+
   it('al volver del navegador re-consulta el catálogo y pinta lo que diga el backend', async () => {
     jest.mocked(listarCatalogo)
       .mockResolvedValueOnce({ status: 'ok', servicios: [servicioMock({ conectado: false })] })

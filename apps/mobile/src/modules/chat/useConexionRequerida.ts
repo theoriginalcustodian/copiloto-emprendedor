@@ -4,10 +4,10 @@ import { AppState, Linking } from 'react-native';
 import {
   conexionEstablecida,
   conexionPendienteDelHilo,
-  pedirLinkDeVinculacion,
   type ChatMessage,
   type ConexionPendiente,
 } from '@copiloto/core';
+import { alTerminarVueltaMercadoPago, pedirLinkDesdeLaApp } from '../apps/vueltaMercadoPago';
 
 /**
  * K-11 / BL-J8 — la lógica del sheet «conectá X» del chat (mobile). Misma máquina que la web
@@ -62,8 +62,7 @@ export function useConexionRequerida(
   sendRef.current = send;
 
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (siguiente) => {
-      if (siguiente !== 'active') return;
+    const reintentarSiConecto = () => {
       const r = reintento.current;
       if (r == null) return;
       void (async () => {
@@ -73,8 +72,15 @@ export function useConexionRequerida(
         reintento.current = null;
         void sendRef.current(r.texto);
       })();
+    };
+    const sub = AppState.addEventListener('change', (siguiente) => {
+      if (siguiente === 'active') reintentarSiConecto();
     });
-    return () => sub.remove();
+    const dejarDeOir = alTerminarVueltaMercadoPago(reintentarSiConecto);
+    return () => {
+      sub.remove();
+      dejarDeOir();
+    };
   }, []);
 
   const ahoraNo = useCallback(() => {
@@ -88,7 +94,7 @@ export function useConexionRequerida(
     setError(null);
     void (async () => {
       try {
-        const res = await pedirLinkDeVinculacion(pendiente.conexion.connectPath);
+        const res = await pedirLinkDesdeLaApp(pendiente.conexion.connectPath);
         if (res.status === 'no_disponible') {
           setError(`Conectar ${pendiente.conexion.label} todavía no está disponible.`);
           return;

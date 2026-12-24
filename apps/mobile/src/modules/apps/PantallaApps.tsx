@@ -10,7 +10,6 @@ import { ScrollView } from 'react-native-gesture-handler';
 import {
   desconectarServicio,
   listarCatalogo,
-  pedirLinkDeVinculacion,
   type ServicioCatalogo,
   verbosDeAcciones,
 } from '@copiloto/core';
@@ -23,6 +22,7 @@ import { hayLogoDe, LogoMarca } from './LogoMarca';
 import { MarcoGlass } from '../../theme/glass/MarcoGlass';
 import { Row } from '../../theme/glass/Row';
 import type { NombreIconoGlass } from '../../theme/glass/icons';
+import { alTerminarVueltaMercadoPago, pedirLinkDesdeLaApp } from './vueltaMercadoPago';
 
 /**
  * `PantallaApps` — las integraciones del copiloto, con su estado real y el botón para vincularlas.
@@ -193,14 +193,19 @@ export function PantallaApps({ servicioDestacado = null }: { servicioDestacado?:
     const sub = AppState.addEventListener('change', (siguiente) => {
       if (siguiente === 'active') void cargar(true);
     });
-    return () => sub.remove();
+    // MercadoPago se termina de conectar después de volver: hay que releer otra vez.
+    const dejarDeOir = alTerminarVueltaMercadoPago(() => void cargar(true));
+    return () => {
+      sub.remove();
+      dejarDeOir();
+    };
   }, [cargar]);
 
   async function vincular(servicio: ServicioCatalogo) {
     setPidiendo(servicio.key);
     setErrorVinculo(null);
     try {
-      const res = await pedirLinkDeVinculacion(servicio.connectPath);
+      const res = await pedirLinkDesdeLaApp(servicio.connectPath);
       if (!vivo.current) return;
       if (res.status === 'no_disponible') {
         setErrorVinculo(`Vincular ${servicio.nombre} todavía no está disponible.`);

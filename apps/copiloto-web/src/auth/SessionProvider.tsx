@@ -9,6 +9,11 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { api, ForbiddenError, UnauthorizedError, type MeResponse } from '../lib/api';
+import {
+  avisarVueltaMercadoPago,
+  consumirVueltaMercadoPago,
+  terminarVueltaMercadoPago,
+} from '../modules/connections/vueltaMercadoPago';
 import { consumeOauthCallback, type OauthTokens } from './oauth';
 import { registrarAceptacionSinFrenar } from './registrarAceptacion';
 import {
@@ -103,6 +108,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // El fragment del callback se consume una sola vez: si el efecto de montaje se repite (StrictMode),
   // la segunda pasada retoma el mismo regreso de Google en vez de tratarlo como un arranque común.
   const regresoOauthRef = useRef<OauthTokens | null>(null);
+  // Lo mismo para el regreso de MercadoPago: se termina una sola vez y el arranque lo espera.
+  const vueltaMpRef = useRef<Promise<void> | null>(null);
+  const vueltaMpSinSesionRef = useRef(false);
 
   const cancelarEsperas = useCallback(() => {
     clearTimeout(plazoRef.current);
@@ -257,10 +265,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
 
     // 2) Sesión normal: validar la guardada.
-    if (!getToken() && !getRefreshToken()) {
+    const haySesion = Boolean(getToken() || getRefreshToken());
+    if (!haySesion) {
       setPrimeraVez(true); // BL-X10: nunca hubo sesión acá -> reveal de primer ingreso, no el formulario
     }
-    confirmarGuardada();
+    const vuelta = consumirVueltaMercadoPago();
+    if (vuelta !== null) {
+      if (haySesion) vueltaMpRef.current = terminarVueltaMercadoPago(vuelta);
+      else vueltaMpSinSesionRef.current = true;
+    }
+    if (vueltaMpRef.current) {
+      // La app se abre después, así cada pantalla lee el catálogo con la conexión ya resuelta.
+      const generacion = generacionRef.current;
+      void vueltaMpRef.current.then(() => {
+        if (generacion === generacionRef.current) confirmarGuardada();
+      });
+    } else {
+      confirmarGuardada();
+    }
     return () => {
       nuevaGeneracion();
     };
@@ -333,7 +355,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
 
       const outcome = await fetchMe(); // rearma el aviso al confirmar sesión viva (ver `fetchMe`)
-      if (outcome === 'ok') return { ok: true };
+      if (outcome === 'ok') {
+        // Volvió de MercadoPago sin sesión: no se guardó nada, hay que conectar de nuevo.
+        if (vueltaMpSinSesionRef.current) {
+          vueltaMpSinSesionRef.current = false;
+          avisarVueltaMercadoPago('vencido');
+        }
+        return { ok: true };
+      }
       if (outcome === 'forbidden') return { ok: false, error: 'no-habilitada' };
       if (outcome === 'red') setStatus('anon');
       return { ok: false, error: 'red' };

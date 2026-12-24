@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { ApiError } from './errors';
+import { ApiError, UnauthorizedError, codigoDeConflicto } from './errors';
 import type { ConDisponibilidad } from './afip';
 
 /**
@@ -176,6 +176,8 @@ export async function listarCatalogo(): Promise<ConDisponibilidad<{ servicios: S
   }
 }
 
+export const CONNECT_PATH_MERCADOPAGO = '/mp/connect';
+
 /**
  * Pide el link de vinculación de un servicio. Devuelve la URL que hay que ABRIR en un navegador —
  * el flujo se completa afuera de la app, autorizando con la cuenta del proveedor.
@@ -189,14 +191,51 @@ export async function listarCatalogo(): Promise<ConDisponibilidad<{ servicios: S
  * `conectado`. Es el mismo error que ya pagamos dos veces esta semana: afirmar un hecho a partir de
  * haber iniciado la acción que lo produciría.
  */
-export async function pedirLinkDeVinculacion(connectPath: string): Promise<{ status: 'ok'; url: string } | { status: 'no_disponible' }> {
+export async function pedirLinkDeVinculacion(
+  connectPath: string,
+  opciones?: { origen?: 'app' | 'web' },
+): Promise<{ status: 'ok'; url: string } | { status: 'no_disponible' }> {
+  // `origen` sólo lo entiende MercadoPago: las demás conexiones piden la misma ruta de siempre.
+  const path =
+    opciones?.origen != null && connectPath === CONNECT_PATH_MERCADOPAGO
+      ? `${connectPath}?origen=${opciones.origen}`
+      : connectPath;
   try {
-    const raw = await apiClient.get<{ url: string }>(connectPath);
+    const raw = await apiClient.get<{ url: string }>(path);
     return { status: 'ok', url: raw.url };
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
     throw err;
   }
+}
+
+export type EstadoVueltaMercadoPago = 'ok' | 'otra_cuenta' | 'vencido' | 'no_respondio';
+
+/**
+ * Termina la conexión de MercadoPago con lo que trajo la vuelta (`mp_vuelta`), usando la sesión.
+ * Nunca rechaza. `ok` no autoriza a pintar «conectado»: hay que releer el catálogo.
+ */
+export async function completarMercadoPago(vuelta: string): Promise<{ status: EstadoVueltaMercadoPago }> {
+  try {
+    await apiClient.post('/mp/complete', { vuelta });
+    return { status: 'ok' };
+  } catch (err) {
+    // Sin sesión hay que entrar y tocar Conectar otra vez: el enlace ya no sirve.
+    if (err instanceof UnauthorizedError) return { status: 'vencido' };
+    // Se distingue por `codigo` y no por el número: un 502 sin código también puede venir del proxy.
+    const codigo: string | null = err instanceof ApiError ? codigoDeConflicto(err.body) : null;
+    if (codigo === 'mp_otra_cuenta') return { status: 'otra_cuenta' };
+    if (codigo === 'mp_enlace_vencido') return { status: 'vencido' };
+    return { status: 'no_respondio' };
+  }
+}
+
+/** El aviso de cada respuesta. Con `ok` no hay aviso: se ve en el catálogo. */
+export function textoDeVueltaMercadoPago(status: EstadoVueltaMercadoPago): string | null {
+  if (status === 'otra_cuenta') return 'Ese enlace se pidió desde otra cuenta';
+  if (status === 'vencido') return 'El enlace venció. Tocá Conectar otra vez';
+  if (status === 'no_respondio') return 'MercadoPago no contestó. Probá de nuevo';
+  return null;
 }
 
 /**

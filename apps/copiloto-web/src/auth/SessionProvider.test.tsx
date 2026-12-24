@@ -2,6 +2,11 @@ import { render, screen, waitFor, act } from '@testing-library/react';
 import { StrictMode, useEffect, useLayoutEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@copiloto/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@copiloto/core')>()),
+  completarMercadoPago: vi.fn(),
+}));
+
 vi.mock('../lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/api')>();
   return {
@@ -35,6 +40,7 @@ import { SessionProvider } from './SessionProvider';
 import { apiClient } from '../lib/api/client';
 import { useSession } from './useSession';
 import {
+  completarMercadoPago,
   LEGAL_VERSION,
   marcarSesionViva,
   MENSAJE_SESION_EXPIRADA,
@@ -1303,5 +1309,105 @@ describe('SessionProvider — `alAbrirSesion` de `login` (E1.35b)', () => {
     expect(api.login).toHaveBeenCalledTimes(1);
     expect(api.me).toHaveBeenCalledTimes(1);
     expect(api.aceptarLegal).not.toHaveBeenCalled();
+  });
+});
+
+describe('SessionProvider — vuelta de MercadoPago (E1.7c)', () => {
+  let entrar: ReturnType<typeof useSession>['login'];
+  let pedidos: string[] = [];
+  const aviso = vi.fn();
+
+  /** Como las pantallas: el catálogo se lee recién con la app abierta. */
+  function Catalogo() {
+    useEffect(() => void api.catalog(), []);
+    return null;
+  }
+  function Puerta() {
+    const { status, login } = useSession();
+    entrar = login;
+    return (
+      <>
+        <span data-testid="puerta-status">{status}</span>
+        {status === 'authed' && <Catalogo />}
+      </>
+    );
+  }
+  const montar = () =>
+    render(
+      <StrictMode>
+        <SessionProvider>
+          <Puerta />
+        </SessionProvider>
+      </StrictMode>,
+    );
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.history.replaceState(null, '', '/#mp_vuelta=dato-de-prueba');
+    pedidos = [];
+    aviso.mockReset();
+    vi.stubGlobal('alert', aviso);
+    vi.mocked(completarMercadoPago).mockReset();
+    vi.mocked(api.catalog).mockReset().mockImplementation(async () => {
+      pedidos.push('catalogo');
+      return { services: [] } as never;
+    });
+    vi.mocked(api.me).mockReset().mockResolvedValue({
+      cliente_id: 'c1',
+      mp_connected: false,
+      composio_connected: [],
+      es_admin: false,
+      legal_aceptado: true,
+      legal_version_aceptada: LEGAL_VERSION,
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('(a)(c)(e) con sesión: una sola llamada, con la dirección ya limpia, y el catálogo después', async () => {
+    setToken('tok');
+    let terminar: () => void = () => {};
+    vi.mocked(completarMercadoPago).mockImplementation(async (vuelta) => {
+      pedidos.push(`completar ${vuelta} hash="${window.location.hash}"`);
+      await new Promise<void>((resolve) => (terminar = resolve));
+      return { status: 'ok' };
+    });
+    montar();
+    await act(async () => {});
+    expect(screen.getByTestId('puerta-status')).toHaveTextContent('checking');
+    expect(api.catalog).not.toHaveBeenCalled();
+
+    await act(async () => terminar());
+    await waitFor(() => expect(screen.getByTestId('puerta-status')).toHaveTextContent('authed'));
+    await waitFor(() => expect(api.catalog).toHaveBeenCalled());
+    expect(pedidos[0]).toBe('completar dato-de-prueba hash=""');
+    expect(completarMercadoPago).toHaveBeenCalledTimes(1);
+    expect(aviso).not.toHaveBeenCalled();
+  });
+
+  it('(b) sin sesión no llama ni guarda, y al entrar pide conectar de nuevo', async () => {
+    vi.mocked(api.login).mockReset().mockResolvedValue({
+      access_token: 'tok',
+      token_type: 'bearer',
+      expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      refresh_token: 'r',
+      user: {},
+      weak_password: null,
+    });
+    montar();
+    await act(async () => {});
+    expect(screen.getByTestId('puerta-status')).toHaveTextContent('anon');
+    expect(window.location.hash).toBe('');
+    expect(JSON.stringify({ ...window.localStorage, ...window.sessionStorage })).not.toContain('dato-de-prueba');
+
+    await act(async () => {
+      await entrar('ana@example.com', 'unaClaveLarga1');
+    });
+    expect(completarMercadoPago).not.toHaveBeenCalled();
+    expect(aviso).toHaveBeenCalledExactlyOnceWith('El enlace venció. Tocá Conectar otra vez');
   });
 });

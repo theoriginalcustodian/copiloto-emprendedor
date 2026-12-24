@@ -7,7 +7,6 @@ import {
   LIMITE_QUE_VENDE,
   leerPerfilNegocio,
   listarCatalogo,
-  pedirLinkDeVinculacion,
   permisosDelHilo,
   type CampoPerfilMinimo,
   type PermisoDelHilo,
@@ -22,6 +21,7 @@ import { ALTO_BOTON_ENTRADA } from '../auth/BotonProveedor';
 import { CampoTexto, ScrollFormulario } from '../../theme/glass/campos';
 import { pressableStyle } from '../../theme/glass/presion';
 import { useTema } from '../../theme/ThemeProvider';
+import { alTerminarVueltaMercadoPago, pedirLinkDesdeLaApp } from '../apps/vueltaMercadoPago';
 
 /**
  * 🔴 **Configuración inicial de Odobi — rediseño de Martin, 13/11/2026.**
@@ -249,7 +249,11 @@ function PasoConectar({ onSeguir }: { onSeguir: () => void }) {
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') void cargarCatalogo();
     });
-    return () => sub.remove();
+    const dejarDeOir = alTerminarVueltaMercadoPago(() => void cargarCatalogo());
+    return () => {
+      sub.remove();
+      dejarDeOir();
+    };
   }, [cargarCatalogo]);
 
   async function conectar(permiso: PermisoDelHilo) {
@@ -257,7 +261,7 @@ function PasoConectar({ onSeguir }: { onSeguir: () => void }) {
     setError(null);
     setPidiendo(permiso.id);
     try {
-      const res = await pedirLinkDeVinculacion(permiso.servicio.connectPath);
+      const res = await pedirLinkDesdeLaApp(permiso.servicio.connectPath);
       if (!vivo.current) return;
       if (res.status === 'no_disponible') {
         setError(`Conectar ${NOMBRE_SERVICIO[permiso.id]} todavía no está disponible.`);
