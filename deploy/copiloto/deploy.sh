@@ -299,6 +299,20 @@ fi
 chmod 600 "$DST"
 REMOTE_INVITE
 
+echo "==> [3.7/7] COPILOTO_PUBLIC_URL (adónde vuelve la conexión de MercadoPago), a partir de UC_PUBLIC_HOST"
+# Sin ella `/mp/connect` contesta 503: la dirección no se arma con la cabecera `Host` del pedido.
+ssh "$HOST" bash -s -- "$ENVDIR" "$PUBLIC_HOST" <<'REMOTE_PUBLIC_URL'
+set -euo pipefail
+[ "$#" -eq 2 ] || { echo "ABORT [REMOTE_PUBLIC_URL]: llegaron $# de 2 argumentos" >&2; exit 1; }
+DST="$1/copiloto.env"
+[ -f "$DST" ] || { echo "FALTA $DST" >&2; exit 1; }
+if grep -q '^COPILOTO_PUBLIC_URL=' "$DST"; then
+  sed -i "s|^COPILOTO_PUBLIC_URL=.*|COPILOTO_PUBLIC_URL=https://$2|" "$DST"
+else
+  printf 'COPILOTO_PUBLIC_URL=https://%s\n' "$2" >> "$DST"
+fi
+REMOTE_PUBLIC_URL
+
 echo "==> [4/7] provision.py (idempotente: CREATE ... IF NOT EXISTS / DROP+CREATE policy / GRANT repetible)"
 # ⚠️ `UC_RLS_FORCE=1` va acá y no es opcional (2026-07-31). Sin él, `provision.py` crea las tablas con
 # RLS pero SIN `FORCE`, y la app se conecta con el rol DUEÑO — que Postgres exime de sus propias

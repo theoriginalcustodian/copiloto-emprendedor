@@ -47,8 +47,9 @@ class FernetCrypto:
     def encrypt(self, plaintext: str) -> str:
         return self._f.encrypt(plaintext.encode()).decode()
 
-    def decrypt(self, token: str) -> str:
-        return self._f.decrypt(token.encode()).decode()
+    def decrypt(self, token: str, *, ttl: int | None = None) -> str:
+        """`ttl` en segundos: un token más viejo se rechaza igual que uno alterado (`InvalidToken`)."""
+        return self._f.decrypt(token.encode(), ttl=ttl).decode()
 
     def rotate(self, token: str) -> str:
         """Re-cifra con la llave ACTUAL un token cifrado con una vieja. Para el barrido de rotación:

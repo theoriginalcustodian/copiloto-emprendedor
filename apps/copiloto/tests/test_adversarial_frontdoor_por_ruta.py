@@ -15,6 +15,7 @@ handler llega a la capa de datos (un espía ciego nunca falla).
 """
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass, field
 
@@ -456,6 +457,13 @@ def test_adversarial_mp_connect_get(frontdoor):
     """GET /mp/connect: sin identidad -> 401; con el token de A y el cliente_id/recurso de B
     inyectados por query y header -> el servidor sólo opera como A."""
     _hostil(frontdoor, lambda c, **kw: c.get("/mp/connect", **kw))
+
+
+def test_adversarial_mp_complete_post(frontdoor):
+    """POST /mp/complete: sin identidad -> 401; con el token de A y la vuelta que pidió B -> 409, y
+    ninguna factory corre como B."""
+    vuelta = FernetCrypto().encrypt(json.dumps({"p": "mp-vuelta", "c": frontdoor[3].cliente_id, "code": "c"}))
+    _hostil(frontdoor, lambda c, **kw: c.post("/mp/complete", json={"vuelta": vuelta}, **kw))
 
 
 def test_adversarial_salud_canario_post(frontdoor):
