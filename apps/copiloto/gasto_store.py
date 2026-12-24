@@ -41,6 +41,9 @@ CATEGORIAS = ("mercaderia", "servicios", "alquiler", "sueldos",
 ORIGENES = ("voz", "manual", "foto")
 
 LIMITES = {"proveedor": 120, "medio_pago": 40, "descripcion": 500}
+# Lo único que `corregir` puede escribir: los nombres de columna del UPDATE salen de acá y de ningún
+# otro lado. `origen`, `monto_sugerido`, `idem_key` y `created_at` cuentan cómo entró el dato.
+CORREGIBLES = ("monto", "fecha", "categoria", "proveedor", "medio_pago", "descripcion")
 
 # El negocio es argentino (AFIP, MercadoPago, pesos): "hoy" es hoy EN ARGENTINA, no en UTC.
 # A las 22:00 de Buenos Aires ya son las 01:00 UTC del día siguiente, así que con UTC un gasto
@@ -241,6 +244,58 @@ class GastoStore:
                         f"WHERE cliente_id = %s AND id = %s", (self._cliente_id, gasto_id))
             row = cur.fetchone()
             return poner_etiquetas(cur, self._cliente_id, [self._fila(row)])[0] if row else None
+
+    def corregir(self, gasto_id: int, cambios: dict) -> dict | None:
+        """Corrige los campos de `cambios` (sólo `CORREGIBLES`, ya validados). `None` si el gasto no
+        existe o es de otra cuenta. Sin diferencia real no escribe ni registra evento: repetir la
+        misma corrección es inocuo."""
+        conn = self._conn_factory()
+        with _transaccion(conn), conn.cursor() as cur:
+            # FOR UPDATE: dos correcciones a la vez se encolan y la segunda compara contra la primera.
+            cur.execute(f"SELECT {', '.join(_COLS)} FROM {_TABLE} "
+                        f"WHERE cliente_id = %s AND id = %s FOR UPDATE", (self._cliente_id, gasto_id))
+            row = cur.fetchone()
+            if row is None:
+                return None
+            previo = dict(zip(_COLS, row))
+            tocados = [c for c in CORREGIBLES if c in cambios and cambios[c] != previo[c]]
+            if tocados:
+                cur.execute(
+                    f"UPDATE {_TABLE} SET {', '.join(f'{c} = %s' for c in tocados)} "
+                    f"WHERE cliente_id = %s AND id = %s RETURNING {', '.join(_COLS)}",
+                    (*(cambios[c] for c in tocados), self._cliente_id, gasto_id))
+                row = cur.fetchone()
+            gasto = self._fila(row)
+            if tocados:
+                # Eje `registro`: snapshot COMPLETO, para que la memoria se re-derive del log sola.
+                registrar_evento(
+                    cur, self._cliente_id, entidad_tipo="gasto", entidad_id=gasto_id,
+                    evento="corregido", campo="registro",
+                    valor_a={"monto": gasto["monto"], "fecha": gasto["fecha"],
+                             "categoria": gasto["categoria"],
+                             "proveedor": gasto["proveedor"] or "",
+                             "medio_pago": gasto["medio_pago"] or ""},
+                    datos={"cambios": sorted(tocados)})
+            return poner_etiquetas(cur, self._cliente_id, [gasto])[0]
+
+    def borrar(self, gasto_id: int) -> bool:
+        """Borrado físico; el rastro queda en `copiloto_eventos`. `False` si no existe, es de otra
+        cuenta o ya se borró (y entonces no se registra nada)."""
+        conn = self._conn_factory()
+        with _transaccion(conn), conn.cursor() as cur:
+            cur.execute(f"DELETE FROM {_TABLE} WHERE cliente_id = %s AND id = %s "
+                        f"RETURNING presupuesto_ref, comprobante_ref, cobro_ref",
+                        (self._cliente_id, gasto_id))
+            fila = cur.fetchone()
+            if fila is None:
+                return False
+            if any(ref is not None for ref in fila):
+                # Misma forma que `TrabajoStore.imputar(.., None, None)`.
+                registrar_evento(cur, self._cliente_id, entidad_tipo="gasto", entidad_id=gasto_id,
+                                 evento="desimputado", campo="imputacion", valor_a=None)
+            registrar_evento(cur, self._cliente_id, entidad_tipo="gasto", entidad_id=gasto_id,
+                             evento="borrado", campo="registro", valor_a=None)
+            return True
 
     def resumen(self, periodo: str | None = None) -> dict:
         """Total del mes + desglose por categoría + total del mes anterior.

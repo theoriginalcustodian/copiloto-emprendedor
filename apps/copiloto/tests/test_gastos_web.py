@@ -73,6 +73,23 @@ class _FakeGastoStore:
     def detalle(self, gasto_id: int):
         return self._b.get(self._cid, {}).get(gasto_id)
 
+    def corregir(self, gasto_id: int, cambios: dict):
+        g = self._b.get(self._cid, {}).get(gasto_id)
+        if g is None:
+            return None
+        for campo, valor in cambios.items():
+            if campo == "monto":
+                valor = f"{valor:.2f}"
+            elif campo == "fecha":
+                valor = valor.isoformat()
+            elif campo != "categoria":
+                valor = valor or None
+            g[campo] = valor
+        return g
+
+    def borrar(self, gasto_id: int) -> bool:
+        return self._b.get(self._cid, {}).pop(gasto_id, None) is not None
+
     def resumen(self, periodo=None):
         mios = list(self._b.get(self._cid, {}).values())
         total = sum(Decimal(g["monto"]) for g in mios)
@@ -265,3 +282,83 @@ def test_IDEM_compatibilidad_sin_idem_key_sigue_creando_una_fila_por_alta():
 def test_sin_token_es_401():
     cli, _ = _app(require_tenant=_require_tenant_401())
     assert cli.get("/gastos").status_code == 401
+
+
+# --- corregir y borrar (E1.4) ---------------------------------------------------------------------
+
+def _con_un_gasto(**kw):
+    cli, bucket = _app(**kw)
+    gasto = cli.post("/gastos", json=_BODY).json()
+    return cli, bucket, gasto["id"]
+
+
+def test_patch_devuelve_el_gasto_con_las_claves_del_GET_y_solo_toca_lo_enviado():
+    cli, _, gid = _con_un_gasto()
+    r = cli.patch(f"/gastos/{gid}", json={"monto": "20000", "categoria": " Servicios "})
+    assert r.status_code == 200, r.text
+    assert set(r.json()) == set(cli.get(f"/gastos/{gid}").json()) - {"_idem_key"}
+    assert (r.json()["monto"], r.json()["categoria"]) == ("20000.00", "servicios")
+    assert r.json()["proveedor"] == "Distribuidora Sur"
+
+
+@pytest.mark.parametrize("vacio", [None, ""])
+def test_patch_null_o_vacio_vacia_los_textos(vacio):
+    cli, _, gid = _con_un_gasto()
+    r = cli.patch(f"/gastos/{gid}", json={"proveedor": vacio, "medio_pago": vacio,
+                                          "descripcion": vacio})
+    assert r.status_code == 200, r.text
+    assert (r.json()["proveedor"], r.json()["medio_pago"], r.json()["descripcion"]) == (None,) * 3
+
+
+@pytest.mark.parametrize("cuerpo, detalle", [
+    ({}, "no hay nada para corregir"),
+    ({"origen": "foto", "idem_key": "x"}, "no hay nada para corregir"),
+    ({"monto": None}, "falta monto"),
+    ({"monto": ""}, "falta monto"),
+    ({"monto": "abc"}, "monto no es un número: 'abc'"),
+    ({"monto": "NaN"}, "monto no es un número: 'NaN'"),
+    ({"monto": "Infinity"}, "monto no es un número: 'Infinity'"),
+    ({"monto": "0"}, "monto tiene que ser mayor a cero"),
+    ({"monto": -5}, "monto tiene que ser mayor a cero"),
+    ({"fecha": None}, "falta fecha"),
+    ({"fecha": ""}, "falta fecha"),
+    ({"fecha": "ayer"}, "fecha inválida: 'ayer' (se espera YYYY-MM-DD)"),
+    ({"categoria": None}, "categoria tiene que ser una de: "),
+    ({"categoria": ""}, "categoria tiene que ser una de: "),
+    ({"categoria": "stock"}, "categoria tiene que ser una de: "),
+    ({"proveedor": "x" * 121}, "proveedor no puede superar los 120 caracteres"),
+    ({"medio_pago": "x" * 41}, "medio_pago no puede superar los 40 caracteres"),
+    ({"descripcion": "x" * 501}, "descripcion no puede superar los 500 caracteres"),
+])
+def test_patch_400_con_su_texto_y_sin_escribir(cuerpo, detalle):
+    cli, _, gid = _con_un_gasto()
+    antes = cli.get(f"/gastos/{gid}").json()
+    r = cli.patch(f"/gastos/{gid}", json=cuerpo)
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"].startswith(detalle)
+    assert cli.get(f"/gastos/{gid}").json() == antes
+
+
+def test_NaN_en_el_alta_tambien_es_400():
+    cli, _ = _app()
+    r = cli.post("/gastos", json={**_BODY, "monto": "NaN"})
+    assert r.status_code == 400 and r.json()["detail"] == "monto no es un número: 'NaN'"
+
+
+def test_delete_borra_y_la_segunda_vez_404():
+    cli, _, gid = _con_un_gasto()
+    r = cli.delete(f"/gastos/{gid}")
+    assert (r.status_code, r.json()) == (200, {"borrado": gid})
+    r = cli.delete(f"/gastos/{gid}")
+    assert (r.status_code, r.json()["detail"]) == (404, "gasto no encontrado")
+    assert cli.patch(f"/gastos/{gid}", json={"monto": 1}).status_code == 404
+
+
+def test_un_gasto_ajeno_da_el_mismo_404_que_uno_que_no_existe():
+    _, bucket, gid = _con_un_gasto(cliente_id="cid-A")
+    cli_b, _ = _app(cliente_id="cid-B", bucket=bucket)
+    for ruta in (f"/gastos/{gid}", "/gastos/999999"):
+        for r in (cli_b.patch(ruta, json={"monto": 1}), cli_b.delete(ruta)):
+            assert (r.status_code, r.json()["detail"]) == (404, "gasto no encontrado")
+    assert gid in bucket["cid-A"]
+    assert cli_b.get("/gastos/resumen").status_code == 200

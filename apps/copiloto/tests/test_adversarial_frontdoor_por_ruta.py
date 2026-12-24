@@ -316,6 +316,18 @@ def test_adversarial_feedback_audio_post(frontdoor):
     _hostil(frontdoor, lambda c, **kw: c.post("/feedback/audio", **kw))
 
 
+def test_adversarial_gastos_gasto_id_patch(frontdoor):
+    """PATCH /gastos/{gasto_id}: sin identidad -> 401; con el token de A y el cliente_id/recurso de B
+    inyectados por query y header -> el servidor sólo opera como A."""
+    _hostil(frontdoor, lambda c, **kw: c.patch("/gastos/999999", json={"monto": "1"}, **kw))
+
+
+def test_adversarial_gastos_gasto_id_delete(frontdoor):
+    """DELETE /gastos/{gasto_id}: sin identidad -> 401; con el token de A y el cliente_id/recurso de B
+    inyectados por query y header -> el servidor sólo opera como A."""
+    _hostil(frontdoor, lambda c, **kw: c.delete("/gastos/999999", **kw))
+
+
 def test_adversarial_gastos_leer_foto_post(frontdoor):
     """POST /gastos/leer-foto: sin identidad -> 401; con el token de A y el cliente_id/recurso de B
     inyectados por query y header -> el servidor sólo opera como A."""
