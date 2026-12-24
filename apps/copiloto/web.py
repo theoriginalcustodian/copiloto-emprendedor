@@ -187,9 +187,9 @@ def make_asegurar_tareas(temporal_client, *, task_queue: str = AGENT_B_TASK_QUEU
 def make_start_onboarding(temporal_client, *, task_queue: str = AGENT_B_TASK_QUEUE) -> Callable:
     """Fábrica de `start_onboarding` (hook de `create_afip_app`): arranca el alta ARCA durable.
 
-    `id` determinístico por (cliente_id, cuit, ambiente) + `USE_EXISTING` → idempotente: si el usuario
-    toca dos veces "Conectar" mientras el RPA todavía corre, se engancha al alta en curso en vez de
-    lanzar una segunda. Mismo patrón que `make_start_refresh`.
+    `id` determinístico por (cliente_id, cuit, ambiente) + `FAIL` → nunca hay dos altas a la vez: si el
+    usuario toca dos veces "Conectar" mientras el RPA todavía corre, sube `WorkflowAlreadyStartedError` y
+    `afip_web` sigue el alta en curso. Mismo patrón que `make_iniciar_factura`.
 
     El AMBIENTE forma parte del id a propósito: son altas distintas (certificados distintos). Sin él,
     vincular producción mientras un alta de homologación sigue viva se engancharía a esa —y el usuario
@@ -204,7 +204,7 @@ def make_start_onboarding(temporal_client, *, task_queue: str = AGENT_B_TASK_QUE
             args=[cliente_id, cuit, handle, ambiente],
             id=wf_id,
             task_queue=task_queue,
-            id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+            id_conflict_policy=WorkflowIDConflictPolicy.FAIL,
         )
         return wf_id
 
@@ -1591,7 +1591,7 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
                                       conn_factory=conn_factory)
         if asegurar_tareas is not None:
             despues.add_task(asegurar_tareas, result["cliente_id"])
-        return result
+        return {"email": result["email"], "cuenta_nueva": result["cuenta_nueva"]}
 
     @app.post("/auth/login")
     def login(body: LoginIn) -> dict:

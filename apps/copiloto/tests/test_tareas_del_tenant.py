@@ -238,7 +238,10 @@ def test_el_alta_deja_solo_la_de_mi_dia_y_repetirla_no_duplica(monkeypatch, ruta
         status, respuesta = _correr(_post(app, ruta, cuerpo))
         assert status == 200, respuesta
     (cliente_id,) = filas.values()
-    assert respuesta["cliente_id"] == cliente_id
+    if ruta == "/auth/signup":
+        assert respuesta == {"email": cuerpo["email"], "cuenta_nueva": False}    # sin ningún identificador
+    else:
+        assert respuesta["cliente_id"] == cliente_id
     assert set(temporal.schedules) == {f"mi-dia-{cliente_id}"}
 
 

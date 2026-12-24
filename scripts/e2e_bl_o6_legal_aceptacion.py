@@ -81,7 +81,7 @@ def provisionar_y_loguear_adversario() -> str:
     r = requests.post(f"{BASE}/auth/signup",
                        json={"email": ADVERSARY_EMAIL, "password": ADVERSARY_PASSWORD}, timeout=20)
     if r.status_code == 200:
-        log(f"tenant adversario provisionado: cliente_id={r.json()['cliente_id']}")
+        log("tenant adversario provisionado")
     else:
         log(f"signup devolvió {r.status_code} (tenant ya existía de una corrida previa, se sigue con login)")
     r = requests.post(f"{BASE}/auth/login", json={"email": ADVERSARY_EMAIL, "password": ADVERSARY_PASSWORD},

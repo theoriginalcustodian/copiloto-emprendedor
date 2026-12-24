@@ -17,6 +17,7 @@ from typing import Callable, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
+from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from actividad_al_hilo import SESSION_ID_MAX
 from afip_credential_store import ClaveFiscal, autorizado_para_facturar
@@ -350,8 +351,16 @@ def create_afip_app(
             handoff_factory(cliente_id).stash, ClaveFiscal(body.clave_fiscal))
 
         # A partir de acá la clave ya no se toca: al workflow sólo viaja el handle.
-        workflow_id = await _maybe_async(
-            start_onboarding, cliente_id, body.cuit, handle, ambiente)
+        arrancado = False
+        try:
+            workflow_id = await _maybe_async(
+                start_onboarding, cliente_id, body.cuit, handle, ambiente)
+            arrancado = True
+        except WorkflowAlreadyStartedError as exc:
+            workflow_id = exc.workflow_id      # ya hay un alta en curso: se sigue esa
+        finally:
+            if not arrancado:                  # nadie va a usar esta clave
+                await asyncio.to_thread(handoff_factory(cliente_id).descartar, handle)
         return {"ok": True, "workflow_id": workflow_id, "ambiente": ambiente,
                 "mensaje": f"Estamos vinculando tu cuenta con ARCA en "
                            f"{_NOMBRE_AMBIENTE[ambiente]}. Puede demorar unos minutos."}

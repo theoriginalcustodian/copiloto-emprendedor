@@ -111,7 +111,7 @@ def asegurar_credencial() -> tuple[str, str]:
     if r.status_code != 200:
         fallo(f"signup devolvió {r.status_code}: {r.text[:160]} (si el email ya existe sin credencial en "
               f".env.e2e, hay que resolverlo a mano: NO se pisa una cuenta ajena)")
-    cliente_id = r.json()["cliente_id"]
+    cliente_id = get(login(EMAIL, password), "/me").json()["cliente_id"]
     with ENV_E2E.open("a", encoding="utf-8") as f:
         f.write(f"\n# SM-N15 — usuario de prueba sintético {EMAIL} (no-admin; tenant vacío al provisionar)\n"
                 f"E2E_{PREFIJO}_EMAIL={EMAIL}\nE2E_{PREFIJO}_PASSWORD={password}\nE2E_{PREFIJO}_CLIENTE_ID={cliente_id}\n")

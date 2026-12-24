@@ -344,11 +344,14 @@ class AfipSecretHandoff:
         self._crypto = crypto
 
     def stash(self, clave: ClaveFiscal | str, *, ttl_segundos: int = TTL_HANDOFF_SEGUNDOS) -> str:
-        """Guarda la clave cifrada y devuelve un handle opaco. Lo único que puede viajar a Temporal."""
+        """Guarda la clave cifrada y devuelve un handle opaco. Lo único que puede viajar a Temporal.
+
+        De paso borra las claves vencidas de esta cuenta."""
         valor = clave.revelar() if isinstance(clave, ClaveFiscal) else clave
         handle = str(uuid.uuid4())
         conn = self._conn_factory()
         with conn.cursor() as cur:
+            self._borrar_vencidas(cur)
             cur.execute(
                 f"INSERT INTO {_T_HANDOFF} (cliente_id, handle, secreto_enc, expira_at) "
                 f"VALUES (%s,%s,%s, now() + make_interval(secs => %s))",
@@ -360,21 +363,31 @@ class AfipSecretHandoff:
 
         El `DELETE ... RETURNING` garantiza que dos consumidores concurrentes no puedan obtener ambos
         la clave: el segundo se lleva cero filas. Si en cambio hiciéramos SELECT y luego DELETE, entre
-        ambos habría una ventana en la que el secreto es legible dos veces.
+        ambos habría una ventana en la que el secreto es legible dos veces. Una clave vencida se borra
+        igual y no se entrega.
         """
         conn = self._conn_factory()
         with conn.cursor() as cur:
             cur.execute(
-                f"DELETE FROM {_T_HANDOFF} WHERE cliente_id=%s AND handle=%s AND expira_at > now() "
-                f"RETURNING secreto_enc", (self._cid, handle))
+                f"DELETE FROM {_T_HANDOFF} WHERE cliente_id=%s AND handle=%s "
+                f"RETURNING secreto_enc, expira_at > now()", (self._cid, handle))
             row = cur.fetchone()
-        if not row:
+        if not row or not row[1]:
             return None
         return ClaveFiscal(self._crypto.decrypt(row[0]))
+
+    def descartar(self, handle: str) -> None:
+        """Borra una clave que nadie va a usar."""
+        conn = self._conn_factory()
+        with conn.cursor() as cur:
+            cur.execute(f"DELETE FROM {_T_HANDOFF} WHERE cliente_id=%s AND handle=%s", (self._cid, handle))
 
     def purgar_vencidos(self) -> int:
         """Higiene: un secreto vencido que nadie consumió no debe quedar en la tabla."""
         conn = self._conn_factory()
         with conn.cursor() as cur:
-            cur.execute(f"DELETE FROM {_T_HANDOFF} WHERE expira_at <= now()")
-            return cur.rowcount or 0
+            return self._borrar_vencidas(cur)
+
+    def _borrar_vencidas(self, cur) -> int:
+        cur.execute(f"DELETE FROM {_T_HANDOFF} WHERE cliente_id=%s AND expira_at <= now()", (self._cid,))
+        return cur.rowcount or 0

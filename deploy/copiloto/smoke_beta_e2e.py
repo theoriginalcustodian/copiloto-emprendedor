@@ -14,7 +14,7 @@ Uso (en el VPS):
 Parametrizable por env: SMOKE_BASE (default http://127.0.0.1:8099) · SMOKE_CHAT_TIMEOUT (default 120).
 Hace 2 chats con LLM real (COGS ~centavos). Correr antes de abrir la app a testers / tras cada deploy.
 """
-import os, re, sys, time, uuid
+import base64, json, os, re, sys, time, uuid
 import httpx
 from meclaves_check import (cargar_claves_declaradas, cargar_claves_login_declaradas, cargar_claves_de,
                             comparar_claves)
@@ -105,8 +105,8 @@ cliente_id = None
 try:
     r = client.post("/auth/signup", json={"email": EMAIL, "password": PASSWORD})
     j = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
-    cliente_id = j.get("cliente_id")
-    rec("alta (/auth/signup)", r.status_code == 200 and bool(cliente_id), f"status={r.status_code} cliente_id={cliente_id}")
+    rec("alta (/auth/signup)", r.status_code == 200 and set(j) == {"email", "cuenta_nueva"} and j["email"] == EMAIL,
+        f"status={r.status_code} claves={sorted(j)}")
 except Exception as e:
     rec("alta (/auth/signup)", False, repr(e))
 
@@ -136,7 +136,13 @@ H = {"Authorization": f"Bearer {token}"} if token else {}
 try:
     r = client.get("/me", headers=H)
     j = r.json() if r.status_code == 200 else {}
-    rec("/me (identidad de tenant)", r.status_code == 200 and j.get("cliente_id") == cliente_id, f"status={r.status_code} me={j}")
+    cliente_id = j.get("cliente_id")
+    # La identidad de `/me` (la base) contra la que el alta dejó en el token (`app_metadata`).
+    parte = (token or "..").split(".")[1]
+    claim = json.loads(base64.urlsafe_b64decode(parte + "=" * (-len(parte) % 4)) or b"{}")
+    del_token = (claim.get("app_metadata") or {}).get("cliente_id")
+    rec("/me (identidad de tenant)", r.status_code == 200 and bool(cliente_id) and cliente_id == del_token,
+        f"status={r.status_code} me={j}")
     # MECLAVESRUNTIME: sobra = clave no declarada en el payload real; falta = declarada que no llegó.
     if r.status_code == 200:
         sobra, falta = comparar_claves(j.keys(), CLAVES_DECLARADAS)
