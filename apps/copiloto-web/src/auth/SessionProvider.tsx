@@ -237,33 +237,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setStatus('anon');
       return;
     }
-  const generacion = generacionRef.current;
-  const vigente = () => generacion === generacionRef.current;
-  // Se lee ANTES de pedir `/me`: leerla al vencer el plazo podría pisar una respuesta ya llegada.
-  const guardada = getIdentidad();
-  let abierta = false;
-  const abrirSinConfirmar = () => {
-    if (abierta || !vigente()) return;
-    abierta = true;
-    if (guardada) {
-      adoptarCuenta(guardada.cliente_id);
-      setMe(guardada);
-      setStatus('authed');
-    } else {
-      setAvisoSesion(MENSAJE_SIN_CONEXION);
-      setStatus('anon');
-    }
-  };
-  // Un intento por vez; el siguiente se programa recién cuando el anterior terminó.
-  const intentar = async () => {
-    const resultado = await fetchMe();
-    if (resultado !== 'red' || !vigente()) return;
-    clearTimeout(plazoRef.current);
-    abrirSinConfirmar();
-    reintentoRef.current = setTimeout(() => void intentar(), REINTENTO_SESION_MS);
-  };
-  plazoRef.current = setTimeout(abrirSinConfirmar, ESPERA_ARRANQUE_MS);
-  void intentar();
+    const generacion = generacionRef.current;
+    const vigente = () => generacion === generacionRef.current;
+    // Se lee ANTES de pedir `/me`: leerla al vencer el plazo podría pisar una respuesta ya llegada.
+    const guardada = getIdentidad();
+    let abierta = false;
+    const abrirSinConfirmar = () => {
+      if (abierta || !vigente()) return;
+      abierta = true;
+      if (guardada) {
+        adoptarCuenta(guardada.cliente_id);
+        setMe(guardada);
+        setStatus('authed');
+      } else {
+        setAvisoSesion(MENSAJE_SIN_CONEXION);
+        setStatus('anon');
+      }
+    };
+    // Un intento por vez; el siguiente se programa recién cuando el anterior terminó.
+    const intentar = async () => {
+      const resultado = await fetchMe();
+      if (resultado !== 'red' || !vigente()) return;
+      clearTimeout(plazoRef.current);
+      abrirSinConfirmar();
+      reintentoRef.current = setTimeout(() => void intentar(), REINTENTO_SESION_MS);
+    };
+    plazoRef.current = setTimeout(abrirSinConfirmar, ESPERA_ARRANQUE_MS);
+    void intentar();
   }, [fetchMe]);
 
   useEffect(() => {
