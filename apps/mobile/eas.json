@@ -26,6 +26,16 @@
       "env": {
         "EXPO_PUBLIC_API_BASE": "https://copilotoemprendedor.duckdns.org"
       }
+    },
+    "production": {
+      "distribution": "internal",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE": "https://copilotoemprendedor.duckdns.org"
+      }
     }
   }
 }
