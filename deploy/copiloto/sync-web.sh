@@ -64,6 +64,9 @@ TAR_ASSETS=("$PLUS_JAKARTA_TTF")
 if [ -f "$LOCAL/$NEUE_EINSTELLUNG_OTF" ]; then TAR_ASSETS+=("$NEUE_EINSTELLUNG_OTF")
 else echo "    (aviso: $NEUE_EINSTELLUNG_OTF no está en el árbol local; se usa la copia del VPS)"; fi
 
+# Vuelta atrás (E1.6): copia de lo que corre ANTES de borrar la web publicada (el paso [1/3] se lleva `dist`).
+UC_CANDADO_TOMADO=1 bash "$LOCAL/deploy/copiloto/volver-atras.sh" guardar --motivo "antes de sync-web.sh"
+
 echo "==> [1/3] sync ${WEB_SUBDIR} + ${CORE_SUBDIR} + fuentes NeueEinstellung/Plus Jakarta Sans + fetch-fonts.sh -> ${HOST}:${REMOTE} (clean, idempotente, sin node_modules/dist)"
 tar -C "$LOCAL" \
   --exclude="${WEB_SUBDIR}/node_modules" \
