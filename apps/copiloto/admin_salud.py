@@ -15,10 +15,11 @@ Contra el Temporal real del VPS, con el SDK instalado (no la doc genérica, que 
   en `list_schedules()` real). Sin filtrar por los prefijos propios, la salud de OTRA app se
   reportaría como si fuera nuestra.
 
-## Los 4 prefijos, calcados de `deploy/worker/ensure_*_schedules.py`
+## Las tareas propias, calcadas de `deploy/worker/ensure_*_schedules.py`
 
-`autosanacion-global` (exacto, uno solo) · `grafo-sync-` · `mi-dia-` · `soporte-feedback-`
-(prefijos, uno por tenant). Si alguien agrega un 5º `ensure_*_schedules.py`, este archivo queda
+`autosanacion-global` y `grafo-barrido` (exactas, una sola) · `mi-dia-` · `soporte-feedback-`
+(prefijos, uno por tenant) · `grafo-sync-` (las tareas por cuenta de antes de E1.24b). Si alguien
+agrega un `ensure_*_schedules.py`, este archivo queda
 desactualizado a propósito -- mejor un prefijo faltante detectable a ojo que adivinar por regex
 genérico y arrastrar schedules ajenos.
 
@@ -39,12 +40,13 @@ from tenant_erasure_workflow import PREFIJO_WORKFLOW
 
 BORRADO_DEMORADO = timedelta(hours=1)
 BORRADOS_A_MOSTRAR = 50
-PREFIJOS_PROPIOS = ("autosanacion-global", "grafo-sync-", "mi-dia-", "soporte-feedback-")
+#: Tareas únicas, que se comparan exactas.
+TAREAS_PROPIAS = ("autosanacion-global", "grafo-barrido")
+PREFIJOS_PROPIOS = ("grafo-sync-", "mi-dia-", "soporte-feedback-")
 
 
 def _es_propio(schedule_id: str) -> bool:
-    return schedule_id == "autosanacion-global" or any(
-        schedule_id.startswith(p) for p in PREFIJOS_PROPIOS if p != "autosanacion-global")
+    return schedule_id in TAREAS_PROPIAS or schedule_id.startswith(PREFIJOS_PROPIOS)
 
 
 async def borrados_demorados(client: Client, *, ahora: datetime | None = None) -> dict:

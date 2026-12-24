@@ -18,6 +18,25 @@ from mi_dia_schedule_activities import avanzar_tablero_mi_dia, set_mi_dia_deps
 from mi_dia_schedule_workflow import MiDiaDetectorWorkflow
 
 
+class _ConexionConLaCuenta:
+    autocommit = True
+
+    def cursor(self):
+        return self
+
+    def execute(self, *a):
+        pass
+
+    def fetchone(self):
+        return (1,)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
 @pytest.mark.asyncio
 async def test_el_workflow_llama_la_activity_y_devuelve_el_tablero(monkeypatch):
     llamadas = []
@@ -27,7 +46,8 @@ async def test_el_workflow_llama_la_activity_y_devuelve_el_tablero(monkeypatch):
         return {"para_hoy": [{"id": 1}], "haciendo": [], "hecha": []}
 
     monkeypatch.setattr(mi_dia_orquestador, "avanzar_tablero", _fake_avanzar_tablero)
-    set_mi_dia_deps(lambda: None)  # conn_factory nunca se usa de verdad (fake arriba)
+    # La única consulta propia de la activity es si la cuenta existe: la conexión falsa dice que sí.
+    set_mi_dia_deps(_ConexionConLaCuenta)
 
     async with await WorkflowEnvironment.start_time_skipping() as env:
         async with Worker(env.client, task_queue="mi-dia-test",

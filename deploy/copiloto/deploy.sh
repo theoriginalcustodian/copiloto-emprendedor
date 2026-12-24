@@ -367,23 +367,6 @@ cd "$REMOTE/deploy/worker"
 PYTHONPATH="$REMOTE/apps/copiloto" "$VENV/bin/python" ensure_autosanacion_schedules.py
 REMOTE_AUTOSANACION_SCHEDULES
 
-echo "==> [4.7/7] ensure_grafo_sync_schedules.py (BETA-G0 — idempotente, fail-open como autosanación)"
-# Mismo criterio que el bloque de arriba: el sync incremental evento→grafo es una feature opcional
-# (Inteligencia de Negocio), no el camino crítico del chat. Un problema creando estos Schedules no
-# puede tumbar el deploy del copiloto.
-ssh "$HOST" bash -s -- "$REMOTE" "$ENVDIR" "$VENV" <<'REMOTE_GRAFO_SYNC_SCHEDULES' || \
-  echo "    (aviso: no se pudo asegurar el Schedule de sync del grafo; el deploy sigue)" >&2
-set -euo pipefail
-[ "$#" -eq 3 ] || { echo "ABORT [REMOTE_GRAFO_SYNC_SCHEDULES]: llegaron $# de 3 argumentos. ARGVSSHVACIO: ssh NO preserva campos VACIOS en el argv -- un argumento vacio desaparece y corre los indices de todos los posteriores (medido 2026-10-14). Pasa un sentinel, no una cadena vacia." >&2; exit 1; }
-REMOTE="$1"; ENVDIR="$2"; VENV="$3"
-set -a
-. "$ENVDIR/fusion-pg.env"
-. "$ENVDIR/copiloto.env"
-set +a
-cd "$REMOTE/deploy/worker"
-PYTHONPATH="$REMOTE/apps/copiloto" "$VENV/bin/python" ensure_grafo_sync_schedules.py
-REMOTE_GRAFO_SYNC_SCHEDULES
-
 echo "==> [4.9/7] gate de import: los entrypoints DEBEN importar antes de reiniciar nada"
 # Por qué existe (incidente 2026-07-21, 15 x `ImportError: cannot import name 'make_consultar_anulacion'
 # from 'web'` en producción): el paso [6/7] valida el Caddyfile ANTES de aplicarlo y aborta sin tocar
@@ -545,6 +528,23 @@ grep -q "data-build-sha=\"$SHA\"" dist/index.html || { echo "ABORT [5.5/7]: el s
 for d in $(ls -1td dist-[0-9a-f]*/ 2>/dev/null | tail -n +3); do rm -rf "$d"; done
 echo "shell publicado: dist -> $STG (shell declara $SHA)"
 REMOTE_PUBLISH
+
+echo "==> [5.7/7] ensure_grafo_sync_schedules.py (BETA-G0 — idempotente, fail-open como autosanación)"
+# Mismo criterio que el bloque de arriba: el sync incremental evento→grafo es una feature opcional
+# (Inteligencia de Negocio), no el camino crítico del chat. Un problema creando estos Schedules no
+# puede tumbar el deploy del copiloto.
+ssh "$HOST" bash -s -- "$REMOTE" "$ENVDIR" "$VENV" <<'REMOTE_GRAFO_SYNC_SCHEDULES' || \
+  echo "    (aviso: no se pudo asegurar el Schedule de sync del grafo; el deploy sigue)" >&2
+set -euo pipefail
+[ "$#" -eq 3 ] || { echo "ABORT [REMOTE_GRAFO_SYNC_SCHEDULES]: llegaron $# de 3 argumentos. ARGVSSHVACIO: ssh NO preserva campos VACIOS en el argv -- un argumento vacio desaparece y corre los indices de todos los posteriores (medido 2026-10-14). Pasa un sentinel, no una cadena vacia." >&2; exit 1; }
+REMOTE="$1"; ENVDIR="$2"; VENV="$3"
+set -a
+. "$ENVDIR/fusion-pg.env"
+. "$ENVDIR/copiloto.env"
+set +a
+cd "$REMOTE/deploy/worker"
+PYTHONPATH="$REMOTE/apps/copiloto" "$VENV/bin/python" ensure_grafo_sync_schedules.py
+REMOTE_GRAFO_SYNC_SCHEDULES
 
 # CONVERGENTE (DEPLOYNOCONVERGE): caddy_converge.py REEMPLAZA cada bloque gestionado si difiere del
 # deseado; antes `if host in content: no-op` dejaba cualquier directiva nueva fuera de prod.

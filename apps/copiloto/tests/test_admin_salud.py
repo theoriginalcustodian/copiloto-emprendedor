@@ -52,6 +52,8 @@ def _client(schedules, *, pollers: int = 1, borrados=()):
 @pytest.mark.parametrize("id_,esperado", [
     ("autosanacion-global", True),
     ("grafo-sync-abc123", True),
+    ("grafo-barrido", True),
+    ("grafo-barrido-de-otra-app", False),
     ("mi-dia-abc123", True),
     ("soporte-feedback-abc123", True),
     ("documed-drenaje-grafo", False),
