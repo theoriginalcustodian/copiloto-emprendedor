@@ -11,6 +11,7 @@ Todo lo marcado `[VERIFICADO 2026-07-21]` salió del spike contra homologación 
 """
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -93,8 +94,12 @@ def _sin_clave(exc: Exception, clave: str) -> str:
     `raise ... from None` corta el encadenamiento para que el original tampoco quede en el traceback.
     """
     mensaje = str(exc)
-    if clave and clave in mensaje:
-        mensaje = mensaje.replace(clave, "***")
+    if not clave:
+        return mensaje
+    # El cuerpo que se refleja suele venir en JSON: con comillas, barras o no-ASCII la clave aparece
+    # escapada y el literal no la encuentra.
+    for forma in (clave, json.dumps(clave)[1:-1], json.dumps(clave, ensure_ascii=False)[1:-1]):
+        mensaje = mensaje.replace(forma, "***")
     return mensaje
 
 

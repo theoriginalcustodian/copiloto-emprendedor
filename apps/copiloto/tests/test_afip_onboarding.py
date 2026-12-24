@@ -6,6 +6,8 @@ historial es permanente e inmutable — si el secreto entra ahí, no se puede bo
 """
 from __future__ import annotations
 
+import base64
+import json
 import uuid
 from datetime import date
 
@@ -18,6 +20,7 @@ from temporalio.testing import WorkflowEnvironment
 import afip_onboarding_activities as acts
 from afip_credential_store import ClaveFiscal
 from afip_web import create_afip_app
+from test_certificado_por_vencer import _certificado
 
 CUIT = "20409378472"
 CLAVE = "mi-clave-fiscal-secreta-42"
@@ -402,6 +405,9 @@ def test_el_certificado_se_guarda_ANTES_de_autorizar_el_web_service(monkeypatch)
             raise RuntimeError("timeout del RPA de AfipSDK")
 
     class Cred:
+        def get(self, cuit, ambiente=None):
+            return None
+
         def save(self, cuit, **kw):
             guardados.append(kw.get("ws_autorizados"))
 
@@ -419,7 +425,7 @@ def test_el_certificado_se_guarda_ANTES_de_autorizar_el_web_service(monkeypatch)
     assert guardados == [[]], "el certificado se perdió: quedó huérfano en AFIP"
     assert res["ok"] is False
     assert res["motivo"] == "certificado_ok_falta_autorizar_wsfe", (
-        "el motivo tiene que distinguirse de 'no pasó nada': reintentar NO necesita otra clave fiscal")
+        "el motivo tiene que distinguirse de 'no pasó nada': el certificado está y el reintento lo reusa")
 
 
 def test_control_el_camino_feliz_guarda_wsfe_autorizado(monkeypatch):
@@ -437,6 +443,9 @@ def test_control_el_camino_feliz_guarda_wsfe_autorizado(monkeypatch):
             return {"ok": True}
 
     class Cred:
+        def get(self, cuit, ambiente=None):
+            return None
+
         def save(self, cuit, **kw):
             guardados.append(kw.get("ws_autorizados"))
 
@@ -634,3 +643,251 @@ def test_N35_campo_faltante_se_marca_faltante_y_el_perfil_valido_sigue_en_200(cl
     [f] = client.post("/afip/perfil", json=sin_fecha).json()["detail"]
     assert (f["codigo"], f["campo"]) == ("inicio_actividades_faltante", "inicio_actividades")
     assert client.post("/afip/perfil", json=_PERFIL_OK).status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# E1.3: reintentar el alta con el certificado que ya está guardado
+# ---------------------------------------------------------------------------
+
+SIN_AUTORIZAR = {"ok": False, "motivo": "certificado_ok_falta_autorizar_wsfe",
+                 "ambiente": "dev", "ws_autorizados": []}
+
+
+class GatewayContador(GatewayFake):
+    """Cuenta las llamadas; `error_auth` es la lista de errores que devuelve la autorización, en orden."""
+
+    def __init__(self, *errores_auth: str, **kw):
+        super().__init__(**kw)
+        self.errores_auth = list(errores_auth)
+        self.certificados = 0
+        self.autorizaciones = 0
+
+    def crear_certificado(self, **kw):
+        self.certificados += 1
+        return super().crear_certificado(**kw)
+
+    def autorizar_web_service(self, **kw):
+        self.autorizaciones += 1
+        if self.errores_auth:
+            raise RuntimeError(self.errores_auth.pop(0))
+        return super().autorizar_web_service(**kw)
+
+
+class CredStoreEspia(CredStoreFake):
+    def __init__(self):
+        super().__init__()
+        self.guardados = []
+
+    def save(self, cuit, **kw):
+        self.guardados.append(kw)
+        super().save(cuit, **kw)
+
+
+def _montar(gateway, cred=None):
+    handoff, cred = HandoffFake(), cred or CredStoreEspia()
+    acts.set_onboarding_deps(lambda cuit, ambiente="dev": gateway, lambda cid: cred, lambda cid: handoff)
+    return handoff, cred
+
+
+def _alta(handoff, clave=CLAVE, ambiente="dev"):
+    return acts._dar_de_alta_sync(TENANT, CUIT, handoff.stash(ClaveFiscal(clave)), ambiente)
+
+
+def test_E13_el_reintento_reusa_el_certificado_guardado_y_no_crea_otro():
+    cert = _certificado(365)
+    gateway = GatewayContador("timeout del RPA", cert=(cert, "KEY-1"))
+    handoff, cred = _montar(gateway)
+
+    assert _alta(handoff) == SIN_AUTORIZAR
+    res = _alta(handoff, clave="otra-clave")
+
+    assert res["ok"] is True
+    assert (gateway.certificados, gateway.autorizaciones) == (1, 2)
+    guardado = cred.get(CUIT, "dev")
+    assert (guardado["cert"], guardado["key"], guardado["ws_autorizados"]) == (cert, "KEY-1", ["wsfe"])
+    assert [g["ws_autorizados"] for g in cred.guardados] == [[], ["wsfe"]]
+
+
+@pytest.mark.parametrize("cert_guardado,autorizados", [
+    (lambda: _certificado(-1), []),            # (b) vencido
+    (lambda: "esto no es un PEM", []),         # (c) ilegible
+    (lambda: _certificado(365), ["wsfe"]),     # (d) ya autorizado: como hasta hoy
+])
+def test_E13_no_reusa_un_certificado_vencido_ilegible_o_ya_autorizado(cert_guardado, autorizados):
+    nuevo = _certificado(700)
+    gateway = GatewayContador(cert=(nuevo, "KEY-NUEVA"))
+    handoff, cred = _montar(gateway)
+    cred.save(CUIT, cert=cert_guardado(), key="KEY-VIEJA", ws_autorizados=autorizados)
+
+    assert _alta(handoff)["ok"] is True
+
+    assert gateway.certificados == 1
+    assert (cred.get(CUIT, "dev")["cert"], cred.get(CUIT, "dev")["key"]) == (nuevo, "KEY-NUEVA")
+
+
+def test_E13_sin_nada_guardado_el_camino_es_el_de_siempre():
+    gateway = GatewayContador(cert=(_certificado(365), "K"))
+    handoff, cred = _montar(gateway)
+
+    assert _alta(handoff)["ok"] is True
+
+    assert gateway.certificados == 1
+    assert [g["ws_autorizados"] for g in cred.guardados] == [[], ["wsfe"]]
+
+
+def test_E13_no_reusa_el_certificado_de_otro_ambiente():
+    gateway = GatewayContador(cert=(_certificado(700), "KEY-PROD"))
+    handoff, cred = _montar(gateway)
+    cred.save(CUIT, cert=_certificado(365), key="KEY-DEV", ambiente="dev")
+
+    assert _alta(handoff, ambiente="prod")["ok"] is True
+
+    assert gateway.certificados == 1
+    assert cred.get(CUIT, "prod")["key"] == "KEY-PROD"
+
+
+@pytest.mark.asyncio
+async def test_E13_reintento_con_clave_mala_se_dice_como_dato_y_no_pierde_el_certificado(temporal):
+    from temporalio.worker import Worker
+
+    from afip_onboarding_workflow import AfipOnboardingWorkflow
+
+    cert = _certificado(365)
+    gateway = GatewayContador("timeout", "falló la autorización: clave o usuario incorrecto",
+                              cert=(cert, "KEY-1"))
+    handoff, cred = _montar(gateway)
+    cola = f"afip-test-{uuid.uuid4()}"
+
+    async with Worker(temporal, task_queue=cola, workflows=[AfipOnboardingWorkflow],
+                      activities=[acts.dar_de_alta_afip, acts.verificar_habilitacion_afip]):
+        async def correr():
+            return await temporal.execute_workflow(
+                AfipOnboardingWorkflow.run,
+                args=[TENANT, CUIT, handoff.stash(ClaveFiscal(CLAVE))],
+                id=f"afip-e13-{uuid.uuid4()}", task_queue=cola)
+
+        primero = await correr()
+        clave_mala = await correr()
+        tercero = await correr()
+
+    assert (primero["ok"], primero["causa"]) == (False, "servicio")
+    assert (clave_mala["causa"], clave_mala["motivo"]) == (
+        "dato", "La clave fiscal o el usuario no son correctos. Revisalos y probá de nuevo.")
+    assert tercero["ok"] is True
+    assert gateway.certificados == 1
+    assert cred.get(CUIT, "dev")["cert"] == cert
+
+
+def _app_sin_autorizar(cred, perfil, borradores):
+    app_afip = create_afip_app(
+        require_tenant=lambda: TENANT,
+        perfil_store_factory=lambda cid: perfil,
+        cred_store_factory=lambda cid: cred,
+        handoff_factory=lambda cid: HandoffFake(),
+        start_onboarding=lambda *a, **k: "wf",
+        consultar_onboarding=lambda *a, **k: {"paso": "fallido", "motivo": "motivo-del-alta"},
+        iniciar_factura=lambda *a: borradores.append(a) or "factura-1",
+    )
+    app = FastAPI()
+    app.include_router(app_afip.router)
+    return TestClient(app)
+
+
+def _cuenta_sin_autorizar():
+    cred, perfil, borradores = CredStoreFake(), PerfilStoreFake(), []
+    cred.save(CUIT, cert=_certificado(365), key="k")
+    perfil.save(CUIT, razon_social="X", domicilio_comercial="Y", condicion_iva="monotributo",
+                ingresos_brutos="1", inicio_actividades=date(2020, 1, 1), punto_venta=1)
+    return _app_sin_autorizar(cred, perfil, borradores), borradores
+
+
+def test_E13_estado_sin_wsfe_no_dice_conectado():
+    client, _ = _cuenta_sin_autorizar()
+
+    estado = client.get("/afip/estado").json()
+
+    assert (estado["conectado"], estado["puede_facturar"]) == (False, False)
+    assert estado["ambientes_vinculados"] == ["dev"]
+    assert estado["onboarding"]["motivo"] == "motivo-del-alta"
+
+
+def test_E13_crear_factura_sin_wsfe_es_409_y_no_abre_borrador():
+    client, borradores = _cuenta_sin_autorizar()
+
+    r = client.post("/afip/facturas", json={"cuit": CUIT, "idem_key": "idem-e13-1"})
+
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "sin_certificado_afip"), r.text
+    assert borradores == []
+
+
+@pytest.mark.parametrize("codigo,texto", [
+    ("certificado_ok_falta_autorizar_wsfe",
+     "Tu certificado quedó creado, pero no llegamos a habilitar la facturación electrónica. Volvé a "
+     "ingresar tu clave fiscal para terminar: no la guardamos."),
+    ("wsfe_no_autorizado",
+     "El certificado se creó, pero ARCA todavía no habilita la facturación electrónica. Probá de "
+     "nuevo en unos minutos: te vamos a pedir la clave fiscal otra vez, porque no la guardamos."),
+])
+def test_E13_los_textos_dicen_que_la_clave_se_vuelve_a_pedir(codigo, texto):
+    from afip_onboarding_workflow import _causa_de_codigo, _motivo_de_codigo
+
+    assert _motivo_de_codigo(codigo) == texto
+    assert _causa_de_codigo(codigo) == "servicio"
+    assert "no hace falta" not in texto
+
+
+def _textos(nodo):
+    """Todos los textos del historial, con los payloads (base64) decodificados."""
+    if isinstance(nodo, dict):
+        for clave, valor in nodo.items():
+            if clave == "data" and isinstance(valor, str):
+                yield base64.b64decode(valor).decode("utf-8", "replace")
+            yield from _textos(valor)
+    elif isinstance(nodo, list):
+        for valor in nodo:
+            yield from _textos(valor)
+    elif isinstance(nodo, str):
+        yield nodo
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("falla", ["createCert", "createWSAuth"])
+async def test_E13_la_clave_escapada_en_json_no_llega_al_history_ni_al_log(temporal, caplog, falla):
+    """ARCA devuelve el pedido en el cuerpo del error: la clave vuelve escapada, no literal."""
+    from temporalio.worker import Worker
+
+    from afip_gateway import AfipGateway
+    from afip_onboarding_workflow import AfipOnboardingWorkflow
+
+    clave = 'inventada-ñ-"comillas"-\\barra'
+    formas = [clave, json.dumps(clave)[1:-1], json.dumps(clave, ensure_ascii=False)[1:-1]]
+    assert len(set(formas)) == 3
+
+    class Cliente:
+        def _fallar(self, password):
+            pedido = {"password": password}
+            raise Exception(f"400 {json.dumps(pedido)} {json.dumps(pedido, ensure_ascii=False)} {password}")
+
+        def createCert(self, usuario, password, alias):
+            if falla == "createCert":
+                self._fallar(password)
+            return {"cert": "CERT", "key": "KEY"}
+
+        def createWSAuth(self, usuario, password, alias, wsid):
+            self._fallar(password)
+
+    handoff, _ = _montar(AfipGateway(cuit=CUIT, access_token="token-de-test", cliente_factory=Cliente))
+    cola = f"afip-test-{uuid.uuid4()}"
+    wf_id = f"afip-e13-{uuid.uuid4()}"
+
+    async with Worker(temporal, task_queue=cola, workflows=[AfipOnboardingWorkflow],
+                      activities=[acts.dar_de_alta_afip, acts.verificar_habilitacion_afip]):
+        res = await temporal.execute_workflow(
+            AfipOnboardingWorkflow.run, args=[TENANT, CUIT, handoff.stash(ClaveFiscal(clave))],
+            id=wf_id, task_queue=cola)
+        historial = await temporal.get_workflow_handle(wf_id).fetch_history()
+
+    textos = [str(res), caplog.text, *_textos(historial.to_json_dict())]
+    assert any("***" in t for t in textos), "control: el error reflejado tiene que haber pasado por acá"
+    for forma in formas:
+        assert not any(forma in t for t in textos), f"FUGA de la clave fiscal: {falla}"
