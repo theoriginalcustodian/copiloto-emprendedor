@@ -9,6 +9,7 @@ import {
   type Cliente,
   type DatosCliente,
   type DuplicadoCliente,
+  sufijoArchivado,
 } from '@copiloto/core';
 
 import { CampoSelect, CampoTexto, FilaBotones, type OpcionSelect } from '../../theme/glass/campos';
@@ -187,8 +188,9 @@ export function FormularioCliente({
    * le gana a específico y quizás falso.
    */
   function textoHomonimo(d: DuplicadoCliente): string {
-    const quien = d.dueno?.nombre;
-    const tieneNombre = quien != null && quien !== '';
+    const nombre = d.dueno?.nombre;
+    const tieneNombre = nombre != null && nombre !== '';
+    const quien = `${nombre}${sufijoArchivado(d.dueno)}`;
     if (d.por === 'nombre') {
       return tieneNombre ? `Ya tenés un cliente que se llama ${quien}.` : 'Ya tenés un cliente con ese nombre.';
     }

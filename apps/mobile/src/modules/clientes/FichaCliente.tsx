@@ -3,11 +3,16 @@ import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  archivarCliente,
+  deudaDeCliente,
+  enlaceMail,
+  enlaceTelefono,
   facturacionDeCliente,
   formatearFechaCorta,
-  formatearImporte,
+  importeDeOperacion,
   obtenerCliente,
   textoComprobantes,
+  textoDeuda,
   type Cliente,
   type FichaCliente as Ficha,
   type OperacionCliente,
@@ -15,7 +20,7 @@ import {
 
 import { BloqueCifra, elevacion } from '../../theme/BloqueCifra';
 import { Glifo } from '../../theme/glass/Glifo';
-import { ScrollFormulario } from '../../theme/glass/campos';
+import { FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
 import { conAlfa } from '../../theme/glass/conAlfa';
 import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
 import { inicialesDe } from './TarjetaCliente';
@@ -75,9 +80,11 @@ export interface FichaClienteProps {
    * que nadie lo pidiera, porque para este formulario sería un cambio legítimo del usuario.
    */
   onEditar?: (cliente: Cliente) => void;
+  /** Se archivó, se recuperó o ya no existe: la lista de atrás tiene que releer. */
+  onCambio?: () => void;
 }
 
-type Movimiento = OperacionCliente & { tipo: 'presupuesto' | 'factura' };
+type Movimiento = OperacionCliente & { clase: 'presupuesto' | 'factura' | 'cobro' };
 
 /**
  * El `detalle` suele venir «Factura C 0001-00000044 · Urgencia por cortocircuito»: número y concepto en una
@@ -86,8 +93,11 @@ type Movimiento = OperacionCliente & { tipo: 'presupuesto' | 'factura' };
  */
 function partes(m: Movimiento): { titulo: string; pie: string } {
   const fecha = m.fecha !== '' ? formatearFechaCorta(m.fecha) : null;
+  // El pie de un cobro es sólo la fecha: no tiene número ni hace falta decir qué es, lo dice el título.
+  if (m.clase === 'cobro') return { titulo: m.detalle, pie: fecha ?? '' };
   const corte = m.detalle.indexOf(' · ');
-  const numero = corte > 0 ? m.detalle.slice(0, corte) : m.tipo === 'factura' ? 'Factura' : 'Presupuesto';
+  const clase = m.clase === 'presupuesto' ? 'Presupuesto' : m.tipo === 'nota_credito' ? 'Nota de crédito' : 'Factura';
+  const numero = corte > 0 ? m.detalle.slice(0, corte) : clase;
   const titulo = corte > 0 ? m.detalle.slice(corte + 3) : m.detalle;
   // La fecha primero: si el pie no entra, lo que se corta es el final del número, no el día.
   return { titulo, pie: fecha != null ? `${fecha} · ${numero}` : numero };
@@ -98,12 +108,24 @@ function partes(m: Movimiento): { titulo: string; pie: string } {
  * «Presupuestos» y «Facturas»— y la que no tenía nada mostraba su propio cartel de vacío: en un cliente con una
  * sola factura, media ficha era un aviso de que no había presupuestos. Cada renglón dice qué es con su ícono.
  */
-function Historial({ presupuestos, facturas }: { presupuestos: OperacionCliente[]; facturas: OperacionCliente[] }) {
+const CASILLA = { presupuesto: 'presupuestos', factura: 'facturas', cobro: 'cobros' } as const;
+const ICONO = { presupuesto: 'file-text', factura: 'receipt', cobro: 'coins' } as const;
+
+function Historial({
+  presupuestos,
+  facturas,
+  cobros = [],
+}: {
+  presupuestos: OperacionCliente[];
+  facturas: OperacionCliente[];
+  cobros?: OperacionCliente[];
+}) {
   const tema = useTema();
   const tenue = { color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 };
   const movimientos: Movimiento[] = [
-    ...presupuestos.map((o) => ({ ...o, tipo: 'presupuesto' as const })),
-    ...facturas.map((o) => ({ ...o, tipo: 'factura' as const })),
+    ...presupuestos.map((o) => ({ ...o, clase: 'presupuesto' as const })),
+    ...facturas.map((o) => ({ ...o, clase: 'factura' as const })),
+    ...cobros.map((o) => ({ ...o, clase: 'cobro' as const })),
     // Fechas ISO: el orden alfabético es el cronológico. Lo más nuevo arriba.
   ].sort((x, y) => y.fecha.localeCompare(x.fecha));
 
@@ -114,14 +136,14 @@ function Historial({ presupuestos, facturas }: { presupuestos: OperacionCliente[
       </Text>
       {movimientos.length === 0 ? (
         <Text testID="ficha-historial-vacio" style={[tenue, { fontSize: tema.tipo.base, lineHeight: 22 }]}>
-          Todavía no le hiciste presupuestos ni facturas.
+          Todavía no vemos movimientos con este cliente.
         </Text>
       ) : (
         <View style={[styles.tarjetaFilas, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}>
           {movimientos.map((m, i) => (
-            <View key={`${m.tipo}-${m.id}`} testID={`ficha-${m.tipo === 'factura' ? 'facturas' : 'presupuestos'}-${m.id}`} style={styles.movimiento}>
+            <View key={`${m.clase}-${m.id}`} testID={`ficha-${CASILLA[m.clase]}-${m.id}`} style={styles.movimiento}>
               <View accessible={false} style={[styles.casillaChica, { backgroundColor: tema.color.tileFuncion.arena }]}>
-                <Glifo nombre={m.tipo === 'factura' ? 'receipt' : 'file-text'} size={20} color={tema.color.tileFuncion.tinta} decorativo />
+                <Glifo nombre={ICONO[m.clase]} size={20} color={tema.color.tileFuncion.tinta} decorativo />
               </View>
               <View style={[styles.movimientoCuerpo, i > 0 && { borderTopWidth: 1, borderTopColor: conAlfa(tema.color.texto, 0.12) }]}>
                 <View style={styles.textos}>
@@ -133,7 +155,7 @@ function Historial({ presupuestos, facturas }: { presupuestos: OperacionCliente[
                   </Text>
                 </View>
                 <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.base, lineHeight: 21 }}>
-                  {formatearImporte(m.total)}
+                  {importeDeOperacion(m)}
                 </Text>
               </View>
             </View>
@@ -144,7 +166,7 @@ function Historial({ presupuestos, facturas }: { presupuestos: OperacionCliente[
   );
 }
 
-export function FichaCliente({ cliente, onCerrar, onEditar }: FichaClienteProps) {
+export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaClienteProps) {
   const tema = useTema();
   const insets = useSafeAreaInsets();
   const [estado, setEstado] = useState<Estado>('cargando');
@@ -170,7 +192,42 @@ export function FichaCliente({ cliente, onCerrar, onEditar }: FichaClienteProps)
     return () => { cancelado = true; };
   }, [cliente.id]);
 
+  // El `ref` corta el segundo toque del mismo instante.
+  const archivandoRef = useRef(false);
+  const [archivando, setArchivando] = useState(false);
+  const [errorArchivar, setErrorArchivar] = useState<string | null>(null);
+
+  async function cambiarArchivado(archivado: boolean) {
+    if (archivandoRef.current) return;
+    archivandoRef.current = true;
+    setArchivando(true);
+    setErrorArchivar(null);
+    try {
+      const res = await archivarCliente(cliente.id, archivado);
+      if (res.status === 'ok') {
+        // Antes del control de `vivo`: la lista se entera aunque la ficha ya se haya cerrado.
+        onCambio?.();
+        if (vivo.current) setFicha((f) => (f != null ? { ...f, cliente: res.cliente } : f));
+      } else if (res.status === 'no_encontrado') {
+        onCambio?.();
+        if (vivo.current) setEstado('no_encontrado');
+      } else if (vivo.current) {
+        setErrorArchivar('Todavía no se puede archivar clientes en tu copiloto.');
+      }
+    } catch {
+      if (vivo.current) setErrorArchivar('No pudimos confirmar el cambio. Probá de nuevo.');
+    } finally {
+      archivandoRef.current = false;
+      if (vivo.current) setArchivando(false);
+    }
+  }
+
   const datos = ficha?.cliente ?? cliente;
+  const archivadoEn = estado === 'ok' ? ficha?.cliente.archivadoEn : undefined;
+  const deuda = estado === 'ok' && ficha != null ? textoDeuda(deudaDeCliente(ficha)) : null;
+  const telefono = enlaceTelefono(datos.telefono);
+  const mail = enlaceMail(datos.email);
+  const hayMas = ficha?.hayMas != null && Object.values(ficha.hayMas).some(Boolean);
   const facturacion = facturacionDeCliente(cliente);
   const desde = mesDeAlta(datos.creadoEn);
 
@@ -249,26 +306,32 @@ export function FichaCliente({ cliente, onCerrar, onEditar }: FichaClienteProps)
           />
         )}
 
+        {typeof archivadoEn === 'string' && (
+          <Text testID="ficha-cliente-archivado" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
+            Este cliente está archivado. No aparece en tu lista.
+          </Text>
+        )}
+
         {/* Contacto directo: lo que más se hace desde la ficha de un cliente es llamarlo o escribirle. */}
-        {(datos.telefono != null || datos.email != null) && (
+        {estado !== 'no_encontrado' && (telefono != null || mail != null) && (
           <View style={styles.contacto} testID="ficha-cliente-contacto">
-            {datos.telefono != null && (
+            {telefono != null && (
               <Pressable
                 testID="ficha-cliente-llamar"
                 accessibilityRole="button"
                 accessibilityLabel={`Llamar a ${datos.nombre}`}
-                onPress={() => void Linking.openURL(`tel:${datos.telefono?.replace(/[^0-9+]/g, '')}`).catch(() => {})}
+                onPress={() => void Linking.openURL(telefono).catch(() => {})}
                 style={pressableStyle([styles.botonContacto, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }], PRESS_FADE)}
               >
                 <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base }}>Llamar</Text>
               </Pressable>
             )}
-            {datos.email != null && (
+            {mail != null && (
               <Pressable
                 testID="ficha-cliente-mail"
                 accessibilityRole="button"
                 accessibilityLabel={`Escribirle un mail a ${datos.nombre}`}
-                onPress={() => void Linking.openURL(`mailto:${datos.email}`).catch(() => {})}
+                onPress={() => void Linking.openURL(mail).catch(() => {})}
                 style={pressableStyle([styles.botonContacto, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }], PRESS_FADE)}
               >
                 <Glifo nombre="envelope-simple" size={18} color={tema.color.acentoTinta} decorativo />
@@ -300,6 +363,12 @@ export function FichaCliente({ cliente, onCerrar, onEditar }: FichaClienteProps)
 
         {estado === 'ok' && ficha != null && (
           <>
+            {deuda != null && (
+              <Text testID="ficha-cliente-deuda" style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base }}>
+                {deuda}
+              </Text>
+            )}
+
             {pares.length > 0 && (
               <View style={styles.seccion}>
               <Text accessibilityRole="header" style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.grande }}>
@@ -342,7 +411,47 @@ export function FichaCliente({ cliente, onCerrar, onEditar }: FichaClienteProps)
               </View>
             )}
 
-            <Historial presupuestos={ficha.presupuestos} facturas={ficha.facturas} />
+            <Historial presupuestos={ficha.presupuestos} facturas={ficha.facturas} cobros={ficha.cobros} />
+            {hayMas && (
+              <Text testID="ficha-historial-hay-mas" style={tenue}>
+                Hay movimientos más viejos que todavía no se ven acá.
+              </Text>
+            )}
+
+            {archivadoEn !== undefined && (
+              <View style={{ gap: tema.espacio.sm }}>
+                {archivadoEn === null ? (
+                  <FilaBotones
+                    testID="ficha-cliente-archivo"
+                    botones={[
+                      {
+                        etiqueta: 'Archivar cliente',
+                        onPress: () => void cambiarArchivado(true),
+                        deshabilitado: archivando,
+                        testID: 'ficha-cliente-archivar',
+                      },
+                    ]}
+                  />
+                ) : (
+                  <FilaBotones
+                    testID="ficha-cliente-archivo"
+                    botones={[
+                      {
+                        etiqueta: 'Recuperar cliente',
+                        onPress: () => void cambiarArchivado(false),
+                        deshabilitado: archivando,
+                        testID: 'ficha-cliente-recuperar',
+                      },
+                    ]}
+                  />
+                )}
+                {errorArchivar != null && (
+                  <Text testID="ficha-cliente-archivar-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
+                    {errorArchivar}
+                  </Text>
+                )}
+              </View>
+            )}
           </>
         )}
       </ScrollFormulario>

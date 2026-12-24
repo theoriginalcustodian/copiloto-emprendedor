@@ -5381,16 +5381,6 @@
       "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
       "pantalla": "modules/clientes"
     },
-    "modules/clientes::ficha-cliente-contacto": {
-      "en": [
-        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-12-22",
-      "id": "ficha-cliente-contacto",
-      "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
-      "pantalla": "modules/clientes"
-    },
     "modules/clientes::ficha-cliente-desde": {
       "en": [
         "apps/mobile/src/modules/clientes/FichaCliente.tsx"
@@ -5408,26 +5398,6 @@
       "falta_en": "web",
       "fecha": "2026-12-22",
       "id": "ficha-cliente-facturado",
-      "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
-      "pantalla": "modules/clientes"
-    },
-    "modules/clientes::ficha-cliente-llamar": {
-      "en": [
-        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-12-22",
-      "id": "ficha-cliente-llamar",
-      "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
-      "pantalla": "modules/clientes"
-    },
-    "modules/clientes::ficha-cliente-mail": {
-      "en": [
-        "apps/mobile/src/modules/clientes/FichaCliente.tsx"
-      ],
-      "falta_en": "web",
-      "fecha": "2026-12-22",
-      "id": "ficha-cliente-mail",
       "motivo": "Rediseno 2026-12: la lista va en una sola tarjeta y la ficha muestra contacto directo, antiguedad, total facturado e historial unificado; la web conserva la ficha anterior. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
       "pantalla": "modules/clientes"
     },
