@@ -199,6 +199,22 @@ Parametrizable sin editar (cero hardcoding): `UC_DEPLOY_HOST`, `UC_DEPLOY_PATH`,
 `COPILOTO_WEB_PORT`, `UC_BASE_DOMAIN`, `UC_AUTH_URL`. Secretos viven server-side en `/etc/unreal-copilot/*.env`,
 nunca bajan a la PC ni al repo.
 
+**Volver a la versión anterior** (E1.6, desde la PC). `deploy.sh` y `sync-web.sh` guardan solos una copia de lo que
+está corriendo (código, web publicada y servicios) antes de tocar el servidor; si la copia falla, no publican.
+```bash
+bash deploy/copiloto/volver-atras.sh listar                       # copias: ID, fecha, versión de servidor y de web, motivo
+bash deploy/copiloto/volver-atras.sh volver <ID>                  # repone esa copia y guarda antes lo actual (imprime su ID)
+bash deploy/copiloto/volver-atras.sh guardar --motivo "texto"     # copia a mano
+```
+Al empezar, `volver` avisa: «Esto repone el código, la web y los servicios. No vuelve atrás: los datos y las tablas de la base, las conversaciones que ya avanzaron, las tareas programadas, los paquetes de Python, la configuración (.env), Caddy, los términos que la gente ya aceptó ni la app instalada en los teléfonos.»
+
+Se frena (salida 4) sin cambiar nada si la copia tiene otra versión de los archivos de la base (`--aceptar base`) o de los
+workflows y lo que importan (`--aceptar workflows`). Aceptar workflows puede dejar conversaciones sin responder, reintentando
+(`TMPRL1100`), hasta publicar otra vez una versión que conozca la marca; no se pierden y no se terminan ni se reinician.
+Salidas: 0 bien · 1 falla · 2 mal uso · 3 copia inexistente o dañada · 4 versiones no compatibles · 5 la versión vieja no
+importa. Las copias quedan en `<UC_DEPLOY_PATH>-copias` (`UC_COPIAS_DIR`), las últimas 6 (`UC_COPIAS_MAX`), en el disco del
+servidor: no reemplazan al backup de la base. Si la publicación quedó a medias no se copia nada y sirve la última copia sana.
+
 ### 5.3 Cutover del servicio vivo a ESTE repo (Fase 2.5 — ✅ EJECUTADO 2026-07-06, 10/10 verde)
 Ya ejecutado: el copiloto vivo corre desde este repo graduado. El runbook queda documentado como referencia
 (re-deploy o repetir en otra instancia; una sola instancia, mismo dominio/DB/usuarios — solo cambia el origen):
@@ -209,7 +225,7 @@ ssh unreal-copilot "cp -a /opt/uc-repos/copiloto /opt/uc-repos/copiloto.bak-pre-
 bash deploy/copiloto/deploy.sh
 # 2) smoke E2E extendido (evidencia real)
 ssh unreal-copilot "/opt/uc-copiloto-venv/bin/python /opt/uc-repos/copiloto/deploy/copiloto/smoke_beta_e2e.py"
-# ROLLBACK si algo falla: restaurar el .bak + systemctl restart uc-copiloto-{web,worker}
+# ROLLBACK si algo falla: `bash deploy/copiloto/volver-atras.sh volver <ID>` (§5.2); el .bak manual era de este cutover.
 ```
 
 ### 5.4 Smoke / verificación

@@ -85,6 +85,9 @@ WEB_UNIT="uc-copiloto-web.service"
 WORKER_UNIT="uc-copiloto-worker.service"
 WORKER_SOPORTE_UNIT="uc-copiloto-worker-soporte.service"   # SOP4 -- task_queue propio (agent-soporte)
 
+# Vuelta atrás (E1.6): copia de lo que corre ANTES de tocar el VPS. Si la copia falla, `set -e` corta acá.
+UC_CANDADO_TOMADO=1 bash "$LOCAL/deploy/copiloto/volver-atras.sh" guardar --empieza --motivo "antes de deploy.sh"
+
 echo "==> [1/7] sync worktree -> ${HOST}:${REMOTE} (clean; preserva apps/copiloto-web/{node_modules,dist} entre deploys)"
 # rm QUIRÚRGICO: `apps/copiloto` (backend) + `deploy` + `motor` (vendorizado), NUNCA todo `apps/` -> no borra el frontend
 # `apps/copiloto-web` (fix de la colisión histórica deploy.sh <-> sync-web.sh). Del frontend se limpia
