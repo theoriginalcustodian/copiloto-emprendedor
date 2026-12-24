@@ -15,7 +15,7 @@ toca el mundo está en activities.
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from temporalio import workflow
@@ -23,6 +23,7 @@ from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
     # Puro: sin red, sin DB, sin reloj. Pasa el sandbox sin riesgo de no-determinismo.
+    from gasto_store import hoy_del_negocio
     from afip_rules import (
         BorradorFactura,
         Concepto,
@@ -308,7 +309,7 @@ class FacturaWorkflow:
             return self.estado()
 
         self._estado = EstadoFactura.EMITIENDO
-        hoy = workflow.now().date()
+        hoy = self._hoy()
         payload = armar_payload_wsfe(self._perfil, self._borrador, hoy=hoy)
 
         # El nombre del receptor viaja aparte del payload: el WSFE no lo pide, así que si no
@@ -362,7 +363,8 @@ class FacturaWorkflow:
             params = armar_params_pdf(
                 self._perfil, self._borrador, numero=int(emision["nro"]), cae=str(emision["cae"]),
                 cae_vto=self._fecha(emision["cae_vto"]) if emision.get("cae_vto") else hoy,
-                fecha_emision=hoy)
+                # El PDF dice la fecha que fue a ARCA, que es la que eligió la persona.
+                fecha_emision=self._borrador.datos_venta.fecha)
             self._pdf = await workflow.execute_activity(
                 "generar_pdf_comprobante",
                 args=[cliente_id, cuit, TEMPLATE_POR_TIPO.get(tipo_cbte, "invoice-c"), params,
@@ -406,13 +408,23 @@ class FacturaWorkflow:
 
     # -- internos -----------------------------------------------------------
 
+    def _hoy(self) -> date:
+        """El día de Argentina según el reloj de Temporal (en UTC, de noche ya es mañana).
+
+        `patched`: este día decide si `confirmar` vale, así que las ejecuciones abiertas antes del
+        cambio conservan el día UTC con el que armaron su historia.
+        """
+        if workflow.patched("hoy-del-negocio"):
+            return hoy_del_negocio(workflow.now())
+        return workflow.now().date()
+
     def _recalcular(self) -> None:
         """El estado se DERIVA de los slots. Si el usuario borra un ítem, retrocede solo."""
         if self._estado in (EstadoFactura.EMITIENDO, EstadoFactura.EMITIDA,
                             EstadoFactura.ENTREGADA, EstadoFactura.RECHAZADA,
                             EstadoFactura.CANCELADA):
             return
-        hoy = workflow.now().date()
+        hoy = self._hoy()
         self._errores = [
             {"codigo": e.codigo, "campo": e.campo, "mensaje": e.mensaje}
             for e in validar_factura_completa(self._perfil, self._borrador, hoy=hoy)
