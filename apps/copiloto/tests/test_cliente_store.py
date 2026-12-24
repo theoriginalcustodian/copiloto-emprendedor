@@ -732,6 +732,25 @@ def _historial_cargado(conn_de_tenant, cid) -> int:
 
 
 @necesita_pg
+def test_la_cartera_sale_por_nombre_sin_mirar_mayusculas_ni_tildes(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = ClienteStore(conn_de_tenant(a), a)
+    # Se dan de alta desordenados: el orden de alta (el de `id`) no es el de la lista ni su reverso.
+    for nombre in ("Zapatería", "Álvarez", "bravo", "Élida", "alvarado", "FERRETERÍA", "Ezequiel", "Óscar",
+                   "Bruno", "olga"):
+        store.crear(nombre=nombre)
+    esperado = ["alvarado", "Álvarez", "bravo", "Bruno", "Élida", "Ezequiel", "FERRETERÍA", "olga", "Óscar",
+                "Zapatería"]
+    assert [c["nombre"] for c in store.pagina()["clientes"]] == esperado
+    paginas, desde = [], None
+    while not paginas or desde:
+        pagina = store.pagina(limit=3, desde=desde)
+        paginas.append([c["nombre"] for c in pagina["clientes"]])
+        desde = leer_cursor(pagina["cursor"], str) if pagina["cursor"] else None
+    assert paginas == [esperado[i:i + 3] for i in range(0, 10, 3)]
+
+
+@necesita_pg
 def test_E120c_cada_lista_de_la_ficha_se_baja_hasta_lo_mas_viejo(conn_de_tenant, cuentas):
     a, _ = cuentas
     cli = _historial_cargado(conn_de_tenant, a)
@@ -835,9 +854,10 @@ def test_E138_los_comprobantes_se_leen_una_sola_vez(conn_de_tenant, cuentas):
     """`EXPLAIN ANALYZE` del SQL que ejecuta la función real, con 1 cliente y con 50."""
     a, _ = cuentas
     store = ClienteStore(conn_de_tenant(a), a)
+    por_nombre = []
     for i in range(50):
         doc = f"{30000049 - i}"     # al revés que los nombres: ordenar por documento se nota
-        store.crear(nombre=f"Cliente {i:02d}", doc_tipo=DOC_DNI, doc_nro=doc)
+        por_nombre.append(store.crear(nombre=f"Cliente {i:02d}", doc_tipo=DOC_DNI, doc_nro=doc)["id"])
         _factura(conn_de_tenant, a, i + 1, "1", doc_tipo=DOC_DNI, doc_nro=doc)
 
     consultas: list[tuple] = []
@@ -852,22 +872,26 @@ def test_E138_los_comprobantes_se_leen_una_sola_vez(conn_de_tenant, cuentas):
             cur.execute("SET enable_bitmapscan = off")
             cur.execute("EXPLAIN (ANALYZE, FORMAT JSON) " + sql, args)
             plan = cur.fetchone()[0]
+            cur.execute("RESET enable_bitmapscan")
         conn.close()
         [nodo] = [n for n in _nodos(plan[0]["Plan"]) if n.get("Relation Name") == "afip_comprobantes"]
         assert nodo["Actual Loops"] == 1, limite
         propio = f"{nodo.get('Index Cond', '')} {nodo.get('Filter', '')}"
         assert a in propio, propio
 
-    # sin nested loop el join reordena: el orden tiene que venir de la consulta y no del plan
+    # sin nested loop el join reordena: el orden tiene que venir de la consulta y no del plan. Se compara
+    # con el orden de alta y no con otra `pagina`: la conexión se reusa, y con ella lo que se le apagó.
     for (sql, args), limite in zip(consultas, (1, 50)):
-        enteros = [c["id"] for c in store.pagina(limit=limite)["clientes"]]
         for apagado in (("enable_nestloop",), ("enable_nestloop", "enable_hashjoin")):
             conn = conn_de_tenant(a)()
             with conn.cursor() as cur:
                 for opcion in apagado:
                     cur.execute(f"SET {opcion} = off")
                 cur.execute(sql, args)
-                assert [r[0] for r in cur.fetchall()] == enteros, (limite, apagado)
+                ids = [r[0] for r in cur.fetchall()]
+                for opcion in apagado:
+                    cur.execute(f"RESET {opcion}")
+                assert ids == por_nombre[:limite], (limite, apagado)
             conn.close()
 
 
