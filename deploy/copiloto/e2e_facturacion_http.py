@@ -36,10 +36,9 @@ def _heredar_env_del_proceso(unit: str) -> None:
                 os.environ.setdefault(clave, valor)
 
 
-_heredar_env_del_proceso(UNIT)
-
-import jwt  # noqa: E402
-import psycopg2  # noqa: E402
+# Importar este módulo no hace nada: el entorno, las dependencias y la sesión se cargan en `preparar()`.
+TOKEN = CUIT = ""
+jwt = psycopg2 = None
 
 fallas: list[str] = []
 
@@ -80,7 +79,17 @@ def _token_y_cuit() -> tuple[str, str]:
     return jwt.encode(claims, os.environ["SUPABASE_JWT_SECRET"], algorithm="HS256"), cred[0]
 
 
-TOKEN, CUIT = _token_y_cuit()
+def preparar() -> None:
+    """Hereda el entorno del servicio, importa lo que sólo existe en el servidor y abre la sesión de prueba."""
+    global TOKEN, CUIT, jwt, psycopg2
+    _heredar_env_del_proceso(UNIT)
+    import jwt
+    import psycopg2
+    TOKEN, CUIT = _token_y_cuit()
+
+
+class AmbienteNoPermitido(RuntimeError):
+    """ARCA no confirma homologación: no se manda nada que pueda emitir."""
 
 
 def call(metodo: str, path: str, body: dict | None = None) -> tuple[int, dict | str]:
@@ -108,9 +117,36 @@ def esperar(factura_id: str, cond, limite: int = 60) -> dict:
     return estado
 
 
+def exigir_homologacion() -> None:
+    """Corta salvo que la cuenta esté en homologación y NO tenga producción vinculada: así no puede emitir
+    de verdad aunque alguien cambie el ambiente activo en el medio de la corrida."""
+    ambiente = "desconocido"
+    try:
+        codigo, estado = call("GET", f"/afip/estado?cuit={CUIT}")
+        if isinstance(estado, dict):
+            ambiente = str(estado.get("ambiente"))[:20]
+        confirmado = (codigo == 200 and isinstance(estado, dict) and estado.get("ambiente") == "dev"
+                      and estado.get("ambientes_vinculados") == ["dev"])
+    except Exception:  # noqa: BLE001 — sin respuesta legible no hay confirmación
+        confirmado = False
+    if not confirmado:
+        raise AmbienteNoPermitido(f"ARCA no está en homologación (ambiente={ambiente}). No se emitió nada más.")
+
+
 def main() -> int:
+    preparar()
+    try:
+        return emitir_y_anular()
+    except AmbienteNoPermitido as exc:
+        print(f"ABORTA: {exc}")
+        return 3
+
+
+def emitir_y_anular() -> int:
+    fallas.clear()
     print(f"tenant={EMAIL}  cuit={CUIT}  base={BASE}  HOMOLOGACIÓN (sin efecto fiscal)\n")
 
+    exigir_homologacion()
     codigo, estado_inicial = call("GET", "/afip/estado")
     if not check("puede facturar", codigo == 200 and estado_inicial.get("puede_facturar") is True,
                  f"ambiente={estado_inicial.get('ambiente')}"):
@@ -140,12 +176,14 @@ def main() -> int:
         return 1
 
     # Un token viejo NO puede emitir: es la defensa contra confirmar algo distinto de lo que se vio.
+    exigir_homologacion()
     codigo, _ = call("POST", f"/afip/facturas/{fid}/confirmar", {"token": "token-inventado"})
     estado_tras_token_falso = esperar(fid, lambda e: e.get("motivo_codigo") == "token_desactualizado", 5)
     check("un token inválido NO emite",
           estado_tras_token_falso.get("estado") != "emitida",
           f"motivo_codigo={estado_tras_token_falso.get('motivo_codigo')}")
 
+    exigir_homologacion()
     codigo, cuerpo = call("POST", f"/afip/facturas/{fid}/confirmar", {"token": token_conf})
     check("POST confirmar", codigo == 200, str(cuerpo)[:100])
 
@@ -187,6 +225,7 @@ def main() -> int:
     check("la anulación encontró el original",
           bool(anulacion.get("original")), f"paso={anulacion.get('paso')}")
 
+    exigir_homologacion()
     call("POST", f"/afip/anulaciones/{aid}/confirmar")
     for _ in range(45):
         codigo, anulacion = call("GET", f"/afip/anulaciones/{aid}")
