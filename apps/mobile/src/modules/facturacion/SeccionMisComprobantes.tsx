@@ -10,8 +10,12 @@ import {
   estadoAnulacion,
   listarComprobantes,
   type Comprobante,
+  ApiError,
   TEXTO_ANULACION_NO_DISPONIBLE,
+  TEXTO_CONSULTA_ANULACION_FALLO,
+  textoDeFalloAlConfirmar,
   textoDeFalloDeAnulacion,
+  vistaDeAnulacion,
   type EstadoAnulacion,
 } from '@copiloto/core';
 
@@ -46,20 +50,6 @@ function claveDe(c: Comprobante): string {
  */
 function anulacionIdDe(cuit: string, c: Comprobante): string {
   return `${cuit}-${c.tipoCbte}-${c.puntoVenta}-${c.nro}`;
-}
-
-/**
- * La anulación en curso de este comprobante, o `null` si no hay ninguna. El 404 es la respuesta normal de
- * «no hay anulación» (`afip_web.py::estado_anulacion`), no un error. Cualquier otro fallo también cae en
- * `null`: el botón «Sí, anular» se puede reintentar sin riesgo, porque el backend engancha la misma
- * anulación (`USE_EXISTING`) en vez de emitir otra nota de crédito.
- */
-async function anulacionEnCursoDe(cuit: string, c: Comprobante): Promise<EstadoAnulacion | null> {
-  try {
-    return (await estadoAnulacion(anulacionIdDe(cuit, c))) ?? null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -107,6 +97,8 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
   const [anulacionId, setAnulacionId] = useState<string | null>(null);
   const [estadoAnulacionActual, setEstadoAnulacionActual] = useState<EstadoAnulacion | null>(null);
   const [enviandoAnulacion, setEnviandoAnulacion] = useState(false);
+  // La consulta previa («¿ya hay una anulación de esta factura?»). `null` = ya contestó.
+  const [consultaPrevia, setConsultaPrevia] = useState<'consultando' | 'fallo' | null>(null);
   // SM-D7: por qué falló anular / confirmar la nota de crédito (`null` = sin fallo que mostrar).
   const [errorAnulacion, setErrorAnulacion] = useState<string | null>(null);
   // Sube en cada intento de polling que hay que REARRANCAR sin que `anulacionId` haya cambiado (el
@@ -115,9 +107,9 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
   const [pollTick, setPollTick] = useState(0);
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
-  // Clave del comprobante cuyo flujo de anulación está abierto. Sirve para descartar la respuesta de la
-  // consulta de «anulación en curso» si el usuario ya cerró o cambió el flujo mientras esperaba.
-  const pedidoRef = useRef<string | null>(null);
+  // Número del panel abierto: sube al abrir y al cerrar. Toda respuesta que vuelve con otro número es de un
+  // panel que ya no está en pantalla y no toca ningún estado.
+  const pedidoRef = useRef(0);
 
   /**
    * `silencioso` = no pasar por `cargando`. Una RE-carga (el tirón, o el refresco de después de
@@ -164,8 +156,13 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
         .then((res) => {
           if (detenido || !vivo.current) return;
           setEstadoAnulacionActual(res);
-          if ((res.terminado || res.paso === 'esperando_confirmacion') && intervalo) {
-            clearInterval(intervalo);
+          const { tipo } = vistaDeAnulacion(res);
+          if (tipo !== 'confirmar') setErrorAnulacion(null);
+          if (tipo !== 'espera') {
+            // `detenido` además del intervalo: un pedido anterior que contesta tarde no puede volver el
+            // panel a «espera» sin nadie consultando.
+            detenido = true;
+            if (intervalo) clearInterval(intervalo);
           }
         })
         .catch(() => {
@@ -180,35 +177,66 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
     };
   }, [anulacionId, pollTick]);
 
-  async function pedirAnulacion(c: Comprobante) {
-    const clave = claveDe(c);
-    pedidoRef.current = clave;
+  /** Cambia de panel: invalida las respuestas en vuelo y deja el flujo en cero. */
+  function reiniciarPanel(c: Comprobante | null) {
+    pedidoRef.current += 1;
     setObjetivoAnulacion(c);
+    setEnviandoAnulacion(false);
     setErrorAnulacion(null);
     setAnulacionId(null);
     setEstadoAnulacionActual(null);
-    // Antes de ofrecer «Sí, anular», preguntar si ESTE comprobante ya tiene una anulación en curso: la app
-    // pudo recargarse entre «Sí, anular» y «Confirmar». Si la hay, el flujo retoma donde quedó.
-    const enCurso = await anulacionEnCursoDe(cuit, c);
-    if (!vivo.current || pedidoRef.current !== clave || !enCurso) return;
-    setAnulacionId(anulacionIdDe(cuit, c));
-    setEstadoAnulacionActual(enCurso);
+    setConsultaPrevia(c ? 'consultando' : null);
+  }
+
+  /**
+   * Antes de ofrecer «Sí, anular» pregunta si este comprobante ya tiene una anulación: la app pudo
+   * recargarse entre «Sí, anular» y «Confirmar». Sólo el 404 quiere decir «no hay»; otro fallo no lo
+   * sabe y no ofrece anular.
+   */
+  async function consultarPrevia(c: Comprobante) {
+    const pedido = pedidoRef.current;
+    const id = anulacionIdDe(cuit, c);
+    let previa: EstadoAnulacion;
+    try {
+      previa = await estadoAnulacion(id);
+    } catch (err) {
+      if (!vivo.current || pedidoRef.current !== pedido) return;
+      setConsultaPrevia(err instanceof ApiError && err.status === 404 ? null : 'fallo');
+      return;
+    }
+    if (!vivo.current || pedidoRef.current !== pedido) return;
+    setConsultaPrevia(null);
+    // Si no se emitió nada y se puede volver a pedir, se ofrece «Sí, anular». Con `iniciado` el servidor
+    // engancha la misma anulación si sigue viva y arranca otra si murió.
+    if (vistaDeAnulacion(previa).tipo === 'reintentable' || (previa.paso === 'iniciado' && !previa.terminado)) return;
+    setAnulacionId(id);
+    setEstadoAnulacionActual(previa);
+  }
+
+  function pedirAnulacion(c: Comprobante) {
+    reiniciarPanel(c);
+    void consultarPrevia(c);
+  }
+
+  function reconsultar() {
+    if (!objetivoAnulacion) return;
+    setConsultaPrevia('consultando');
+    void consultarPrevia(objetivoAnulacion);
   }
 
   function cancelarPedido() {
-    pedidoRef.current = null;
-    setObjetivoAnulacion(null);
-    setErrorAnulacion(null);
-    setAnulacionId(null);
-    setEstadoAnulacionActual(null);
+    reiniciarPanel(null);
   }
 
   // SM-D7 (#1009): antes `try/finally` SIN `catch` y sin `else` — un 4xx/5xx, un `no_disponible` o un 409
   // de confirmar se perdían: el botón volvía a «Sí, anular» como si nada y la persona creía que anuló una
   // factura fiscal que seguía vigente. Ahora cada vía de fallo deja un texto visible y el flujo en el paso
   // donde estaba (puede reintentar); nada queda a medias.
+  //
+  // Sirve para «Sí, anular» y para «Probar de nuevo».
   async function confirmarPedido() {
     if (!objetivoAnulacion) return;
+    const pedido = pedidoRef.current;
     setEnviandoAnulacion(true);
     setErrorAnulacion(null);
     try {
@@ -218,38 +246,47 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
         puntoVenta: objetivoAnulacion.puntoVenta,
         nro: objetivoAnulacion.nro,
       });
-      if (!vivo.current) return;
-      if (res.status === 'ok') setAnulacionId(res.anulacionId);
-      else setErrorAnulacion(TEXTO_ANULACION_NO_DISPONIBLE);
+      if (!vivo.current || pedidoRef.current !== pedido) return;
+      if (res.status === 'ok') {
+        // El id de un reintento es el mismo: sin borrar el estado viejo y subir `pollTick`, la consulta no arranca.
+        setAnulacionId(res.anulacionId);
+        setEstadoAnulacionActual(null);
+        setPollTick((t) => t + 1);
+      } else setErrorAnulacion(TEXTO_ANULACION_NO_DISPONIBLE);
     } catch (err) {
-      if (vivo.current) setErrorAnulacion(textoDeFalloDeAnulacion(err));
+      if (vivo.current && pedidoRef.current === pedido) setErrorAnulacion(textoDeFalloDeAnulacion(err));
     } finally {
-      if (vivo.current) setEnviandoAnulacion(false);
+      if (vivo.current && pedidoRef.current === pedido) setEnviandoAnulacion(false);
     }
   }
 
   async function confirmarNotaCredito() {
     if (!anulacionId) return;
+    const pedido = pedidoRef.current;
     setEnviandoAnulacion(true);
     setErrorAnulacion(null);
     try {
       await confirmarAnulacion(anulacionId);
-      if (vivo.current) setPollTick((t) => t + 1);
+      if (vivo.current && pedidoRef.current === pedido) setPollTick((t) => t + 1);
     } catch (err) {
-      if (vivo.current) setErrorAnulacion(textoDeFalloDeAnulacion(err));
+      if (vivo.current && pedidoRef.current === pedido) {
+        setErrorAnulacion(textoDeFalloAlConfirmar(err));
+        // Si la confirmación había entrado, la consulta lo muestra sola.
+        setPollTick((t) => t + 1);
+      }
     } finally {
-      if (vivo.current) setEnviandoAnulacion(false);
+      if (vivo.current && pedidoRef.current === pedido) setEnviandoAnulacion(false);
     }
   }
 
+  /** «Listo», «Cerrar» y «Ahora no»: cierra y relee la lista. No cancela nada en el servidor. */
   function cerrarYRefrescar() {
-    pedidoRef.current = null;
-    setObjetivoAnulacion(null);
-    setErrorAnulacion(null);
-    setAnulacionId(null);
-    setEstadoAnulacionActual(null);
+    reiniciarPanel(null);
     void cargar(true);
   }
+
+  const vista =
+    anulacionId != null && estadoAnulacionActual != null ? vistaDeAnulacion(estadoAnulacionActual) : null;
 
   const vacio = estadoLista === 'ok' && comprobantes.length === 0;
   useEffect(() => {
@@ -360,7 +397,36 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
                   testID={`${testID}-anulacion-${clave}`}
                   style={[styles.panelAnulacion, { backgroundColor: conAlfa(tema.color.texto, 0.04), borderRadius: tema.radio.md, padding: tema.espacio.md, gap: tema.espacio.sm }]}
                 >
-                  {anulacionId == null && (
+                  {(consultaPrevia === 'consultando' || (anulacionId != null && vista == null)) && (
+                    <>
+                      <ActivityIndicator testID={`${testID}-anulacion-${clave}-cargando`} color={tema.color.acento} />
+                      <FilaBotones
+                        testID={`${testID}-anulacion-${clave}-salir-botones`}
+                        botones={[{ etiqueta: 'Cerrar', onPress: cerrarYRefrescar, testID: `${testID}-anulacion-${clave}-salir` }]}
+                      />
+                    </>
+                  )}
+
+                  {consultaPrevia === 'fallo' && (
+                    <>
+                      <Text
+                        testID={`${testID}-anulacion-${clave}-error`}
+                        accessibilityRole="alert"
+                        style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}
+                      >
+                        {TEXTO_CONSULTA_ANULACION_FALLO}
+                      </Text>
+                      <FilaBotones
+                        testID={`${testID}-anulacion-${clave}-botones`}
+                        botones={[
+                          { etiqueta: 'Probar de nuevo', onPress: reconsultar, testID: `${testID}-anulacion-${clave}-reconsultar` },
+                          { etiqueta: 'No', onPress: cancelarPedido, testID: `${testID}-anulacion-${clave}-no` },
+                        ]}
+                      />
+                    </>
+                  )}
+
+                  {consultaPrevia == null && anulacionId == null && (
                     <>
                       <Text testID={`${testID}-anulacion-${clave}-aviso`} style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
                         Anular emite una nota de crédito -- otro comprobante fiscal que neutraliza esta
@@ -371,7 +437,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
                         botones={[
                           {
                             etiqueta: enviandoAnulacion ? 'Enviando…' : 'Sí, anular',
-                            onPress: confirmarPedido,
+                            onPress: () => void confirmarPedido(),
                             variante: 'peligro',
                             deshabilitado: enviandoAnulacion,
                             testID: `${testID}-anulacion-${clave}-si`,
@@ -382,26 +448,35 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
                     </>
                   )}
 
-                  {anulacionId != null && estadoAnulacionActual == null && (
-                    <ActivityIndicator testID={`${testID}-anulacion-${clave}-cargando`} color={tema.color.acento} />
+                  {vista?.tipo === 'espera' && (
+                    <>
+                      <ActivityIndicator color={tema.color.acento} />
+                      <Text testID={`${testID}-anulacion-${clave}-espera`} style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+                        {vista.texto}
+                      </Text>
+                      <FilaBotones
+                        testID={`${testID}-anulacion-${clave}-salir-botones`}
+                        botones={[{ etiqueta: 'Cerrar', onPress: cerrarYRefrescar, testID: `${testID}-anulacion-${clave}-salir` }]}
+                      />
+                    </>
                   )}
 
-                  {anulacionId != null && estadoAnulacionActual?.paso === 'esperando_confirmacion' && (
+                  {vista?.tipo === 'confirmar' && (
                     <>
-                      <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
-                        Se generó la nota de crédito. Confirmá para completar la anulación -- es tan
-                        irreversible como emitir una factura.
+                      <Text testID={`${testID}-anulacion-${clave}-confirmar-aviso`} style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+                        Todavía no se emitió nada. Al confirmar se emite la nota de crédito, y no se puede deshacer.
                       </Text>
                       <FilaBotones
                         testID={`${testID}-anulacion-${clave}-confirmar-botones`}
                         botones={[
                           {
                             etiqueta: enviandoAnulacion ? 'Confirmando…' : 'Confirmar anulación',
-                            onPress: confirmarNotaCredito,
+                            onPress: () => void confirmarNotaCredito(),
                             variante: 'primario',
                             deshabilitado: enviandoAnulacion,
                             testID: `${testID}-anulacion-${clave}-confirmar`,
                           },
+                          { etiqueta: 'Ahora no', onPress: cerrarYRefrescar, testID: `${testID}-anulacion-${clave}-salir` },
                         ]}
                       />
                     </>
@@ -417,22 +492,27 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
                     </Text>
                   )}
 
-                  {anulacionId != null && estadoAnulacionActual?.terminado === true && (
+                  {vista != null && vista.tipo !== 'espera' && vista.tipo !== 'confirmar' && (
                     <>
                       <Text
                         testID={`${testID}-anulacion-${clave}-resultado`}
-                        style={{
-                          color: estadoAnulacionActual.paso === 'anulada' ? tema.color.exito : tema.color.peligro,
-                          fontSize: tema.tipo.base,
-                        }}
+                        style={{ color: vista.tipo === 'anulada' ? tema.color.exito : tema.color.peligro, fontSize: tema.tipo.base }}
                       >
-                        {estadoAnulacionActual.paso === 'anulada'
-                          ? 'Nota de crédito emitida. El comprobante quedó anulado.'
-                          : (estadoAnulacionActual.motivo ?? 'No se pudo completar la anulación.')}
+                        {vista.texto}
                       </Text>
                       <FilaBotones
                         testID={`${testID}-anulacion-${clave}-cerrar-botones`}
-                        botones={[{ etiqueta: 'Listo', onPress: cerrarYRefrescar, testID: `${testID}-anulacion-${clave}-cerrar` }]}
+                        botones={[
+                          ...(vista.tipo === 'reintentable'
+                            ? [{
+                                etiqueta: enviandoAnulacion ? 'Enviando…' : 'Probar de nuevo',
+                                onPress: () => void confirmarPedido(),
+                                deshabilitado: enviandoAnulacion,
+                                testID: `${testID}-anulacion-${clave}-reintentar`,
+                              }]
+                            : []),
+                          { etiqueta: 'Listo', onPress: cerrarYRefrescar, testID: `${testID}-anulacion-${clave}-cerrar` },
+                        ]}
                       />
                     </>
                   )}
