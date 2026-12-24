@@ -158,3 +158,105 @@ def test_control_positivo_sin_pool_cada_prestamo_concurrente_abre_su_propio_back
     assert len(pids_vistos) == n_hilos, (
         f"se esperaban {n_hilos} backends distintos (uno por conexión cruda) y se vieron "
         f"{len(pids_vistos)} -- el control positivo no es válido, revisar el escenario")
+
+
+# ── E1.54: las conexiones guardadas se reusan, y la que murió no hace fallar un pedido ──
+def _pid(conn) -> int:
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_backend_pid()")
+        return cur.fetchone()[0]
+
+
+def _prestar_varias(factory, n: int) -> list[int]:
+    """`n` préstamos a la vez, todos devueltos al salir."""
+    conns = [factory() for _ in range(n)]
+    pids = [_pid(c) for c in conns]
+    for c in conns:
+        c.close()
+    return pids
+
+
+def _matar(pids: list[int]) -> None:
+    """Lo que ve el programa cuando la base se reinicia: el servidor corta cada conexión guardada."""
+    conn = psycopg2.connect(os.environ["DATABASE_URL"])
+    conn.autocommit = True
+    with conn.cursor() as cur:
+        cur.execute("SELECT bool_and(pg_terminate_backend(p)) FROM unnest(%s) p", (pids,))
+        assert cur.fetchone()[0]
+        for _ in range(100):
+            cur.execute("SELECT count(*) FROM pg_stat_activity WHERE pid = ANY(%s)", (pids,))
+            if cur.fetchone()[0] == 0:
+                break
+            time.sleep(0.02)
+        else:
+            raise AssertionError("el servidor no cortó las conexiones")
+    conn.close()
+
+
+@necesita_pg
+def test_las_conexiones_guardadas_se_reusan_y_se_abren_recien_cuando_hacen_falta(monkeypatch):
+    abiertas = []
+    real = psycopg2.connect
+    monkeypatch.setattr(psycopg2, "connect", lambda *a, **k: abiertas.append(1) or real(*a, **k))
+    factory = pool_de_conexiones(os.environ["DATABASE_URL"], minconn=3, maxconn=3)
+    assert len(abiertas) == 1
+
+    primeras = _prestar_varias(factory, 3)
+    for _ in range(5):
+        assert set(_prestar_varias(factory, 3)) == set(primeras)
+    assert len(abiertas) == 3
+
+
+@necesita_pg
+def test_ADVERSARIAL_si_la_base_corta_las_guardadas_ningun_pedido_falla_y_cada_uno_ve_su_cuenta():
+    cruda = pool_de_conexiones(os.environ["DATABASE_URL"], minconn=4, maxconn=4)
+    viejas = _prestar_varias(cruda, 4)
+    _matar(viejas)
+
+    factory = conexion_con_tenant(cruda)
+    vistas, nuevas, conns = [], [], []
+    for cid in ("a", "b", "c", "d"):
+        with tenant(cid):
+            conns.append(factory())
+        vistas.append(_claim_actual(conns[-1])["cliente_id"])
+        nuevas.append(_pid(conns[-1]))
+    for c in conns:
+        c.close()
+
+    assert vistas == ["a", "b", "c", "d"]
+    assert not set(nuevas) & set(viejas)
+    assert set(_prestar_varias(cruda, 4)) == set(nuevas), "después del corte tiene que volver a guardarlas"
+
+
+@necesita_pg
+def test_con_la_base_caida_falla_al_momento_y_al_volver_anda_sin_perder_lugares(monkeypatch):
+    factory = pool_de_conexiones(os.environ["DATABASE_URL"], minconn=2, maxconn=2, timeout=0.5)
+    _matar(_prestar_varias(factory, 2))
+    real = psycopg2.connect
+
+    def caida(*_a, **_k):
+        raise psycopg2.OperationalError("la base no contesta")
+
+    monkeypatch.setattr(psycopg2, "connect", caida)
+    for _ in range(5):                      # más veces que `maxconn`: si se perdiera un lugar, vencería la espera
+        with pytest.raises(psycopg2.OperationalError):
+            factory()
+    monkeypatch.setattr(psycopg2, "connect", real)
+
+    assert len(set(_prestar_varias(factory, 2))) == 2
+
+
+@necesita_pg
+def test_la_conexion_abierta_al_arrancar_tambien_se_comprueba():
+    """Un programa con poco uso puede pasar horas entre el arranque y su primer pedido."""
+    marca = f"arranque-{uuid.uuid4().hex[:8]}"
+    url = os.environ["DATABASE_URL"]
+    factory = pool_de_conexiones(f"{url}{'&' if '?' in url else '?'}application_name={marca}", minconn=2, maxconn=2)
+    conn = psycopg2.connect(url)
+    with conn, conn.cursor() as cur:
+        cur.execute("SELECT pid FROM pg_stat_activity WHERE application_name = %s", (marca,))
+        (inicial,), = cur.fetchall()
+    conn.close()
+    _matar([inicial])
+
+    assert _prestar_varias(factory, 1) != [inicial]

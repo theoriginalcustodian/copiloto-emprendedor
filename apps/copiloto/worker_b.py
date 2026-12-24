@@ -463,7 +463,7 @@ def build_worker_config(env: Mapping[str, str], conn_factory: Callable, client=N
 
 async def main() -> None:
     db_url = os.environ["DATABASE_URL"]
-    minconn = int(os.environ.get("COPILOTO_DB_POOL_MIN", "1"))
+    minconn = int(os.environ.get("COPILOTO_DB_POOL_MIN", "10"))
     maxconn = int(os.environ.get("COPILOTO_DB_POOL_MAX", "10"))
     _conn_crudo = pool_de_conexiones(db_url, minconn=minconn, maxconn=maxconn)
 
