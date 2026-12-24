@@ -278,6 +278,12 @@ def test_adversarial_app_fallas_post(frontdoor):
               "origen": "render", "pila": [], "cliente_id": b.cliente_id}
     _hostil(frontdoor, lambda c, **kw: c.post("/app/fallas", json=cuerpo, **kw))
     assert a.cliente_id in espia.vistos, "el pedido no llegó a la capa de datos"
+    # En el front-door armado, un cuerpo que no se puede codificar también da 422 (la clase de ruta
+    # sobrevive a `include_router`).
+    r = frontdoor[0].post("/app/fallas", content=r'{"tipo":"\ud800"}',
+                          headers={"Authorization": f"Bearer {a.token}",
+                                   "Content-Type": "application/json"})
+    assert (r.status_code, r.json()) == (422, {"detail": "forma inválida"})
 
 
 def test_adversarial_auth_cambiar_contrasena_post(frontdoor):

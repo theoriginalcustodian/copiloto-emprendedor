@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from admin_errores import resumen_errores
 from contexto_tenant import conexion_con_tenant, declarar_tenant
-from fallas_app_web import TOPE_FALLAS_POR_DIA, create_fallas_app
+from fallas_app_web import TOPE_FALLAS_POR_DIA, _FallaBody, create_fallas_app
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
                                 reason="requiere Postgres real (DATABASE_URL)")
@@ -232,3 +232,42 @@ def _solo_falla_el_deposito():
 def test_sin_base_responde_503(nuevo_tenant, factory):
     r = _mandar(_cliente(factory()), nuevo_tenant(), _cuerpo())
     assert (r.status_code, r.json()) == (503, {"detail": "no se pudo registrar"})
+
+
+def _cuerpo_crudo(**reemplazos: str) -> str:
+    """JSON escrito a mano: `json=` no deja mandar lo que un cliente roto sí puede mandar."""
+    campos = {"plataforma": '"android"', "version": '"1.2.3"', "ruta": '"/inicio"',
+              "tipo": '"TypeError"', "origen": '"render"', "pila": "[]", **reemplazos}
+    return "{%s}" % ",".join(f'"{k}":{v}' for k, v in campos.items())
+
+
+@pytest.mark.parametrize("crudo", [
+    _cuerpo_crudo(tipo=r'"E\ud800"'),
+    _cuerpo_crudo(pila=r'["at f\ud800 (a.js:1:2)"]'),
+    _cuerpo_crudo(pila="[NaN]"),
+    _cuerpo_crudo(plataforma=r'"\ud800"'),
+    _cuerpo_crudo(pila="[" * 100_000),
+    _cuerpo_crudo(tipo="1" * 5000),
+    b'{"tipo":"\xff"}',
+    "{no es json",
+    "",
+], ids=["sustituto en tipo", "sustituto en pila", "NaN", "sustituto en plataforma",
+        "anidado sin fin", "entero enorme", "no es utf-8", "json roto", "vacio"])
+def test_un_cuerpo_crudo_roto_da_422_sin_copiarlo(api, conn_de_tenant, nuevo_tenant, crudo):
+    cid = nuevo_tenant()
+    r = api.post("/app/fallas", content=crudo,
+                 headers={"Authorization": f"Bearer {cid}", "Content-Type": "application/json"})
+    assert (r.status_code, r.json()) == (422, {"detail": "forma inválida"})
+    assert _filas(conn_de_tenant, cid) == []
+
+
+def test_dos_503_no_comparten_excepcion():
+    """Una excepción compartida acumula el rastro (y el pedido) de cada 503 y no lo suelta nunca."""
+    app = create_fallas_app(require_tenant=_require_tenant, conn_factory=_base_caida)
+    [ruta] = [r for r in app.routes if getattr(r, "path", "") == "/app/fallas"]
+    vistas = []
+    for _ in range(2):
+        with pytest.raises(HTTPException) as e:
+            ruta.endpoint(body=_FallaBody(**_cuerpo()), cliente_id="c")
+        vistas.append(e.value)
+    assert vistas[0] is not vistas[1]
