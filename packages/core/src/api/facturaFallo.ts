@@ -1,4 +1,4 @@
-import type { MotivoCodigo } from './afip';
+import type { EstadoFacturaResp, MotivoCodigo } from './afip';
 
 /** Qué pasó con una factura que no salió, según el código estable del servidor. Sin punto final. */
 const TITULOS: Readonly<Record<string, string>> = {
@@ -20,3 +20,23 @@ export function tituloDeFacturaNoEmitida(codigo: MotivoCodigo | null): string {
 export function esRechazoDeArca(codigo: MotivoCodigo | null): boolean {
   return codigo === 'rechazo_afip';
 }
+
+/**
+ * Si la última lectura del servidor dice que la factura salió. Confirmar no alcanza: ahí el servidor sólo
+ * tomó el pedido y ARCA todavía no contestó.
+ */
+export function facturaSalio(estado: EstadoFacturaResp | null): boolean {
+  return estado != null && (estado.resultado != null || estado.estado === 'emitida' || estado.estado === 'entregada');
+}
+
+/** Confirmada y ARCA sin contestar. */
+export const FACTURA_EMITIENDO = {
+  titulo: 'Emitiendo la factura…',
+  nota: 'Todavía no sabemos si salió. Cuando ARCA conteste, lo vas a ver acá.',
+} as const;
+
+/** Confirmada y sin ninguna lectura todavía. */
+export const FACTURA_CONSULTANDO = {
+  titulo: 'Consultando la factura…',
+  nota: 'Ya la mandaste a emitir. Estamos mirando cómo salió.',
+} as const;
