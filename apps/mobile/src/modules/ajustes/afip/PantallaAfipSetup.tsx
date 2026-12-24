@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 
 import {
@@ -37,6 +37,7 @@ import { MarcoGlass } from '../../../theme/glass/MarcoGlass';
 // Subtítulo del mapa (index.html:2306, §afip). El test lo lee de ahí y lo compara: no copia el literal.
 const SUBTITULO_AFIP = 'Tus datos fiscales y el vínculo con ARCA. Sin esto no se puede facturar.';
 import { useTema } from '../../../theme/ThemeProvider';
+import { AvisoReintentar } from '../../../theme/AvisoReintentar';
 import { pressableStyle } from '../../../theme/glass/presion';
 import { useSession } from '../../auth';
 
@@ -240,13 +241,14 @@ export function PantallaAfipSetup() {
     setCamposPerfil((prev) => ({ ...prev, [campo]: valor }));
   }
 
-  async function precargarPerfil(cuitConocido: string) {
+  /** `false` sólo si la lectura lanzó: `estadoPerfil = 'error'` queda para el guardado. */
+  async function precargarPerfil(cuitConocido: string): Promise<boolean> {
     setEstadoPerfil('cargando');
     try {
       const res = await leerPerfil(cuitConocido);
       if (res.status === 'no_disponible') {
         setEstadoPerfil('no_disponible');
-        return;
+        return true;
       }
       if (res.perfil) {
         setCamposPerfil({
@@ -272,8 +274,10 @@ export function PantallaAfipSetup() {
         // sigue editable (no hay dato real detrás para "bloquear").
         setEstadoPerfil('idle');
       }
+      return true;
     } catch {
-      setEstadoPerfil('error');
+      setEstadoPerfil('idle');
+      return false;
     }
   }
 
@@ -340,7 +344,7 @@ export function PantallaAfipSetup() {
    * carrera por completo.
    */
   const refrescarEstadoGeneral = useCallback(
-    async (cuitValor: string): Promise<{ estado: EstadoAfip } | { estado: null; noDisponible: boolean }> => {
+    async (cuitValor?: string): Promise<{ estado: EstadoAfip } | { estado: null; noDisponible: boolean }> => {
       try {
         const res = await estadoAfip(cuitValor);
         if (res.status === 'no_disponible') {
@@ -348,7 +352,8 @@ export function PantallaAfipSetup() {
           return { estado: null, noDisponible: true };
         }
         setEstadoGeneralNoDisponible(false);
-        setEstadoGeneral(res);
+        // Sin ningún CUIT (ni pedido ni devuelto) la cuenta no tiene ARCA: la pantalla no afirma nada.
+        if (cuitValor || res.cuit) setEstadoGeneral(res);
         return { estado: res };
       } catch {
         // Best-effort: una consulta de estado que falla no puede tumbar el resto de la pantalla --
@@ -360,25 +365,60 @@ export function PantallaAfipSetup() {
   );
 
   // -------------------------------------------------------------------------------------------
-  // Precarga al montar -- CUIT cacheado (ver docstring del módulo).
+  // Primera carga (al montar y en «Probar de nuevo»). Parte del CUIT cacheado y, si el teléfono no
+  // tiene ninguno, se lo pide al servidor, que resuelve el de la cuenta de la sesión.
   // -------------------------------------------------------------------------------------------
+  const [buscandoCuenta, setBuscandoCuenta] = useState(true);
+  const [cargaFallida, setCargaFallida] = useState(false);
+  const vivo = useRef(true);
+
+  /** Devuelve `true` si alguna lectura falló. */
+  async function cargarConCuit(cacheado: string): Promise<boolean> {
+    setCuit(cacheado);
+    if (!(await precargarPerfil(cacheado))) return true;
+    const r = await refrescarEstadoGeneral(cacheado);
+    if (r.estado === null) return !r.noDisponible;
+    // 🔴 SM-N44 — mismo defecto que `PantallaFacturacion`: si el CUIT cacheado no es del tenant, el backend
+    // manda el vinculado y la caché se CORRIGE (se reemplaza, no sólo se muestra), y se recarga con ése.
+    const vinculado = r.estado.cuitVinculado;
+    if (!vinculado || vinculado === cacheado) return false;
+    void guardarCuitCacheado(vinculado);
+    setCuit(vinculado);
+    if (!(await precargarPerfil(vinculado))) return true;
+    const corregido = await refrescarEstadoGeneral(vinculado);
+    return corregido.estado === null && !corregido.noDisponible;
+  }
+
+  /** Teléfono sin CUIT guardado. Devuelve `true` si alguna lectura falló. */
+  async function cargarSinCuit(): Promise<boolean> {
+    const r = await refrescarEstadoGeneral();
+    if (!vivo.current) return false;
+    if (r.estado === null) return !r.noDisponible;
+    const deLaCuenta = r.estado.cuit;
+    if (!deLaCuenta) return false;
+    setCuit(deLaCuenta);
+    if (!(await precargarPerfil(deLaCuenta))) return true;
+    // Se guarda recién con el perfil leído: si fallara, el reintento vuelve a preguntar por la cuenta.
+    if (vivo.current && r.estado.conectado) void guardarCuitCacheado(deLaCuenta);
+    return false;
+  }
+
+  async function cargar(): Promise<void> {
+    const cacheado = await leerCuitCacheado();
+    // Con CUIT guardado el formulario se ve enseguida; sin él, recién cuando contesta el servidor, para
+    // que la respuesta no pise lo que la persona ya haya escrito.
+    if (cacheado) setBuscandoCuenta(false);
+    const fallo = cacheado ? await cargarConCuit(cacheado) : await cargarSinCuit();
+    setBuscandoCuenta(false);
+    setCargaFallida(fallo);
+  }
+
   useEffect(() => {
-    void (async () => {
-      const cacheado = await leerCuitCacheado();
-      if (!cacheado) return;
-      setCuit(cacheado);
-      await precargarPerfil(cacheado);
-      const r = await refrescarEstadoGeneral(cacheado);
-      // 🔴 SM-N44 — mismo defecto que `PantallaFacturacion`: si el CUIT cacheado no es del tenant, el backend
-      // manda el vinculado y la caché se CORRIGE (se reemplaza, no sólo se muestra), y se recarga con ése.
-      const vinculado = r.estado?.cuitVinculado;
-      if (vinculado && vinculado !== cacheado) {
-        void guardarCuitCacheado(vinculado);
-        setCuit(vinculado);
-        await precargarPerfil(vinculado);
-        void refrescarEstadoGeneral(vinculado);
-      }
-    })();
+    vivo.current = true;
+    void cargar();
+    return () => {
+      vivo.current = false;
+    };
   }, []);
 
   // -------------------------------------------------------------------------------------------
@@ -647,556 +687,564 @@ export function PantallaAfipSetup() {
         testID="afip-setup-scroll"
         contentContainerStyle={[styles.contenido, { padding: tema.espacio.md, gap: 36, paddingBottom: tema.espacio.xl }]}
       >
-        {/* Mapeo `afip` (index.html:2310): «ARCA vinculada · CUIT …» arriba, el estado del vínculo antes
-            de los campos. Sale de `conectado` (existe la credencial) y del CUIT compartido — sin
-            ninguno de los dos no se afirma nada. ENMIENDAS FUNDADAS (2026-10-13): NO hay link
-            «Necesito cambiarlo ›» en el CUIT bloqueado (BL-V27: decisión del operador, cero control que
-            sugiera cambiarlo; el test lo fija) · el guardado es UN botón explícito y no un «Guardado»
-            por campo · los bloques «2. Alta ARCA» y «3. Ambiente» son funciones reales de la beta que
-            el prototipo no modela. */}
-        {conectado && cuit !== '' && (
-          <View style={[styles.vinculo, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}>
-            <Glifo nombre="plugs-connected" size={22} color={tema.color.texto} decorativo />
-            <Text testID="afip-estado-vinculo" style={{ flex: 1, color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: tema.fuente.uiSemibold }}>
-              ARCA vinculada · CUIT {formatearCuit(cuit)}
-            </Text>
-          </View>
-        )}
-
-        {/* ---------------------------- Bloque 1 -- Perfil fiscal ---------------------------- */}
-        <Seccion titulo="Tus datos fiscales" testID="afip-bloque-perfil">
-          <View style={{ gap: tema.espacio.md }}>
-            {cuitBloqueado ? (
-              <View style={{ gap: 4 }}>
-                <Text
-                  style={[
-                    styles.etiquetaCuit,
-                    { color: tema.color.textoTenue, fontFamily: tema.fuente.mono },
-                  ]}
-                >
-                  CUIT
+        {cargaFallida ? (
+          <AvisoReintentar testID="afip-carga-error" texto="No pudimos cargar tu configuración de ARCA." onReintentar={cargar} />
+        ) : buscandoCuenta ? (
+          <ActivityIndicator testID="afip-cargando" color={tema.color.acento} />
+        ) : (
+          <>
+            {/* Mapeo `afip` (index.html:2310): «ARCA vinculada · CUIT …» arriba, el estado del vínculo antes
+                de los campos. Sale de `conectado` (existe la credencial) y del CUIT compartido — sin
+                ninguno de los dos no se afirma nada. ENMIENDAS FUNDADAS (2026-10-13): NO hay link
+                «Necesito cambiarlo ›» en el CUIT bloqueado (BL-V27: decisión del operador, cero control que
+                sugiera cambiarlo; el test lo fija) · el guardado es UN botón explícito y no un «Guardado»
+                por campo · los bloques «2. Alta ARCA» y «3. Ambiente» son funciones reales de la beta que
+                el prototipo no modela. */}
+            {conectado && cuit !== '' && (
+              <View style={[styles.vinculo, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}>
+                <Glifo nombre="plugs-connected" size={22} color={tema.color.texto} decorativo />
+                <Text testID="afip-estado-vinculo" style={{ flex: 1, color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: tema.fuente.uiSemibold }}>
+                  ARCA vinculada · CUIT {formatearCuit(cuit)}
                 </Text>
-                <View style={styles.filaCuitBloqueado}>
-                  <Text
-                    testID="afip-perfil-cuit-fijo"
-                    style={{ color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: tema.fuente.uiMedium }}
-                  >
-                    {formatearCuit(cuit)}
-                  </Text>
-                  {/* Vinculado con ARCA: el CUIT no se cambia desde la app (implicancia fiscal, no
-                      preferencia de UI -- decisión del operador, BL-V27). Por eso acá no hay ningún
-                      control: sólo el chip de estado, no interactivo, mismo patrón visual que
-                      `styles.chipAmbiente` pero sin acción. */}
-                  <View
-                    testID="afip-perfil-cuit-bloqueado"
-                    style={[styles.chipBloqueado, { borderColor: tema.color.borde }]}
-                  >
+              </View>
+            )}
+
+            {/* ---------------------------- Bloque 1 -- Perfil fiscal ---------------------------- */}
+            <Seccion titulo="Tus datos fiscales" testID="afip-bloque-perfil">
+              <View style={{ gap: tema.espacio.md }}>
+                {cuitBloqueado ? (
+                  <View style={{ gap: 4 }}>
                     <Text
-                      style={{
-                        color: tema.color.textoTenue,
-                        fontSize: tema.tipo.chico,
-                        fontFamily: tema.fuente.uiSemibold,
-                      }}
+                      style={[
+                        styles.etiquetaCuit,
+                        { color: tema.color.textoTenue, fontFamily: tema.fuente.mono },
+                      ]}
                     >
-                      Bloqueado
+                      CUIT
                     </Text>
-                  </View>
-                </View>
-              </View>
-            ) : (
-              <CampoTexto
-                testID="afip-perfil-cuit"
-                etiqueta="CUIT"
-                valor={cuit}
-                onChange={(t) => setCuit(t.replace(/\D/g, '').slice(0, 11))}
-                keyboardType="number-pad"
-                maxLength={11}
-                error={erroresPerfil.cuit}
-              />
-            )}
-
-            <CampoTexto
-              testID="afip-perfil-razon-social"
-              etiqueta="Razón social"
-              valor={camposPerfil.razonSocial}
-              onChange={(v) => actualizarCampoPerfil('razonSocial', v)}
-              error={erroresPerfil.razon_social}
-            />
-            <CampoTexto
-              testID="afip-perfil-domicilio"
-              etiqueta="Domicilio comercial"
-              valor={camposPerfil.domicilioComercial}
-              onChange={(v) => actualizarCampoPerfil('domicilioComercial', v)}
-              error={erroresPerfil.domicilio_comercial}
-            />
-            <CampoSelect
-              testID="afip-perfil-condicion-iva"
-              etiqueta="Condición frente al IVA"
-              opciones={opcionesCondicionIva(camposPerfil.condicionIva)}
-              valor={camposPerfil.condicionIva}
-              onChange={(v) => actualizarCampoPerfil('condicionIva', v as CondicionIvaEmisor)}
-              error={erroresPerfil.condicion_iva}
-            />
-            {/* SM-N35: la categoría es un dato del emprendedor y sólo existe para monotributo. Opcional:
-                «Sin definir» es el estado por defecto y no bloquea guardar. El tope lo deriva el backend (SM-N36). */}
-            {camposPerfil.condicionIva === 'monotributo' && (
-              <CampoSelect
-                testID="afip-perfil-categoria-monotributo"
-                etiqueta="Categoría de monotributo"
-                opciones={OPCIONES_CATEGORIA_MONOTRIBUTO}
-                valor={camposPerfil.categoriaMonotributo}
-                onChange={(v) => actualizarCampoPerfil('categoriaMonotributo', v)}
-              />
-            )}
-            <Text
-              testID="afip-perfil-condicion-iva-aviso"
-              style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}
-            >
-              {TEXTO_CONDICION_IVA_NO_DISPONIBLE}
-            </Text>
-            <CampoNumero
-              testID="afip-perfil-ingresos-brutos"
-              etiqueta="Ingresos brutos"
-              valor={camposPerfil.ingresosBrutos}
-              onChange={(v) => actualizarCampoPerfil('ingresosBrutos', v)}
-              error={erroresPerfil.ingresos_brutos}
-            />
-            <CampoFecha
-              key={`inicio-actividades-${semillaPerfil}`}
-              testID="afip-perfil-inicio-actividades"
-              etiqueta="Inicio de actividades"
-              valor={camposPerfil.inicioActividades}
-              onChange={(v) => actualizarCampoPerfil('inicioActividades', v)}
-              error={erroresPerfil.inicio_actividades}
-            />
-            <CampoNumero
-              testID="afip-perfil-punto-venta"
-              etiqueta="Punto de venta"
-              valor={camposPerfil.puntoVenta}
-              onChange={(v) => actualizarCampoPerfil('puntoVenta', v)}
-              error={erroresPerfil.punto_venta}
-            />
-
-            {estadoPerfil === 'cargando' && (
-              <Text testID="afip-perfil-cargando" style={{ color: tema.color.textoTenue }}>
-                Cargando tu perfil…
-              </Text>
-            )}
-            {estadoPerfil === 'no_disponible' && (
-              <Text testID="afip-perfil-no-disponible" style={{ color: tema.color.textoTenue }}>
-                La configuración fiscal todavía no está disponible.
-              </Text>
-            )}
-            {estadoPerfil === 'error' && (
-              <Text testID="afip-perfil-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
-                No pudimos guardar tu perfil. Revisá los datos e intentá de nuevo.
-              </Text>
-            )}
-
-            <FilaBotones
-              testID="afip-perfil-botones"
-              botones={[
-                {
-                  etiqueta: estadoPerfil === 'enviando' ? 'Guardando…' : 'Guardar perfil',
-                  variante: 'primario',
-                  deshabilitado: estadoPerfil === 'enviando' || cuit.length !== 11,
-                  onPress: () => void guardarPerfilHandler(),
-                  testID: 'afip-perfil-guardar',
-                },
-              ]}
-            />
-          </View>
-        </Seccion>
-
-        {/* ---------------------------- Bloque 2 -- Conectar con ARCA ------------------------
-            🔴 **El HECHO gana sobre el RASTRO.** `conectado` sale de la credencial que existe en la
-            base; `onboarding.paso` es sólo cómo terminó el último intento. Antes el `fallido` se
-            evaluaba PRIMERO, así que a un usuario ya vinculado un re-alta fallido le tapaba el
-            estado entero y la pantalla se leía como "no estás conectado" -- el operador lo reportó
-            con esas palabras (2026-07-21) teniendo el certificado activo desde hacía dos horas.
-            Peor todavía: lo empuja a reintentar un alta que no necesita, y cada intento fallido
-            gasta uno de los que ARCA tolera antes de bloquear la clave.
-            El fallo no se esconde: baja a aviso secundario, que es su jerarquía real. */}
-        <Seccion titulo="Conectar con ARCA" testID="afip-bloque-arca">
-          <View style={{ gap: tema.espacio.md }}>
-            {poleando ||
-            pollTardando ||
-            consultaNoDisponible ||
-            (onboardingActual?.paso === 'fallido' && !conectado) ? (
-              <View style={{ gap: tema.espacio.sm }} testID="afip-arca-progreso">
-                {consultaNoDisponible ? (
-                  <>
-                    <Text testID="afip-arca-progreso-no-consulta" style={{ color: tema.color.peligro }}>
-                      No pude consultar el estado de tu vinculación con ARCA. Eso no significa que haya
-                      fallado: probá de nuevo en unos segundos.
-                    </Text>
-                    <FilaBotones
-                      testID="afip-arca-progreso-botones"
-                      botones={[
-                        {
-                          etiqueta: 'Reintentar',
-                          variante: 'primario',
-                          testID: 'afip-arca-reintentar',
-                          onPress: () => {
-                            setPoleando(true);
-                            setIntentoPoll((n) => n + 1);
-                          },
-                        },
-                      ]}
-                    />
-                  </>
-                ) : pollTardando ? (
-                  <>
-                    <Text testID="afip-arca-progreso-tardando" style={{ color: tema.color.texto }}>
-                      Está tardando más de lo normal. El alta ante ARCA puede demorar varios minutos,
-                      pero esto ya superó los 10 minutos habituales.
-                    </Text>
-                    <FilaBotones
-                      testID="afip-arca-progreso-botones"
-                      botones={[
-                        {
-                          etiqueta: 'Reintentar',
-                          variante: 'primario',
-                          testID: 'afip-arca-reintentar',
-                          onPress: () => {
-                            setPollTardando(false);
-                            setPoleando(true);
-                            setIntentoPoll((n) => n + 1);
-                          },
-                        },
-                      ]}
-                    />
-                  </>
-                ) : onboardingActual?.paso === 'fallido' ? (
-                  <>
-                    <Text testID="afip-arca-progreso-fallido" style={{ color: tema.color.peligro }}>
-                      {COPY_PASO_ONBOARDING.fallido}
-                      {onboardingActual.motivo ? ` ${onboardingActual.motivo}` : ''}
-                    </Text>
-                    {/* SM-K3: de quién es el problema. Dos causas con el mismo mensaje hacen que se
-                        diagnostique la equivocada (corregir un dato que estaba bien, o reintentar sin
-                        parar un dato que sí estaba mal). Sin `causa` no se afirma ninguna. */}
-                    {onboardingActual.causa != null && (
-                      <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
-                        {TEXTO_CAUSA_FALLO[onboardingActual.causa]}
+                    <View style={styles.filaCuitBloqueado}>
+                      <Text
+                        testID="afip-perfil-cuit-fijo"
+                        style={{ color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: tema.fuente.uiMedium }}
+                      >
+                        {formatearCuit(cuit)}
                       </Text>
-                    )}
-                    <FilaBotones
-                      testID="afip-arca-progreso-botones"
-                      botones={[
-                        // SM-K3: la acción sigue a la causa. `dato` → corregir (vuelve al paso 1);
-                        // `servicio` → reintentar con lo ya cargado; `desconocida`/sin causa → el
-                        // «Rehacer» de siempre, sin afirmar nada (no se degrada a `servicio` ante la duda).
-                        onboardingActual.causa === 'servicio'
-                          ? {
-                              etiqueta: 'Reintentar',
-                              variante: 'primario',
-                              testID: 'afip-arca-rehacer',
-                              onPress: reintentarSinCambiarDatos,
-                            }
-                          : {
-                              etiqueta: onboardingActual.causa === 'dato' ? 'Corregir mis datos' : 'Rehacer',
-                              variante: 'primario',
-                              testID: 'afip-arca-rehacer',
-                              onPress: () => iniciarAltaPara(ambienteObjetivo),
-                            },
-                      ]}
-                    />
-                  </>
+                      {/* Vinculado con ARCA: el CUIT no se cambia desde la app (implicancia fiscal, no
+                          preferencia de UI -- decisión del operador, BL-V27). Por eso acá no hay ningún
+                          control: sólo el chip de estado, no interactivo, mismo patrón visual que
+                          `styles.chipAmbiente` pero sin acción. */}
+                      <View
+                        testID="afip-perfil-cuit-bloqueado"
+                        style={[styles.chipBloqueado, { borderColor: tema.color.borde }]}
+                      >
+                        <Text
+                          style={{
+                            color: tema.color.textoTenue,
+                            fontSize: tema.tipo.chico,
+                            fontFamily: tema.fuente.uiSemibold,
+                          }}
+                        >
+                          Bloqueado
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
                 ) : (
-                  <>
-                    <Text testID="afip-arca-progreso-paso" style={{ color: tema.color.texto }}>
-                      {copyPaso(onboardingActual?.paso ?? 'iniciado')}
-                    </Text>
-                  </>
+                  <CampoTexto
+                    testID="afip-perfil-cuit"
+                    etiqueta="CUIT"
+                    valor={cuit}
+                    onChange={(t) => setCuit(t.replace(/\D/g, '').slice(0, 11))}
+                    keyboardType="number-pad"
+                    maxLength={11}
+                    error={erroresPerfil.cuit}
+                  />
                 )}
-              </View>
-            ) : !mostrarFormularioArca && conectado ? (
-              <View style={{ gap: tema.espacio.sm }} testID="afip-arca-conectado">
-                <Text style={{ color: tema.color.exito }}>
-                  Tu cuenta ya está vinculada con ARCA
-                  {estadoGeneral?.ambiente ? ` en ${ETIQUETA_AMBIENTE[estadoGeneral.ambiente]}` : ''}.
+
+                <CampoTexto
+                  testID="afip-perfil-razon-social"
+                  etiqueta="Razón social"
+                  valor={camposPerfil.razonSocial}
+                  onChange={(v) => actualizarCampoPerfil('razonSocial', v)}
+                  error={erroresPerfil.razon_social}
+                />
+                <CampoTexto
+                  testID="afip-perfil-domicilio"
+                  etiqueta="Domicilio comercial"
+                  valor={camposPerfil.domicilioComercial}
+                  onChange={(v) => actualizarCampoPerfil('domicilioComercial', v)}
+                  error={erroresPerfil.domicilio_comercial}
+                />
+                <CampoSelect
+                  testID="afip-perfil-condicion-iva"
+                  etiqueta="Condición frente al IVA"
+                  opciones={opcionesCondicionIva(camposPerfil.condicionIva)}
+                  valor={camposPerfil.condicionIva}
+                  onChange={(v) => actualizarCampoPerfil('condicionIva', v as CondicionIvaEmisor)}
+                  error={erroresPerfil.condicion_iva}
+                />
+                {/* SM-N35: la categoría es un dato del emprendedor y sólo existe para monotributo. Opcional:
+                    «Sin definir» es el estado por defecto y no bloquea guardar. El tope lo deriva el backend (SM-N36). */}
+                {camposPerfil.condicionIva === 'monotributo' && (
+                  <CampoSelect
+                    testID="afip-perfil-categoria-monotributo"
+                    etiqueta="Categoría de monotributo"
+                    opciones={OPCIONES_CATEGORIA_MONOTRIBUTO}
+                    valor={camposPerfil.categoriaMonotributo}
+                    onChange={(v) => actualizarCampoPerfil('categoriaMonotributo', v)}
+                  />
+                )}
+                <Text
+                  testID="afip-perfil-condicion-iva-aviso"
+                  style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}
+                >
+                  {TEXTO_CONDICION_IVA_NO_DISPONIBLE}
                 </Text>
-                {/* El intento que falló se informa, pero como nota al pie: lo que el usuario necesita
-                    saber primero es que puede facturar. Sin esta línea el fallo desaparecería sin
-                    dejar rastro, y quien acaba de tipear su clave merece saber que no prendió. */}
-                {onboardingActual?.paso === 'fallido' && (
-                  <Text testID="afip-arca-conectado-aviso-fallo" style={{ color: tema.color.textoTenue }}>
-                    Tu último intento de vincular no se completó, pero la vinculación que ya tenías
-                    sigue funcionando.
+                <CampoNumero
+                  testID="afip-perfil-ingresos-brutos"
+                  etiqueta="Ingresos brutos"
+                  valor={camposPerfil.ingresosBrutos}
+                  onChange={(v) => actualizarCampoPerfil('ingresosBrutos', v)}
+                  error={erroresPerfil.ingresos_brutos}
+                />
+                <CampoFecha
+                  key={`inicio-actividades-${semillaPerfil}`}
+                  testID="afip-perfil-inicio-actividades"
+                  etiqueta="Inicio de actividades"
+                  valor={camposPerfil.inicioActividades}
+                  onChange={(v) => actualizarCampoPerfil('inicioActividades', v)}
+                  error={erroresPerfil.inicio_actividades}
+                />
+                <CampoNumero
+                  testID="afip-perfil-punto-venta"
+                  etiqueta="Punto de venta"
+                  valor={camposPerfil.puntoVenta}
+                  onChange={(v) => actualizarCampoPerfil('puntoVenta', v)}
+                  error={erroresPerfil.punto_venta}
+                />
+
+                {estadoPerfil === 'cargando' && (
+                  <Text testID="afip-perfil-cargando" style={{ color: tema.color.textoTenue }}>
+                    Cargando tu perfil…
                   </Text>
                 )}
+                {estadoPerfil === 'no_disponible' && (
+                  <Text testID="afip-perfil-no-disponible" style={{ color: tema.color.textoTenue }}>
+                    La configuración fiscal todavía no está disponible.
+                  </Text>
+                )}
+                {estadoPerfil === 'error' && (
+                  <Text testID="afip-perfil-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
+                    No pudimos guardar tu perfil. Revisá los datos e intentá de nuevo.
+                  </Text>
+                )}
+
                 <FilaBotones
-                  testID="afip-arca-conectado-botones"
+                  testID="afip-perfil-botones"
                   botones={[
                     {
-                      etiqueta: 'Vincular otro ambiente',
-                      testID: 'afip-arca-reconectar',
-                      onPress: () => iniciarAltaPara(null),
+                      etiqueta: estadoPerfil === 'enviando' ? 'Guardando…' : 'Guardar perfil',
+                      variante: 'primario',
+                      deshabilitado: estadoPerfil === 'enviando' || cuit.length !== 11,
+                      onPress: () => void guardarPerfilHandler(),
+                      testID: 'afip-perfil-guardar',
                     },
                   ]}
                 />
               </View>
-            ) : (
-              <>
-                {pasoArca === 1 && (
-                  <View testID="afip-arca-paso-1" style={{ gap: tema.espacio.sm }}>
-                    {ambienteDestino != null && (
-                      <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
-                        Vas a vincular en {ETIQUETA_AMBIENTE[ambienteDestino]}.
-                      </Text>
-                    )}
-                    <CampoTexto
-                      testID="afip-arca-cuit"
-                      etiqueta="CUIT"
-                      valor={cuit}
-                      onChange={(t) => setCuit(t.replace(/\D/g, '').slice(0, 11))}
-                      keyboardType="number-pad"
-                      maxLength={11}
-                    />
-                    <FilaBotones
-                      testID="afip-arca-paso-1-botones"
-                      botones={[
-                        {
-                          etiqueta: 'Continuar',
-                          variante: 'primario',
-                          deshabilitado: cuit.length !== 11,
-                          testID: 'afip-arca-paso-1-continuar',
-                          onPress: () => setPasoArca(2),
-                        },
-                      ]}
-                    />
-                  </View>
-                )}
+            </Seccion>
 
-                {pasoArca === 2 && (
-                  <View testID="afip-arca-paso-2" style={{ gap: tema.espacio.sm }}>
-                    <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
-                      Vas a vincular el CUIT {formatearCuit(cuit)} con ARCA{ambienteDestino != null ? ` en ${ETIQUETA_AMBIENTE[ambienteDestino]}` : ''}.
+            {/* ---------------------------- Bloque 2 -- Conectar con ARCA ------------------------
+                🔴 **El HECHO gana sobre el RASTRO.** `conectado` sale de la credencial que existe en la
+                base; `onboarding.paso` es sólo cómo terminó el último intento. Antes el `fallido` se
+                evaluaba PRIMERO, así que a un usuario ya vinculado un re-alta fallido le tapaba el
+                estado entero y la pantalla se leía como "no estás conectado" -- el operador lo reportó
+                con esas palabras (2026-07-21) teniendo el certificado activo desde hacía dos horas.
+                Peor todavía: lo empuja a reintentar un alta que no necesita, y cada intento fallido
+                gasta uno de los que ARCA tolera antes de bloquear la clave.
+                El fallo no se esconde: baja a aviso secundario, que es su jerarquía real. */}
+            <Seccion titulo="Conectar con ARCA" testID="afip-bloque-arca">
+              <View style={{ gap: tema.espacio.md }}>
+                {poleando ||
+                pollTardando ||
+                consultaNoDisponible ||
+                (onboardingActual?.paso === 'fallido' && !conectado) ? (
+                  <View style={{ gap: tema.espacio.sm }} testID="afip-arca-progreso">
+                    {consultaNoDisponible ? (
+                      <>
+                        <Text testID="afip-arca-progreso-no-consulta" style={{ color: tema.color.peligro }}>
+                          No pude consultar el estado de tu vinculación con ARCA. Eso no significa que haya
+                          fallado: probá de nuevo en unos segundos.
+                        </Text>
+                        <FilaBotones
+                          testID="afip-arca-progreso-botones"
+                          botones={[
+                            {
+                              etiqueta: 'Reintentar',
+                              variante: 'primario',
+                              testID: 'afip-arca-reintentar',
+                              onPress: () => {
+                                setPoleando(true);
+                                setIntentoPoll((n) => n + 1);
+                              },
+                            },
+                          ]}
+                        />
+                      </>
+                    ) : pollTardando ? (
+                      <>
+                        <Text testID="afip-arca-progreso-tardando" style={{ color: tema.color.texto }}>
+                          Está tardando más de lo normal. El alta ante ARCA puede demorar varios minutos,
+                          pero esto ya superó los 10 minutos habituales.
+                        </Text>
+                        <FilaBotones
+                          testID="afip-arca-progreso-botones"
+                          botones={[
+                            {
+                              etiqueta: 'Reintentar',
+                              variante: 'primario',
+                              testID: 'afip-arca-reintentar',
+                              onPress: () => {
+                                setPollTardando(false);
+                                setPoleando(true);
+                                setIntentoPoll((n) => n + 1);
+                              },
+                            },
+                          ]}
+                        />
+                      </>
+                    ) : onboardingActual?.paso === 'fallido' ? (
+                      <>
+                        <Text testID="afip-arca-progreso-fallido" style={{ color: tema.color.peligro }}>
+                          {COPY_PASO_ONBOARDING.fallido}
+                          {onboardingActual.motivo ? ` ${onboardingActual.motivo}` : ''}
+                        </Text>
+                        {/* SM-K3: de quién es el problema. Dos causas con el mismo mensaje hacen que se
+                            diagnostique la equivocada (corregir un dato que estaba bien, o reintentar sin
+                            parar un dato que sí estaba mal). Sin `causa` no se afirma ninguna. */}
+                        {onboardingActual.causa != null && (
+                          <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+                            {TEXTO_CAUSA_FALLO[onboardingActual.causa]}
+                          </Text>
+                        )}
+                        <FilaBotones
+                          testID="afip-arca-progreso-botones"
+                          botones={[
+                            // SM-K3: la acción sigue a la causa. `dato` → corregir (vuelve al paso 1);
+                            // `servicio` → reintentar con lo ya cargado; `desconocida`/sin causa → el
+                            // «Rehacer» de siempre, sin afirmar nada (no se degrada a `servicio` ante la duda).
+                            onboardingActual.causa === 'servicio'
+                              ? {
+                                  etiqueta: 'Reintentar',
+                                  variante: 'primario',
+                                  testID: 'afip-arca-rehacer',
+                                  onPress: reintentarSinCambiarDatos,
+                                }
+                              : {
+                                  etiqueta: onboardingActual.causa === 'dato' ? 'Corregir mis datos' : 'Rehacer',
+                                  variante: 'primario',
+                                  testID: 'afip-arca-rehacer',
+                                  onPress: () => iniciarAltaPara(ambienteObjetivo),
+                                },
+                          ]}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <Text testID="afip-arca-progreso-paso" style={{ color: tema.color.texto }}>
+                          {copyPaso(onboardingActual?.paso ?? 'iniciado')}
+                        </Text>
+                      </>
+                    )}
+                  </View>
+                ) : !mostrarFormularioArca && conectado ? (
+                  <View style={{ gap: tema.espacio.sm }} testID="afip-arca-conectado">
+                    <Text style={{ color: tema.color.exito }}>
+                      Tu cuenta ya está vinculada con ARCA
+                      {estadoGeneral?.ambiente ? ` en ${ETIQUETA_AMBIENTE[estadoGeneral.ambiente]}` : ''}.
                     </Text>
-                    <FilaBotones
-                      testID="afip-arca-paso-2-botones"
-                      botones={[
-                        {
-                          etiqueta: 'Cancelar',
-                          testID: 'afip-arca-paso-2-cancelar',
-                          onPress: () => setPasoArca(1),
-                        },
-                        {
-                          etiqueta: 'Confirmar',
-                          variante: 'primario',
-                          testID: 'afip-arca-paso-2-confirmar',
-                          onPress: () => setPasoArca(3),
-                        },
-                      ]}
-                    />
-                  </View>
-                )}
-
-                {pasoArca === 3 && (
-                  <View testID="afip-arca-paso-3" style={{ gap: tema.espacio.sm }}>
-                    <CampoTexto
-                      testID="afip-arca-usuario"
-                      etiqueta="Usuario de ARCA"
-                      valor={usuarioArca}
-                      onChange={setUsuarioArca}
-                      autoCapitalize="none"
-                    />
-                    <CampoSecreto
-                      testID="afip-arca-clave"
-                      etiqueta="Clave fiscal"
-                      valor={claveArca}
-                      onChange={setClaveArca}
-                      aviso="Tu clave fiscal no se guarda. Se usa una sola vez para vincular tu cuenta con ARCA y se descarta."
-                    />
-                    {errorArca && (
-                      <Text testID="afip-arca-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
-                        {errorArca}
+                    {/* El intento que falló se informa, pero como nota al pie: lo que el usuario necesita
+                        saber primero es que puede facturar. Sin esta línea el fallo desaparecería sin
+                        dejar rastro, y quien acaba de tipear su clave merece saber que no prendió. */}
+                    {onboardingActual?.paso === 'fallido' && (
+                      <Text testID="afip-arca-conectado-aviso-fallo" style={{ color: tema.color.textoTenue }}>
+                        Tu último intento de vincular no se completó, pero la vinculación que ya tenías
+                        sigue funcionando.
                       </Text>
                     )}
                     <FilaBotones
-                      testID="afip-arca-paso-3-botones"
+                      testID="afip-arca-conectado-botones"
                       botones={[
                         {
-                          etiqueta: 'Atrás',
-                          testID: 'afip-arca-paso-3-atras',
-                          deshabilitado: enviandoArca,
-                          onPress: () => setPasoArca(2),
-                        },
-                        {
-                          etiqueta: enviandoArca ? 'Vinculando…' : 'Vincular',
-                          variante: 'primario',
-                          testID: 'afip-arca-vincular',
-                          deshabilitado: enviandoArca || usuarioArca.trim() === '' || claveArca === '',
-                          onPress: () => void vincularArcaHandler(),
+                          etiqueta: 'Vincular otro ambiente',
+                          testID: 'afip-arca-reconectar',
+                          onPress: () => iniciarAltaPara(null),
                         },
                       ]}
                     />
                   </View>
+                ) : (
+                  <>
+                    {pasoArca === 1 && (
+                      <View testID="afip-arca-paso-1" style={{ gap: tema.espacio.sm }}>
+                        {ambienteDestino != null && (
+                          <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+                            Vas a vincular en {ETIQUETA_AMBIENTE[ambienteDestino]}.
+                          </Text>
+                        )}
+                        <CampoTexto
+                          testID="afip-arca-cuit"
+                          etiqueta="CUIT"
+                          valor={cuit}
+                          onChange={(t) => setCuit(t.replace(/\D/g, '').slice(0, 11))}
+                          keyboardType="number-pad"
+                          maxLength={11}
+                        />
+                        <FilaBotones
+                          testID="afip-arca-paso-1-botones"
+                          botones={[
+                            {
+                              etiqueta: 'Continuar',
+                              variante: 'primario',
+                              deshabilitado: cuit.length !== 11,
+                              testID: 'afip-arca-paso-1-continuar',
+                              onPress: () => setPasoArca(2),
+                            },
+                          ]}
+                        />
+                      </View>
+                    )}
+
+                    {pasoArca === 2 && (
+                      <View testID="afip-arca-paso-2" style={{ gap: tema.espacio.sm }}>
+                        <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+                          Vas a vincular el CUIT {formatearCuit(cuit)} con ARCA{ambienteDestino != null ? ` en ${ETIQUETA_AMBIENTE[ambienteDestino]}` : ''}.
+                        </Text>
+                        <FilaBotones
+                          testID="afip-arca-paso-2-botones"
+                          botones={[
+                            {
+                              etiqueta: 'Cancelar',
+                              testID: 'afip-arca-paso-2-cancelar',
+                              onPress: () => setPasoArca(1),
+                            },
+                            {
+                              etiqueta: 'Confirmar',
+                              variante: 'primario',
+                              testID: 'afip-arca-paso-2-confirmar',
+                              onPress: () => setPasoArca(3),
+                            },
+                          ]}
+                        />
+                      </View>
+                    )}
+
+                    {pasoArca === 3 && (
+                      <View testID="afip-arca-paso-3" style={{ gap: tema.espacio.sm }}>
+                        <CampoTexto
+                          testID="afip-arca-usuario"
+                          etiqueta="Usuario de ARCA"
+                          valor={usuarioArca}
+                          onChange={setUsuarioArca}
+                          autoCapitalize="none"
+                        />
+                        <CampoSecreto
+                          testID="afip-arca-clave"
+                          etiqueta="Clave fiscal"
+                          valor={claveArca}
+                          onChange={setClaveArca}
+                          aviso="Tu clave fiscal no se guarda. Se usa una sola vez para vincular tu cuenta con ARCA y se descarta."
+                        />
+                        {errorArca && (
+                          <Text testID="afip-arca-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
+                            {errorArca}
+                          </Text>
+                        )}
+                        <FilaBotones
+                          testID="afip-arca-paso-3-botones"
+                          botones={[
+                            {
+                              etiqueta: 'Atrás',
+                              testID: 'afip-arca-paso-3-atras',
+                              deshabilitado: enviandoArca,
+                              onPress: () => setPasoArca(2),
+                            },
+                            {
+                              etiqueta: enviandoArca ? 'Vinculando…' : 'Vincular',
+                              variante: 'primario',
+                              testID: 'afip-arca-vincular',
+                              deshabilitado: enviandoArca || usuarioArca.trim() === '' || claveArca === '',
+                              onPress: () => void vincularArcaHandler(),
+                            },
+                          ]}
+                        />
+                      </View>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-          </View>
-        </Seccion>
-
-        {/* ---------------------------------- Bloque 3 -- Ambiente ---------------------------- */}
-        <Seccion titulo="Ambiente" testID="afip-bloque-ambiente">
-          <View style={{ gap: tema.espacio.sm }}>
-            <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, lineHeight: 22 }}>
-              {esAdmin
-                ? 'Homologación — facturas de prueba, sin efecto fiscal. Producción — comprobantes fiscales reales.'
-                : 'Producción — comprobantes fiscales reales.'}
-            </Text>
-
-            {ambientesVinculados == null ? (
-              <Text testID="afip-ambiente-no-disponible" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, lineHeight: 22 }}>
-                {estadoGeneralNoDisponible
-                  ? // Distinto del caso general de abajo: acá `GET /afip/estado` respondió 404/501 --
-                    // la app de AFIP no está desplegada, no que el campo todavía no exista.
-                    'La configuración de ARCA todavía no está disponible.'
-                  : // `ambientes_vinculados` ausente = todavía no sabemos cuáles hay. NO se asume
-                    // ninguno: mostrar un selector con ambientes inventados llevaría al usuario a
-                    // tocar un switch que después falla.
-                    'Todavía no sabemos qué ambientes tenés vinculados. Vinculá tu cuenta con ARCA arriba y volvé acá.'}
-              </Text>
-            ) : (
-              <View testID="afip-ambiente-lista" style={styles.chipsAmbiente}>
-                {ambientesVisibles.map((env) => {
-                  const vinculado = ambientesVinculados.includes(env);
-                  const activo = estadoGeneral?.ambiente === env;
-                  // SM-K2: el recuadro ENTERO es lo tocable (antes sólo el texto «Vincular»/«Usar este»)
-                  // y se ve igual vinculado o no: lo que cambia es la etiqueta de estado, no la forma.
-                  const accion: 'usar' | 'vincular' | null = !vinculado ? 'vincular' : activo ? null : 'usar';
-                  const etiquetaEstado = !vinculado
-                    ? 'Vincular'
-                    : activo
-                      ? 'Activo'
-                      : cambiandoAmbiente === env
-                        ? 'Cambiando…'
-                        : 'Usar este';
-                  return (
-                    <Pressable
-                      key={env}
-                      testID={accion ? `afip-ambiente-${env}-${accion}` : `afip-ambiente-${env}`}
-                      accessibilityRole={accion ? 'button' : undefined}
-                      disabled={accion === null || (accion === 'usar' && cambiandoAmbiente !== null)}
-                      onPress={() => (accion === 'usar' ? void usarAmbiente(env) : iniciarAltaPara(env))}
-                      style={pressableStyle([
-                        styles.chipAmbiente,
-                        elevacion(tema.color.sombra),
-                        { backgroundColor: tema.color.superficie, borderColor: activo ? tema.color.acento : 'transparent' },
-                      ])}
-                    >
-                      <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.uiMedium }}>
-                        {ETIQUETA_AMBIENTE[env]}
-                      </Text>
-                      <Text
-                        style={{
-                          // Terracota sólo cuando se puede tocar; «Activo» es un estado, va en tinta.
-                          color: accion === null ? tema.color.texto : tema.color.acentoTinta,
-                          fontFamily: tema.fuente.uiSemibold,
-                          fontSize: tema.tipo.chico,
-                        }}
-                      >
-                        {etiquetaEstado}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
               </View>
-            )}
+            </Seccion>
 
-            {errorAmbiente != null && (
-              <Text testID="afip-ambiente-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
-                {errorAmbiente}
-              </Text>
-            )}
-          </View>
-        </Seccion>
+            {/* ---------------------------------- Bloque 3 -- Ambiente ---------------------------- */}
+            <Seccion titulo="Ambiente" testID="afip-bloque-ambiente">
+              <View style={{ gap: tema.espacio.sm }}>
+                <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, lineHeight: 22 }}>
+                  {esAdmin
+                    ? 'Homologación — facturas de prueba, sin efecto fiscal. Producción — comprobantes fiscales reales.'
+                    : 'Producción — comprobantes fiscales reales.'}
+                </Text>
 
-        {/* ------------------------- Bloque 4 -- Copia en Drive ---------------------------------
-            🔴 **El estado se toma de lo que CONFIRMÓ el backend, nunca del toque del usuario.** El
-            409 de `POST /afip/ajustes` existe porque un `UPDATE` sobre cero filas "funciona" en SQL:
-            si el CUIT no tiene perfil, pintar el toggle prendido dejaría al usuario creyendo que sus
-            facturas se archivan mientras la base no guardó nada. Por eso `guardarAjustesAfip`
-            devuelve el valor del servidor y ESE es el que se pinta. */}
-        <Seccion titulo="Copia en tu Drive" testID="afip-bloque-drive">
-          <View style={{ gap: tema.espacio.md }}>
-            <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, lineHeight: 22 }}>
-              Guardá una copia de cada factura en tu Google Drive. El link de ARCA vence a las 24
-              horas; el de tu Drive no.
-            </Text>
+                {ambientesVinculados == null ? (
+                  <Text testID="afip-ambiente-no-disponible" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, lineHeight: 22 }}>
+                    {estadoGeneralNoDisponible
+                      ? // Distinto del caso general de abajo: acá `GET /afip/estado` respondió 404/501 --
+                        // la app de AFIP no está desplegada, no que el campo todavía no exista.
+                        'La configuración de ARCA todavía no está disponible.'
+                      : // `ambientes_vinculados` ausente = todavía no sabemos cuáles hay. NO se asume
+                        // ninguno: mostrar un selector con ambientes inventados llevaría al usuario a
+                        // tocar un switch que después falla.
+                        'Todavía no sabemos qué ambientes tenés vinculados. Vinculá tu cuenta con ARCA arriba y volvé acá.'}
+                  </Text>
+                ) : (
+                  <View testID="afip-ambiente-lista" style={styles.chipsAmbiente}>
+                    {ambientesVisibles.map((env) => {
+                      const vinculado = ambientesVinculados.includes(env);
+                      const activo = estadoGeneral?.ambiente === env;
+                      // SM-K2: el recuadro ENTERO es lo tocable (antes sólo el texto «Vincular»/«Usar este»)
+                      // y se ve igual vinculado o no: lo que cambia es la etiqueta de estado, no la forma.
+                      const accion: 'usar' | 'vincular' | null = !vinculado ? 'vincular' : activo ? null : 'usar';
+                      const etiquetaEstado = !vinculado
+                        ? 'Vincular'
+                        : activo
+                          ? 'Activo'
+                          : cambiandoAmbiente === env
+                            ? 'Cambiando…'
+                            : 'Usar este';
+                      return (
+                        <Pressable
+                          key={env}
+                          testID={accion ? `afip-ambiente-${env}-${accion}` : `afip-ambiente-${env}`}
+                          accessibilityRole={accion ? 'button' : undefined}
+                          disabled={accion === null || (accion === 'usar' && cambiandoAmbiente !== null)}
+                          onPress={() => (accion === 'usar' ? void usarAmbiente(env) : iniciarAltaPara(env))}
+                          style={pressableStyle([
+                            styles.chipAmbiente,
+                            elevacion(tema.color.sombra),
+                            { backgroundColor: tema.color.superficie, borderColor: activo ? tema.color.acento : 'transparent' },
+                          ])}
+                        >
+                          <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.uiMedium }}>
+                            {ETIQUETA_AMBIENTE[env]}
+                          </Text>
+                          <Text
+                            style={{
+                              // Terracota sólo cuando se puede tocar; «Activo» es un estado, va en tinta.
+                              color: accion === null ? tema.color.texto : tema.color.acentoTinta,
+                              fontFamily: tema.fuente.uiSemibold,
+                              fontSize: tema.tipo.chico,
+                            }}
+                          >
+                            {etiquetaEstado}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
 
-            <CampoSelect
-              testID="afip-drive-toggle"
-              etiqueta="Guardar mis facturas en Drive"
-              opciones={OPCIONES_DRIVE}
-              // DRIVETOGGLEMOBILE: sin Drive conectado el toggle queda APAGADO y NO interactivo — misma
-              // regla que la web (`DRIVETOGGLE`): la UI no ofrece una capacidad que el tenant no tiene.
-              // Se pinta «no» aunque el perfil guarde `true`: si no, quedaría un «sí» que no se puede apagar.
-              valor={guardarEnDrive && estadoGeneral?.driveConectado === true ? 'si' : 'no'}
-              disabled={estadoGeneral?.driveConectado !== true}
-              onChange={(v) => void cambiarGuardadoEnDrive(v === 'si')}
-            />
+                {errorAmbiente != null && (
+                  <Text testID="afip-ambiente-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
+                    {errorAmbiente}
+                  </Text>
+                )}
+              </View>
+            </Seccion>
 
-            {guardandoAjuste && (
-              <Text testID="afip-drive-guardando" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>
-                Guardando…
-              </Text>
-            )}
+            {/* ------------------------- Bloque 4 -- Copia en Drive ---------------------------------
+                🔴 **El estado se toma de lo que CONFIRMÓ el backend, nunca del toque del usuario.** El
+                409 de `POST /afip/ajustes` existe porque un `UPDATE` sobre cero filas "funciona" en SQL:
+                si el CUIT no tiene perfil, pintar el toggle prendido dejaría al usuario creyendo que sus
+                facturas se archivan mientras la base no guardó nada. Por eso `guardarAjustesAfip`
+                devuelve el valor del servidor y ESE es el que se pinta. */}
+            <Seccion titulo="Copia en tu Drive" testID="afip-bloque-drive">
+              <View style={{ gap: tema.espacio.md }}>
+                <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, lineHeight: 22 }}>
+                  Guardá una copia de cada factura en tu Google Drive. El link de ARCA vence a las 24
+                  horas; el de tu Drive no.
+                </Text>
 
-            {/* El 409 es una INSTRUCCIÓN, no una falla: falta un paso que sólo el usuario puede dar. */}
-            {errorAjuste === 'sin_perfil' && (
-              <Text testID="afip-drive-sin-perfil" style={{ color: tema.color.texto, fontSize: tema.tipo.chico, lineHeight: 18 }}>
-                Primero completá tus datos fiscales acá arriba y guardá el perfil. Después vas a poder
-                activar la copia en Drive.
-              </Text>
-            )}
-            {errorAjuste === 'error' && (
-              <Text testID="afip-drive-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico, lineHeight: 18 }}>
-                No pudimos guardar el ajuste. Probá de nuevo.
-              </Text>
-            )}
+                <CampoSelect
+                  testID="afip-drive-toggle"
+                  etiqueta="Guardar mis facturas en Drive"
+                  opciones={OPCIONES_DRIVE}
+                  // DRIVETOGGLEMOBILE: sin Drive conectado el toggle queda APAGADO y NO interactivo — misma
+                  // regla que la web (`DRIVETOGGLE`): la UI no ofrece una capacidad que el tenant no tiene.
+                  // Se pinta «no» aunque el perfil guarde `true`: si no, quedaría un «sí» que no se puede apagar.
+                  valor={guardarEnDrive && estadoGeneral?.driveConectado === true ? 'si' : 'no'}
+                  disabled={estadoGeneral?.driveConectado !== true}
+                  onChange={(v) => void cambiarGuardadoEnDrive(v === 'si')}
+                />
 
-            {/* 🔴 **Dice el HECHO, y sólo con Drive conectado se puede activar** (DRIVETOGGLEMOBILE).
-                `drive_conectado` (`GET /afip/estado`) tiene TRES valores y el `null` no se colapsa a
-                `false`: significa "el backend no pudo averiguarlo" (Composio no respondió). Tratarlo
-                como desconectado le afirmaría algo sobre Drive que no sabemos — un rastro pisando el
-                hecho. Por eso los textos de `false` y de `null` son DISTINTOS.
+                {guardandoAjuste && (
+                  <Text testID="afip-drive-guardando" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>
+                    Guardando…
+                  </Text>
+                )}
 
-                Hasta el 2026-10-13 esto decía «Nunca deshabilita el toggle», y el test lo presionaba
-                sin capacidad: ejercitaba un camino que no debería existir y pasaba. La web ya tenía
-                la regla (`DRIVETOGGLE`): sin `drive_conectado === true` el toggle queda apagado y no
-                interactivo, y NO manda a «Apps» a conectar algo que hoy no puede escribir
-                (`DRIVECERO`). La emisión no se rompe: la factura sale igual y el comprobante avisa
-                con evidencia (`drive.motivo`) si quedó sin copia. */}
-            {/* SM-K3: el toggle apagado dice POR QUÉ. Sin esto, con la copia en «no» y sin Drive no había
-                ningún texto (los de abajo exigen `guardarEnDrive`) y sólo la opacidad avisaba. */}
-            {!guardarEnDrive && estadoGeneral != null && estadoGeneral.driveConectado !== true && (
-              <Text testID="afip-drive-apagado-motivo" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>
-                {estadoGeneral.driveConectado === false
-                  ? 'Apagado: tu Google Drive no está conectado, así que no hay dónde guardar la copia.'
-                  : 'Apagado: no pudimos verificar tu Google Drive. Se activa cuando podamos.'}
-              </Text>
-            )}
-            {guardarEnDrive && estadoGeneral?.driveConectado === true && (
-              <Text testID="afip-drive-conectado" style={{ color: tema.color.texto, fontSize: tema.tipo.chico, lineHeight: 18 }}>
-                Google Drive está conectado. Cada factura nueva va a quedar guardada ahí.
-              </Text>
-            )}
-            {guardarEnDrive && estadoGeneral?.driveConectado === false && (
-              <Text testID="afip-drive-desconectado" style={{ color: tema.color.texto, fontSize: tema.tipo.chico, lineHeight: 18 }}>
-                La copia en Drive no está disponible por ahora. Las facturas se emiten igual, sin copia.
-              </Text>
-            )}
-            {guardarEnDrive && estadoGeneral?.driveConectado == null && (
-              <Text testID="afip-drive-requiere-conexion" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>
-                No pudimos verificar tu Google Drive. La factura se emite igual, y si no queda copia
-                te avisamos.
-              </Text>
-            )}
-          </View>
-        </Seccion>
+                {/* El 409 es una INSTRUCCIÓN, no una falla: falta un paso que sólo el usuario puede dar. */}
+                {errorAjuste === 'sin_perfil' && (
+                  <Text testID="afip-drive-sin-perfil" style={{ color: tema.color.texto, fontSize: tema.tipo.chico, lineHeight: 18 }}>
+                    Primero completá tus datos fiscales acá arriba y guardá el perfil. Después vas a poder
+                    activar la copia en Drive.
+                  </Text>
+                )}
+                {errorAjuste === 'error' && (
+                  <Text testID="afip-drive-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico, lineHeight: 18 }}>
+                    No pudimos guardar el ajuste. Probá de nuevo.
+                  </Text>
+                )}
+
+                {/* 🔴 **Dice el HECHO, y sólo con Drive conectado se puede activar** (DRIVETOGGLEMOBILE).
+                    `drive_conectado` (`GET /afip/estado`) tiene TRES valores y el `null` no se colapsa a
+                    `false`: significa "el backend no pudo averiguarlo" (Composio no respondió). Tratarlo
+                    como desconectado le afirmaría algo sobre Drive que no sabemos — un rastro pisando el
+                    hecho. Por eso los textos de `false` y de `null` son DISTINTOS.
+
+                    Hasta el 2026-10-13 esto decía «Nunca deshabilita el toggle», y el test lo presionaba
+                    sin capacidad: ejercitaba un camino que no debería existir y pasaba. La web ya tenía
+                    la regla (`DRIVETOGGLE`): sin `drive_conectado === true` el toggle queda apagado y no
+                    interactivo, y NO manda a «Apps» a conectar algo que hoy no puede escribir
+                    (`DRIVECERO`). La emisión no se rompe: la factura sale igual y el comprobante avisa
+                    con evidencia (`drive.motivo`) si quedó sin copia. */}
+                {/* SM-K3: el toggle apagado dice POR QUÉ. Sin esto, con la copia en «no» y sin Drive no había
+                    ningún texto (los de abajo exigen `guardarEnDrive`) y sólo la opacidad avisaba. */}
+                {!guardarEnDrive && estadoGeneral != null && estadoGeneral.driveConectado !== true && (
+                  <Text testID="afip-drive-apagado-motivo" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>
+                    {estadoGeneral.driveConectado === false
+                      ? 'Apagado: tu Google Drive no está conectado, así que no hay dónde guardar la copia.'
+                      : 'Apagado: no pudimos verificar tu Google Drive. Se activa cuando podamos.'}
+                  </Text>
+                )}
+                {guardarEnDrive && estadoGeneral?.driveConectado === true && (
+                  <Text testID="afip-drive-conectado" style={{ color: tema.color.texto, fontSize: tema.tipo.chico, lineHeight: 18 }}>
+                    Google Drive está conectado. Cada factura nueva va a quedar guardada ahí.
+                  </Text>
+                )}
+                {guardarEnDrive && estadoGeneral?.driveConectado === false && (
+                  <Text testID="afip-drive-desconectado" style={{ color: tema.color.texto, fontSize: tema.tipo.chico, lineHeight: 18 }}>
+                    La copia en Drive no está disponible por ahora. Las facturas se emiten igual, sin copia.
+                  </Text>
+                )}
+                {guardarEnDrive && estadoGeneral?.driveConectado == null && (
+                  <Text testID="afip-drive-requiere-conexion" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>
+                    No pudimos verificar tu Google Drive. La factura se emite igual, y si no queda copia
+                    te avisamos.
+                  </Text>
+                )}
+              </View>
+            </Seccion>
+          </>
+        )}
       </ScrollFormulario>
     </MarcoGlass>
   );
