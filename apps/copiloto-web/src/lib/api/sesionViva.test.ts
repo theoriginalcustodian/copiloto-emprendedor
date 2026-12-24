@@ -15,7 +15,7 @@ import { alExpirarSesion, marcarSesionViva } from '@copiloto/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearToken, getRefreshToken, getToken, setRefreshToken, setToken } from '../../auth/session';
-import { ApiError, UnauthorizedError, apiClient, postMultipart } from './client';
+import { ApiError, SesionCambiadaError, UnauthorizedError, apiClient, postMultipart } from './client';
 import { me } from './me';
 
 function respuesta(status: number, body: unknown): Response {
@@ -227,8 +227,9 @@ describe('renovación: rechazada vs. sin confirmar', () => {
   });
 
   const cambios = {
-    'la persona ya salió': { hacer: () => clearToken(), access: null, refresh: null },
+    'la persona ya salió': { hacer: () => clearToken(), access: null, refresh: null, sale: 499 },
     'ya entró otra cuenta': {
+      sale: 502,
       hacer: () => {
         setToken('tok-B');
         setRefreshToken('rt-B');
@@ -242,14 +243,14 @@ describe('renovación: rechazada vs. sin confirmar', () => {
       [200, { access_token: 'tok-nuevo', refresh_token: 'rt-rotado' }],
       [401, {}],
     ] as const) {
-      it(`(f) la renovación contesta ${status} cuando ${caso}: 502 y no toca lo guardado`, async () => {
+      it(`(f) la renovación contesta ${status} cuando ${caso}: ${cambio.sale} y no toca lo guardado`, async () => {
         fetchMock.mockResolvedValueOnce(respuesta(401, {})).mockImplementationOnce(async () => {
           cambio.hacer();
           return respuesta(status, cuerpo);
         });
 
         const error = await apiClient.get('/algo').catch((e: unknown) => e);
-        expect((error as ApiError).status).toBe(502);
+        expect((error as ApiError).status).toBe(cambio.sale);
         expect(getToken()).toBe(cambio.access);
         expect(getRefreshToken()).toBe(cambio.refresh);
         expect(avisos).not.toHaveBeenCalled();
@@ -340,5 +341,208 @@ describe('renovación: rechazada vs. sin confirmar', () => {
     await postMultipart('/chat/audio', new FormData());
 
     for (const llamada of fetchMock.mock.calls) expect((llamada[1] as RequestInit).signal).toBeUndefined();
+  });
+});
+
+describe('cada pedido queda atado a la sesión con la que salió', () => {
+  let avisos: ReturnType<typeof vi.fn>;
+  let desuscribir: () => void;
+  let envios: { url: string; authorization?: string }[];
+  let responder: (url: string, authorization?: string) => Response | Promise<Response>;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    marcarSesionViva();
+    avisos = vi.fn();
+    desuscribir = alExpirarSesion(avisos);
+    envios = [];
+    vi.stubGlobal('fetch', async (url: unknown, init?: RequestInit) => {
+      const authorization = (init?.headers as Record<string, string> | undefined)?.Authorization;
+      envios.push({ url: String(url), authorization });
+      return responder(String(url), authorization);
+    });
+    setToken('tok-A');
+    setRefreshToken('rt-A');
+  });
+
+  afterEach(() => {
+    desuscribir();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const PAR = { access_token: 'tok-nuevo', refresh_token: 'rt-rotado' };
+
+  function pendiente<T = Response>() {
+    let soltar!: (valor: T) => void;
+    let fallar!: (error: unknown) => void;
+    const promesa = new Promise<T>((ok, mal) => { soltar = ok; fallar = mal; });
+    return { promesa, soltar, fallar };
+  }
+  const unTurno = () => new Promise((seguir) => setTimeout(seguir, 0));
+
+  const enEstaPestaña = () => {
+    clearToken();
+    setToken('tok-B');
+    setRefreshToken('rt-B');
+  };
+  /** Otra pestaña: acá sólo se ve lo que quedó escrito en `localStorage`. */
+  const enOtraPestaña = () => {
+    window.localStorage.setItem('copiloto-sesion', 'la-de-otra-pestaña');
+    setToken('tok-B');
+    setRefreshToken('rt-B');
+  };
+  const quedaLaDeB = () => {
+    expect(getToken()).toBe('tok-B');
+    expect(getRefreshToken()).toBe('rt-B');
+    expect(avisos).not.toHaveBeenCalled();
+  };
+
+  const pedidos: [string, () => Promise<unknown>][] = [
+    ['lectura', () => apiClient.get('/algo')],
+    ['alta', () => apiClient.post('/algo', {})],
+    ['archivo', () => postMultipart('/chat/audio', new FormData())],
+  ];
+
+  describe.each(pedidos)('%s', (_nombre, pedir) => {
+    describe.each([
+      ['en esta pestaña', enEstaPestaña],
+      ['en otra pestaña', enOtraPestaña],
+    ])('otra cuenta entra %s', (_donde, entraB) => {
+      it.each([401, 200, 500])('(a) con el pedido en curso y contesta %i: un envío, no se entrega', async (status) => {
+        const vuelo = pendiente();
+        responder = () => vuelo.promesa;
+        const resultado = pedir().catch((e: unknown) => e);
+        await unTurno();
+        entraB();
+        vuelo.soltar(respuesta(status, {}));
+        expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+        expect(envios).toHaveLength(1);
+        quedaLaDeB();
+      });
+    });
+
+    it('(b) lo mismo si se corta la red', async () => {
+      const vuelo = pendiente();
+      responder = () => vuelo.promesa;
+      const resultado = pedir().catch((e: unknown) => e);
+      await unTurno();
+      enEstaPestaña();
+      vuelo.fallar(new TypeError('sin red'));
+      expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+      expect(envios).toHaveLength(1);
+    });
+
+    it('(c) el cambio llega durante la renovación: no se repite ni se guarda lo renovado', async () => {
+      const renovacion = pendiente();
+      responder = (url) => (url.includes('/auth/refresh') ? renovacion.promesa : respuesta(401, {}));
+      const resultado = pedir().catch((e: unknown) => e);
+      await unTurno();
+      enEstaPestaña();
+      renovacion.soltar(respuesta(200, PAR));
+      expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+      expect(envios).toHaveLength(2);
+      quedaLaDeB();
+    });
+
+    it('(c2) el cambio llega apenas se guardó lo renovado: la repetición no sale', async () => {
+      responder = (url) => (url.includes('/auth/refresh') ? respuesta(200, PAR) : respuesta(401, {}));
+      const guardar = Storage.prototype.setItem;
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, clave: string, valor: string) {
+        guardar.call(this, clave, valor);
+        if (valor === PAR.refresh_token) queueMicrotask(enEstaPestaña);
+      });
+      expect(await pedir().catch((e: unknown) => e)).toBeInstanceOf(SesionCambiadaError);
+      expect(envios).toHaveLength(2);
+    });
+
+    it('(d) sin token de acceso y con cambio durante la renovación: el pedido no sale', async () => {
+      window.localStorage.removeItem('copiloto-token');
+      const renovacion = pendiente();
+      responder = () => renovacion.promesa;
+      const resultado = pedir().catch((e: unknown) => e);
+      await unTurno();
+      enEstaPestaña();
+      renovacion.soltar(respuesta(200, PAR));
+      expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+      expect(envios).toHaveLength(1);
+    });
+
+    it('(e) misma sesión con el token vencido: renueva, repite una vez y sale bien', async () => {
+      responder = (url, authorization) => {
+        if (url.includes('/auth/refresh')) return respuesta(200, PAR);
+        return authorization === 'Bearer tok-nuevo' ? respuesta(200, { ok: true }) : respuesta(401, {});
+      };
+      await expect(pedir()).resolves.toEqual({ ok: true });
+      expect(envios).toHaveLength(3);
+    });
+  });
+
+  it.each([['primero', true], ['después', false]])(
+    '(f) la sesión nueva renueva por su cuenta aunque haya otra renovación en curso (la vieja contesta %s)',
+    async (_cuando, viejaPrimero) => {
+      const vieja = pendiente();
+      const nueva = pendiente();
+      let renovaciones = 0;
+      responder = (url, authorization) => {
+        if (url.includes('/auth/refresh')) return (renovaciones++ === 0 ? vieja : nueva).promesa;
+        return authorization === 'Bearer tok-nuevo' ? respuesta(200, 'ok') : respuesta(401, {});
+      };
+      const deA = apiClient.get('/a').catch((e: unknown) => e);
+      await unTurno();
+      enEstaPestaña();
+      const primero = apiClient.get('/b1');
+      await unTurno();
+      expect(renovaciones).toBe(2);
+      if (viejaPrimero) {
+        vieja.soltar(respuesta(401, {}));
+        expect(await deA).toBeInstanceOf(SesionCambiadaError);
+      }
+      const segundo = apiClient.get('/b2');
+      await unTurno();
+      nueva.soltar(respuesta(200, PAR));
+      await expect(primero).resolves.toBe('ok');
+      await expect(segundo).resolves.toBe('ok');
+      if (!viejaPrimero) {
+        vieja.soltar(respuesta(401, {}));
+        expect(await deA).toBeInstanceOf(SesionCambiadaError);
+      }
+      expect(renovaciones).toBe(2);
+      expect(getToken()).toBe('tok-nuevo');
+      expect(avisos).not.toHaveBeenCalled();
+    },
+  );
+
+  it('(h) vencimiento real con dos pedidos juntos: los dos «no autorizado» y un solo aviso', async () => {
+    responder = () => respuesta(401, {});
+    const salidas = await Promise.all([
+      apiClient.get('/a').catch((e: unknown) => e),
+      apiClient.get('/b').catch((e: unknown) => e),
+    ]);
+    for (const salida of salidas) expect(salida).toBeInstanceOf(UnauthorizedError);
+    expect(avisos).toHaveBeenCalledTimes(1);
+  });
+
+  it('(h) el que contesta con la sesión ya cerrada no vuelve a avisar', async () => {
+    const lento = pendiente();
+    responder = (url) => (url.endsWith('/b') ? lento.promesa : respuesta(401, {}));
+    const segundo = apiClient.get('/b').catch((e: unknown) => e);
+    await expect(apiClient.get('/a')).rejects.toBeInstanceOf(UnauthorizedError);
+    lento.soltar(respuesta(401, {}));
+    expect(await segundo).toBeInstanceOf(SesionCambiadaError);
+    expect(avisos).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([200, 500])('(j) el cambio llega mientras baja el cuerpo (%i), corte incluido', async (status) => {
+    for (const corta of [false, true]) {
+      const cuerpo = pendiente<unknown>();
+      responder = () => ({ ok: status < 300, status, json: () => cuerpo.promesa }) as Response;
+      const resultado = apiClient.get('/algo').catch((e: unknown) => e);
+      await unTurno();
+      enEstaPestaña();
+      if (corta) cuerpo.fallar(new TypeError('corte'));
+      else cuerpo.soltar({ detail: 'de la sesión anterior' });
+      expect(await resultado).toBeInstanceOf(SesionCambiadaError);
+    }
   });
 });

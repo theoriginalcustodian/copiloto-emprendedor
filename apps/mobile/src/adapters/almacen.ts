@@ -74,12 +74,16 @@ const CLAVE_REFRESH = 'copiloto-refresh';
  * duplicar el try/catch best-effort: el core no le pregunta a la plataforma si el almacenamiento
  * pudo fallar, así que la degradación silenciosa vive UNA sola vez, acá arriba.
  */
-export const almacenTokens: AlmacenTokens = {
+let sesion = 0;
+
+export const almacenTokens: Required<AlmacenTokens> = {
+  marca: () => String(sesion),
   leerToken: () => almacenClave.leer(CLAVE_TOKEN),
   guardarToken: (token) => almacenClave.guardar(CLAVE_TOKEN, token),
   leerRefresh: () => almacenClave.leer(CLAVE_REFRESH),
   guardarRefresh: (token) => almacenClave.guardar(CLAVE_REFRESH, token),
   async limpiar() {
+    sesion += 1; // antes de cualquier `await`
     // Los tres borrados salen juntos: una escritura posterior (otra cuenta) queda detrás de todos.
     await Promise.all([
       almacenClave.borrar(CLAVE_TOKEN),
