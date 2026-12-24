@@ -217,7 +217,7 @@ export function FormularioGasto({
       // Sólo después de un intento sin confirmar: el `repetido` del servidor no alcanza, porque la
       // card del chat repite la clave al remontarse y pisaría lo que ya se corrigió en Gastos.
       if (incierto.current && vivo.current) {
-        const cambios = cambiosDeGasto(res.gasto, escrito(res.gasto.fecha));
+        const cambios = cambiosDeGasto(res.gasto, escrito(res.gasto.fecha), dudas.get(res.gasto.id));
         if (Object.keys(cambios).length > 0) {
           await corregirAlta(res.gasto, cambios);
           return;

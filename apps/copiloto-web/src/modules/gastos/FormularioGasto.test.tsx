@@ -326,6 +326,25 @@ describe('FormularioGasto — cortes y respuestas tardías (E1.11b)', () => {
     expect(props.onCreado).toHaveBeenCalledTimes(1);
   });
 
+  /** El alta corregida queda cortada y en camino; se vuelve al primer valor. */
+  it('(r) tras cortarse la corrección del alta, volver al primer valor manda el importe', async () => {
+    mockCorregir.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: BASE });
+    montar();
+    await altaConCorte();
+    await guardarMonto('1500');
+    expect(mockCorregir).toHaveBeenCalledTimes(2);
+    expect(mockCorregir).toHaveBeenLastCalledWith(7, { monto: '1500' });
+  });
+
+  it('(r2) y con el proveedor cambiado además, van los dos', async () => {
+    mockCorregir.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', gasto: BASE });
+    montar();
+    await altaConCorte();
+    escribir('gasto-proveedor', 'Otro');
+    await guardarMonto('1500');
+    expect(mockCorregir).toHaveBeenLastCalledWith(7, { monto: '1500', proveedor: 'Otro' });
+  });
+
   it('(k2) con la corrección sin salir, «Cancelar» no dice que no se anotó', async () => {
     mockCorregir.mockResolvedValue({ status: 'no_disponible' });
     montar();
