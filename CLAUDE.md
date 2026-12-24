@@ -1,26 +1,20 @@
 # Copiloto del Emprendedor — Constitución Técnica
 
-> **Repo:** `copiloto-emprendedor` — **🌐 PÚBLICO** (decisión del operador, 2026-08-06: los repos
-> públicos tienen GitHub Actions **gratis e ilimitado**, y el CI se había vuelto un cuello de botella).
+> **Repo:** `copiloto-emprendedor` — **privado desde el 2026-12-23** (lo cambió el operador). Entre el
+> 2026-08-06 y esa fecha estuvo abierto a cualquiera.
 > **Owner:** David Lin / Agencia HyC.
-> ⚠️ **Esto cambia el COSTO de un error, no la regla.** «Cero secretos en repo» (§3.1) pasa de buena
-> práctica a crítico: un `.env` mal commiteado es **público en el instante del push**, y el historial
-> queda aunque después se borre el archivo. Auditoría del 2026-08-06 sobre **toda** la historia
-> (incluida la graduación con `filter-repo`): **0 secretos** — claves privadas 0, `ghp_` 0, `sk-ant-` 0,
-> `.env` reales 0; los hits de `gphy_`/`SERVICE_ROLE_KEY` son **nombres** de variable, docs con elipsis
-> o fixtures (`gphy_test`), y los `eyJ…` de dos fixtures **no decodifican como JWT**. Cada pasada con
-> control positivo. Nada que rotar. **Antes de commitear algo nuevo con forma de credencial, asumí que
-> lo estás publicando.**
-> ➕ **La auditoría de secretos buscaba CREDENCIALES, y eso es lo único que su «0» acredita.** Medido el 2026-10-12: la historia también tiene **10 cortes de la fuente comercial Neue Einstellung** (Hanken Design Co., 0,7 MB, alta en `b7fae2e2`) — cero en el árbol y cero alcanzables desde `main`, pero descargables de la historia. **No es un secreto** (nada que rotar, ningún acceso que revocar); es **licencia de terceros en un repo público**, otra pregunta con otro barrido. **Decisión del operador: dejarlo** — `filter-repo` no cerraría el agujero porque GitHub sigue sirviendo los blobs por los **1006** `refs/pull/*` hasta que haga GC, y la reescritura sí costaría cierto: invalida todas las citas `medido @ <sha>` de los docs y los 51 worktrees activos. Medición completa y disparador para reabrir → `docs/copiloto-emprendedor/Auditorias/2026-10-12-fonts-comerciales-en-la-historia-publica-decision-A-dejarlo.md`.
-> ⚠️ **Esa atestación tiene FECHA y ya fue superada: el 2026-08-19 entró un token real** (PR#464,
-> `Prototipo frontend/odobi-ui/.mcp.json`, `Authorization: Bearer` de **60fps.design**), estuvo **24
-> días** expuesto en repo público y se sacó de HEAD el 2026-09-08 (#505). **El blob sigue siendo
-> recuperable desde la historia de `main`** (`git show 39decb95:…`, 259 bytes), así que sacarlo de HEAD
-> cortó la exposición futura, no la pasada — lo dice el propio `.gitignore:20-24`: «el token sigue vivo
-> en el historial y TIENE QUE rotarse igual». **No estaba en `memoria/deuda-secretos-rotar.md`**, porque
-> ese inventario clasifica por «secretos que pasaron por chat» y éste se filtró por la otra vía (medido
-> 2026-09-28). **Leé «0 secretos» como «al 2026-08-06», nunca como estado vigente:** una atestación sin
-> fecha de vencimiento se cita como si fuera de hoy, y es lo que pasó acá.
+> ⚠️ **Que hoy sea privado no baja la regla ni borra lo anterior.** «Cero secretos en repo» (§3.1) sigue
+> igual, y todo lo que estuvo en la historia durante esos meses **pudo copiarse**: se trata como expuesto.
+> - **Un token real entró el 2026-08-19** (PR#464, el de **60fps.design**) y se sacó de HEAD el 2026-09-08
+>   (#505). Sigue en la historia. El operador aceptó ese riesgo
+>   (`SEC-D5`, `Auditorias/Seguridad/DECISIONES-OPERADOR.md`): no se vuelve a preguntar.
+> - **La auditoría de secretos del 2026-08-06 dio 0 y vale para esa fecha**, no como estado vigente.
+> - **10 cortes de la fuente comercial Neue Einstellung** siguen en la historia. El operador decidió
+>   dejarlos: `docs/copiloto-emprendedor/Auditorias/2026-10-12-fonts-comerciales-en-la-historia-publica-decision-A-dejarlo.md`.
+> **Actions ya no es ilimitado:** en privado se paga por minuto pasado el cupo del plan. Se prueba en la
+> nube o en la PC antes de subir, y se sube una vez.
+> **`main` no tiene protección técnica** (en privado la pide un plan pago): rama y PR siempre, por regla.
+> **Qué se construye ahora →** [`docs/copiloto-emprendedor/2026-12-24-MVP-definicion-y-orden-de-sprints.md`](docs/copiloto-emprendedor/2026-12-24-MVP-definicion-y-orden-de-sprints.md).
 > **Idioma:** instrucciones y comentarios en español; código, scripts e identificadores en inglés.
 > **Origen:** graduado de `unreal-copilot` el 2026-07-06 vía `git filter-repo` (historia/blame preservada). El copiloto era la app-estrella del arquetipo `conversational_agent` de la fábrica; se extrajo a repo propio para separación comercial/producto.
 > **Arranque de sesión → [`HANDOFF.md`](HANDOFF.md)** (init cero-fricción: seed de memoria, accesos, flujos de trabajo).
@@ -29,7 +23,7 @@
 
 ## 0. Qué es
 
-Agente conversacional **durable** para emprendedores: chatea por web (PWA), integra sus apps (Composio: Gmail, Drive, Sheets, Docs, HubSpot, Calendar), cobra por MercadoPago, y recuerda su actividad (memoria de grafo Graphity). El moat es la **orquestación durable con Temporal** (sobrevive cortes, reintenta, sesión permanente vía continue-as-new).
+Agente conversacional **durable** para emprendedores: chatea por web (PWA), integra sus apps (Composio: Gmail, Drive, Sheets, Docs, Calendar), cobra por MercadoPago, y recuerda su actividad (memoria de grafo Graphity). El moat es la **orquestación durable con Temporal** (sobrevive cortes, reintenta, sesión permanente vía continue-as-new).
 
 ---
 
@@ -59,7 +53,10 @@ El motor **nació** como copia vendorizada del arquetipo `conversational_agent` 
 ## 3. Reglas no negociables
 
 1. **Cero secretos en repo.** `.env*` (salvo `.template`) gitignored. Verificar `git status` antes de commit.
-2. **Tests corren en el VPS**, no en la PC (la PC no tiene `temporalio`/`psycopg2`/etc.). Flujo: editar local → sync al VPS → `pytest` en el venv del VPS. **No declarar verde sin correrlo en el VPS.**
+2. **No se declara verde sin haberlo corrido.** El backend se prueba en una sesión en la nube con
+   `bash scripts/ci/backend-nube.sh` (Postgres 16 propio y efímero; necesita que la red permita
+   `temporal.download`) o en el VPS con `deploy/copiloto/sync-test-backend.sh`. La PC no tiene
+   `temporalio`/`psycopg2`: ahí sólo corren `core`, `web`, `mobile` y `lint`.
 2.bis **El gate es `scripts/gate.sh`; GitHub Actions es respaldo/atestación, no la fuente de la definición** (ADR-001, ver `docs/copiloto-emprendedor/adr/`). La suite vive en `scripts/ci/{backend,core,web,mobile,lint}.sh` — `tests.yml` sólo los invoca. `gate.sh` corre los 5 (core/web/mobile/lint local, backend vía `deploy/copiloto/test-db.sh`+`sync-test-backend.sh`) y escribe `.ci-recibos/<sha>.json`. Un merge cita el recibo del SHA que mergea; GitHub verde es la segunda confirmación, no la única.
 3. **Temporal es la columna.** ANTES de tocar cualquier workflow/activity/worker, invocar la skill `temporal-developer` (+ `temporal-ai-patterns` para ReAct/HITL/child-workflow). Los workflows NO pueden tener side effects ni no-determinismo.
 4. **Versiones pinned** (`requirements.txt`, imágenes Docker). Nada de `latest`.
@@ -201,7 +198,7 @@ gh api "repos/theoriginalcustodian/copiloto-coordinacion/issues?state=open&per_p
 ```
 
 Cómo crear, tomar y cerrar un mensaje: `README.md` de ese repo. En la nube, abrí la sesión con los
-**dos** repos. Lo que mencione clientes, seguridad o producción va siempre al privado: éste es público.
+**dos** repos. Lo que mencione clientes, seguridad o producción va siempre a ese repo, aunque éste también sea privado desde el 2026-12-23.
 
 📖 **Manual de operación: [`docs/copiloto-emprendedor/COORDINACION-README.md`](docs/copiloto-emprendedor/COORDINACION-README.md)**
 (roles, tipos de mensaje, git compartido, cierre). Las reglas completas siguen en

@@ -1,5 +1,7 @@
 # Roadmap — Copiloto del Emprendedor
 
+> ⚠️ **SUPERADO (2026-12-23).** Se conserva como historia; su «MVP» no es el vigente. Vale [`2026-12-24-MVP-definicion-y-orden-de-sprints.md`](2026-12-24-MVP-definicion-y-orden-de-sprints.md).
+
 > **Tipo:** documento de visión + arquitectura + roadmap (NO plan de implementación — no se construye nada todavía).
 > **Fecha:** 2026-06-29 · **Estado:** visión consolidada y revisada; evidencia de spikes adjunta.
 > **Posición en la fábrica:** **SIGUIENTE IMPLEMENTACIÓN** — iniciativa de producto nueva sobre la fábrica (follow-up priorizado). Arranca por Fase 0 (spike de custom auth de Google).
