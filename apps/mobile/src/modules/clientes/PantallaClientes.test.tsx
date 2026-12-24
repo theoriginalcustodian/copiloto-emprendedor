@@ -50,7 +50,7 @@ const mockVoz = {
 };
 jest.mock('../chat/useVozComando', () => ({ useVozComando: () => mockVoz }));
 
-import { archivarCliente, crearCliente, editarCliente, listarClientes, obtenerCliente, transcribir } from '@copiloto/core';
+import { ApiError, archivarCliente, crearCliente, editarCliente, listarClientes, obtenerCliente, transcribir } from '@copiloto/core';
 import type { Cliente, FichaCliente } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
@@ -1001,5 +1001,61 @@ describe('PantallaClientes — «Cargar más» (E1.21b)', () => {
     await tocarMas();
 
     expect(screen.getByText('Mostrando 100 de 120 clientes.')).toBeTruthy();
+  });
+});
+
+describe('E1.33b · «Probar de nuevo»', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockListar.mockResolvedValue({ status: 'ok', clientes: [cliente()], total: 1, agregadosEsteMes: 1 });
+  });
+
+  it.each([
+    ['no_disponible', () => mockListar.mockResolvedValueOnce({ status: 'no_disponible' }), 'clientes-no-disponible'],
+    ['un 500', () => mockListar.mockRejectedValueOnce(new ApiError(500, 'x')), 'clientes-error'],
+  ])('(a) %s: se ve el aviso y reintentar trae el contenido', async (_caso, fallar, testID) => {
+    fallar();
+    await montar();
+
+    expect(await screen.findByTestId(testID)).toHaveTextContent('No pudimos cargar tus clientes.');
+    expect(screen.queryByText(/Tirá hacia abajo|todavía no/i)).toBeNull();
+
+    await fireEvent.press(screen.getByTestId(`${testID}-reintentar`));
+
+    expect(await screen.findByTestId('clientes-lista')).toBeTruthy();
+    expect(mockListar).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('E1.33b · reintentar conserva lo que se estaba mirando', () => {
+  const pagina = (nombre: string) => ({
+    status: 'ok' as const, clientes: [cliente({ id: 4, nombre })], total: 1, agregadosEsteMes: null,
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockListar.mockResolvedValue(pagina('Ana'));
+  });
+
+  it.each([
+    ['la cartera', false],
+    ['los archivados', true],
+  ])('(b) en %s con «ana» escrita, el reintento pide lo mismo', async (_vista, archivados) => {
+    await montar();
+    await screen.findByTestId('clientes-lista');
+    if (archivados) {
+      await fireEvent.press(screen.getByTestId('clientes-ver-archivados'));
+      await screen.findByTestId('clientes-lista');
+    }
+    mockListar.mockImplementation(async (p = {}) => (p.q === 'ana' ? { status: 'no_disponible' } : pagina('Ana')));
+    await fireEvent.changeText(screen.getByTestId('clientes-buscar-input'), 'ana');
+    await screen.findByTestId('clientes-no-disponible');
+
+    mockListar.mockResolvedValue(pagina('Ana'));
+    await fireEvent.press(screen.getByTestId('clientes-no-disponible-reintentar'));
+    await screen.findByTestId('clientes-lista');
+
+    expect(mockListar).toHaveBeenLastCalledWith(archivados ? { q: 'ana', archivados: true } : { q: 'ana' });
+    expect(screen.getByTestId('clientes-buscar-input').props.value).toBe('ana');
   });
 });

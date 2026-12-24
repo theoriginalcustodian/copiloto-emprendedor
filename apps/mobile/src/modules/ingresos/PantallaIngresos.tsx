@@ -25,6 +25,7 @@ import { CargarMas } from '../paginas/CargarMas';
 import { usePaginas } from '../paginas/usePaginas';
 import { GLIFO_MERCADO_PAGO } from '../apps/logosMarca';
 import { AvisoDictado, DockFuncion, inicialesDeIngreso, useDictadoPorFuncion, type ViaTexto } from '../voz';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { elevacion } from '../../theme/BloqueCifra';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
 import { ScrollFormulario } from '../../theme/glass/campos';
@@ -184,12 +185,7 @@ export function PantallaIngresos() {
 
       {estado === 'no_disponible' && (
         <View style={styles.centro}>
-          <Text
-            testID="ingresos-no-disponible"
-            style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-          >
-            Los ingresos todavía no están disponibles en tu copiloto.
-          </Text>
+          <AvisoReintentar testID="ingresos-no-disponible" texto="No pudimos cargar tus ingresos." onReintentar={() => cargar()} />
         </View>
       )}
 

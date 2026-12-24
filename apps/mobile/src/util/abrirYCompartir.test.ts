@@ -8,7 +8,7 @@
  */
 import { Alert, Linking, Share } from 'react-native';
 
-import { abrirLink, compartirLink } from './abrirYCompartir';
+import { abrirContacto, abrirLink, compartirLink } from './abrirYCompartir';
 
 // `spyOn` y NO `jest.mock('react-native', ...)`: reemplazar el módulo entero rompe el preset de
 // jest-expo, que necesita el `Platform` real para inicializarse (`Platform.select` de
@@ -64,6 +64,27 @@ describe('compartirLink', () => {
     shareMock.mockResolvedValueOnce({ action: 'dismissedAction' });
 
     await expect(compartirLink('https://x')).resolves.toBe(true);
+
+    expect(alertMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('abrirContacto', () => {
+  it('(i) sin app para eso, avisa con el dato', async () => {
+    openURLMock.mockRejectedValueOnce(new Error('No Activity found'));
+
+    await expect(abrirContacto('tel:1155554444', 'el teléfono', '11 5555-4444')).resolves.toBe(false);
+
+    expect(alertMock).toHaveBeenCalledWith(
+      'No se pudo abrir el teléfono',
+      'Puede que este aparato no tenga una app para eso. El dato es: 11 5555-4444',
+    );
+  });
+
+  it('(j) si abre, no avisa', async () => {
+    openURLMock.mockResolvedValueOnce(undefined);
+
+    await expect(abrirContacto('mailto:a@example.com', 'el correo', 'a@example.com')).resolves.toBe(true);
 
     expect(alertMock).not.toHaveBeenCalled();
   });

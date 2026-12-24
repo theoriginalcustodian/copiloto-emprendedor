@@ -43,3 +43,16 @@ export async function compartirLink(url: string, queEs = 'el archivo'): Promise<
     return false;
   }
 }
+
+/**
+ * «Llamar» y «Mandar mail». Sin app para eso, el aviso trae el dato: se puede copiar a mano.
+ */
+export async function abrirContacto(url: string, queEs: 'el teléfono' | 'el correo', dato: string): Promise<boolean> {
+  try {
+    await Linking.openURL(url);
+    return true;
+  } catch {
+    Alert.alert(`No se pudo abrir ${queEs}`, `Puede que este aparato no tenga una app para eso. El dato es: ${dato}`);
+    return false;
+  }
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -21,6 +21,8 @@ import {
   type OperacionCliente,
 } from '@copiloto/core';
 
+import { abrirContacto } from '../../util/abrirYCompartir';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { BloqueCifra, elevacion } from '../../theme/BloqueCifra';
 import { Glifo } from '../../theme/glass/Glifo';
 import { FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
@@ -353,7 +355,7 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
                 testID="ficha-cliente-llamar"
                 accessibilityRole="button"
                 accessibilityLabel={`Llamar a ${datos.nombre}`}
-                onPress={() => void Linking.openURL(telefono).catch(() => {})}
+                onPress={() => void abrirContacto(telefono, 'el teléfono', datos.telefono ?? '')}
                 style={pressableStyle([styles.botonContacto, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }], PRESS_FADE)}
               >
                 <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base }}>Llamar</Text>
@@ -364,7 +366,7 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
                 testID="ficha-cliente-mail"
                 accessibilityRole="button"
                 accessibilityLabel={`Escribirle un mail a ${datos.nombre}`}
-                onPress={() => void Linking.openURL(mail).catch(() => {})}
+                onPress={() => void abrirContacto(mail, 'el correo', datos.email ?? '')}
                 style={pressableStyle([styles.botonContacto, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }], PRESS_FADE)}
               >
                 <Glifo nombre="envelope-simple" size={18} color={tema.color.acentoTinta} decorativo />
@@ -383,15 +385,11 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
         )}
 
         {estado === 'no_disponible' && (
-          <Text testID="ficha-cliente-no-disponible" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
-            La ficha todavía no está disponible en tu copiloto.
-          </Text>
+          <AvisoReintentar testID="ficha-cliente-no-disponible" texto="No pudimos cargar la ficha." onReintentar={() => cargar()} />
         )}
 
         {estado === 'error' && (
-          <Text testID="ficha-cliente-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-            No pudimos cargar la ficha.
-          </Text>
+          <AvisoReintentar testID="ficha-cliente-error" texto="No pudimos cargar la ficha." onReintentar={() => cargar()} />
         )}
 
         {estado === 'ok' && ficha != null && (

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Linking } from 'react-native';
+import { Alert, Linking } from 'react-native';
 
 /** Partial mock: sólo la red. Los textos y las reglas de deuda, contacto e importes son los reales. */
 jest.mock('@copiloto/core', () => {
@@ -7,7 +7,7 @@ jest.mock('@copiloto/core', () => {
   return { ...actual, obtenerCliente: jest.fn(), archivarCliente: jest.fn() };
 });
 
-import { archivarCliente, enlaceMail, obtenerCliente, type Cliente, type FichaCliente as Ficha, configurarApi } from '@copiloto/core';
+import { ApiError, archivarCliente, enlaceMail, obtenerCliente, type Cliente, type FichaCliente as Ficha, configurarApi } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { FichaCliente } from './FichaCliente';
@@ -285,5 +285,53 @@ describe('FichaCliente — «Cargar más» del historial (E1.21b)', () => {
 
     expect(screen.getByTestId('ficha-historial-hay-mas')).toBeTruthy();
     expect(screen.queryByTestId('ficha-historial-cargar-mas')).toBeNull();
+  });
+});
+
+describe('E1.33b · ficha: reintentar y contacto', () => {
+  beforeEach(() => jest.clearAllMocks());
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ['no_disponible', () => mockObtener.mockResolvedValueOnce({ status: 'no_disponible' }), 'ficha-cliente-no-disponible'],
+    ['un 500', () => mockObtener.mockRejectedValueOnce(new ApiError(500, 'x')), 'ficha-cliente-error'],
+  ])('(a) %s: se ve el aviso y reintentar trae la ficha', async (_caso, fallar, testID) => {
+    fallar();
+    mockObtener.mockResolvedValue({ status: 'ok', ficha: ficha() });
+    await montar(cliente());
+
+    expect(await screen.findByTestId(testID)).toHaveTextContent('No pudimos cargar la ficha.');
+    await tocar(`${testID}-reintentar`);
+
+    expect(await screen.findByTestId('ficha-historial')).toBeTruthy();
+    expect(screen.queryByTestId(testID)).toBeNull();
+    expect(mockObtener).toHaveBeenCalledTimes(2);
+  });
+
+  const contacto = cliente({ telefono: '11 5555-4444', email: 'ana@example.com' });
+
+  it.each([
+    ['ficha-cliente-llamar', 'No se pudo abrir el teléfono', '11 5555-4444'],
+    ['ficha-cliente-mail', 'No se pudo abrir el correo', 'ana@example.com'],
+  ])('(i) %s sin app: se avisa con el dato', async (testID, titulo, dato) => {
+    const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('sin app'));
+    await abrir(ficha({ cliente: contacto }));
+
+    await tocar(testID);
+
+    await waitFor(() => expect(alerta).toHaveBeenCalledWith(titulo, expect.stringContaining(dato)));
+  });
+
+  it('(j) si abre, no hay aviso', async () => {
+    const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const abrirUrl = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await abrir(ficha({ cliente: contacto }));
+
+    await tocar('ficha-cliente-llamar');
+    await tocar('ficha-cliente-mail');
+
+    expect(abrirUrl).toHaveBeenCalledTimes(2);
+    expect(alerta).not.toHaveBeenCalled();
   });
 });

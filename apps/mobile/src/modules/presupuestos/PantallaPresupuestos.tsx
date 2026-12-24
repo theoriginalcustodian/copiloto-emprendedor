@@ -20,6 +20,7 @@ import { TarjetaPresupuesto } from './TarjetaPresupuesto';
 import { BuscadorActividad } from '../actividad/BuscadorActividad';
 import { CargarMas } from '../paginas/CargarMas';
 import { usePaginas } from '../paginas/usePaginas';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { BloqueCifra, elevacion } from '../../theme/BloqueCifra';
 import { centavosADecimal, chipResumenEspera, resumenEspera } from './resumenEspera';
 import { DIBUJO_PRESUPUESTO } from './dibujoPresupuesto';
@@ -219,20 +220,13 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
 
       {estado === 'error' && (
         <View style={styles.centro}>
-          <Text testID="presupuestos-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-            No pudimos cargar tus presupuestos. Tirá hacia abajo para reintentar.
-          </Text>
+          <AvisoReintentar testID="presupuestos-error" texto="No pudimos cargar tus presupuestos." onReintentar={() => cargar()} />
         </View>
       )}
 
       {estado === 'no_disponible' && (
         <View style={styles.centro}>
-          <Text
-            testID="presupuestos-no-disponible"
-            style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, textAlign: 'center' }}
-          >
-            Los presupuestos todavía no están disponibles en tu copiloto.
-          </Text>
+          <AvisoReintentar testID="presupuestos-no-disponible" texto="No pudimos cargar tus presupuestos." onReintentar={() => cargar()} />
         </View>
       )}
 
