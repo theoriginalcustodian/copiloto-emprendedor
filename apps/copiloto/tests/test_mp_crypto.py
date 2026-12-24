@@ -75,3 +75,19 @@ def test_rotate_reencripta_sin_exponer_el_plaintext(monkeypatch):
     monkeypatch.delenv("COPILOTO_FERNET_KEYS", raising=False)
     monkeypatch.setenv("COPILOTO_FERNET_KEY", nueva)   # ya sin la vieja
     assert FernetCrypto().decrypt(rotado) == "dato"
+
+
+def test_ttl_rejects_an_old_token_and_no_ttl_accepts_it(monkeypatch):
+    import time
+    from cryptography.fernet import InvalidToken
+    monkeypatch.setenv("COPILOTO_FERNET_KEY", FernetCrypto.generate_key())
+    c = FernetCrypto()
+    ahora = time.time
+    with monkeypatch.context() as m:
+        m.setattr(time, "time", lambda: ahora() - 700)
+        viejo = c.encrypt("secreto")
+    with pytest.raises(InvalidToken):
+        c.decrypt(viejo, ttl=600)
+    assert c.decrypt(viejo) == "secreto"
+    assert c.decrypt(c.encrypt("secreto"), ttl=600) == "secreto"
+

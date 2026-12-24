@@ -19,7 +19,7 @@ PERMITIDAS = {
     "TEMPORAL_TARGET", "TEMPORAL_NAMESPACE", "COPILOTO_WEB_HOST", "COPILOTO_WEB_PORT",
     "SUPABASE_URL", "SUPABASE_JWT_SECRET", "SERVICE_ROLE_KEY", "COPILOTO_JWT_ISSUER", "COPILOTO_DEDICATED_GOTRUE",
     "COPILOTO_FERNET_KEY", "AFIP_ACCESS_TOKEN", "MP_CLIENT_ID", "MP_CLIENT_SECRET", "MP_REDIRECT_URI",
-    "MP_WEBHOOK_SECRET", "MP_WEBHOOK_BASE", "COPILOTO_RATE_LIMIT_MAX_REQUESTS", "COPILOTO_GRAFO_SYNC_MINUTOS",
+    "MP_WEBHOOK_SECRET", "MP_WEBHOOK_BASE", "COPILOTO_PUBLIC_URL", "COPILOTO_RATE_LIMIT_MAX_REQUESTS", "COPILOTO_GRAFO_SYNC_MINUTOS",
     "STT_GUARD_ENERGIA", "COPILOTO_ENGINE_MODE", "UC_BUILD_SHA",
 }
 FALSAS = ("AFIP_ACCESS_TOKEN", "MP_CLIENT_ID", "MP_CLIENT_SECRET", "MP_WEBHOOK_SECRET")
@@ -68,7 +68,8 @@ def revisar_entorno() -> None:
         m = RX_DSN.match(os.environ.get(v, ""))
         if not m or int(m[1]) not in puertos:
             _abortar(f"{v} no es la base del entorno")
-    for v in ("SUPABASE_URL", "MP_REDIRECT_URI", "MP_WEBHOOK_BASE", "UC_ENTORNO_URL_PUBLICA"):
+    for v in ("SUPABASE_URL", "MP_REDIRECT_URI", "MP_WEBHOOK_BASE", "COPILOTO_PUBLIC_URL",
+              "UC_ENTORNO_URL_PUBLICA"):
         m = RX_URL.match(os.environ.get(v, ""))
         if not m or int(m[2]) not in puertos:
             _abortar(f"{v} no apunta al entorno")

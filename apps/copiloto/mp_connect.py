@@ -10,13 +10,14 @@ from _paths import ensure_paths
 ensure_paths()
 from clients.agent.providers.crypto import FernetCrypto
 from clients.agent.providers.mercadopago_gateway import MercadoPagoGateway
+from mp_web import armar_state
 
 
 def main() -> None:
     if len(sys.argv) < 2:
         sys.exit("uso: python mp_connect.py <cliente_id>")
     cliente_id = sys.argv[1]
-    state = FernetCrypto().encrypt(cliente_id)
+    state = armar_state(FernetCrypto(), cliente_id)
     print(f"[CONECTAR MERCADOPAGO] cliente={cliente_id}\n{MercadoPagoGateway().connect_url(state)}")
 
 

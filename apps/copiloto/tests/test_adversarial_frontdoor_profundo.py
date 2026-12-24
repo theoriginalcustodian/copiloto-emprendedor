@@ -75,6 +75,7 @@ _NO_LLEGAN: dict[tuple[str, str], str] = {
     ("POST", "/afip/ambiente"): _REGLA,
     ("GET", "/perfil-negocio/ejemplo"): _REGLA,
     ("GET", "/mp/callback"): _REGLA,
+    ("POST", "/mp/complete"): _REGLA,
     ("GET", "/capacidades"): _SIN_DATOS,
     ("GET", "/app/version"): _SIN_DATOS,
     ("GET", "/admin/salud"): _CONSOLA,

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+import json
 from urllib.parse import parse_qs, urlencode, urlparse
 
 
@@ -144,12 +145,14 @@ def test_mp_connect_without_token_returns_401():
 def test_mp_connect_with_token_state_decrypts_to_that_tenant(monkeypatch):
     key = FernetCrypto.generate_key()
     monkeypatch.setenv("COPILOTO_FERNET_KEY", key)
+    monkeypatch.setenv("COPILOTO_PUBLIC_URL", "https://app.prueba.invalid")
     gateway = _FakeMpGateway()
     app = _build_app(require_tenant=_require_tenant_fixed("cid-A"), mp_gateway=gateway)
     r = TestClient(app).get("/mp/connect")
     assert r.status_code == 200
     state = _state_of(r.json()["url"])
-    assert FernetCrypto(key_env="COPILOTO_FERNET_KEY").decrypt(state) == "cid-A"
+    assert json.loads(FernetCrypto(key_env="COPILOTO_FERNET_KEY").decrypt(state)) == {
+        "p": "mp", "c": "cid-A", "o": "web"}
     assert gateway.connect_url_calls == [state]
 
 
@@ -157,13 +160,14 @@ def test_mp_connect_two_tenants_get_state_bound_to_their_own_cliente_id(monkeypa
     """El state NUNCA se comparte entre tenants -- ata SIEMPRE al cliente_id del token de ESE request."""
     key = FernetCrypto.generate_key()
     monkeypatch.setenv("COPILOTO_FERNET_KEY", key)
+    monkeypatch.setenv("COPILOTO_PUBLIC_URL", "https://app.prueba.invalid")
     crypto = FernetCrypto(key_env="COPILOTO_FERNET_KEY")
     app_a = _build_app(require_tenant=_require_tenant_fixed("cid-A"))
     app_b = _build_app(require_tenant=_require_tenant_fixed("cid-B"))
     state_a = _state_of(TestClient(app_a).get("/mp/connect").json()["url"])
     state_b = _state_of(TestClient(app_b).get("/mp/connect").json()["url"])
-    assert crypto.decrypt(state_a) == "cid-A"
-    assert crypto.decrypt(state_b) == "cid-B"
+    assert json.loads(crypto.decrypt(state_a))["c"] == "cid-A"
+    assert json.loads(crypto.decrypt(state_b))["c"] == "cid-B"
 
 
 # --- /composio/connect -------------------------------------------------------------

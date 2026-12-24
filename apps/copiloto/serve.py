@@ -155,7 +155,6 @@ async def _serve() -> None:
         gateway=mp_gateway, crypto=crypto,
         cred_store_factory=lambda cid: MpCredentialStore(conn_factory, cid, crypto),
         payment_store_factory=lambda cid: MpPaymentStore(conn_factory, cid),
-        start_refresh=make_start_refresh(client),
         cobro_store_factory=lambda cid: CobroStore(conn_factory, cid),
     )
     # AFIP (Ajustes): perfil fiscal + alta ARCA. El alta arranca el workflow durable y el estado se lee
@@ -313,6 +312,7 @@ async def _serve() -> None:
     app = create_web_app(
         temporal_client=client, adapter=adapter, conn_factory=conn_factory,
         require_tenant=require_tenant, require_claims=require_claims, mp_app=mp_app,
+        mp_start_refresh=make_start_refresh(client),
         afip_app=afip_app, presupuestos_app=presupuestos_app, gastos_app=gastos_app,
         clientes_app=clientes_app, contabilidad_app=contabilidad_app, actividad_app=actividad_app,
         inteligencia_app=inteligencia_app,
