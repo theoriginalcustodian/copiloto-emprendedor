@@ -22,8 +22,9 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
-    # Puro: sin red, sin DB, sin reloj. Pasa el sandbox sin riesgo de no-determinismo.
+    # Puros: sin red, sin DB, sin reloj. Pasan el sandbox sin riesgo de no-determinismo.
     from gasto_store import hoy_del_negocio
+    from importes import CANTIDAD_MAXIMA, leer_decimal
     from afip_rules import (
         BorradorFactura,
         Concepto,
@@ -150,7 +151,7 @@ class FacturaWorkflow:
                 fecha_servicio_hasta=self._fecha_opt(payload.get("fecha_servicio_hasta")),
                 fecha_vto_pago=self._fecha_opt(payload.get("fecha_vto_pago")),
             )
-        except (KeyError, ValueError, TypeError) as exc:
+        except (KeyError, ValueError, TypeError, OverflowError) as exc:
             self._motivo = f"datos de venta inválidos: {exc}"
             self._motivo_codigo = "datos_venta_invalidos"
         self._recalcular()
@@ -160,8 +161,9 @@ class FacturaWorkflow:
         try:
             self._borrador.items.append(Item(
                 descripcion=str(payload.get("descripcion", "")),
-                cantidad=Decimal(str(payload.get("cantidad", "1"))),
-                precio_unitario=Decimal(str(payload.get("precio_unitario", "0"))),
+                cantidad=leer_decimal(payload.get("cantidad", "1"), "la cantidad",
+                                      maximo=CANTIDAD_MAXIMA),
+                precio_unitario=leer_decimal(payload.get("precio_unitario", "0"), "el precio"),
                 codigo=str(payload.get("codigo", "")),
             ))
         except (ValueError, TypeError) as exc:
@@ -181,7 +183,7 @@ class FacturaWorkflow:
             # La normalización de los campos vacíos es una REGLA y vive en `afip_rules` — el
             # workflow orquesta, no interpreta formularios. Ver `receptor_desde_payload`.
             self._borrador.receptor = receptor_desde_payload(payload)
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, OverflowError) as exc:
             self._motivo = f"datos del cliente inválidos: {exc}"
             self._motivo_codigo = "cliente_invalido"
         self._recalcular()
@@ -202,6 +204,10 @@ class FacturaWorkflow:
             self._motivo = "la factura ya fue cancelada"
             self._motivo_codigo = MOTIVO_CODIGO_CANCELADA
             return
+        # La fecha puede haber vencido mientras el borrador esperaba. Antes de cargar el contexto no se
+        # recalcula: sería el primer `patched("hoy-del-negocio")` de la historia, fuera de su lugar.
+        if self._contexto_cargado:
+            self._recalcular()
         if not puede_emitir(self._estado):
             self._motivo = "todavía faltan datos para emitir"
             self._motivo_codigo = "faltan_datos"

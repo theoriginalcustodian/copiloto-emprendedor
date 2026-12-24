@@ -547,6 +547,11 @@ def validar_receptor(
 
     errores: list[ErrorValidacion] = []
 
+    # `armar_payload_wsfe` hace `int(nro_doc)`: con puntos o letras la factura quedaba trabada.
+    if (receptor.nro_doc or "").strip() and not receptor.nro_doc.strip().isdecimal():
+        return [ErrorValidacion("documento_no_numerico", "receptor.nro_doc",
+                                "El documento del cliente va sólo con números, sin puntos ni letras.")]
+
     if receptor.tipo_doc is TipoDoc.CONSUMIDOR_FINAL:
         if total > tope_sin_identificar:
             errores.append(
