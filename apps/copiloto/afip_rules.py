@@ -241,6 +241,8 @@ class Item:
     cantidad: Decimal
     precio_unitario: Decimal
     codigo: str = ""
+    # Identidad del ítem dentro del borrador: la manda la app, o la pone el workflow (`srv-<n>`).
+    clave: str = ""
 
     @property
     def subtotal(self) -> Decimal:

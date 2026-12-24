@@ -284,6 +284,12 @@ def test_adversarial_afip_facturas_factura_id_items_indice_delete(frontdoor):
     _hostil(frontdoor, lambda c, **kw: c.delete("/afip/facturas/id-ajeno-de-b/items/id-ajeno-de-b", **kw))
 
 
+def test_adversarial_afip_facturas_factura_id_items_clave_delete(frontdoor):
+    """DELETE /afip/facturas/{factura_id}/items/clave/{clave}: sin identidad -> 401; con el token de A y el
+    cliente_id/recurso de B inyectados por query y header -> el servidor sólo opera como A."""
+    _hostil(frontdoor, lambda c, **kw: c.delete("/afip/facturas/id-ajeno-de-b/items/clave/srv-1", **kw))
+
+
 def test_adversarial_afip_perfil_get(frontdoor):
     """GET /afip/perfil: sin identidad -> 401; con el token de A y el cliente_id/recurso de B
     inyectados por query y header -> el servidor sólo opera como A."""
