@@ -128,6 +128,7 @@ class AnulacionWorkflow:
                 "buscar_comprobante", args=[cliente_id, cuit, tipo_cbte, punto_venta, nro],
                 start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_LECTURA)
         except ActivityError:
+            # No se traga: la anulación termina en `fallida` con código y texto para el usuario.
             return self._fallar("datos_fiscales_no_disponibles",
                                 "No pudimos leer la factura, así que no emitimos la nota de crédito. "
                                 "Probá de nuevo en unos minutos.")
@@ -203,6 +204,7 @@ class AnulacionWorkflow:
                     start_to_close_timeout=TIMEOUT_EMISION, retry_policy=REINTENTO_EMISION,
                     heartbeat_timeout=HEARTBEAT_TIMEOUT)
         except ActivityError as exc:
+            # No se traga: la anulación termina en `fallida` con el código y el texto de esa causa.
             causa = exc.cause if isinstance(exc.cause, ApplicationError) else None
             return self._fallar(*_por_que_no_salio(exc.activity_type, causa))
 
