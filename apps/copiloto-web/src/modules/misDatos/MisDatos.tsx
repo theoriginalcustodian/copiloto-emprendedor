@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '../../design-system';
+import { marcaDeSesion } from '../../auth/session';
 import { useSession } from '../../auth/useSession';
 import '../account/account.css';
 
@@ -51,9 +52,13 @@ export function MisDatos() {
   const borradaRef = useRef(false);
   const saliendoRef = useRef(false);
   const fueraRef = useRef(false);
+  // La sesión que se borró; `null` mientras no hay borrado.
+  const marcaBorradaRef = useRef<string | null>(null);
 
   const salir = useCallback(() => {
     if (saliendoRef.current) return;
+    // Ya entró otra cuenta en otra pestaña: lo guardado es suyo.
+    if (marcaBorradaRef.current !== null && marcaBorradaRef.current !== marcaDeSesion()) return;
     saliendoRef.current = true;
     // Se limpia otra vez: algo pudo escribir entre el 202 y la salida (el historial del chat).
     limpiarAparato();
@@ -93,6 +98,7 @@ export function MisDatos() {
       await borrarCuenta(texto);
       borradaRef.current = true;
       limpiarAparato();
+      marcaBorradaRef.current = marcaDeSesion();
       setFinal('borrada');
       // El 202 llegó con la persona ya en otra pantalla: nadie va a tocar «Salir».
       if (fueraRef.current) salir();

@@ -13,14 +13,18 @@ import { api, ApiError, ForbiddenError, UnauthorizedError, type MeResponse } fro
 import { consumeOauthCallback, type OauthTokens } from './oauth';
 import {
   adoptarCuenta,
+  anunciarSesion,
+  CLAVE_AVISO_SESION,
   clearIdentidad,
   clearToken,
   getIdentidad,
   getRefreshToken,
   getToken,
+  sesionCambioAfuera,
   setIdentidad,
   setRefreshToken,
   setToken,
+  verSesionDeAfuera,
 } from './session';
 import {
   SessionContext,
@@ -84,6 +88,8 @@ async function provisionarCuentaNueva(vigente: Vigente): Promise<void> {
     }),
   ]);
   clearTimeout(temporizador);
+  // Hasta acá la cuenta daba 403: otra pestaña que haya preguntado antes tiene que volver a preguntar.
+  if (vigente()) anunciarSesion();
 }
 
 /**
@@ -216,10 +222,49 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       clearToken();
       setToken(access);
       if (refresh) setRefreshToken(refresh);
+      anunciarSesion(); // recién con los tokens guardados
       return () => generacion === generacionRef.current;
     },
     [nuevaGeneracion],
   );
+
+  /**
+   * Confirma la sesión guardada: sin tokens, `anon`; con tokens, `/me`. "Sin access token" NO es "sin
+   * sesión" (CTA7): con refresh guardado sólo falta renovar, y de eso se encarga el cliente HTTP.
+   */
+  const confirmarGuardada = useCallback(() => {
+    if (!getToken() && !getRefreshToken()) {
+      setStatus('anon');
+      return;
+    }
+    const generacion = generacionRef.current;
+    const vigente = () => generacion === generacionRef.current;
+    // Se lee ANTES de pedir `/me`: leerla al vencer el plazo podría pisar una respuesta ya llegada.
+    const guardada = getIdentidad();
+    let abierta = false;
+    const abrirSinConfirmar = () => {
+      if (abierta || !vigente()) return;
+      abierta = true;
+      if (guardada) {
+        adoptarCuenta(guardada.cliente_id);
+        setMe(guardada);
+        setStatus('authed');
+      } else {
+        setAvisoSesion(MENSAJE_SIN_CONEXION);
+        setStatus('anon');
+      }
+    };
+    // Un intento por vez; el siguiente se programa recién cuando el anterior terminó.
+    const intentar = async () => {
+      const resultado = await fetchMe();
+      if (resultado !== 'red' || !vigente()) return;
+      clearTimeout(plazoRef.current);
+      abrirSinConfirmar();
+      reintentoRef.current = setTimeout(() => void intentar(), REINTENTO_SESION_MS);
+    };
+    plazoRef.current = setTimeout(abrirSinConfirmar, ESPERA_ARRANQUE_MS);
+    void intentar();
+  }, [fetchMe]);
 
   useEffect(() => {
     // 1) ¿Volvemos de un callback OAuth (Google)? GoTrue deja los tokens en el fragment de la URL.
@@ -240,46 +285,50 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    // 2) Sesión normal: validar contra /me. "Sin access token" NO es "sin sesión" (CTA7): con
-    // refresh guardado la sesión está viva y sólo falta renovar — de eso ya se encarga el cliente
-    // HTTP al hacer el probe. Cortar acá declarando 'anon' impedía que nadie llegara a intentarlo,
-    // y era la razón por la que el fix del cliente no se veía en el navegador.
+    // 2) Sesión normal: validar la guardada.
     if (!getToken() && !getRefreshToken()) {
       setPrimeraVez(true); // BL-X10: nunca hubo sesión acá -> reveal de primer ingreso, no el formulario
-      setStatus('anon');
-    } else {
-      const generacion = generacionRef.current;
-      const vigente = () => generacion === generacionRef.current;
-      // Se lee ANTES de pedir `/me`: leerla al vencer el plazo podría pisar una respuesta ya llegada.
-      const guardada = getIdentidad();
-      let abierta = false;
-      const abrirSinConfirmar = () => {
-        if (abierta || !vigente()) return;
-        abierta = true;
-        if (guardada) {
-          adoptarCuenta(guardada.cliente_id);
-          setMe(guardada);
-          setStatus('authed');
-        } else {
-          setAvisoSesion(MENSAJE_SIN_CONEXION);
-          setStatus('anon');
-        }
-      };
-      // Un intento por vez; el siguiente se programa recién cuando el anterior terminó.
-      const intentar = async () => {
-        const resultado = await fetchMe();
-        if (resultado !== 'red' || !vigente()) return;
-        clearTimeout(plazoRef.current);
-        abrirSinConfirmar();
-        reintentoRef.current = setTimeout(() => void intentar(), REINTENTO_SESION_MS);
-      };
-      plazoRef.current = setTimeout(abrirSinConfirmar, ESPERA_ARRANQUE_MS);
-      void intentar();
     }
+    confirmarGuardada();
     return () => {
       nuevaGeneracion();
     };
-  }, [fetchMe, abrirCuenta, nuevaGeneracion]);
+  }, [abrirCuenta, confirmarGuardada, fetchMe, nuevaGeneracion]);
+
+  /** Otra pestaña entró o salió: se olvida lo de acá y se confirma lo que quedó guardado. */
+  const ponerseAlDia = useCallback(() => {
+    verSesionDeAfuera(); // antes de leer los tokens: un cambio posterior tiene que volver a avisar
+    nuevaGeneracion();
+    setMe(undefined);
+    setAvisoSesion(undefined);
+    setCierreVoluntario(undefined);
+    setPrimeraVez(false);
+    setOrigenSesion('restaurada');
+    setStatus('checking'); // desmonta lo de adentro: se monta limpio
+    confirmarGuardada();
+  }, [confirmarGuardada, nuevaGeneracion]);
+
+  useEffect(() => {
+    const alGuardar = (e: StorageEvent) => {
+      // Clave `null`: se vació todo.
+      if (e.key === null || (e.key === CLAVE_AVISO_SESION && sesionCambioAfuera())) ponerseAlDia();
+    };
+    // Una pestaña dormida puede no recibir `storage`.
+    const alVolver = () => {
+      if (sesionCambioAfuera()) ponerseAlDia();
+    };
+    const alVerse = () => {
+      if (document.visibilityState === 'visible') alVolver();
+    };
+    window.addEventListener('storage', alGuardar);
+    window.addEventListener('pageshow', alVolver);
+    document.addEventListener('visibilitychange', alVerse);
+    return () => {
+      window.removeEventListener('storage', alGuardar);
+      window.removeEventListener('pageshow', alVolver);
+      document.removeEventListener('visibilitychange', alVerse);
+    };
+  }, [ponerseAlDia]);
 
   const login = useCallback(
     async (email: string, password: string): Promise<LoginResult> => {

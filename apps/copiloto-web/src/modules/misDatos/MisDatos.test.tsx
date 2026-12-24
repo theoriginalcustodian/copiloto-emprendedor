@@ -97,6 +97,18 @@ describe('MisDatos: borrar la cuenta', () => {
     expect(mockLogout).toHaveBeenCalledTimes(1);
   });
 
+  it('(m) si entra otra cuenta en otra pestaña, no toca lo suyo', async () => {
+    const vista = render(<MisDatos />);
+    abrirYEscribir('BORRAR MI CUENTA');
+    confirmar();
+    await screen.findByTestId('misdatos-borrada');
+    window.localStorage.setItem('copiloto-sesion', 'de otra pestaña');
+    window.localStorage.setItem('copiloto-token', 'tok-B');
+    vista.unmount();
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('copiloto-token')).toBe('tok-B');
+  });
+
   it('irse sin tocar «Salir» limpia y cierra igual, una vez', async () => {
     const vista = render(<MisDatos />);
     abrirYEscribir('BORRAR MI CUENTA');

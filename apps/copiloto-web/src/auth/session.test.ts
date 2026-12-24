@@ -3,15 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   adoptarCuenta,
+  CLAVE_AVISO_SESION,
   clearIdentidad,
   clearToken,
   getIdentidad,
   getRefreshToken,
   getToken,
   marcaDeSesion,
+  sesionCambioAfuera,
   setIdentidad,
   setRefreshToken,
   setToken,
+  verSesionDeAfuera,
 } from './session';
 
 describe('session token storage', () => {
@@ -134,6 +137,7 @@ describe('adoptarCuenta (E1.10e)', () => {
     'copiloto-token',
     'copiloto-refresh',
     'copiloto-sesion',
+    'copiloto-sesion-aviso',
     'copiloto-identidad',
     'copiloto-theme',
     'odobi-calma-dias',
@@ -244,5 +248,55 @@ describe('adoptarCuenta (E1.10e)', () => {
     falla.mockRestore();
     adoptarCuenta('B');
     esperarLimpios('B');
+  });
+});
+
+describe('aviso a las otras pestañas (E1.10h)', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    verSesionDeAfuera();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('(s1) `clearToken` avisa después de borrar los tokens', () => {
+    const escribir = vi.spyOn(Storage.prototype, 'setItem');
+    const borrar = vi.spyOn(Storage.prototype, 'removeItem');
+    clearToken();
+    const aviso = escribir.mock.calls.findIndex(([clave]) => clave === CLAVE_AVISO_SESION);
+    expect(borrar.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(escribir.mock.invocationCallOrder[aviso]).toBeGreaterThan(
+      Math.max(...borrar.mock.invocationCallOrder),
+    );
+  });
+
+  it('(s2) distingue el aviso propio del ajeno', () => {
+    clearToken();
+    expect(sesionCambioAfuera()).toBe(false);
+    window.localStorage.setItem(CLAVE_AVISO_SESION, 'de otra pestaña');
+    expect(sesionCambioAfuera()).toBe(true);
+    verSesionDeAfuera();
+    expect(sesionCambioAfuera()).toBe(false);
+    clearToken();
+    window.localStorage.clear();
+    expect(sesionCambioAfuera()).toBe(false);
+  });
+
+  it('(s3) con el almacenamiento bloqueado no hay cambios ni errores', () => {
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new Error('bloqueado');
+    });
+    expect(() => clearToken()).not.toThrow();
+    expect(sesionCambioAfuera()).toBe(false);
+  });
+
+  it('(s3) si sólo falla escribir, lo recordado sigue siendo lo guardado', () => {
+    clearToken();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('sin lugar');
+    });
+    clearToken();
+    expect(sesionCambioAfuera()).toBe(false);
   });
 });
