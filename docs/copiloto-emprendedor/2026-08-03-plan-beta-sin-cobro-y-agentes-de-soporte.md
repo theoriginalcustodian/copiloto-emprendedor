@@ -1,5 +1,7 @@
 # Plan: Beta sin cobro + agentes de soporte técnico (reemplazo del equipo humano)
 
+> ⚠️ **SUPERADO (2026-12-23).** Se conserva como historia; no se abre beta en este sprint. Vale [`2026-12-24-MVP-definicion-y-orden-de-sprints.md`](2026-12-24-MVP-definicion-y-orden-de-sprints.md).
+
 > **Para:** el agente de desarrollo de este repo (backend/frontend/manejo-de-errores), cuando el
 > operador dé la orden de arrancar. **De:** sesión Planificación, a partir de decisión del operador
 > 2026-08-03. **Qué es esto:** reprioriza `2026-07-06-production-readiness-BRIEF-implementacion.md`

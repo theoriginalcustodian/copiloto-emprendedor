@@ -1,5 +1,7 @@
 # Plan: Producción post-beta — cobro completo + P2
 
+> ⚠️ **SUPERADO (2026-12-23).** No se tomó. Es materia del sprint siguiente al MVP, que se planifica de nuevo. Vale [`2026-12-24-MVP-definicion-y-orden-de-sprints.md`](2026-12-24-MVP-definicion-y-orden-de-sprints.md).
+
 > **Para:** el agente de desarrollo, cuando el operador dé la orden de arrancar esta etapa (después
 > de la beta, con datos reales de uso). **De:** sesión Planificación, 2026-08-03. **Qué es esto:**
 > todo lo que el brief original (`2026-07-06-production-readiness-BRIEF-implementacion.md`) tiene y
