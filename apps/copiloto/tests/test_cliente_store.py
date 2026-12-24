@@ -848,6 +848,8 @@ def test_E138_los_comprobantes_se_leen_una_sola_vez(conn_de_tenant, cuentas):
         sql, args = next(q for q in espia.log if "afip_comprobantes" in q[0])
         consultas.append((sql, args))
         with conn.cursor() as cur:
+            # Un bitmap parte la condición en dos nodos: sin él, la cuenta está siempre en éste.
+            cur.execute("SET enable_bitmapscan = off")
             cur.execute("EXPLAIN (ANALYZE, FORMAT JSON) " + sql, args)
             plan = cur.fetchone()[0]
         conn.close()
@@ -867,3 +869,16 @@ def test_E138_los_comprobantes_se_leen_una_sola_vez(conn_de_tenant, cuentas):
                 cur.execute(sql, args)
                 assert [r[0] for r in cur.fetchall()] == enteros, (limite, apagado)
             conn.close()
+
+
+@necesita_pg
+def test_E09_la_lista_de_clientes_no_depende_de_RLS(conn_de_tenant, tenants):
+    """RLS tapa un `WHERE cliente_id` que falte: con el store de B sobre la conexión de A, sólo el filtro
+    de la consulta separa las cuentas."""
+    a, b = tenants
+    propio, cruzado = ClienteStore(conn_de_tenant(a), a), ClienteStore(conn_de_tenant(a), b)
+    propio.crear(nombre="Activo de A")
+    propio.archivar(propio.crear(nombre="Archivado de A")["id"], True)
+    for archivados in (False, True):
+        assert propio.pagina(archivados=archivados)["total"] == 1      # la conexión sí los ve
+        assert cruzado.pagina(archivados=archivados) == {"clientes": [], "total": 0, "cursor": None}
