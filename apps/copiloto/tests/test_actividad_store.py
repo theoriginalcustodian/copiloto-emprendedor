@@ -218,3 +218,25 @@ def test_S6_8_sin_funcion_propia_aparece_igual_en_el_feed_general(conn_de_tenant
     assert "ticket_respuesta" not in {t for tipos in _FUNCION_TIPOS.values() for t in tipos}
     todos = ActividadStore(cf, a).listar()["items"]
     assert {i["tipo"] for i in todos} == {"ticket_respuesta", "gasto"}
+
+
+@necesita_pg
+def test_el_cursor_no_pierde_filas_del_mismo_segundo(conn_de_tenant, tenants):
+    """E1.20a: el cursor cortaba la fecha a segundos y la base guarda microsegundos, así que las filas
+    del mismo segundo que quedaban para la página siguiente no se veían nunca."""
+    a, _ = tenants
+    cf = conn_de_tenant(a)
+    with cf().cursor() as cur:
+        for n in range(1, 7):
+            cur.execute("""INSERT INTO uc_factory.copiloto_presupuestos
+                           (cliente_id, numero, fecha, concepto, receptor_nombre, total)
+                           VALUES (%s, %s, %s, 'Trabajo', 'Cliente', 100)""",
+                        (a, n, f"2026-01-01T10:00:00.{n:06d}Z"))
+    store, vistos, desde = ActividadStore(cf, a), [], None
+    for _ in range(5):
+        pagina = store.listar(limit=2, desde=desde)
+        vistos += [i["id"] for i in pagina["items"]]
+        desde = parsear_cursor(pagina["cursor"])
+        if desde is None:
+            break
+    assert len(vistos) == len(set(vistos)) == 6

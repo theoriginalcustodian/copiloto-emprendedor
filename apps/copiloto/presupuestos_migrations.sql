@@ -24,6 +24,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS copiloto_presupuestos_cliente_numero_uk
 CREATE INDEX IF NOT EXISTS copiloto_presupuestos_cliente_fecha_ix
   ON uc_factory.copiloto_presupuestos (cliente_id, fecha DESC);
 
+-- E1.20a: cada fila del listado pregunta si otra la reemplazó (`NOT EXISTS` y `reemplazado_por`). Sin
+-- este índice esa pregunta recorre la tabla entera, la de todas las cuentas.
+CREATE INDEX IF NOT EXISTS copiloto_presupuestos_reemplaza_ix
+  ON uc_factory.copiloto_presupuestos (cliente_id, reemplaza_a)
+  WHERE reemplaza_a IS NOT NULL;
+
 -- `facturado` se DERIVA cruzando `factura_id` contra `afip_comprobantes.workflow_id` (que ya existe y
 -- guarda el id del workflow de la factura). Este índice sirve a ese cruce y al 409 de "ya facturado".
 CREATE INDEX IF NOT EXISTS copiloto_presupuestos_factura_ix

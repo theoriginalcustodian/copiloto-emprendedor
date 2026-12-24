@@ -17,6 +17,7 @@ de `DATABASE_URL`, que BYPASSA la policy RLS.
 """
 from __future__ import annotations
 
+import datetime
 import os
 from contextlib import contextmanager
 from decimal import Decimal
@@ -25,6 +26,7 @@ from typing import Callable
 import psycopg2.errors
 
 from evento_store import registrar_evento
+from paginado import cursor_siguiente
 
 
 @contextmanager
@@ -415,7 +417,8 @@ class PresupuestoStore:
         return where, params
 
     def listar(self, *, limit: int | None = 50, incluir_reemplazados: bool = False,
-               estado: str | None = None) -> list[dict]:
+               estado: str | None = None,
+               desde: tuple[datetime.datetime, int] | None = None) -> list[dict]:
         """Listado para las cards, más nuevo primero. SIN ítems (para eso está `detalle`).
 
         Por default oculta los reemplazados: corregir tres veces un presupuesto dejaría cuatro cards
@@ -429,6 +432,9 @@ class PresupuestoStore:
         filtrar «pendiente» en Python pierde presupuestos en silencio.
         """
         where, params = self._where(incluir_reemplazados, estado)
+        if desde is not None:
+            where += " AND (p.fecha, p.id) < (%s, %s)"
+            params.extend(desde)
         sql = f"{_SELECT} {where} ORDER BY p.fecha DESC, p.id DESC"
         if limit is not None:
             sql += " LIMIT %s"
@@ -438,6 +444,17 @@ class PresupuestoStore:
             cur.execute(sql, params)
             filas = cur.fetchall()
         return [_fila_a_dict(f) for f in filas]
+
+    def pagina(self, *, limit: int = 50, incluir_reemplazados: bool = False,
+               desde: tuple[datetime.datetime, int] | None = None) -> dict:
+        """`{"presupuestos", "total", "cursor"}`. `desde` es la `(fecha, id)` de la última fila ya
+        vista; `total` no mira el cursor y `cursor` es null si la página no vino llena."""
+        filas = self.listar(limit=limit, incluir_reemplazados=incluir_reemplazados, desde=desde)
+        # La `fecha` de la fila es la de la base (con microsegundos), no el texto de la respuesta.
+        claves = [(f["fecha"], f["id"]) for f in filas]
+        return {"presupuestos": filas,
+                "total": self.contar(incluir_reemplazados=incluir_reemplazados),
+                "cursor": cursor_siguiente(claves, limit)}
 
     def contar(self, *, incluir_reemplazados: bool = False) -> int:
         """Cuántos presupuestos tiene el TENANT con el mismo filtro que `listar`, sin importar el

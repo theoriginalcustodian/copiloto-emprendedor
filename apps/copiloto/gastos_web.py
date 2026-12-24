@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from actividad_al_hilo import SESSION_ID_MAX
 from gasto_store import CATEGORIAS, LIMITES, ORIGENES
+from paginado import leer_cursor
 from trabajo_store import TrabajoInexistente
 
 LIMITE_LISTADO_DEFAULT = 50
@@ -188,14 +189,14 @@ def create_gastos_app(*, require_tenant: Callable, gasto_store_factory: Callable
         return respuesta
 
     @app.get("/gastos")
-    async def listar_gastos(limit: int = LIMITE_LISTADO_DEFAULT,
+    async def listar_gastos(limit: int = LIMITE_LISTADO_DEFAULT, cursor: str | None = None,
                             cliente_id: str = Depends(require_tenant)) -> dict:
         limit = max(1, min(int(limit), LIMITE_LISTADO_MAX))
-        gastos, total = await asyncio.to_thread(
-            lambda: gasto_store_factory(cliente_id).listar(limit=limit))
+        desde = leer_cursor(cursor, datetime.date)
         # Sin gastos → 200 con lista vacía. Nunca 404: una lista vacía es un resultado, y es
         # exactamente el estado del primer día.
-        return {"gastos": gastos, "total": total}
+        return await asyncio.to_thread(
+            lambda: gasto_store_factory(cliente_id).pagina(limit=limit, desde=desde))
 
     @app.get("/gastos/{gasto_id}")
     async def detalle_gasto(gasto_id: int, cliente_id: str = Depends(require_tenant)) -> dict:

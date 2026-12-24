@@ -11,9 +11,9 @@ ejecuciones reales en vuelo. La cobertura acá NO es opcional ni se puede saltea
 protección que le faltó al CI hasta el 2026-08-06 (ADR-001 §2: una lista de archivos hardcodeada que
 se desactualizó en silencio) aplicada acá para no repetir el mismo agujero con workflows.
 
-Cobertura real hoy: 2 de 9 tipos de workflow de producción tienen fixture (`ConversationWorkflow`,
-`FacturaWorkflow` -- los dos de mayor riesgo: el ReAct loop de cada turno de chat y el HITL de AFIP).
-Los otros 7 están en `SIN_FIXTURE_TODAVIA` con motivo explícito -- decisión visible, no olvido. Ver
+La cobertura es la que declaran `FIXTURES` y `SIN_FIXTURE_TODAVIA`; cada excepción lleva su motivo
+(decisión visible, no olvido). Un workflow que espera algo (`wait_condition`) no puede estar
+exceptuado: se calcula del código, no del texto del motivo. Ver
 `docs/copiloto-emprendedor/adr/2026-08-13_ADR-003_gate-de-replay-para-workflows-sin-patch.md`.
 
 Limitación honesta (documentada también en el ADR): un replay sólo detecta divergencia en el TRAMO
@@ -21,9 +21,13 @@ de historia que el fixture ejercitó. Un cambio en una rama que ningún fixture 
 (un tool nuevo, un branch de error que las 2 conversaciones capturadas no tomaron) no se detecta acá.
 Esto reduce falsos positivos de un patch bien hecho, pero también implica falsos negativos reales --
 no es cobertura exhaustiva, es una red con agujeros conocidos y documentados.
+
+Otro agujero, medido en la anulación y en la factura: un temporizador agregado al lado de una espera
+sin `patched` no lo detecta ninguna historia guardada.
 """
 from __future__ import annotations
 
+import ast
 import json
 import re
 import uuid
@@ -52,14 +56,15 @@ FIXTURES: dict[str, tuple[str, str]] = {
     # -- las otras 2 fixtures de ConversationWorkflow no pasan por esta rama.
     "motor/backend/agent/fixtures/history_gate_card_sobrevive_confirm.json": (
         "backend.agent.conversation_workflow", "ConversationWorkflow"),
+    # E1.29: anulación completa (espera, confirmación, NC, marcado y PDF).
+    "apps/copiloto/tests/fixtures/history_anulacion_confirmada.json": (
+        "afip_anulacion_workflow", "AnulacionWorkflow"),
 }
 
 # Workflows de producción sin fixture todavía. Decisión visible (D4, 2026-08-13), no un olvido.
 # Sacar una entrada de acá exige agregar su fixture a FIXTURES en el MISMO cambio -- si no, el test
 # de abajo la vuelve a marcar como sin clasificar.
 SIN_FIXTURE_TODAVIA: dict[str, str] = {
-    "AnulacionWorkflow": "un solo tramo (cargar+anular), sin HITL de espera larga -- menor superficie "
-        "de Command sequence que Factura/Conversation",
     "AfipOnboardingWorkflow": "de una sola vez por tenant, volumen bajo, se corre a demanda",
     "AutosanacionWorkflow": "global, sin HITL ni ramas por tool-call -- superficie chica",
     "GrafoSyncWorkflow": "idempotente por diseño (BETA-G0); un patch roto se autocorrige en el "
@@ -91,6 +96,100 @@ def _workflows_declarados_en_el_repo() -> dict[str, Path]:
             for m in _DEFN_RE.finditer(texto):
                 hallados[m.group(1)] = py
     return hallados
+
+
+def _workflows_que_esperan(fuente: str) -> set[str]:
+    """Clases `@workflow.defn` de `fuente` que llaman a `wait_condition` en alguno de sus métodos."""
+
+    def es_defn(decorador: ast.expr) -> bool:
+        if isinstance(decorador, ast.Call):
+            decorador = decorador.func
+        return ast.unparse(decorador) == "workflow.defn"
+
+    def es_espera(nodo: ast.AST) -> bool:
+        return isinstance(nodo, ast.Call) and ast.unparse(nodo.func) in (
+            "workflow.wait_condition", "wait_condition")
+
+    return {
+        clase.name for clase in ast.walk(ast.parse(fuente))
+        if isinstance(clase, ast.ClassDef)
+        and any(es_defn(d) for d in clase.decorator_list)
+        and any(es_espera(n) for n in ast.walk(clase))
+    }
+
+
+def test_un_workflow_que_espera_no_puede_estar_exceptuado():
+    exceptuados_que_esperan = sorted(
+        f"{clase} ({archivo.relative_to(REPO_ROOT)})"
+        for archivo in set(_workflows_declarados_en_el_repo().values())
+        for clase in _workflows_que_esperan(archivo.read_text(encoding="utf-8"))
+        if clase in SIN_FIXTURE_TODAVIA
+    )
+    assert not exceptuados_que_esperan, (
+        "Workflow(s) con `wait_condition` en SIN_FIXTURE_TODAVIA: "
+        + ", ".join(exceptuados_que_esperan) + ". Una espera deja ejecuciones abiertas sin plazo "
+        "conocido: agregá su historia a FIXTURES."
+    )
+
+
+def test_control_la_deteccion_de_esperas():
+    fuente = """
+from temporalio import workflow
+from temporalio.workflow import wait_condition
+
+@workflow.defn
+class ConAtributo:
+    async def run(self):
+        await workflow.wait_condition(lambda: True)
+
+@workflow.defn(name="otro")
+class ConNombreImportado:
+    async def run(self):
+        await self._esperar()
+
+    async def _esperar(self):
+        await wait_condition(lambda: True)
+
+@workflow.defn
+class SoloLaNombra:
+    \"\"\"No llama a workflow.wait_condition(...).\"\"\"
+    async def run(self):
+        pass  # wait_condition(lambda: True)
+
+class SinDecorar:
+    async def run(self):
+        await workflow.wait_condition(lambda: True)
+"""
+    assert _workflows_que_esperan(fuente) == {"ConAtributo", "ConNombreImportado"}
+
+
+def test_la_deteccion_de_esperas_mira_el_repo_de_verdad():
+    esperan = {
+        clase
+        for archivo in set(_workflows_declarados_en_el_repo().values())
+        for clase in _workflows_que_esperan(archivo.read_text(encoding="utf-8"))
+    }
+    assert {"AnulacionWorkflow", "FacturaWorkflow", "ConversationWorkflow"} <= esperan
+
+
+def test_la_historia_de_la_anulacion_llega_hasta_el_final():
+    ruta = REPO_ROOT / "apps/copiloto/tests/fixtures/history_anulacion_confirmada.json"
+    eventos = json.loads(ruta.read_text(encoding="utf-8"))["events"]
+
+    activities = {
+        e["activityTaskScheduledEventAttributes"]["activityType"]["name"]
+        for e in eventos if "activityTaskScheduledEventAttributes" in e
+    }
+    senales = [
+        e["workflowExecutionSignaledEventAttributes"]["signalName"]
+        for e in eventos if "workflowExecutionSignaledEventAttributes" in e
+    ]
+    assert activities == {
+        "buscar_comprobante", "reservar_numero_comprobante", "emitir_comprobante",
+        "marcar_comprobante_anulado", "generar_pdf_comprobante",
+    }
+    assert "confirmar" in senales
+    assert eventos[-1]["eventType"] == "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED"
 
 
 def test_todo_workflow_de_produccion_tiene_fixture_o_esta_en_la_allowlist_con_motivo():

@@ -14,6 +14,7 @@ from typing import Callable
 import psycopg2.errors
 
 from evento_store import registrar_evento
+from paginado import cursor_siguiente
 from trabajo_etiqueta import etiquetas_de_trabajo
 
 
@@ -231,12 +232,26 @@ class GastoStore:
     def listar(self, *, limit: int = 50) -> tuple[list[dict], int]:
         """`(pagina, total_del_tenant)`. El total es el conteo completo, NO el largo de la página:
         el cliente lo usa para saber si hay más, y confundirlos hace que "37 gastos" diga 50."""
+        pagina = self.pagina(limit=limit)
+        return pagina["gastos"], pagina["total"]
+
+    def pagina(self, *, limit: int = 50,
+               desde: tuple[datetime.date, int] | None = None) -> dict:
+        """`{"gastos", "total", "cursor"}`. `desde` es la `(fecha, id)` de la última fila ya vista;
+        `total` es el de la cuenta entera y `cursor`, null si la página no vino llena."""
+        where, params = "WHERE cliente_id = %s", [self._cliente_id]
+        if desde is not None:
+            where += " AND (fecha, id) < (%s, %s)"
+            params.extend(desde)
         with self._conn_factory() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT {', '.join(_COLS)} FROM {_TABLE} WHERE cliente_id = %s "
-                        f"ORDER BY fecha DESC, id DESC LIMIT %s", (self._cliente_id, limit))
-            filas = poner_etiquetas(cur, self._cliente_id, [self._fila(r) for r in cur.fetchall()])
+            cur.execute(f"SELECT {', '.join(_COLS)} FROM {_TABLE} {where} "
+                        f"ORDER BY fecha DESC, id DESC LIMIT %s", (*params, limit))
+            crudas = cur.fetchall()
+            claves = [(c["fecha"], c["id"]) for c in (dict(zip(_COLS, r)) for r in crudas)]
+            filas = poner_etiquetas(cur, self._cliente_id, [self._fila(r) for r in crudas])
             cur.execute(f"SELECT count(*) FROM {_TABLE} WHERE cliente_id = %s", (self._cliente_id,))
-            return filas, int(cur.fetchone()[0])
+            total = int(cur.fetchone()[0])
+        return {"gastos": filas, "total": total, "cursor": cursor_siguiente(claves, limit)}
 
     def detalle(self, gasto_id: int) -> dict | None:
         with self._conn_factory() as conn, conn.cursor() as cur:

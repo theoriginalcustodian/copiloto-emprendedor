@@ -8,11 +8,15 @@ patrón que `test_actividad_store.py`/`test_cliente_store.py`: conexiones reales
 """
 from __future__ import annotations
 
+import datetime
 import os
 import uuid
+from pathlib import Path
 
+import psycopg2
 import pytest
 
+from paginado import leer_cursor
 from presupuesto_store import PresupuestoStore
 
 necesita_pg = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
@@ -194,3 +198,82 @@ def test_el_detector_ve_el_pendiente_mas_viejo_aunque_haya_mas_de_200(conn_de_te
     ids = [_alta(s, n)["id"] for n in range(205)]
     vistos = {p["id"] for p in detector._candidatos_presupuestos_enfriandose(conn_de_tenant(a), a)}
     assert vistos == set(ids), f"faltan {len(set(ids) - vistos)} (los más viejos)"
+
+
+# --- E1.20a: paginado -----------------------------------------------------------
+
+def _veintitres(conn_de_tenant, cid):
+    """23 presupuestos vivos (8 con la `fecha` idéntica hasta el microsegundo) y uno reemplazado."""
+    store = PresupuestoStore(conn_de_tenant(cid), cid)
+    reemplazado = _crear(store)[0]
+    ids = [_crear(store, reemplaza_a=reemplazado["id"] if n == 0 else None)[0]["id"]
+           for n in range(23)]
+    with conn_de_tenant(cid)().cursor() as cur:
+        cur.execute("UPDATE uc_factory.copiloto_presupuestos SET fecha = %s "
+                    "WHERE cliente_id = %s AND id = ANY(%s)",
+                    ("2026-01-01T10:00:00.123456Z", cid, ids[8:16]))
+    return store, reemplazado["id"]
+
+
+def _recorrer(store, limit, **kw):
+    paginas, desde = [], None
+    for _ in range(30):
+        pagina = store.pagina(limit=limit, desde=desde, **kw)
+        paginas.append(pagina)
+        desde = leer_cursor(pagina["cursor"], datetime.datetime)
+        if desde is None:
+            return paginas
+    raise AssertionError("el cursor no termina")
+
+
+@necesita_pg
+def test_las_paginas_llegan_al_primero_sin_repetir_y_en_orden(conn_de_tenant, tenants):
+    a, _ = tenants
+    store, reemplazado = _veintitres(conn_de_tenant, a)
+    paginas = _recorrer(store, 7)
+    assert [len(p["presupuestos"]) for p in paginas] == [7, 7, 7, 2]
+    ids = [p["id"] for pag in paginas for p in pag["presupuestos"]]
+    assert len(set(ids)) == 23 and reemplazado not in ids
+    assert ids == [p["id"] for p in store.listar(limit=200)]
+    assert {p["total"] for p in paginas} == {23}
+    assert paginas[-1]["cursor"] is None
+
+    con_todos = [p["id"] for pag in _recorrer(store, 7, incluir_reemplazados=True)
+                 for p in pag["presupuestos"]]
+    assert len(set(con_todos)) == len(con_todos) == 24 and reemplazado in con_todos
+
+
+@necesita_pg
+def test_ADVERSARIAL_el_cursor_de_A_no_le_muestra_a_B_nada_de_A(conn_de_tenant, tenants):
+    a, b = tenants
+    de_b = PresupuestoStore(conn_de_tenant(b), b)
+    viejo_de_b = _crear(de_b)[0]
+    with conn_de_tenant(b)().cursor() as cur:
+        cur.execute("UPDATE uc_factory.copiloto_presupuestos SET fecha = '2025-01-01T00:00:00Z' "
+                    "WHERE cliente_id = %s", (b,))
+    de_a, _ = _veintitres(conn_de_tenant, a)
+    cursor_de_a = de_a.pagina(limit=7)["cursor"]
+    pagina = de_b.pagina(limit=7, desde=leer_cursor(cursor_de_a, datetime.datetime))
+    assert [p["id"] for p in pagina["presupuestos"]] == [viejo_de_b["id"]]
+    assert pagina["total"] == 1
+    # Sin la ayuda de RLS: sobre una conexión que SÍ ve las filas de A, el store de B sólo puede
+    # aislarlas con su propio `WHERE cliente_id`.
+    cruzado = PresupuestoStore(conn_de_tenant(a), b).pagina(limit=7)
+    assert cruzado["presupuestos"] == [] and cruzado["total"] == 0
+
+
+@necesita_pg
+def test_el_indice_de_reemplazos_existe_tras_aplicar_la_migracion_dos_veces():
+    sql = (Path(__file__).parents[1] / "presupuestos_migrations.sql").read_text(encoding="utf-8")
+    conn = psycopg2.connect(os.environ["DATABASE_URL"])
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            cur.execute(sql)
+            cur.execute("SELECT indexdef FROM pg_indexes WHERE schemaname = 'uc_factory' "
+                        "AND indexname = 'copiloto_presupuestos_reemplaza_ix'")
+            (definicion,), = cur.fetchall()
+    finally:
+        conn.close()
+    assert "(cliente_id, reemplaza_a) WHERE (reemplaza_a IS NOT NULL)" in definicion
