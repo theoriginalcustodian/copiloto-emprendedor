@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { StyleSheet, Text } from 'react-native';
 
 // Jest (jest-expo) -- describe/it/expect/jest son globales, no se importan de vitest.
@@ -49,6 +49,17 @@ describe('ListaMensajes', () => {
   it('`pie` se pinta también con la lista VACÍA (primer ingreso a Soporte con un ticket abierto)', async () => {
     await envolver([], jest.fn(), jest.fn(), undefined, 'ninguno', <Text testID="pie-prueba">pie</Text>);
     expect(screen.getByTestId('pie-prueba')).toBeTruthy();
+  });
+
+  it('(i) cada mensaje se encuentra por quién habla (E1.26a)', async () => {
+    await envolver([
+      { id: 'm1', role: 'user', text: 'anotá un gasto' },
+      { id: 'm2', role: 'assistant', text: 'listo, lo preparo' },
+    ]);
+    const persona = within(screen.getByTestId('chat-burbuja-persona'));
+    expect(persona.getByText('anotá un gasto')).toBeTruthy();
+    expect(persona.queryByText('listo, lo preparo')).toBeNull();
+    expect(within(screen.getByTestId('chat-burbuja-odobi')).getByText('listo, lo preparo')).toBeTruthy();
   });
 
   it('sin `pie` no se pinta nada extra', async () => {
