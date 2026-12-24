@@ -97,6 +97,7 @@ import {
   esperarEstadoEstable,
   leerPortada,
   listarComprobantes,
+  MOTIVO_EN_DUDA,
   quitarItem,
   setCliente,
   setDatosVenta,
@@ -1092,5 +1093,145 @@ describe('E1.33c — la verificación inicial falla', () => {
     await waitFor(() => expect(screen.getByTestId('facturacion-nueva-factura-pill')).toBeTruthy());
     expect(jest.mocked(estadoAfip).mock.calls).toEqual([[pedido], [pedido]]);
     expect(screen.queryByTestId('facturacion-error-estado')).toBeNull();
+  });
+});
+
+describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
+  const EN_DUDA = { emitida: false, enDuda: true as const, motivo: MOTIVO_EN_DUDA };
+  const ITEM = { descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' };
+  const enResumen = () =>
+    estadoMock({ estado: 'esperando_confirmacion', items: [ITEM], total: '30000.00', tokenConfirmacion: 'tok' });
+  const conCae = () =>
+    estadoMock({
+      estado: 'emitida',
+      terminado: true,
+      resultado: {
+        ok: true, duplicado: false, cae: '74123456789012', caeVto: '2026-10-01', nro: 42,
+        tipoCbte: 11, puntoVenta: 1, id: null, alertaDobleEmision: false,
+      },
+    });
+  const mockLeer = jest.mocked(estadoFactura);
+
+  const avanzar = (ms = 0) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+  const tocar = async (id: string) => {
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(id));
+    });
+    await avanzar();
+  };
+  const montarEnResumen = async () => {
+    await montar({ facturaIdInicial: 'presu-12' });
+    await avanzar();
+    await avanzar();
+  };
+  const confirmar = () => tocar('facturacion-paso-resumen-confirmar');
+  const esta = (id: string) => expect(screen.getByTestId(id)).toBeTruthy();
+  const aviso = (texto: string) =>
+    expect(screen.getByTestId('facturacion-paso-resumen-aviso-no-op')).toHaveTextContent(texto);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    jest.mocked(almacenClave.leer).mockReset().mockResolvedValue(null);
+    jest.mocked(listarComprobantes).mockResolvedValue({ status: 'no_disponible' } as never);
+    jest.mocked(estadoAfip).mockResolvedValue(estadoAfipMock({ cuit: CUIT }));
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ convergio: true, estado: enResumen() });
+    jest.mocked(crearFactura).mockResolvedValue({ status: 'ok', ok: true, facturaId: 'factura-2' });
+    jest.mocked(confirmarConTokenFresco).mockReset();
+    mockLeer.mockReset().mockResolvedValue(enResumen());
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('(i) confirmada sin estado: paso «emitiendo» y, con el CAE, el comprobante', async () => {
+    jest.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: true });
+    await montarEnResumen();
+    await confirmar();
+
+    esta('facturacion-paso-emitiendo');
+    mockLeer.mockResolvedValue(conCae());
+    await avanzar(1500);
+    esta('facturacion-comprobante');
+  });
+
+  it('(j) en duda: el motivo en el resumen y después el comprobante', async () => {
+    jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    await montarEnResumen();
+    await confirmar();
+
+    aviso(MOTIVO_EN_DUDA);
+    mockLeer.mockResolvedValue(conCae());
+    await avanzar(5000);
+    esta('facturacion-comprobante');
+  });
+
+  it('(j2) en duda y editando, una lectura atrasada no pisa lo que se ve', async () => {
+    jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    await montarEnResumen();
+    await confirmar();
+    await tocar('facturacion-paso-resumen-editar');
+    await tocar('facturacion-paso-resumen-editar-items');
+    mockLeer.mockResolvedValue(estadoMock({ estado: 'items_ok', items: [] }));
+    await avanzar(10_000);
+
+    expect(mockLeer).toHaveBeenCalled();
+    esta('facturacion-paso-items');
+    expect(screen.getByText(/Mano de obra/)).toBeTruthy();
+  });
+
+  it('(j3) en duda y cancelada: paso «cancelada» y ninguna consulta más', async () => {
+    jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    await montarEnResumen();
+    await confirmar();
+    mockLeer.mockResolvedValue(estadoMock({ estado: 'cancelada' }));
+    await avanzar(5000);
+
+    esta('facturacion-cancelada');
+    await avanzar(20_000);
+    expect(mockLeer).toHaveBeenCalledTimes(1);
+  });
+
+  it('(k) si lanza: el texto de siempre; con una duda previa, la duda', async () => {
+    jest.mocked(confirmarConTokenFresco)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(EN_DUDA)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await montarEnResumen();
+    await confirmar();
+    aviso('No pudimos emitirla. Probá de nuevo.');
+
+    await confirmar();
+    await confirmar();
+    aviso(MOTIVO_EN_DUDA);
+  });
+
+  it('(l) en duda y «Nueva factura»: ninguna consulta más, de la anterior ni de la nueva', async () => {
+    jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    await montarEnResumen();
+    await confirmar();
+    await tocar('facturacion-nueva-factura-pill');
+    await avanzar(20_000);
+
+    esta('facturacion-paso-resumen');
+    expect(mockLeer).not.toHaveBeenCalled();
+  });
+
+  it('(l2) «Nueva factura» con la confirmación sin contestar: la respuesta no toca la nueva', async () => {
+    let contestar!: () => void;
+    jest.mocked(confirmarConTokenFresco).mockReturnValue(
+      new Promise((ok) => (contestar = () => ok({ emitida: true }))),
+    );
+    jest.mocked(esperarEstadoEstable)
+      .mockResolvedValueOnce({ convergio: true, estado: enResumen() })
+      .mockResolvedValue({ convergio: true, estado: estadoMock() });
+    await montarEnResumen();
+    await confirmar();
+    await tocar('facturacion-nueva-factura-pill');
+    await avanzar();
+    await act(async () => contestar());
+
+    esta('facturacion-paso-datos-venta');
+    expect(screen.queryByTestId('facturacion-paso-emitiendo')).toBeNull();
   });
 });

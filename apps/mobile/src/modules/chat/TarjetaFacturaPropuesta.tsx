@@ -8,6 +8,7 @@ import {
   cancelarFactura,
   confirmarConTokenFresco,
   esperarEcoDelSignal,
+  esSesionCambiada,
   estadoFactura as consultarEstadoFactura,
   etiquetaCondicionIva,
   FACTURA_CONSULTANDO,
@@ -15,6 +16,7 @@ import {
   facturaSalio,
   firmaDeEstado,
   formatearImporteSinCentavosCero,
+  MOTIVO_EN_DUDA,
   quitarItem,
   setCliente,
   setDatosVenta,
@@ -138,6 +140,8 @@ export function TarjetaFacturaPropuesta({
   const [noDisponible, setNoDisponible] = useState(false);
   const [edicion, setEdicion] = useState<'menu' | PasoEditable | null>(null);
   const vivo = useRef(true);
+  // Alguna confirmación de esta factura quedó sin respuesta: un fallo posterior no puede decir que no salió.
+  const huboDuda = useRef(false);
   const resolvio = useRef(resuelto === true);
 
   useEffect(() => {
@@ -279,14 +283,16 @@ export function TarjetaFacturaPropuesta({
         return;
       }
       const res = await confirmarConTokenFresco(facturaId);
+      if (res.enDuda) huboDuda.current = true;
       if (res.estado) aplicar(res.estado);
       if (res.emitida) {
         marcarEmitida();
       } else {
         setMotivo(res.motivo ?? 'No pudimos emitirla. Revisá el resumen antes de reintentar.');
       }
-    } catch {
-      setMotivo('No pudimos emitirla. Probá de nuevo.');
+    } catch (error) {
+      if (esSesionCambiada(error)) return;
+      setMotivo(huboDuda.current ? MOTIVO_EN_DUDA : 'No pudimos emitirla. Probá de nuevo.');
     } finally {
       if (vivo.current) {
         setOcupado(false);

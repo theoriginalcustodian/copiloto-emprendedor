@@ -13,6 +13,7 @@ vi.mock('@copiloto/core', async (importOriginal) => {
 });
 
 import { confirmarConTokenFresco, estadoFactura, leerFacturaPropuesta, type EstadoFacturaResp } from '@copiloto/core';
+import { MOTIVO_EN_DUDA } from '@copiloto/core';
 
 import { TarjetaFacturaPropuesta } from './TarjetaFacturaPropuesta';
 
@@ -387,5 +388,89 @@ describe('TarjetaFacturaPropuesta — «emitida» sólo cuando ARCA contestó (#
 
     expect(screen.getByTestId('factura-propuesta-sin-confirmar')).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/emitida/);
+  });
+});
+
+describe('TarjetaFacturaPropuesta — sin saber si salió (E1.55)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const EN_DUDA = { emitida: false, enDuda: true as const, motivo: MOTIVO_EN_DUDA };
+  const esperando = () => estadoEmitido({ estado: 'esperando_confirmacion', resultado: null });
+  const avanzar = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const emitir = async () => {
+    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    await avanzar(0);
+  };
+  const montar = () => render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
+  const error = () => screen.queryByTestId('factura-propuesta-error')?.textContent ?? null;
+
+  it('(h) en duda: lo dice, deja Emitir activo y se corrige sola', async () => {
+    mockConfirmar.mockResolvedValue(EN_DUDA);
+    mockEstado.mockResolvedValue(esperando());
+    montar();
+    await emitir();
+
+    expect(error()).toBe(MOTIVO_EN_DUDA);
+    expect(screen.getByTestId('factura-propuesta-emitir')).toBeEnabled();
+    await avanzar(5000);
+    expect(error()).toBe(MOTIVO_EN_DUDA);
+
+    mockEstado.mockResolvedValue(estadoEmitido({ terminado: true }));
+    await avanzar(5000);
+    expect(screen.getByTestId('factura-propuesta-emitida')).toBeInTheDocument();
+  });
+
+  it('(h2) en duda y se desmonta: ninguna consulta más', async () => {
+    mockConfirmar.mockResolvedValue(EN_DUDA);
+    mockEstado.mockResolvedValue(esperando());
+    const vista = montar();
+    await emitir();
+    vista.unmount();
+
+    await avanzar(20_000);
+    expect(mockEstado).not.toHaveBeenCalled();
+  });
+
+  it('(h3) en duda, se toca Emitir y lanza: sigue en duda y se corrige sola', async () => {
+    mockConfirmar.mockResolvedValueOnce(EN_DUDA).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    mockEstado.mockResolvedValue(esperando());
+    montar();
+    await emitir();
+    await emitir();
+
+    expect(error()).toBe(MOTIVO_EN_DUDA);
+    mockEstado.mockResolvedValue(estadoEmitido({ terminado: true }));
+    await avanzar(5000);
+    expect(screen.getByTestId('factura-propuesta-emitida')).toBeInTheDocument();
+  });
+
+  it('(h4) en duda y resulta cancelada: lo dice y deja de consultar', async () => {
+    mockConfirmar.mockResolvedValue(EN_DUDA);
+    mockEstado.mockResolvedValue(estadoEmitido({ estado: 'cancelada', resultado: null }));
+    montar();
+    await emitir();
+    await avanzar(5000);
+
+    expect(error()).toBe('La factura se canceló y no se emitió.');
+    await avanzar(20_000);
+    expect(mockEstado).toHaveBeenCalledTimes(1);
+  });
+
+  it('(h5) cambio de sesión: ningún aviso; otro error sin duda previa: el de siempre', async () => {
+    mockConfirmar
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'SesionCambiadaError' }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    montar();
+    await emitir();
+    expect(error()).toBeNull();
+
+    await emitir();
+    expect(error()).toBe('No pudimos emitirla. Probá de nuevo.');
   });
 });

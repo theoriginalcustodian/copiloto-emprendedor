@@ -2,11 +2,15 @@ import { useEffect, useState } from 'react';
 
 import {
   AVISO_FACTURA_ANULACION,
+  confirmacionTomada,
   confirmarConTokenFresco,
+  esSesionCambiada,
   estadoFactura,
   etiquetaCondicionIva,
   FACTURA_EMITIENDO,
   facturaSalio,
+  MOTIVO_CANCELADA,
+  MOTIVO_EN_DUDA,
   tituloDeFacturaNoEmitida,
   type EstadoFacturaResp,
   type FacturaPropuesta,
@@ -54,6 +58,8 @@ type Estado = 'mostrando' | 'emitida';
  *  estados. Mismo criterio que mobile (`facturacion/comprobante.tsx`). Tope: ~60 s. */
 const SONDEO_MS = 1500;
 const SONDEO_MAX_INTENTOS = 40;
+/** Sin saber si la confirmación entró, cada cuánto se vuelve a mirar. */
+const SONDEO_EN_DUDA_MS = 5000;
 
 /** «0001-00000042» — punto de venta y número con el relleno habitual del comprobante. */
 function numeroComprobante(puntoVenta: number, nro: number): string {
@@ -84,6 +90,33 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   /** El estado releído de la factura ya emitida (CAE, número, vencimiento, PDF). */
   const [comprobante, setComprobante] = useState<EstadoFacturaResp | null>(null);
   const [sondeoAgotado, setSondeoAgotado] = useState(false);
+  /** No se sabe si la confirmación entró: se sigue mirando hasta saberlo. */
+  const [enDuda, setEnDuda] = useState(false);
+
+  useEffect(() => {
+    if (!enDuda) return;
+    let cancelado = false;
+    const timer = setInterval(() => {
+      void estadoFactura(propuesta.facturaId)
+        .then((nuevo) => {
+          if (cancelado) return;
+          if (confirmacionTomada(nuevo)) {
+            setEnDuda(false);
+            setMotivo(null);
+            setComprobante(nuevo);
+            setEstado('emitida');
+          } else if (nuevo.estado === 'cancelada') {
+            setEnDuda(false);
+            setMotivo(nuevo.motivo?.trim() ? nuevo.motivo : MOTIVO_CANCELADA);
+          }
+        })
+        .catch(() => undefined);
+    }, SONDEO_EN_DUDA_MS);
+    return () => {
+      cancelado = true;
+      clearInterval(timer);
+    };
+  }, [enDuda, propuesta.facturaId]);
 
   useEffect(() => {
     if (estado !== 'emitida' || comprobante?.terminado) return;
@@ -181,14 +214,17 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
     setMotivo(null);
     try {
       const res = await confirmarConTokenFresco(propuesta.facturaId);
+      if (res.enDuda) setEnDuda(true);
       if (res.emitida) {
+        setEnDuda(false);
         setComprobante(res.estado ?? null);
         setEstado('emitida');
       } else {
         setMotivo(res.motivo ?? 'No pudimos emitirla. Revisá el resumen antes de reintentar.');
       }
-    } catch {
-      setMotivo('No pudimos emitirla. Probá de nuevo.');
+    } catch (error) {
+      if (esSesionCambiada(error)) return;
+      setMotivo(enDuda ? MOTIVO_EN_DUDA : 'No pudimos emitirla. Probá de nuevo.');
     } finally {
       setEnviando(false);
     }

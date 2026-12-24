@@ -18,6 +18,8 @@ import {
   guardarPerfil,
   leerPerfil,
   listarComprobantes,
+  MOTIVO_CANCELADA,
+  MOTIVO_EN_DUDA,
   obtenerComprobante,
   SinCertificadoError,
 } from './afip';
@@ -1020,15 +1022,14 @@ describe('afip.ts', () => {
       await expect(confirmarConTokenFresco('f-1')).rejects.toBeInstanceOf(ApiError);
     });
 
-    it('un error que NO es 409 se repropaga — un 503 no es "no se tomó", es un fallo', async () => {
-      // Control diferencial: sin esto, tragar todo error convertiría una caída del backend en un
-      // "revisá el resumen" y el usuario reintentaría un resumen que está perfecto.
-      responder = secuencia(
-        respuesta(200, estadoFacturaCruda({ estado: 'esperando_confirmacion', token_confirmacion: 'tok' })),
-        respuesta(503, { detail: 'no se pudo confirmar la factura' }),
-      );
+    it('un 503 al confirmar no dice si entró: queda en duda', async () => {
+      // Contrato E1.55: con un 503 no se sabe; antes este caso lanzaba.
+      const esperando = respuesta(200, estadoFacturaCruda({ estado: 'esperando_confirmacion', token_confirmacion: 'tok' }));
+      responder = secuencia(esperando, respuesta(503, { detail: 'no se pudo confirmar la factura' }), esperando);
 
-      await expect(confirmarConTokenFresco('f-1')).rejects.toBeInstanceOf(ApiError);
+      const result = await confirmarConTokenFresco('f-1');
+
+      expect(result).toMatchObject({ emitida: false, enDuda: true, motivo: MOTIVO_EN_DUDA });
     });
 
     it('token_confirmacion null -> NO llama al backend (ni confirmar ni un 2º estado)', async () => {
@@ -1058,6 +1059,107 @@ describe('afip.ts', () => {
         },
       });
       expect(peticiones).toHaveLength(1); // sólo el estadoFactura() inicial, nada más.
+    });
+  });
+
+  describe('confirmarConTokenFresco — qué se sabe cuando algo falla (E1.55)', () => {
+    type Paso = RespuestaHttp | Error;
+    /** Cada pedido consume un paso; un `Error` es un corte. */
+    const pasos = (...lista: Paso[]) => {
+      let i = 0;
+      return () => {
+        const paso = lista[Math.min(i++, lista.length - 1)]!;
+        if (paso instanceof Error) throw paso;
+        return paso;
+      };
+    };
+    const lee = (estado: string, extra: Record<string, unknown> = {}) =>
+      respuesta(200, estadoFacturaCruda({ estado, ...extra }));
+    const lista = () => lee('esperando_confirmacion', { token_confirmacion: 'tok' });
+    const corte = () => new TypeError('Failed to fetch');
+    const aceptada = () => respuesta(200, { ok: true, aceptado: true });
+    const conflicto = () =>
+      respuesta(409, { detail: { codigo: 'confirmacion_no_tomada', mensaje: 'revisá el resumen' } });
+    const confirmaciones = () => peticiones.filter((p) => p.path.endsWith('/confirmar'));
+
+    it('(a) falla la primera lectura: lanza y no confirma', async () => {
+      responder = pasos(corte());
+      await expect(confirmarConTokenFresco('f-1')).rejects.toBeDefined();
+      expect(confirmaciones()).toHaveLength(0);
+    });
+
+    it('(b) confirma y falla la lectura: emitida, sin estado', async () => {
+      responder = pasos(lista(), aceptada(), corte());
+      expect(await confirmarConTokenFresco('f-1')).toEqual({ emitida: true });
+    });
+
+    it('(c) la confirmación se corta y la lectura dice `emitiendo`: emitida', async () => {
+      responder = pasos(lista(), corte(), lee('emitiendo'));
+      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: true, estado: { estado: 'emitiendo' } });
+    });
+
+    it.each([
+      ['sigue esperando', () => lista()],
+      ['la lectura también se corta', () => corte()],
+    ])('(c2) se corta y %s: en duda', async (_caso, despues) => {
+      responder = pasos(lista(), corte(), despues());
+      expect(await confirmarConTokenFresco('f-1')).toMatchObject({
+        emitida: false,
+        enDuda: true,
+        motivo: MOTIVO_EN_DUDA,
+      });
+    });
+
+    it.each([
+      ['el motivo del servidor', 'la canceló otra persona', 'la canceló otra persona'],
+      ['el texto propio', null, MOTIVO_CANCELADA],
+    ])('(c3) se corta y está cancelada: %s', async (_caso, motivo, esperado) => {
+      responder = pasos(lista(), corte(), lee('cancelada', { motivo }));
+      const result = await confirmarConTokenFresco('f-1');
+      expect(result).toMatchObject({ emitida: false, motivo: esperado });
+      expect(result.enDuda).toBeUndefined();
+    });
+
+    it.each(['emitiendo', 'entregada', 'rechazada'])('(d) ya está `%s`: no confirma otra vez', async (estado) => {
+      responder = pasos(lee(estado));
+      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: true, estado: { estado } });
+      expect(confirmaciones()).toHaveLength(0);
+    });
+
+    it('(e) `aceptado` y la lectura atrasada: se le cree al `aceptado`', async () => {
+      responder = pasos(lista(), aceptada(), lista());
+      expect(await confirmarConTokenFresco('f-1')).toEqual({ emitida: true });
+    });
+
+    it('(e) sin `aceptado`: como antes', async () => {
+      responder = pasos(lista(), respuesta(200, { ok: true }), lista());
+      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: false });
+    });
+
+    it('(f) 409 y falla la lectura que sigue: su motivo, sin estado', async () => {
+      responder = pasos(lista(), conflicto(), corte());
+      const result = await confirmarConTokenFresco('f-1');
+      expect(result).toEqual({ emitida: false, motivo: 'revisá el resumen' });
+    });
+
+    it('(f) 404 al confirmar: lanza', async () => {
+      responder = pasos(lista(), respuesta(404, { detail: 'no existe' }), lista());
+      await expect(confirmarConTokenFresco('f-1')).rejects.toBeInstanceOf(ApiError);
+    });
+
+    it('(f3) 409 y la lectura dice `entregada`: emitida', async () => {
+      responder = pasos(lista(), conflicto(), lee('entregada'));
+      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: true });
+    });
+
+    it.each<[string, () => Paso[]]>([
+      ['la primera lectura', () => [new SesionCambiadaError()]],
+      ['la confirmación', () => [lista(), new SesionCambiadaError(), lee('emitiendo')]],
+      ['la segunda lectura', () => [lista(), aceptada(), new SesionCambiadaError()]],
+      ['la lectura que sigue a un corte', () => [lista(), corte(), new SesionCambiadaError()]],
+    ])('(f2) cambio de sesión en %s: sale', async (_caso, armar) => {
+      responder = pasos(...armar());
+      await expect(confirmarConTokenFresco('f-1')).rejects.toMatchObject({ name: 'SesionCambiadaError' });
     });
   });
 
