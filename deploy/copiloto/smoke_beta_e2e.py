@@ -505,6 +505,20 @@ try:
 except Exception as e:
     rec("artefacto: GET /auth/v1/authorize?provider=google → 302 a accounts.google.com", False, repr(e))
 
+# 11c) Servicio de ayuda (orquestador RAG, de otro equipo): `/healthz` no pide token (SOP4). La suite
+# no sale a internet, así que la comprobación real vive acá. NO es crítica: su caída no frena una
+# publicación de este producto. Emite siempre un rec(), para que el denominador sea fijo.
+RAG_CHECK = "ayuda: el servicio de consulta responde /healthz"
+rag_base = (os.environ.get("RAG_ORQUESTADOR_BASE_URL") or "").rstrip("/")
+if not rag_base:
+    rec(RAG_CHECK, False, "falta RAG_ORQUESTADOR_BASE_URL en el env")
+else:
+    try:
+        r_rag = httpx.get(f"{rag_base}/healthz", timeout=15)
+        rec(RAG_CHECK, r_rag.status_code == 200, f"status={r_rag.status_code}")
+    except Exception as e:
+        rec(RAG_CHECK, False, repr(e))
+
 # CLEANUP (best-effort)
 try:
     import asyncio as _asyncio
@@ -570,11 +584,11 @@ CRIT = {"alta (/auth/signup)", "login (/auth/login)", "/me (identidad de tenant)
         # Crítico: es la única sonda del alta que no escribe nada. Si devuelve 403 reapareció un gate
         # previo al contrato (el alta es abierta por orden del operador, SM-C2); 404, el endpoint no está.
         "alta sin invite-token llega a validación, ya no es 403 (SM-C2)"}
-# Denominador: 43 = ruta completa (token admin, trauma fabricado, bundle, redirect, set de /me, set
-# de /auth/login, sets de /chat /reply /catalog /warm). Medido con un httpx de mentira que recorre
+# Denominador: 44 = ruta completa (token admin, trauma fabricado, bundle, redirect, set de /me, set
+# de /auth/login, sets de /chat /reply /catalog /warm, servicio de ayuda). Medido con un httpx de mentira que recorre
 # todo el script (ver scripts/test-smoke-veredicto.py). Si un rec() se borra o una rama deja de emitir,
 # el total cambia y el veredicto sale ROJO: un check que desaparece no puede pasar como verde.
-EXPECTED_TOTAL = 43
+EXPECTED_TOTAL = 44
 
 def veredicto(results, crit, expected_total):
     """(líneas, exit_code). Dice SIEMPRE los dos números: críticos y no-críticos.
