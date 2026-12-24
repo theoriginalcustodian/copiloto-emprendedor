@@ -28,7 +28,7 @@ metadata:
 
 **🔑 LECCIÓN TRANSVERSAL (la más cara del sprint):** *lo que AFIP acepta **autorizar** y lo que acepta **imprimir** son dos contratos distintos, y sólo el primero está documentado* (bugs 4 y 7).
 
-**🧱 ARCHIVOS (`apps/copiloto/`):** `afip_rules.py` (R1-R11, máquina de estados, payloads WSFE y PDF, NC, `receptor_desde_payload`) · `afip_gateway.py` (`RechazoAfip` vs `ErrorAfip`) · `afip_credential_store.py` (cert cifrado + claim-check + `ClaveFiscal` que enmascara `__repr__`) · `afip_comprobante_store.py` (`adjuntar_pdf` ≠ `registrar`) · `afip_{onboarding,factura}_{workflow,activities}.py` · `afip_anulacion_workflow.py` · `afip_web.py` (16 endpoints). Scripts: `deploy/copiloto/{smoke_afip_http,e2e_facturacion_http,setup_tenant_pruebas,limpiar_residuos_test}.py`.
+**🧱 ARCHIVOS (`apps/copiloto/`):** `afip_rules.py` (R1-R11, máquina de estados, payloads WSFE y PDF, NC, `receptor_desde_payload`) · `afip_gateway.py` (`RechazoAfip` vs `ErrorAfip`) · `afip_credential_store.py` (cert cifrado + claim-check + `ClaveFiscal` que enmascara `__repr__`) · `afip_comprobante_store.py` (`adjuntar_pdf` ≠ `registrar`) · `afip_{onboarding,factura}_{workflow,activities}.py` · `afip_anulacion_workflow.py` · `afip_web.py` (16 endpoints). Scripts: `deploy/copiloto/{e2e_facturacion_http,setup_tenant_pruebas,limpiar_residuos_test}.py`.
 
 **🧪 Cuenta de pruebas:** `pruebas-facturacion@copiloto.test`, password en `/root/.secrets/tenant-pruebas-facturacion.txt` (600), CUIT del operador, homologación. Recrear con `setup_tenant_pruebas.py` (idempotente, sin opción de producción).
 
@@ -40,7 +40,7 @@ metadata:
 - `receptor_nombre`: el WSFE identifica por tipo+número de documento, el NOMBRE nunca se guardaba — parámetro con default (si no, rompe el replay de ejecuciones de 5 args). NULL, no `""`, cuando no hay.
 - Migraciones aditivas → `afip_migrations.sql` (`provision_tables.py` con `CREATE TABLE IF NOT EXISTS` sirve para instalar de cero, no reconciliar tabla viva).
 - `drive_conectado` en `GET /afip/estado` = TRES estados (`true`/`false`/**`null`**). `null` = "no pude averiguarlo" (Composio caído/no cableado), NO `false` — colapsarlos muestra "conectá tu Drive" a quien lo tiene conectado. `EXPIRED` cuenta como `false`. Va en LAS DOS ramas (tenant nuevo quedaba `undefined`). Patrón reusable para cualquier booleano que dependa de un tercero.
-- ⚠️ Sin test unitario del `FacturaWorkflow` (deuda, propietario operador): el time-skipping de Temporal mata el `wait_condition` sin límite del HITL. Cubierto por `e2e_archivado_drive.py` contra el worker real.
+- ⚠️ `FacturaWorkflow`: el time-skipping de Temporal mata el `wait_condition` sin límite del HITL. Hoy lo cubren los tests con Temporal del flujo de factura (`test_factura_ventana_de_vida.py`, entre otros) y `e2e_facturacion_http.py`.
 
 **⚠️ DEUDA GESTIONADA ABIERTA:** (0) los 6 endpoints de signal devuelven `{"ok": true}` sin saber si el workflow aceptó — medido: `confirmar` con token inválido da 200 y no emite nada. TODO en `afip_web.py`, propietario operador, fix propuesto `202 Accepted`. (1) nota de crédito NO genera PDF — TODO en `afip_anulacion_workflow.py`, propietario operador, pago antes de producción. (2) Tope de consumidor final sin identificar `[PENDIENTE VERIFICAR]`. (3) QR declara `ARS` donde AFIP usa `PES` — fuera de nuestro alcance por decisión del operador. (4) Factura A/B no implementadas (fallan ruidoso a propósito). (5) `DATABASE_URL` de fusion se filtró en un transcript 2026-07-21 → ROTAR.
 

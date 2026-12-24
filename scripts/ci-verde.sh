@@ -404,8 +404,8 @@ fi
 # SUBSTRING del negativo, asi que un consumidor que grepeara "VERDE" en la salida (en vez de
 # usar el exit code) matcheaba TAMBIEN el rechazo -- y fallaba ABIERTO, hacia el merge. Cazado
 # el 2026-09-28: un loop mergeo el PR #693 con el CI todavia corriendo por exactamente eso, y
-# salio verde por suerte. La forma correcta ya la usaba este repo (smoke_afip_http.py:157,
-# e2e_facturacion_http.py:217): VERDE / ROJO, que no son prefijo uno del otro.
+# salio verde por suerte. La forma correcta ya la usaba este repo (e2e_facturacion_http.py):
+# VERDE / ROJO, que no son prefijo uno del otro.
 # El veredicto sigue siendo EL EXIT CODE; esto solo hace que leer la salida mal no fallen abierto.
 # ⏳ TODAVÍA-NO, que NO es un rojo. Las tres condiciones se exigen JUNTAS: cero fallados, cero
 # ausentes, cero indeterminados, y al menos uno corriendo. Con un solo job fallado al lado de
