@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: sólo la red — mismo arnés que `TarjetaClientePropuesto.test.tsx`. */
@@ -10,16 +10,18 @@ vi.mock('@copiloto/core', async (importOriginal) => {
     listarClientes: vi.fn(),
     obtenerCliente: vi.fn(),
     crearCliente: vi.fn(),
+    archivarCliente: vi.fn(),
   };
 });
 
-import { crearCliente, listarClientes, obtenerCliente, dictarPorChat, tomarPendiente, type Cliente } from '@copiloto/core';
+import { archivarCliente, crearCliente, listarClientes, obtenerCliente, dictarPorChat, tomarPendiente, type Cliente } from '@copiloto/core';
 
 import { ClientesScreen } from './ClientesScreen';
 
 const mockListar = vi.mocked(listarClientes);
 const mockObtener = vi.mocked(obtenerCliente);
 const mockCrear = vi.mocked(crearCliente);
+const mockArchivar = vi.mocked(archivarCliente);
 
 function cliente(over: Partial<Cliente> = {}): Cliente {
   return {
@@ -175,5 +177,147 @@ describe('ClientesScreen — SM-P19 mitad A (dock del pie: el dictado prellena l
     fireEvent.click(screen.getByTestId('clientes-nuevo'));
 
     expect(await screen.findByTestId('cliente-nombre')).toHaveValue('');
+  });
+});
+describe('ClientesScreen — vista de archivados', () => {
+  type Lista = Awaited<ReturnType<typeof listarClientes>>;
+
+  const lista = (clientes: Cliente[], total = clientes.length): Lista => ({
+    status: 'ok',
+    clientes,
+    total,
+    agregadosEsteMes: null,
+  });
+  const ana = (archivadoEn: string | null = null) => cliente({ id: 4, nombre: 'Ana', archivadoEn });
+  const fichaDe = (c: Cliente) => ({ status: 'ok' as const, ficha: { cliente: c, presupuestos: [], facturas: [] } });
+
+  /** Cinco en la cartera (Ana es la que se ve) y uno archivado. */
+  function servidor() {
+    let recuperado = false;
+    mockListar.mockImplementation(async (p = {}) =>
+      p.archivados === true
+        ? lista(recuperado ? [] : [cliente({ id: 8, nombre: 'Vieja', archivadoEn: '2026-12-01' })])
+        : lista([ana()], 5),
+    );
+    return { recuperar: () => { recuperado = true; } };
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('en archivados no hay resumen ni alta, y la vista vacía lo dice', async () => {
+    mockListar.mockImplementation(async (p = {}) => (p.archivados === true ? lista([]) : lista([ana()])));
+    render(<ClientesScreen />);
+
+    fireEvent.click(await screen.findByTestId('clientes-ver-archivados'));
+
+    expect(await screen.findByTestId('clientes-vacio')).toHaveTextContent('No tenés clientes archivados.');
+    expect(screen.getByText('Archivados')).toBeInTheDocument();
+    expect(screen.queryByTestId('clientes-resumen')).toBeNull();
+    expect(screen.queryByTestId('clientes-nuevo')).toBeNull();
+    expect(screen.getByTestId('clientes-ver-archivados')).toHaveTextContent('Ver tu cartera');
+  });
+
+  it('(o) mirar y buscar en archivados no cambia el tamaño de la cartera', async () => {
+    servidor();
+    render(<ClientesScreen />);
+    fireEvent.click(await screen.findByText('Ver archivados'));
+    await screen.findByText('Vieja');
+    expect(mockListar).toHaveBeenLastCalledWith({ archivados: true });
+
+    fireEvent.change(screen.getByTestId('clientes-buscar'), { target: { value: 'ana' } });
+    await waitFor(() => expect(mockListar).toHaveBeenLastCalledWith({ q: 'ana', archivados: true }));
+    fireEvent.click(await screen.findByText('Ver tu cartera'));
+
+    expect(await screen.findByTestId('clientes-resumen-cifra')).toHaveTextContent('5');
+    expect(mockListar).toHaveBeenLastCalledWith({ q: 'ana' });
+    expect(screen.getByTestId('clientes-buscar')).toHaveValue('ana');
+  });
+
+  it('(p) recuperar desde la ficha relee los archivados y ese cliente ya no está', async () => {
+    const srv = servidor();
+    const vieja = cliente({ id: 8, nombre: 'Vieja', archivadoEn: '2026-12-01' });
+    mockObtener.mockResolvedValue(fichaDe(vieja));
+    mockArchivar.mockImplementation(async () => {
+      srv.recuperar();
+      return { status: 'ok', cliente: { ...vieja, archivadoEn: null } };
+    });
+    render(<ClientesScreen />);
+    fireEvent.click(await screen.findByText('Ver archivados'));
+    fireEvent.click(await screen.findByText('Vieja'));
+
+    fireEvent.click(await screen.findByTestId('ficha-cliente-recuperar'));
+
+    expect(await screen.findByTestId('clientes-vacio')).toHaveTextContent('No tenés clientes archivados.');
+    expect(mockArchivar).toHaveBeenCalledWith(8, false);
+  });
+
+  it('(q) una relectura vieja que contesta tarde no pisa la vista nueva', async () => {
+    servidor();
+    mockObtener.mockResolvedValue(fichaDe(ana()));
+    mockArchivar.mockResolvedValue({ status: 'ok', cliente: ana('2026-12-24') });
+    render(<ClientesScreen />);
+    fireEvent.click(await screen.findByText('Ana'));
+    let contestar!: (v: Lista) => void;
+    mockListar.mockImplementationOnce(() => new Promise((r) => { contestar = r; }));
+    fireEvent.click(await screen.findByTestId('ficha-cliente-archivar'));
+    await waitFor(() => expect(mockListar).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByTestId('ficha-cliente-cerrar'));
+    fireEvent.click(screen.getByTestId('clientes-ver-archivados'));
+    await screen.findByText('Vieja');
+    await act(async () => contestar(lista([ana()], 5)));
+
+    expect(screen.getByText('Vieja')).toBeInTheDocument();
+    expect(screen.queryByText('Ana')).toBeNull();
+  });
+
+  it('(s) si la vista cambió antes de que conteste el archivado, relee la nueva', async () => {
+    servidor();
+    mockObtener.mockResolvedValue(fichaDe(ana()));
+    let contestar!: (v: Awaited<ReturnType<typeof archivarCliente>>) => void;
+    mockArchivar.mockImplementation(() => new Promise((r) => { contestar = r; }));
+    render(<ClientesScreen />);
+    fireEvent.click(await screen.findByText('Ana'));
+    fireEvent.click(await screen.findByTestId('ficha-cliente-archivar'));
+    fireEvent.click(screen.getByTestId('ficha-cliente-cerrar'));
+    fireEvent.click(screen.getByTestId('clientes-ver-archivados'));
+    await screen.findByText('Vieja');
+    const antes = mockListar.mock.calls.length;
+
+    await act(async () => contestar({ status: 'ok', cliente: ana('2026-12-24') }));
+
+    expect(mockListar).toHaveBeenCalledTimes(antes + 1);
+    expect(mockListar).toHaveBeenLastCalledWith({ archivados: true });
+    expect(screen.getByText('Vieja')).toBeInTheDocument();
+  });
+
+  it('(r) 409 con dueño archivado: lo dice y «Abrir ese cliente» abre su ficha', async () => {
+    mockListar.mockResolvedValue(lista([]));
+    mockCrear.mockResolvedValue({ status: 'duplicado', duplicado: { por: 'documento', dueno: ana('2026-12-01') } });
+    mockObtener.mockResolvedValue(fichaDe(ana('2026-12-01')));
+    render(<ClientesScreen />);
+    fireEvent.click(await screen.findByTestId('clientes-nuevo'));
+    fireEvent.change(screen.getByTestId('cliente-nombre'), { target: { value: 'Ana' } });
+    fireEvent.click(screen.getByTestId('cliente-guardar'));
+
+    expect(await screen.findByTestId('clientes-duplicado')).toHaveTextContent(
+      'Ese documento ya es de Ana, que está archivado.',
+    );
+    fireEvent.click(screen.getByTestId('clientes-duplicado-abrir'));
+
+    expect(await screen.findByTestId('ficha-cliente-recuperar')).toBeInTheDocument();
+  });
+
+  it('homónimo archivado: el formulario lo dice', async () => {
+    mockListar.mockResolvedValue(lista([]));
+    mockCrear.mockResolvedValue({ status: 'duplicado', duplicado: { por: 'nombre', dueno: ana('2026-12-01') } });
+    render(<ClientesScreen />);
+    fireEvent.click(await screen.findByTestId('clientes-nuevo'));
+    fireEvent.change(screen.getByTestId('cliente-nombre'), { target: { value: 'Ana' } });
+    fireEvent.click(screen.getByTestId('cliente-guardar'));
+
+    expect(await screen.findByTestId('cliente-homonimo-texto')).toHaveTextContent(
+      'Ya tenés un cliente que se llama Ana, que está archivado.',
+    );
   });
 });

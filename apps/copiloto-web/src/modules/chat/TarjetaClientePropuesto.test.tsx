@@ -100,6 +100,22 @@ describe('TarjetaClientePropuesto', () => {
     );
   });
 
+  it.each([
+    ['archivado', '2026-12-01', 'Ese cliente ya está en tu cartera: Ana, que está archivado.'],
+    ['activo (null)', null, 'Ese cliente ya está en tu cartera: Ana.'],
+    ['de un servidor de antes (ausente)', undefined, 'Ese cliente ya está en tu cartera: Ana.'],
+  ])('409 por documento con dueño %s', async (_caso, archivadoEn, esperado) => {
+    mockCrear.mockResolvedValue({
+      status: 'duplicado',
+      duplicado: { por: 'documento', dueno: { ...clienteGuardado('Ana'), archivadoEn } },
+    });
+    render(<TarjetaClientePropuesto propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
+
+    fireEvent.click(screen.getByTestId('cliente-guardar'));
+
+    expect(await screen.findByTestId('cliente-propuesto-ya-existe')).toHaveTextContent(esperado);
+  });
+
   it('D14: 409 por documento + onAbrirCliente -- ofrece "Ver cliente" y navega con el id del dueño', async () => {
     mockCrear.mockResolvedValue({
       status: 'duplicado',

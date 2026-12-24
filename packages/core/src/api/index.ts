@@ -223,10 +223,18 @@ export {
   subtituloDeCliente,
   textoComprobantes,
   textoMontoCliente,
+  deudaDeCliente,
+  textoDeuda,
+  archivarCliente,
+  importeDeOperacion,
+  enlaceTelefono,
+  enlaceMail,
+  sufijoArchivado,
 } from './clientes';
 export type {
   Cliente,
   DatosCliente,
+  DeudaCliente,
   DuplicadoCliente,
   FacturacionCliente,
   FichaCliente,

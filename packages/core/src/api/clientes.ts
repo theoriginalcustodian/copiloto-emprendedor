@@ -84,6 +84,8 @@ export interface Cliente {
    * el `"0.00"` de `montoFacturado` significa «no se puede saber», **no** «no compró».
    */
   facturasAtribuibles?: boolean;
+  /** Cuándo se archivó; `null` = activo. Ausente: el servidor es de antes y no archiva. */
+  archivadoEn?: string | null;
 }
 
 interface ClienteCrudo {
@@ -112,6 +114,7 @@ interface ClienteCrudo {
   comprobantes_cantidad?: number;
   monto_facturado?: string;
   facturas_atribuibles?: boolean;
+  archivado_en?: string | null;
 }
 
 /** Decimal del wire: sin separador de miles, `.` decimal, signo opcional. Nada más es un monto. */
@@ -138,6 +141,7 @@ function normalizar(c: ClienteCrudo): Cliente {
       ? { montoFacturado: c.monto_facturado.trim() }
       : {}),
     ...(typeof c.facturas_atribuibles === 'boolean' ? { facturasAtribuibles: c.facturas_atribuibles } : {}),
+    ...(typeof c.archivado_en === 'string' || c.archivado_en === null ? { archivadoEn: c.archivado_en } : {}),
   };
 }
 
@@ -292,6 +296,8 @@ export interface ListarClientesParams {
   /** Búsqueda por nombre. El backend ignora tildes y mayúsculas — no normalizar acá. */
   q?: string;
   limit?: number;
+  /** `true` = sólo los archivados. */
+  archivados?: boolean;
 }
 
 /**
@@ -307,6 +313,7 @@ export async function listarClientes(
   const query = new URLSearchParams();
   if (params.q !== undefined && params.q !== '') query.set('q', params.q);
   if (params.limit !== undefined) query.set('limit', String(params.limit));
+  if (params.archivados === true) query.set('archivados', 'true');
   const qs = query.toString();
   try {
     const raw = await apiClient.get<{ clientes: ClienteCrudo[]; total: number; agregados_este_mes?: number | null }>(
@@ -314,6 +321,11 @@ export async function listarClientes(
     );
     if (!esRespuestaDelEndpoint(raw, 'clientes')) return { status: 'no_disponible' };
     const clientes = (raw.clientes ?? []).map(normalizar);
+    // Un servidor de antes ignora `archivados` y contesta la cartera entera: un cliente activo nunca se
+    // muestra como archivado.
+    if (params.archivados === true && clientes.some((c) => !c.archivadoEn)) {
+      return { status: 'ok', clientes: [], total: 0, agregadosEsteMes: null };
+    }
     const agregados = raw.agregados_este_mes;
     return {
       status: 'ok',
@@ -604,12 +616,19 @@ export interface OperacionCliente {
   total: string;
   /** Título corto de la operación (el concepto del presupuesto, el número de la factura). */
   detalle: string;
+  /** Sólo en las facturas. El `total` de una nota de crédito viene en positivo: ver `importeDeOperacion`. */
+  tipo?: 'factura' | 'nota_credito';
 }
 
 export interface FichaCliente {
   cliente: Cliente;
   presupuestos: OperacionCliente[];
   facturas: OperacionCliente[];
+  /** Todo lo que sigue falta si el servidor es de antes, y la pantalla no muestra esa parte. */
+  cobros?: OperacionCliente[];
+  /** `null` = sin documento, no se puede saber. **Nunca es cero.** Ver `deudaDeCliente`. */
+  deuda?: string | null;
+  hayMas?: { presupuestos: boolean; facturas: boolean; cobros: boolean };
 }
 
 interface OperacionCruda {
@@ -619,6 +638,7 @@ interface OperacionCruda {
   detalle?: string;
   concepto?: string;
   numero?: number;
+  tipo?: string;
 }
 
 function normalizarOperacion(o: OperacionCruda, indice: number): OperacionCliente {
@@ -630,6 +650,7 @@ function normalizarOperacion(o: OperacionCruda, indice: number): OperacionClient
     // que se aceptan los dos candidatos del resto de la API. Si manda otro, la ficha muestra el
     // número en vez de un renglón en blanco — visiblemente pobre, no invisiblemente vacío.
     detalle: o.detalle ?? o.concepto ?? (o.numero != null ? `N° ${o.numero}` : ''),
+    ...(o.tipo === 'factura' || o.tipo === 'nota_credito' ? { tipo: o.tipo } : {}),
   };
 }
 
@@ -648,6 +669,9 @@ export async function obtenerCliente(
       cliente: ClienteCrudo;
       presupuestos?: OperacionCruda[] | null;
       facturas?: OperacionCruda[] | null;
+      cobros?: OperacionCruda[] | null;
+      deuda?: unknown;
+      hay_mas?: { presupuestos?: unknown; facturas?: unknown; cobros?: unknown } | null;
     }>(`/clientes/${id}`);
     if (!esRespuestaDelEndpoint(raw, 'cliente')) return { status: 'no_disponible' };
     return {
@@ -656,6 +680,19 @@ export async function obtenerCliente(
         cliente: normalizar(raw.cliente),
         presupuestos: (raw.presupuestos ?? []).map(normalizarOperacion),
         facturas: (raw.facturas ?? []).map(normalizarOperacion),
+        ...(Array.isArray(raw.cobros) ? { cobros: raw.cobros.map(normalizarOperacion) } : {}),
+        ...(raw.deuda === null || (typeof raw.deuda === 'string' && DECIMAL_WIRE_RE.test(raw.deuda))
+          ? { deuda: raw.deuda }
+          : {}),
+        ...(raw.hay_mas != null
+          ? {
+              hayMas: {
+                presupuestos: raw.hay_mas.presupuestos === true,
+                facturas: raw.hay_mas.facturas === true,
+                cobros: raw.hay_mas.cobros === true,
+              },
+            }
+          : {}),
       },
     };
   } catch (err) {
@@ -664,4 +701,74 @@ export async function obtenerCliente(
     if (!(err instanceof ApiError)) return { status: 'no_disponible' };
     throw err;
   }
+}
+
+/**
+ * Cuánto debe, según el servidor: la pantalla no suma el historial ni calcula nada.
+ * `sin_documento` no es cero: sin CUIT ni DNI no se le pueden atar facturas.
+ */
+export type DeudaCliente =
+  | { tipo: 'debe'; importe: string }
+  | { tipo: 'al_dia' }
+  | { tipo: 'sin_documento' }
+  | { tipo: 'desconocida' };
+
+export function deudaDeCliente(ficha: Pick<FichaCliente, 'deuda'>): DeudaCliente {
+  const d = ficha.deuda;
+  if (d === null) return { tipo: 'sin_documento' };
+  if (d === undefined || !DECIMAL_WIRE_RE.test(d)) return { tipo: 'desconocida' };
+  return CERO_WIRE_RE.test(d) ? { tipo: 'al_dia' } : { tipo: 'debe', importe: formatearImporte(d) };
+}
+
+export function textoDeuda(d: DeudaCliente): string | null {
+  switch (d.tipo) {
+    case 'debe':
+      return `Te debe ${d.importe}`;
+    case 'al_dia':
+      return 'No te debe nada.';
+    case 'sin_documento':
+      return 'Cargale el CUIT o el DNI para saber cuánto te debe.';
+    case 'desconocida':
+      return null;
+  }
+}
+
+/** Archiva o recupera. Repetirlo da lo mismo. Con la red caída se lanza: no se sabe si quedó guardado. */
+export async function archivarCliente(
+  id: number,
+  archivado: boolean,
+): Promise<{ status: 'ok'; cliente: Cliente } | { status: 'no_encontrado' } | { status: 'no_disponible' }> {
+  try {
+    const raw = await apiClient.put<unknown>(`/clientes/${id}/archivado`, { archivado });
+    const cliente = clienteDeLaRespuesta(raw);
+    if (cliente == null) throw new Error('respuesta sin cliente al archivar');
+    return { status: 'ok', cliente };
+  } catch (err) {
+    if (noDesplegado(err)) return { status: 'no_disponible' };
+    if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
+    throw err;
+  }
+}
+
+/** El importe de un renglón del historial; la nota de crédito resta. */
+export function importeDeOperacion(o: OperacionCliente): string {
+  const importe = formatearImporte(o.total);
+  return o.tipo === 'nota_credito' ? `-${importe}` : importe;
+}
+
+/** `tel:` con sólo números y `+`; `null` si no hay ningún número al que llamar. */
+export function enlaceTelefono(t: string | null): string | null {
+  const numero = (t ?? '').replace(/[^0-9+]/g, '');
+  return /\d/.test(numero) ? `tel:${numero}` : null;
+}
+
+/** `mailto:` con la dirección codificada y la `@` a la vista; `null` si está vacía. */
+export function enlaceMail(m: string | null): string | null {
+  const direccion = (m ?? '').trim();
+  return direccion !== '' ? `mailto:${encodeURIComponent(direccion).replace(/%40/g, '@')}` : null;
+}
+
+/** Lo que se agrega al nombre del dueño en los avisos de duplicado. */
+export function sufijoArchivado(c: Pick<Cliente, 'archivadoEn'> | null): string {
+  return c?.archivadoEn ? ', que está archivado' : '';
 }
