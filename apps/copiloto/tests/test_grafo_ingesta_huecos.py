@@ -50,8 +50,8 @@ class _FakeCur:
             fila = self._db["vigencias"].get(tuple(params))
             self._row = (fila[0],) if fila else None
         elif s.startswith("SELECT ID, ENTIDAD_TIPO"):
-            _cid, desde = params
-            self._rows = [r for r in self._db["eventos"] if r[0] > desde]
+            _cid, desde, limite = params   # la última columna: ¿escrita recién? En el fake, no.
+            self._rows = [r + (False,) for r in self._db["eventos"] if r[0] > desde][:limite]
         elif s.startswith("SELECT ULTIMO_EVENTO_ID"):
             self._row = self._db["cursores"].get(params[0])
         elif s.startswith("INSERT") and "COPILOTO_GRAFO_CURSOR" in s:

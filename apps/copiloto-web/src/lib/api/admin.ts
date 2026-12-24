@@ -15,6 +15,12 @@ export interface AdminSalud {
   ok: boolean;
   workers: { task_queue: string; pollers: number; ok: boolean };
   schedules: { total: number; pausados: number; sin_proxima_corrida: number; ok: boolean };
+  /** Borrados de cuenta de más de una hora sin terminar. Ausente en un servidor anterior a E1.32. */
+  borrados?: {
+    demorados: number;
+    cuentas: { cliente_id: string; desde: string; paso: string | null; intentos: number }[];
+    ok: boolean;
+  };
 }
 
 /** Filas de `admin_uso.py` — una por `cliente_id` (cross-tenant vía rol `copiloto_consola`). */

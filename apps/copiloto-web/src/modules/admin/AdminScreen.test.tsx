@@ -966,3 +966,66 @@ describe('AdminScreen (SOP6 — tickets de soporte)', () => {
     expect(screen.getByTestId('admin-ticket-fila-7')).toBeInTheDocument();
   });
 });
+
+describe('AdminScreen — E1.32 (borrados de cuenta demorados)', () => {
+  beforeEach(() => {
+    vi.mocked(adminSalud).mockReset();
+    vi.mocked(adminUso).mockReset().mockResolvedValue(USO);
+    vi.mocked(adminErrores).mockReset().mockResolvedValue(ERRORES);
+    vi.mocked(adminSoporte).mockReset().mockResolvedValue(SOPORTE);
+    vi.mocked(adminAuditoria).mockReset().mockResolvedValue({ eventos: [], total: 0 });
+    vi.mocked(adminTenants).mockReset().mockResolvedValue({ tenants: [], total: 0 });
+    vi.mocked(adminListarTicketsSoporte).mockReset().mockResolvedValue({ tickets: [], total: 0 });
+  });
+
+  const titulo = () => screen.queryByRole('heading', { name: 'Borrados de cuenta' });
+
+  it('con una cuenta trabada muestra la tarjeta, la línea de la cuenta y «Requiere atención»', async () => {
+    const desde = '2026-12-24T01:00:00+00:00';
+    vi.mocked(adminSalud).mockResolvedValue({
+      ...SALUD_SANA,
+      ok: false,
+      borrados: {
+        demorados: 2,
+        ok: false,
+        cuentas: [
+          { cliente_id: 'cuenta-trabada', desde, paso: 'grafo', intentos: 14 },
+          { cliente_id: 'cuenta-sin-paso', desde, paso: null, intentos: 0 },
+        ],
+      },
+    });
+    renderAdmin();
+    await waitFor(() => expect(titulo()).toBeInTheDocument());
+    const fecha = new Date(desde).toLocaleString('es-AR');
+    expect(screen.getByText('sin terminar')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(
+      expect.arrayContaining([
+        `cuenta-trabada: paso grafo, 14 intentos, desde ${fecha}. Se sigue intentando solo.`,
+        `cuenta-sin-paso: paso sin dato, 0 intentos, desde ${fecha}. Se sigue intentando solo.`,
+      ]),
+    );
+    expect(screen.getByTestId('admin-salud-badge')).toHaveTextContent('Requiere atención');
+  });
+
+  it('sin demorados dice «al día» y que ninguno lleva más de una hora', async () => {
+    vi.mocked(adminSalud).mockResolvedValue({
+      ...SALUD_SANA,
+      schedules: { ...SALUD_SANA.schedules, ok: false },
+      borrados: { demorados: 0, cuentas: [], ok: true },
+    });
+    renderAdmin();
+    await waitFor(() => expect(titulo()).toBeInTheDocument());
+    const tarjeta = titulo()!.parentElement!.parentElement!;
+    expect(tarjeta).toHaveTextContent('al día');
+    expect(tarjeta).toHaveTextContent('Ninguno lleva más de una hora.');
+  });
+
+  it('con un servidor que no manda `borrados` no hay tarjeta y lo demás se ve igual', async () => {
+    vi.mocked(adminSalud).mockResolvedValue(SALUD_SANA);
+    renderAdmin();
+    await waitFor(() => expect(screen.getByTestId('admin-workers')).toBeInTheDocument());
+    expect(screen.getByTestId('admin-schedules')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-salud-badge')).toHaveTextContent('Todo en orden');
+    expect(titulo()).not.toBeInTheDocument();
+  });
+});
