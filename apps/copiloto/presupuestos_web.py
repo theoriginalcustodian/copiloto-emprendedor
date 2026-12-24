@@ -18,7 +18,7 @@ import asyncio
 import datetime
 import logging
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Callable
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -29,6 +29,7 @@ from concepto_store import ConceptoDuplicado, ConceptoInvalido
 from perfil_negocio_store import (A_QUIEN, AUTOMATICO, CAMPOS, CONFIRMACION, FORMALIDAD,
                                   LARGO_RESPUESTA, LIMITES, MODOS)
 from deposito_traumas import FabricaDeTraumas, depositar
+from importes import CANTIDAD_MAXIMA, MONTO_MAXIMO, ImporteInvalido, leer_decimal
 from paginado import leer_cursor
 from perfil_negocio_prompt import ejemplo_de_tono
 from presupuesto_sugerencias import sugerencias_de_guardado
@@ -155,13 +156,13 @@ class NuevoPresupuestoBody(BaseModel):
     session_id: str | None = Field(default=None, max_length=SESSION_ID_MAX)
 
 
-def _decimal_o_400(valor, campo: str) -> Decimal:
+def _decimal_o_400(valor, campo: str, *, maximo: Decimal = MONTO_MAXIMO) -> Decimal:
     """Los montos llegan como string (§2.2 del contrato: son plata y el float de JS pierde precisión).
     Un valor no numérico es 400 con el campo nombrado, no un 500 al hacer la aritmética."""
     try:
-        d = Decimal(str(valor))
-    except (InvalidOperation, ValueError, TypeError):
-        raise HTTPException(status_code=400, detail=f"{campo} no es un número: {valor!r}") from None
+        d = leer_decimal(valor, campo, maximo=maximo)
+    except ImporteInvalido as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     if d < 0:
         raise HTTPException(status_code=400, detail=f"{campo} no puede ser negativo")
     return d
@@ -278,7 +279,8 @@ def create_presupuestos_app(
         for i, it in enumerate(body.items):
             items.append({
                 "descripcion": it.descripcion,
-                "cantidad": _decimal_o_400(it.cantidad, f"items[{i}].cantidad"),
+                "cantidad": _decimal_o_400(it.cantidad, f"items[{i}].cantidad",
+                                           maximo=CANTIDAD_MAXIMA),
                 "precio_unitario": _decimal_o_400(it.precio_unitario, f"items[{i}].precio_unitario"),
                 "codigo": it.codigo or "",
             })

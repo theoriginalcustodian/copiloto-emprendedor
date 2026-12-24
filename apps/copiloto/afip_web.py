@@ -27,6 +27,7 @@ from gasto_store import hoy_del_negocio
 from errores_web import (AMBIENTE_NO_VINCULADO, CUIT_NO_VINCULADO, CONFIRMACION_NO_TOMADA, INGRESO_DUPLICADO_PROBABLE,
                          SIN_CERTIFICADO_AFIP, SIN_PERFIL_FISCAL, conflicto)
 from cobro_store import CobroInvalido
+from importes import CANTIDAD_MAXIMA, ImporteInvalido, leer_decimal
 from paginado import leer_cursor
 
 
@@ -407,6 +408,12 @@ def create_afip_app(
     @app.post("/afip/facturas/{factura_id}/items")
     async def agregar_item(factura_id: str, body: dict,
                            cliente_id: str = Depends(require_tenant)) -> dict:
+        # Se valida acá para poder contestarlo: la señal no devuelve nada.
+        try:
+            leer_decimal(body.get("cantidad", "1"), "la cantidad", maximo=CANTIDAD_MAXIMA)
+            leer_decimal(body.get("precio_unitario", "0"), "el precio")
+        except ImporteInvalido as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
         await _maybe_async(signal_factura, cliente_id, factura_id, "agregar_item", body)
         return {"ok": True}
 
