@@ -48,8 +48,9 @@ class _FakeClienteStore:
         self._b.setdefault(self._cid, {})[c["id"]] = c
         return c
 
-    def listar(self, *, q="", limit=50):
-        mios = list(self._b.get(self._cid, {}).values())
+    def listar(self, *, q="", limit=50, archivados=False):
+        mios = [c for c in self._b.get(self._cid, {}).values()
+                if bool(c.get("archivado_en")) is archivados]
         if q:
             mios = [c for c in mios if normalizar_nombre(q) in normalizar_nombre(c["nombre"])]
         return mios[:limit], len(mios)
@@ -68,6 +69,12 @@ class _FakeClienteStore:
         return {"cliente": ficha, "presupuestos": [], "facturas": [], "cobros": [],
                 "facturas_atribuibles": False, "deuda": None,
                 "hay_mas": {"presupuestos": False, "facturas": False, "cobros": False}}
+
+    def archivar(self, cliente: int, archivado: bool):
+        actual = self.detalle(cliente)
+        if actual is not None:
+            actual["archivado_en"] = "2026-12-24T10:00:00+00:00" if archivado else None
+        return actual
 
     # --- hito 3 ---
     #
@@ -686,3 +693,44 @@ def test_pero_el_LARGO_si_se_valida():
     cli, _ = _app()
     assert cli.post("/clientes", json={"nombre": "A", "email": "x" * 121}).status_code == 400
     assert cli.post("/clientes", json={"nombre": "B", "telefono": "9" * 61}).status_code == 400
+
+
+# --- E1.16: archivar y recuperar por HTTP ---
+
+def test_E116_archivar_y_recuperar_devuelve_la_ficha_y_el_listado_la_separa():
+    cli, bucket = _app()
+    creado = _FakeClienteStore(bucket, "cid-A").sembrar("Los Tilos")
+    r = cli.put(f"/clientes/{creado['id']}/archivado", json={"archivado": True})
+    assert r.status_code == 200 and r.json()["id"] == creado["id"] and r.json()["archivado_en"]
+    assert cli.get("/clientes").json()["clientes"] == []
+    assert [c["id"] for c in cli.get("/clientes?archivados=true").json()["clientes"]] == [creado["id"]]
+    r = cli.put(f"/clientes/{creado['id']}/archivado", json={"archivado": False})
+    assert r.status_code == 200 and r.json()["archivado_en"] is None
+
+
+def test_E116_archivar_uno_inexistente_o_ajeno_es_404_y_sin_el_campo_422():
+    bucket: dict = {}
+    de_b = _FakeClienteStore(bucket, "cid-B").sembrar("Cliente de B")
+    cli_a, _ = _app(cliente_id="cid-A", bucket=bucket)
+    for cid in (de_b["id"], 999):
+        r = cli_a.put(f"/clientes/{cid}/archivado", json={"archivado": True})
+        assert r.status_code == 404 and r.json() == {"detail": "cliente no encontrado"}
+    assert cli_a.put(f"/clientes/{de_b['id']}/archivado", json={}).status_code == 422
+    assert not de_b.get("archivado_en")
+
+
+@pytest.mark.parametrize("extra, por, detalle", [
+    ({"doc_nro": "20111111112"}, "documento", "ese documento ya es de Juan Pérez"),
+    ({}, "nombre", "ese nombre ya es de Juan Pérez"),
+])
+def test_E116_el_409_dice_que_el_duenio_esta_archivado(extra, por, detalle):
+    cli, _ = _app()
+    alta = {"nombre": "Juan Pérez", **extra}
+    duenio = cli.post("/clientes", json=alta).json()
+    r = cli.post("/clientes", json=alta)
+    assert r.status_code == 409 and r.json()["detail"] == detalle          # activo: sin el final
+    cli.put(f"/clientes/{duenio['id']}/archivado", json={"archivado": True})
+    r = cli.post("/clientes", json=alta)
+    assert r.status_code == 409 and r.json()["por"] == por
+    assert r.json()["detail"] == f"{detalle}, que está archivado"
+    assert r.json()["cliente"]["id"] == duenio["id"] and r.json()["cliente"]["archivado_en"]
