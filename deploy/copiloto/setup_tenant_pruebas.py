@@ -33,14 +33,13 @@ ARCHIVO_CLAVE_FISCAL = Path(os.environ.get("AFIP_CLAVE_FILE", "/root/.secrets/af
 ARCHIVO_PASSWORD = Path("/root/.secrets/tenant-pruebas-facturacion.txt")
 AMBIENTE = "dev"   # homologación. No parametrizable a propósito.
 
-# Perfil fiscal real del operador (monotributo cat. A, punto de venta 6). No es secreto: figura en
-# cualquier factura que emita. La clave fiscal, que sí lo es, no vive acá.
+# Perfil de ejemplo: sólo se imprime en el PDF de homologación. El CUIT y la clave fiscal salen del archivo del VPS.
 PERFIL = {
-    "razon_social": "HUCK DAVID",
-    "domicilio_comercial": "Leandro N. Alem 1101 P5 D B - Rosario, Santa Fe",
+    "razon_social": "PERSONA DE PRUEBA",
+    "domicilio_comercial": "Calle Falsa 123",
     "condicion_iva": "monotributo",
-    "ingresos_brutos": "Régimen Simplificado",
-    "inicio_actividades": "2020-06-01",
+    "ingresos_brutos": "Exento",
+    "inicio_actividades": "2020-01-01",
     "punto_venta": 6,
 }
 
@@ -130,11 +129,18 @@ def main() -> int:
     token = _token(tenant["auth_user_id"])
 
     print(f"2) perfil fiscal (CUIT {cuit}, punto de venta {PERFIL['punto_venta']})…")
-    codigo, cuerpo = call(token, "POST", "/afip/perfil", {"cuit": cuit, **PERFIL})
+    codigo, cuerpo = call(token, "GET", f"/afip/estado?cuit={cuit}")
     if codigo != 200:
         print(f"   FALLA {codigo}: {cuerpo[:300]}")
         return 1
-    print("   OK")
+    if json.loads(cuerpo).get("perfil_completo"):
+        print("   ya tiene perfil: no se pisa")
+    else:
+        codigo, cuerpo = call(token, "POST", "/afip/perfil", {"cuit": cuit, **PERFIL})
+        if codigo != 200:
+            print(f"   FALLA {codigo}: {cuerpo[:300]}")
+            return 1
+        print("   OK")
 
     codigo, cuerpo = call(token, "GET", f"/afip/estado?cuit={cuit}")
     estado = json.loads(cuerpo)
