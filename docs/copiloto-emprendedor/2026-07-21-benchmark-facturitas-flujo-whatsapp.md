@@ -78,7 +78,7 @@ entre comillas.
 4. **(C03, 10:54)** Paso 2/3 `●●○`: *"Decinos quién sos 👋 Ingresá el CUIT o DNI con el que vas a
    facturar."* — campo **CUIT o DNI** ("Sin puntos ni guiones") + nota: *"🏢 Si vas a facturar como
    sociedad (SRL, SA, SAS), primero ingresá el CUIT de la sociedad."*
-5. **(C04, 10:54)** Paso 3/3 `●●●`: *"Último paso, Martin 😎"* — el CUIT ya ingresado (`20330693445`)
+5. **(C04, 10:54)** Paso 3/3 `●●●`: *"Último paso, Martin 😎"* — el CUIT ya ingresado (`20XXXXXXXXX`)
    aparece repetido pero **deshabilitado/atenuado** (de solo lectura), y el bot ya sabe el nombre "Martin"
    (resuelto desde el CUIT). Campo nuevo: **Clave Fiscal**, con disclaimer de seguridad:
    > *"🔒 Tu clave fiscal no se visualiza ni se almacena. Se usa una única vez por nuestra IA para vincular ARCA con Facturitas y luego se descarta."*
@@ -102,7 +102,7 @@ entre comillas.
     detalle en §4.
 11. **(C15, 11:04–11:05)** Vuelta al chat: "Completar datos / Respuesta enviada" (11:04). Bot: *"Procesando,
     en breve te enviaremos el comprobante!"* (11:04). Se entrega el **PDF adjunto**
-    (`20330693445_011_00003_00000001.pdf`, 137 KB) seguido de: *"¡Factura creada correctamente. Te
+    (`20XXXXXXXXX_011_00003_00000001.pdf`, 137 KB) seguido de: *"¡Factura creada correctamente. Te
     compartimos el comprobante! Mirá todas tus facturas en https://www.web.facturitas.app"* y *"Enviá tu
     factura por email o cancelala"* con link **"Ver acciones →"** (11:05).
 12. **(C16, 11:05–11:06)** Reaparece el menú de bienvenida abreviado (*"Bienvenido a Facturitas! Selecciona
@@ -243,7 +243,7 @@ Observado únicamente para la ruta guiada (C15):
 1. Tras tocar "Crear Factura" en el Resumen, el bot vuelve al chat y muestra de inmediato: *"Procesando,
    en breve te enviaremos el comprobante!"*.
 2. Segundos después llega el **PDF como adjunto nativo de WhatsApp** (documento, no imagen), nombrado
-   `20330693445_011_00003_00000001.pdf` (CUIT + punto de venta + tipo de comprobante + número — patrón de
+   `20XXXXXXXXX_011_00003_00000001.pdf` (CUIT + punto de venta + tipo de comprobante + número — patrón de
    nomenclatura reconocible de AFIP), 137 KB.
 3. Mensaje de cierre: *"¡Factura creada correctamente. Te compartimos el comprobante! Mirá todas tus
    facturas en https://www.web.facturitas.app"* — con link a un **portal web** para el histórico completo

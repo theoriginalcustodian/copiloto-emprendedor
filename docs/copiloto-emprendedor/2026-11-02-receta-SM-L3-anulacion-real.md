@@ -31,7 +31,7 @@ Estado medido hoy, **antes** del botón (exit 1): N°10 y N°11 `SIN-ANULAR`, `e
 Control del instrumento con datos reales del libro: N°2–6 → `ANULADA`; N°1 → `INCONSISTENTE` (tiene NC pero sigue `emitida`);
 N°10/11 → `SIN-ANULAR`. **No ejercitado:** la rama `DUPLICADA` (no hay un caso real).
 
-## 3. ⚠️ Antes de apretar: hay DOS pares N°10/N°11 (mismo CUIT 20269996065, PV 6)
+## 3. ⚠️ Antes de apretar: hay DOS pares N°10/N°11 (mismo CUIT del operador, PV 6)
 
 | tenant | fecha | total |
 |---|---|---|

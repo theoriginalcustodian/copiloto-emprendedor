@@ -5,7 +5,7 @@ directamente, así que pasa aunque el router HTTP no esté montado o las fábric
 cableadas. Frontend no habla con Temporal: habla con estos endpoints. Este smoke prueba esa capa.
 
 Corre EN EL VPS (necesita la DB y el front-door):
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/smoke_afip_http.py
+    COPILOTO_SMOKE_CUIT=<cuit vinculado> /opt/uc-copiloto-venv/bin/python deploy/copiloto/smoke_afip_http.py
 
 No emite ningún comprobante: crea un borrador, lo consulta y lo cancela.
 
@@ -25,7 +25,9 @@ import urllib.request
 
 BASE = os.environ.get("COPILOTO_SMOKE_BASE", "http://127.0.0.1:8099")
 UNIT = os.environ.get("COPILOTO_SMOKE_UNIT", "uc-copiloto-web.service")
-CUIT = os.environ.get("COPILOTO_SMOKE_CUIT", "20269996065")
+CUIT = os.environ.get("COPILOTO_SMOKE_CUIT", "").strip()
+if not CUIT:
+    sys.exit("falta COPILOTO_SMOKE_CUIT: el CUIT vinculado a la cuenta con la que se prueba")
 
 
 def _heredar_env_del_proceso(unit: str) -> None:

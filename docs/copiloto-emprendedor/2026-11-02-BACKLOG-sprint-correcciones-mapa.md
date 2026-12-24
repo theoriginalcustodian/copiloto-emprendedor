@@ -2903,7 +2903,7 @@ que dependan de ella quedan `DOD-PARCIAL` con su `Falta:`.
   inicio 2020-01-01, verificado por `GET /afip/perfil?cuit=20111111112`), la pantalla de
   **Facturacion** sigue diciendo *«Todavia no configuraste tu facturacion ARCA»*. El diferencial que
   lo atribuye:
-  - `GET /afip/estado` **sin** `?cuit` → `cuit 20269996065`, `conectado=false`, `perfil=null`.
+  - `GET /afip/estado` **sin** `?cuit` → `cuit del operador`, `conectado=false`, `perfil=null`.
   - `GET /afip/estado` **con** `?cuit=20111111112` → `conectado=true`, `perfil_completo=true`.
   O sea: el endpoint **no falla** — responde con verdad sobre **otro CUIT**. Es el peor modo de
   falla de los dos posibles, porque no hay error que mirar: hay una respuesta coherente a una
@@ -2915,7 +2915,7 @@ que dependan de ella quedan `DOD-PARCIAL` con su `Falta:`.
   parametro» en un exito falso: sin default, la llamada sin `?cuit` habria fallado ruidosa el primer
   dia. Es `memoria/un-degradado-prudente-hacia-el-caso-benigno-envenena-la-medicion.md`.
 - **DoD:**
-  1. **Encontrar de donde sale `20269996065`** y escribirlo con `path:linea`. Mientras no este
+  1. **Encontrar de donde sale `del operador`** y escribirlo con `path:linea`. Mientras no este
      nombrado, cualquier fix es una conjetura: puede ser default del endpoint, cache, o el primer
      CUIT de la tabla (`afip_credential_store.py:231` expone `primer_cuit`, candidato).
   2. **Decidir la semantica, y es decision de diseño, no de parche:** `GET /afip/estado` sin `cuit`

@@ -20,7 +20,7 @@ from temporalio.worker import Worker
 from afip_factura_workflow import FacturaWorkflow
 
 COLA = "cancelar-test"
-CUIT = "20269996065"
+CUIT = "20111111112"
 PERFIL = {"cuit": CUIT, "razon_social": "Juan Pérez", "domicilio_comercial": "Calle 1",
           "condicion_iva": "monotributo", "ingresos_brutos": "exento",
           "inicio_actividades": date(2020, 1, 1).isoformat(), "punto_venta": 1}
