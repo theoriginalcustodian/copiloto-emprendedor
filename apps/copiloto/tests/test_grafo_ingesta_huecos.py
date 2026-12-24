@@ -12,9 +12,11 @@ from __future__ import annotations
 import datetime
 
 import httpx
+import pytest
 
 from grafo_mapeo import (COBRADO_A, E_COBRO, E_FICHA_CLIENTE, E_REGISTRO_COBRO, EMITIO, ESTADO_CONCEPTO,
-                         FACTURADO_EN, TIENE_CLIENTE, MapeadorEvento, edge_uuids_del_alta, ontologia)
+                         E_TIENE_REGISTRO, FACTURADO_EN, TIENE_CLIENTE, MapeadorEvento,
+                         edge_uuids_del_alta, ontologia)
 from grafo_sync_activities import sincronizar_tenant
 from graphity_structured_client import GraphityStructuredClient
 from presupuesto_store import factura_id_de_presupuesto, presupuesto_de_workflow, workflow_id_de_factura
@@ -223,6 +225,92 @@ def test_correccion_de_otro_cobro_no_toca_este():
     _, patches = _correr(db)
     assert set(patches) == set(_alta_uuids(_cobro_creado(2, eid="10", cliente="Kiosco")))
     assert not set(patches) & set(_alta_uuids(_cobro_creado(1, eid="9")))
+
+
+# ── 2.bis corregir / borrar un gasto ─────────────────────────────────────────────────────────────
+def _gasto_creado(id_, eid="5", proveedor="YPF"):
+    return (id_, "gasto", eid, "creado", None, None,
+            {"monto": "1500.00", "categoria": "transporte", "proveedor": proveedor,
+             "medio_pago": "efectivo", "origen": "voz"}, _t(1))
+
+
+def _gasto_corregido(id_, eid="5", monto="15000.00", dia=2, proveedor="YPF"):
+    return (id_, "gasto", eid, "corregido", "registro",
+            {"monto": monto, "fecha": "2026-11-01", "categoria": "transporte",
+             "proveedor": proveedor, "medio_pago": "efectivo"}, {"cambios": ["monto"]}, _t(dia))
+
+
+def _gasto_borrado(id_, eid="5", dia=3):
+    return (id_, "gasto", eid, "borrado", "registro", None, {}, _t(dia))
+
+
+def _fact(post):
+    return post["mapping"]["source_entity"]["edges"][0]["fact_template"]
+
+
+def test_gasto_corregido_invalida_el_alta_y_escribe_un_solo_registro():
+    db = _db(_gasto_creado(1))
+    _correr(db)
+    db["eventos"].append(_gasto_corregido(2))
+    posts, patches = _correr(db)
+    assert len(_alta_uuids(_gasto_creado(1))) == 2                  # incluida la del proveedor
+    assert sorted(patches) == sorted(_alta_uuids(_gasto_creado(1)))
+    assert _tipos(posts) == [E_TIENE_REGISTRO]
+    fila = posts[0]["rows"][0]
+    assert (fila["monto"], fila["concepto"], fila["fecha"]) == (
+        "15000.00", "transporte, pagado a YPF", "2026-11-01")
+    assert _fact(posts[0]).startswith("El gasto quedó corregido: ${monto} en {concepto}")
+
+
+def test_gasto_sin_proveedor_no_dice_pagado_a():
+    posts, _ = _correr(_db(_gasto_creado(1, proveedor=""), _gasto_corregido(2, proveedor="")))
+    registro = next(p for p in posts if _tipos([p]) == [E_TIENE_REGISTRO])
+    assert registro["rows"][0]["concepto"] == "transporte"
+
+
+def test_gasto_segunda_correccion_invalida_la_primera():
+    db = _db(_gasto_creado(1), _gasto_corregido(2))
+    _correr(db)
+    vigente = db["vigencias"][(CID, "gasto", "5", "registro")][1]
+    db["eventos"].append(_gasto_corregido(3, monto="20000.00", dia=4))
+    _, patches = _correr(db)
+    assert patches == [vigente]
+
+
+@pytest.mark.parametrize("corregido_antes", [False, True])
+def test_gasto_borrado_invalida_lo_vigente_y_no_escribe(corregido_antes):
+    db = _db(_gasto_creado(1), *([_gasto_corregido(2)] if corregido_antes else []))
+    _correr(db)
+    esperado = ([db["vigencias"][(CID, "gasto", "5", "registro")][1]] if corregido_antes
+                else _alta_uuids(_gasto_creado(1)))
+    db["eventos"].append(_gasto_borrado(3))
+    posts, patches = _correr(db)
+    assert sorted(patches) == sorted(esperado)
+    assert posts == []
+
+
+def test_gasto_correccion_no_toca_al_de_al_lado():
+    db = _db(_gasto_creado(1, eid="5"), _gasto_creado(2, eid="6", proveedor="Shell"))
+    _correr(db)
+    db["eventos"].append(_gasto_corregido(3, eid="6", proveedor="Shell"))
+    _, patches = _correr(db)
+    assert set(patches) == set(_alta_uuids(_gasto_creado(2, eid="6", proveedor="Shell")))
+    assert not set(patches) & set(_alta_uuids(_gasto_creado(1, eid="5")))
+
+
+def test_gasto_imputado_borrado_invalida_tambien_la_imputacion():
+    imputado = (2, "gasto", "5", "imputado", "imputacion", {"eslabon": "presupuesto", "ref": 9},
+                {}, _t(1))
+    db = _db(_gasto_creado(1), imputado)
+    _correr(db)
+    principal = db["vigencias"][(CID, "gasto", "5", "imputacion")][1]
+    # Lo que `GastoStore.borrar` escribe para uno imputado, en ese orden.
+    db["eventos"] += [(3, "gasto", "5", "desimputado", "imputacion", None, {}, _t(3)),
+                      _gasto_borrado(4)]
+    posts, patches = _correr(db)
+    assert posts == []
+    assert principal in patches
+    assert len(set(patches)) == 4                  # REGISTRO_GASTO, PAGADO_A, IMPUTADO_A, AL_TRABAJO
 
 
 # ── 3. clientes, concepto, presupuesto→factura ────────────────────────────────────────────────────

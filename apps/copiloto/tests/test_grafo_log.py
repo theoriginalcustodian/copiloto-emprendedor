@@ -44,6 +44,7 @@ PARES_ESPERADOS = {
     ("concepto", "creado"), ("concepto", "precio_cambiado"),
     ("concepto", "desactivado"), ("concepto", "reactivado"),
     ("gasto", "creado"), ("gasto", "imputado"), ("gasto", "desimputado"),
+    ("gasto", "corregido"), ("gasto", "borrado"),
     ("presupuesto", "creado"), ("presupuesto", "estado_cambiado"),
     ("comprobante", "emitido"), ("comprobante", "estado_cambiado"),
 }
@@ -264,6 +265,44 @@ def test_gasto_crear_e_imputacion(conn_de_tenant, tenants):
     assert [e["evento"] for e in ev] == ["creado", "imputado", "desimputado"]
     assert ev[1]["valor_a"]["eslabon"] == "presupuesto" and ev[1]["valor_a"]["ref"] == presu["id"]
     assert ev[2]["valor_a"] is None
+
+
+@necesita_pg
+def test_gasto_corregir_y_borrar_dejan_sus_eventos(conn_de_tenant, tenants):
+    a, _ = tenants
+    cf = conn_de_tenant(a)
+    store = GastoStore(cf, a)
+    gasto = store.crear(monto=Decimal("1500"), categoria="transporte", proveedor="YPF")
+    mismos = {"monto": Decimal("1500.00"), "categoria": "transporte", "proveedor": "YPF",
+              "descripcion": ""}
+    store.corregir(gasto["id"], mismos)
+    assert len(_eventos(cf, a, entidad_tipo="gasto")) == 1      # sin diferencia, sin evento
+    store.corregir(gasto["id"], {**mismos, "monto": Decimal("15000"), "medio_pago": "efectivo"})
+    store.borrar(gasto["id"])
+    ev = _eventos(cf, a, entidad_tipo="gasto")
+    assert [e["evento"] for e in ev] == ["creado", "corregido", "borrado"]
+    assert ev[1]["campo"] == "registro"
+    assert ev[1]["valor_a"] == {"monto": "15000.00", "fecha": gasto["fecha"],
+                                "categoria": "transporte", "proveedor": "YPF",
+                                "medio_pago": "efectivo"}
+    assert ev[1]["datos"] == {"cambios": ["medio_pago", "monto"]}
+    assert ev[2]["campo"] == "registro" and ev[2]["valor_a"] is None
+
+
+@necesita_pg
+def test_gasto_imputado_borrado_desimputa_antes_de_la_baja(conn_de_tenant, tenants):
+    a, _ = tenants
+    cf = conn_de_tenant(a)
+    store = GastoStore(cf, a)
+    gasto = store.crear(monto=Decimal("10"), categoria="otros")
+    presu = PresupuestoStore(cf, a).crear(
+        concepto="Flete", receptor={"nombre": "Panadería"},
+        items=[{"descripcion": "flete", "cantidad": 1, "precio_unitario": 5000}])
+    TrabajoStore(cf, a).imputar(gasto["id"], "presupuesto", presu["id"])
+    store.borrar(gasto["id"])
+    ev = _eventos(cf, a, entidad_tipo="gasto")
+    assert [e["evento"] for e in ev] == ["creado", "imputado", "desimputado", "borrado"]
+    assert ev[2]["campo"] == "imputacion" and ev[2]["valor_a"] is None
 
 
 @necesita_pg
