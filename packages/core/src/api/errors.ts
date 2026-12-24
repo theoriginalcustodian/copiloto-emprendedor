@@ -48,6 +48,11 @@ export class SesionCambiadaError extends ApiError {
   }
 }
 
+/** Por `name`: el cliente de la web tiene su propia clase para el mismo error. */
+export function esSesionCambiada(err: unknown): boolean {
+  return err instanceof Error && err.name === 'SesionCambiadaError';
+}
+
 /** 403 — token válido pero sin tenant habilitado. */
 export class ForbiddenError extends ApiError {
   constructor(detail?: string, body?: unknown) {

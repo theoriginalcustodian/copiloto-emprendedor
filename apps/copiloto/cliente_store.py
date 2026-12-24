@@ -765,7 +765,7 @@ class ClienteStore:
                         f"WHERE cliente_id = %s AND cliente_ref = %s "
                         f"ORDER BY fecha DESC, id DESC LIMIT %s",
                         (self._cliente_id, cliente, ultimas))
-            operaciones = [{"fecha": f.isoformat() if f else None, "tipo": "presupuesto",
+            operaciones = [{"fecha": hoy_del_negocio(f).isoformat() if f else None, "tipo": "presupuesto",
                             "detalle": c or "presupuesto", "monto": f"{t:.2f}", "signo": "presupuesto"}
                            for f, c, t in cur.fetchall()]
 

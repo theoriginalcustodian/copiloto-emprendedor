@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
 import mi_dia_vencimientos as mv
+from gasto_store import hoy_del_negocio
 from mi_dia_web import _eventos_de, create_mi_dia_app
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
@@ -21,7 +22,7 @@ def test_tenant_vacio_da_lista_vacia():
 
 
 def test_ventana_ordena_y_conserva_lo_vencido_y_lo_ilegible():
-    hoy = date.today()
+    hoy = hoy_del_negocio()
     caes = [{"id": 1, "nro": 10, "cae_vto": hoy + timedelta(days=5), "dias_para_vencer": 5},
             {"id": 2, "nro": 11, "cae_vto": hoy - timedelta(days=1), "dias_para_vencer": -1},
             {"id": 3, "nro": 12, "cae_vto": hoy + timedelta(days=30), "dias_para_vencer": 30}]   # fuera
@@ -82,7 +83,7 @@ def test_ADVERSARIAL_A_no_ve_los_vencimientos_de_B(conn_de_tenant):
     try:
         AfipComprobanteStore(conn_de_tenant(b), b).registrar(
             cuit="30712345678", tipo_cbte=11, punto_venta=1, nro=4242, cae="CAE-B",
-            cae_vto=date.today() + timedelta(days=2), fecha_emision=date.today(), doc_tipo=99,
+            cae_vto=hoy_del_negocio() + timedelta(days=2), fecha_emision=hoy_del_negocio(), doc_tipo=99,
             doc_nro="0", total="100.00")
         # Cada listar con la conexión DECLARADA de su tenant, como en prod (RLS).
         de_a = mv.make_listar_vencimientos(conn_de_tenant(a), _CryptoFake())(a, 7)

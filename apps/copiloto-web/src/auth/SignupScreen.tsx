@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 
 import { LEGAL_VERSION } from '@copiloto/core';
 
@@ -55,6 +55,9 @@ export function SignupScreen({ onVolverALogin, onSignupExitoso }: SignupScreenPr
   // `extra.vigente` (ver `pedido_..._BL-O6-parte-A-el-409-cambio-de-shape...md`) — sin esto el
   // aviso sólo podía decir "recargá", no CUÁL versión hay que aceptar.
   const [vigenteNueva, setVigenteNueva] = useState<string | null>(null);
+  // Correo del alta que el servidor respondió como cuenta nueva. Lo dice una sola vez: si el ingreso se
+  // corta, el reintento tiene que seguir sabiéndolo. Sólo en memoria.
+  const mailRecienCreado = useRef<string | null>(null);
 
   const disabled = formState === 'enviando';
 
@@ -88,7 +91,8 @@ export function SignupScreen({ onVolverALogin, onSignupExitoso }: SignupScreenPr
     event.preventDefault();
     setFormState('enviando');
     try {
-      await api.signup(email, password);
+      const alta = await api.signup(email, password);
+      if (alta?.cuenta_nueva === true) mailRecienCreado.current = email;
     } catch {
       // 422 con email no-hallable (caso raro, ver onboarding.py) u otro error de red/servidor —
       // ambos son indistinguibles de "no pudimos crear tu cuenta" para el usuario.
@@ -96,15 +100,19 @@ export function SignupScreen({ onVolverALogin, onSignupExitoso }: SignupScreenPr
       return;
     }
 
+    const esNueva = mailRecienCreado.current === email;
     const result = await login(email, password);
     if (!result.ok) {
       // El signup fue idempotente (email ya existía) pero la password no matchea la cuenta
       // ORIGINAL — `admin_create_user` no verifica password en el camino de "ya existe", así que
       // esto NO es un error de red: es "esa cuenta ya es de otra persona/sesión anterior".
-      setFormState('error-login-tras-signup');
+      // Salvo que la cuenta la acabe de crear este formulario: ahí falló la conexión y se reintenta.
+      setFormState(esNueva ? 'error-red' : 'error-login-tras-signup');
       return;
     }
 
+    // Cuenta que ya existía: es un ingreso común, no acepta nada ni se trata como recién firmada.
+    if (!esNueva) return;
     if (!(await aceptarLegalOFallar())) return;
     onSignupExitoso();
   }

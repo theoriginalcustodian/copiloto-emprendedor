@@ -188,6 +188,22 @@ async function enviarConCorte(peticion: PeticionHttp): Promise<RespuestaHttp> {
 }
 
 /**
+ * Recuerda la sesión de ahora; lo que devuelve lanza `SesionCambiadaError` si ya es otra. La usan cada
+ * pedido y las esperas hechas de varios pedidos. Sin API configurada (puertos propios) no hace nada.
+ */
+export function vigilarSesion(): () => void {
+  let marca: string;
+  try {
+    marca = marcaActual();
+  } catch {
+    return () => {};
+  }
+  return () => {
+    if (marcaActual() !== marca) throw new SesionCambiadaError();
+  };
+}
+
+/**
  * ÚNICO camino de un pedido con sesión: pone el Bearer, renueva y repite UNA vez ante un 401, y ata
  * todo a la sesión con la que se lo pidió. Si cambió, no renueva, no repite y no entrega la respuesta:
  * lanza `SesionCambiadaError`.
@@ -196,9 +212,7 @@ async function enviarConCorte(peticion: PeticionHttp): Promise<RespuestaHttp> {
  */
 export async function enviarAutenticado(peticion: PeticionHttp): Promise<RespuestaHttp> {
   const marca = marcaActual(); // antes del primer `await`: es la sesión de quien pidió
-  const verificar = () => {
-    if (marcaActual() !== marca) throw new SesionCambiadaError();
-  };
+  const verificar = vigilarSesion();
   const enviarCon = (token: string | null) => {
     verificar(); // sin `await` hasta el envío
     const headers = { ...peticion.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) };

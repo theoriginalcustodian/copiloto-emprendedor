@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from contextlib import closing
 from typing import Callable
 
 import httpx
@@ -286,8 +287,7 @@ def _provision_tenant_row(*, auth_user_id: str, email: str, conn_factory: Callab
     a la vez). Compartido por el alta admin-mediada (email) y el first-login OAuth (Google): la
     ÚNICA diferencia entre ambos caminos es si el user se crea en GoTrue (email) o ya existe (OAuth)."""
     candidate_cliente_id = str(uuid.uuid4())
-    conn = conn_factory()
-    with conn.cursor() as cur:
+    with closing(conn_factory()) as conn, conn.cursor() as cur:
         cur.execute(
             f"INSERT INTO {_TENANTS_TABLE} (auth_user_id, cliente_id, email, composio_user_id) "
             f"VALUES (%s,%s,%s,%s) ON CONFLICT (auth_user_id) DO NOTHING RETURNING cliente_id::text",

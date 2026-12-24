@@ -57,6 +57,8 @@ export interface SignupResponse {
   cliente_id: string;
   auth_user_id: string;
   email: string;
+  /** `true` sólo si esta llamada creó la cuenta. Un servidor anterior no lo manda. */
+  cuenta_nueva?: boolean;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { cambiarContrasena, cambiarEmail } from './auth';
+import { cambiarContrasena, cambiarEmail, registrarCuenta } from './auth';
 import { configurarApi } from './config';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
 import type { AlmacenTokens } from './tokens';
@@ -71,5 +71,18 @@ describe('cambiar credenciales (K-12 / BL-J11)', () => {
   it('un 500 sigue lanzando (no se disfraza de error de formulario)', async () => {
     responder = () => respuesta(500, {});
     await expect(cambiarEmail('a@b.com')).rejects.toThrow();
+  });
+});
+
+describe('registrarCuenta (E1.27b)', () => {
+  it.each([
+    ['true', { cuenta_nueva: true }, true],
+    ['false', { cuenta_nueva: false }, false],
+    ['ausente (servidor viejo)', {}, false],
+    ['el texto "true"', { cuenta_nueva: 'true' }, false],
+  ])('(a) cuenta_nueva %s → cuentaNueva %s', async (_caso, cuerpo, esperado) => {
+    const http: HttpPort = { async enviar() { return respuesta(200, cuerpo); } };
+    configurarApi({ http, tokens });
+    expect(await registrarCuenta('a@b.com', 'contraseña1')).toEqual({ ok: true, cuentaNueva: esperado });
   });
 });

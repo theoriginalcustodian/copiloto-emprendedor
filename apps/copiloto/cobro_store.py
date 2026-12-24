@@ -168,11 +168,11 @@ class CobroStore:
             cur.execute(f"""
                 SELECT c.id, c.nro, c.receptor_nombre, c.fecha_emision, c.total,
                        {cobrado_sql('c')} AS cobrado,
-                       (CURRENT_DATE - c.fecha_emision) AS dias
+                       (%s::date - c.fecha_emision) AS dias
                   FROM {_COMPROBANTES} c
                  WHERE c.cliente_id = %s AND {impago_filtro_sql('c')}
                  ORDER BY c.fecha_emision
-            """, (self._cliente_id,))
+            """, (hoy_del_negocio(), self._cliente_id))
             filas, adeudado = [], Decimal(0)
             for cid, nro, receptor, emision, total, cobrado, dias in cur.fetchall():
                 saldo = Decimal(str(total or 0)) - Decimal(str(cobrado or 0))
