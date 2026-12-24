@@ -178,17 +178,19 @@ export function AccountScreen({ onNavegarTab }: AccountScreenProps = {}) {
           <span className="account-screen__row-label">Política de privacidad</span>
           <ChevronIcon />
         </button>
-        {ofrecerAceptarLegal(meLegal) && (
-          <Button onClick={() => void aceptar()} disabled={aceptando}>
-            {aceptando ? 'Registrando…' : `Aceptar la versión vigente (${LEGAL_VERSION})`}
-          </Button>
-        )}
-        {errorAceptar !== null && (
-          <p role="alert" style={{ color: 'var(--danger-fg)', fontSize: 12, margin: 0 }}>
-            {errorAceptar}
-          </p>
-        )}
       </div>
+
+      {/* Fuera de la tarjeta, como en la app: adentro el aviso quedaba recortado. */}
+      {ofrecerAceptarLegal(meLegal) && (
+        <Button onClick={() => void aceptar()} disabled={aceptando}>
+          {aceptando ? 'Registrando…' : `Aceptar la versión vigente (${LEGAL_VERSION})`}
+        </Button>
+      )}
+      {errorAceptar !== null && (
+        <p role="alert" style={{ color: 'var(--danger-fg)', fontSize: 12, margin: 0 }}>
+          {errorAceptar}
+        </p>
+      )}
 
       <CambiarCredenciales cuentaGoogle={me?.cuenta_google === true} />
 
