@@ -24,7 +24,7 @@ class BillingFake:
         self._info = info
         self.payloads: list[dict] = []
 
-    def createNextVoucher(self, data):  # noqa: N802 - la firma es la del SDK
+    def createVoucher(self, data):  # noqa: N802 - la firma es la del SDK
         self.payloads.append(data)
         if self._excepcion:
             raise self._excepcion
@@ -53,6 +53,10 @@ class ClienteFake:
         self.ElectronicBilling = billing
 
 
+# El número va en el pedido: es el siguiente al último que cuenta `BillingFake` (14680).
+PEDIDO = {"PtoVta": 1, "CbteTipo": 11, "CbteDesde": 14681, "CbteHasta": 14681}
+
+
 def gateway(billing) -> AfipGateway:
     return AfipGateway(cuit="20409378472", access_token=TOKEN, cliente_factory=lambda: ClienteFake(billing))
 
@@ -79,30 +83,16 @@ def test_toma_el_token_del_env(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_emitir_lee_voucher_number_en_camel_case():
-    """La doc dice `voucher_number`; el WS devuelve `voucherNumber`. Vale el shape del servicio."""
-    billing = BillingFake(respuesta={"CAE": "86290616997729", "CAEFchVto": "2026-07-31", "voucherNumber": 14681})
-    res = gateway(billing).emitir({"CbteTipo": 11})
-    assert res.cae == "86290616997729"
-    assert res.numero == 14681
-    assert res.cae_vto == date(2026, 7, 31)
-
-
-def test_emitir_acepta_tambien_snake_case_por_compatibilidad():
-    billing = BillingFake(respuesta={"CAE": "1", "CAEFchVto": "2026-07-31", "voucher_number": 7})
-    assert gateway(billing).emitir({}).numero == 7
-
-
 def test_emitir_con_respuesta_vacia_falla_ruidoso():
     """Un vacío no se interpreta como éxito: sin CAE no hay factura."""
     with pytest.raises(ErrorAfip, match="vacía"):
-        gateway(BillingFake(respuesta=None)).emitir({})
+        gateway(BillingFake(respuesta=None)).emitir(PEDIDO)
 
 
 def test_emitir_con_respuesta_incompleta_falla_ruidoso():
-    billing = BillingFake(respuesta={"CAE": "123"})  # sin número ni vencimiento
+    billing = BillingFake(respuesta={"CAE": "123"})  # sin vencimiento
     with pytest.raises(ErrorAfip, match="incompleta"):
-        gateway(billing).emitir({})
+        gateway(billing).emitir(PEDIDO)
 
 
 @pytest.mark.parametrize("codigo", ["(10016)", "(10243)", "(11002)"])
@@ -114,19 +104,19 @@ def test_rechazo_de_negocio_no_es_reintentable(codigo):
     """
     billing = BillingFake(excepcion=Exception(f"{codigo} el comprobante no es correlativo"))
     with pytest.raises(RechazoAfip):
-        gateway(billing).emitir({})
+        gateway(billing).emitir(PEDIDO)
 
 
 def test_error_de_transporte_si_es_reintentable():
     billing = BillingFake(excepcion=Exception("connection reset by peer"))
     with pytest.raises(ErrorAfip):
-        gateway(billing).emitir({})
+        gateway(billing).emitir(PEDIDO)
 
 
 def test_el_payload_llega_intacto_al_ws():
     """El gateway no reescribe reglas fiscales: pasa lo que `afip_rules` armó."""
-    billing = BillingFake(respuesta={"CAE": "1", "CAEFchVto": "2026-07-31", "voucherNumber": 1})
-    payload = {"CbteTipo": 11, "CondicionIVAReceptorId": 5, "DocTipo": 99, "MonId": "PES"}
+    billing = BillingFake(respuesta={"CAE": "1", "CAEFchVto": "2026-07-31"})
+    payload = {**PEDIDO, "CondicionIVAReceptorId": 5, "DocTipo": 99, "MonId": "PES"}
     gateway(billing).emitir(payload)
     assert billing.payloads[0] == payload
 
@@ -137,34 +127,13 @@ def test_el_payload_llega_intacto_al_ws():
 
 
 def test_parsea_vencimiento_en_formato_yyyymmdd():
-    billing = BillingFake(respuesta={"CAE": "1", "CAEFchVto": "20260731", "voucherNumber": 1})
-    assert gateway(billing).emitir({}).cae_vto == date(2026, 7, 31)
+    billing = BillingFake(respuesta={"CAE": "1", "CAEFchVto": "20260731"})
+    assert gateway(billing).emitir(PEDIDO).cae_vto == date(2026, 7, 31)
 
 
 # ---------------------------------------------------------------------------
-# Check-before-act
+# Consulta de comprobantes
 # ---------------------------------------------------------------------------
-
-
-def test_existe_comprobante_true_cuando_afip_lo_tiene():
-    billing = BillingFake(info={"ResultGet": {"CbteDesde": 14679, "Resultado": "A"}})
-    assert gateway(billing).existe_comprobante(numero=14679, punto_venta=1, tipo_cbte=11)
-
-
-def test_existe_comprobante_false_cuando_no_hay_nada():
-    assert not gateway(BillingFake(info={})).existe_comprobante(numero=1, punto_venta=1, tipo_cbte=11)
-
-
-def test_existe_comprobante_no_explota_si_el_ws_falla():
-    """Ante un error de consulta devuelve False: el llamador decide, no se aborta la emisión por esto.
-
-    ⚠️ DEUDA CONOCIDA (plan de errores §Fase 0, item 0.1d): este `False` es **fail-open** — el
-    llamador lo lee como "no existe" y reemite. Este test hoy CONFIRMA ese comportamiento en vez de
-    vigilarlo. Se invierte cuando 0.1d pase a bloqueante, tras el baseline sin falsos positivos
-    (criterio adoptado de ARCA `12_DUAL_CHECK:139`). Propietario: BACKEND.
-    """
-    billing = BillingFake(excepcion=Exception("timeout"))
-    assert not gateway(billing).existe_comprobante(numero=1, punto_venta=1, tipo_cbte=11)
 
 
 def test_info_comprobante_devuelve_result_get_plano():
@@ -185,12 +154,6 @@ def test_info_comprobante_soporta_result_get_como_LISTA():
     assert info["CodAutorizacion"] == "123"
 
 
-def test_existe_comprobante_true_con_result_get_como_LISTA():
-    """El corolario del anterior sobre el guard: una lista no puede leerse como ausencia."""
-    billing = BillingFake(info={"ResultGet": [{"CbteDesde": 14679, "Resultado": "A"}]})
-    assert gateway(billing).existe_comprobante(numero=14679, punto_venta=1, tipo_cbte=11)
-
-
 def test_info_comprobante_soporta_respuesta_sin_envoltorio():
     """Algunas respuestas llegan ya planas, sin la clave `ResultGet`."""
     billing = BillingFake(info={"Resultado": "A", "CodAutorizacion": "123"})
@@ -201,7 +164,6 @@ def test_info_comprobante_lista_vacia_es_ausencia_real():
     """Control negativo: una lista VACÍA sí es ausencia — el fix no debe inventar un comprobante."""
     billing = BillingFake(info={"ResultGet": []})
     assert gateway(billing).info_comprobante(numero=1, punto_venta=1, tipo_cbte=11) == {}
-    assert not gateway(billing).existe_comprobante(numero=1, punto_venta=1, tipo_cbte=11)
 
 
 # ---------------------------------------------------------------------------
