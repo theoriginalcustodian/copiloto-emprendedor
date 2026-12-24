@@ -17,6 +17,8 @@ import {
   setDatosVenta,
   type AmbienteAfip,
   type Comprobante,
+  esRechazoDeArca,
+  tituloDeFacturaNoEmitida,
   type ConfirmarResultado,
   type DatosVentaInput,
   type EstadoFacturaResp,
@@ -771,10 +773,14 @@ function PasoActivo({
     case 'rechazada':
       return (
         <div className="facturacion-screen__placeholder" data-testid="facturacion-rechazada">
-          <h2 className="facturacion-screen__placeholder-titulo facturacion-screen__placeholder-titulo--peligro">
-            Tu factura fue rechazada
+          <h2
+            className={`facturacion-screen__placeholder-titulo${
+              esRechazoDeArca(estado.motivoCodigo) ? ' facturacion-screen__placeholder-titulo--peligro' : ''
+            }`}
+          >
+            {tituloDeFacturaNoEmitida(estado.motivoCodigo)}
           </h2>
-          <p data-testid="facturacion-rechazada-motivo">{estado.motivo}</p>
+          {estado.motivo?.trim() ? <p data-testid="facturacion-rechazada-motivo">{estado.motivo}</p> : null}
           <Button onClick={onNuevaFactura} data-testid="facturacion-rechazada-nueva">
             Nueva factura
           </Button>

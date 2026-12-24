@@ -67,7 +67,7 @@ describe('vistaDeAnulacion', () => {
     expect(vistaDeAnulacion(estado({ paso: 'esperando_confirmacion' }))).toEqual({ tipo: 'confirmar' });
   });
 
-  it.each(['datos_fiscales_no_disponibles', 'anulacion_desactualizada', 'rechazo_arca', 'emision_no_iniciada'])(
+  it.each(['datos_fiscales_no_disponibles', 'anulacion_desactualizada', 'emision_no_iniciada', 'rechazo_afip', 'emision_sin_confirmar'])(
     '(b) fallida con %s se puede reintentar',
     (codigo) => {
       expect(vistaDeAnulacion(estado({ errores: [falta(codigo)], motivo: 'Motivo' }))).toEqual({
@@ -79,8 +79,9 @@ describe('vistaDeAnulacion', () => {
 
   it('(b) un solo código que no es seguro alcanza para no ofrecer repetir', () => {
     expect(vistaDeAnulacion(estado({ errores: [falta('ya_anulada')] })).tipo).toBe('final');
-    expect(vistaDeAnulacion(estado({ errores: [falta('rechazo_arca'), falta('ya_anulada')] })).tipo).toBe('final');
+    expect(vistaDeAnulacion(estado({ errores: [falta('rechazo_afip'), falta('ya_anulada')] })).tipo).toBe('final');
     expect(vistaDeAnulacion(estado({ errores: [falta('codigo_nuevo')] })).tipo).toBe('final');
+    expect(vistaDeAnulacion(estado({ errores: [falta('comprobante_por_revisar')] })).tipo).toBe('final');
   });
 
   it('(b) sin motivo usa el mensaje del primer error, y sin eso el genérico', () => {

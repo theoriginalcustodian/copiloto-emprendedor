@@ -366,6 +366,30 @@ describe('TarjetaFacturaPropuesta', () => {
         expect(screen.queryByTestId('factura-propuesta-emitida')).toBeNull();
       });
 
+      it.each([
+        ['rechazo_afip', 'ARCA rechazó la factura.'],
+        ['emision_sin_confirmar', 'No sabemos si la factura salió.'],
+      ])('terminada con %s: dice «%s» y el motivo', async (motivoCodigo, titulo) => {
+        mockEstado.mockResolvedValue(
+          borrador({ estado: 'rechazada', motivo: 'Motivo del servidor', motivoCodigo, terminado: true }),
+        );
+        await montar();
+
+        await waitFor(() => expect(screen.getByText(titulo)).toBeTruthy());
+        expect(screen.getByText('Motivo del servidor')).toBeTruthy();
+        if (motivoCodigo !== 'rechazo_afip') expect(screen.queryByText(/rechaz/i)).toBeNull();
+      });
+
+      it('terminada sin motivo: sólo el título', async () => {
+        mockEstado.mockResolvedValue(borrador({ estado: 'rechazada', motivo: '  ', terminado: true }));
+        await montar();
+
+        await waitFor(() => expect(screen.getByTestId('factura-propuesta-rechazada')).toBeTruthy());
+        expect(screen.getByTestId('factura-propuesta-rechazada')).toHaveTextContent('La factura no salió.', {
+          exact: true,
+        });
+      });
+
       it('el workflow ya no existe (404): lo dice, sin botones que no pueden andar', async () => {
         mockEstado.mockRejectedValue(new ApiError(404, 'no encontrada'));
         await montar();
