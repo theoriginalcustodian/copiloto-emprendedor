@@ -5171,6 +5171,26 @@
       "motivo": "Rediseno 2026-12: pantalla previa que elige como entrar (Google, Apple o mail); la web tiene un unico formulario de ingreso. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno (PR #1842, solo app).",
       "pantalla": "modules/auth"
     },
+    "modules/auth::metodo-ver": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaMetodo.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-23",
+      "id": "metodo-ver",
+      "motivo": "E1.8: enlaces a los textos legales antes de aceptar. La web los tiene en src/auth (pantalla distinta de modules/auth) y sin data-testid. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno de entrada y ponga su par.",
+      "pantalla": "modules/auth"
+    },
+    "modules/auth::registro-ver": {
+      "en": [
+        "apps/mobile/src/modules/auth/PantallaRegistro.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-23",
+      "id": "registro-ver",
+      "motivo": "E1.8: enlaces a los textos legales antes de aceptar. La web los tiene en src/auth (pantalla distinta de modules/auth) y sin data-testid. Dueno: frontend. Disparador para sacarla: que la web adopte el rediseno de entrada y ponga su par.",
+      "pantalla": "modules/auth"
+    },
     "modules/auth::metodo-screen": {
       "en": [
         "apps/mobile/src/modules/auth/PantallaMetodo.tsx"

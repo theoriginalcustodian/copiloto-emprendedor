@@ -532,7 +532,7 @@ async function montarPantallaMetodo(piel: NombreSkin) {
   const inst = await render(
     <ThemeProvider skinForzado={piel}>
       <SessionProvider>
-        <PantallaMetodo onMail={() => {}} />
+        <PantallaMetodo onMail={() => {}} onVerLegal={() => {}} />
       </SessionProvider>
     </ThemeProvider>,
   );
@@ -544,7 +544,7 @@ async function montarPantallaRegistro(piel: NombreSkin) {
   const inst = await render(
     <ThemeProvider skinForzado={piel}>
       <SessionProvider>
-        <PantallaRegistro onIrAIngreso={() => {}} onVolver={() => {}} />
+        <PantallaRegistro onIrAIngreso={() => {}} onVolver={() => {}} onVerLegal={() => {}} />
       </SessionProvider>
     </ThemeProvider>,
   );

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
+
+import type { LegalKind } from '@copiloto/core';
 
 import { PORTADA } from '../../theme/identidadPalette';
 import { useTema } from '../../theme/ThemeProvider';
@@ -12,6 +14,33 @@ import { useSession } from './useSession';
 export interface PantallaMetodoProps {
   /** «Continuar con mail»: el camino del formulario. */
   onMail: () => void;
+  /** Abrir Términos o Privacidad sin salir de la pantalla. */
+  onVerLegal: (kind: LegalKind) => void;
+}
+
+export interface LineaLegalProps {
+  testID: string;
+  /** Lo que antecede a los enlaces: «Al continuar aceptás», «Al crear tu cuenta aceptás»… */
+  inicio: string;
+  onVerLegal: (kind: LegalKind) => void;
+  style: TextStyle | TextStyle[];
+}
+
+/** La línea legal con sus dos textos enlazados; la comparten el método y el registro. */
+export function LineaLegal({ testID, inicio, onVerLegal, style }: LineaLegalProps) {
+  return (
+    <Text style={style}>
+      {inicio} los{' '}
+      <Text testID={`${testID}-tos`} accessibilityRole="link" style={styles.enlace} onPress={() => onVerLegal('tos')}>
+        Términos
+      </Text>{' '}
+      y la{' '}
+      <Text testID={`${testID}-privacidad`} accessibilityRole="link" style={styles.enlace} onPress={() => onVerLegal('privacidad')}>
+        Política de privacidad
+      </Text>
+      .
+    </Text>
+  );
 }
 
 /**
@@ -24,7 +53,7 @@ export interface PantallaMetodoProps {
  * - **Google**: el `loginConGoogle` de siempre. Para Google, entrar y crear cuenta son el mismo acto.
  * - **Mail**: quien llegó por «Empecemos» va a crear la cuenta; quien vuelve, a entrar (lo decide `EntradaSesion`).
  */
-export function PantallaMetodo({ onMail }: PantallaMetodoProps) {
+export function PantallaMetodo({ onMail, onVerLegal }: PantallaMetodoProps) {
   const tema = useTema();
   const { loginConGoogle } = useSession();
   const [procesandoGoogle, setProcesandoGoogle] = useState(false);
@@ -83,9 +112,12 @@ export function PantallaMetodo({ onMail }: PantallaMetodoProps) {
         <BotonProveedor testID="metodo-mail" proveedor="mail" etiqueta="Continuar con mail" onPress={onMail} />
       </View>
 
-      <Text style={[styles.centro, styles.legal, { color: PORTADA.tinta, fontFamily: tema.fuente.ui }]}>
-        Al continuar aceptás los Términos y la Política de privacidad.
-      </Text>
+      <LineaLegal
+        testID="metodo-ver"
+        inicio="Al continuar aceptás"
+        onVerLegal={onVerLegal}
+        style={[styles.centro, styles.legal, { color: PORTADA.tinta, fontFamily: tema.fuente.ui }]}
+      />
     </ScrollView>
   );
 }
@@ -93,4 +125,5 @@ export function PantallaMetodo({ onMail }: PantallaMetodoProps) {
 const styles = StyleSheet.create({
   legal: { fontSize: 12, lineHeight: 17, marginTop: 20 },
   centro: { textAlign: 'center' },
+  enlace: { textDecorationLine: 'underline' },
 });

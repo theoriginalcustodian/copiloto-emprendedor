@@ -5,6 +5,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
+import { EntradaSesion } from './EntradaSesion';
 import { MINIMO_CONTRASENA, PantallaRegistro } from './PantallaRegistro';
 import { SessionContext, type UseSessionResult } from './useSession';
 
@@ -21,6 +22,11 @@ function sesion(over: Partial<UseSessionResult> = {}): UseSessionResult {
   };
 }
 
+jest.mock('@react-native-google-signin/google-signin', () => ({
+  GoogleSignin: { configure: jest.fn(), hasPlayServices: jest.fn(), signIn: jest.fn() },
+  isSuccessResponse: () => false,
+}));
+
 const onIrAIngreso = jest.fn();
 const onVolver = jest.fn();
 
@@ -28,7 +34,7 @@ async function montar(valor: UseSessionResult, emailInicial = '') {
   return render(
     <ThemeProvider>
       <SessionContext.Provider value={valor}>
-        <PantallaRegistro emailInicial={emailInicial} onIrAIngreso={onIrAIngreso} onVolver={onVolver} />
+        <PantallaRegistro emailInicial={emailInicial} onIrAIngreso={onIrAIngreso} onVolver={onVolver} onVerLegal={jest.fn()} />
       </SessionContext.Provider>
     </ThemeProvider>,
   );
@@ -96,5 +102,45 @@ describe('PantallaRegistro', () => {
     expect(onIrAIngreso).toHaveBeenCalledWith('ana@x.com');
     await fireEvent.press(screen.getByTestId('registro-volver'));
     expect(onVolver).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** E1.8 (g) — los dos textos se abren antes de aceptar, y volver no pierde lo escrito. */
+describe('textos legales antes de iniciar sesión', () => {
+  async function hastaElMetodo() {
+    const { router } = require('expo-router');
+    const volverDeRuta = jest.spyOn(router, 'back').mockImplementation(() => {});
+    await render(
+      <ThemeProvider>
+        <SessionContext.Provider value={sesion()}>
+          <EntradaSesion />
+        </SessionContext.Provider>
+      </ThemeProvider>,
+    );
+    await fireEvent.press(screen.getByTestId('reveal-entrada-primario'));
+    return volverDeRuta;
+  }
+
+  it.each(['tos', 'privacidad'])('desde el método: abre «%s» y vuelve sin usar el navegador', async (kind) => {
+    const volverDeRuta = await hastaElMetodo();
+    await fireEvent.press(screen.getByTestId(`metodo-ver-${kind}`));
+    expect(screen.getByTestId(`legal-screen-${kind}-contenido`)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('glass-volver'));
+    expect(screen.queryByTestId(`legal-screen-${kind}-contenido`)).toBeNull();
+    expect(screen.getByTestId('metodo-screen')).toBeTruthy();
+    expect(volverDeRuta).not.toHaveBeenCalled();
+    volverDeRuta.mockRestore();
+  });
+
+  it.each(['tos', 'privacidad'])('desde el registro: abre «%s» y al volver siguen el mail y la contraseña', async (kind) => {
+    const volverDeRuta = await hastaElMetodo();
+    await fireEvent.press(screen.getByTestId('metodo-mail'));
+    await completar('ana@x.com', 'contraseña1');
+    await fireEvent.press(screen.getByTestId(`registro-ver-${kind}`));
+    expect(screen.getByTestId(`legal-screen-${kind}-contenido`)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('glass-volver'));
+    expect(screen.getByTestId('registro-email').props.value).toBe('ana@x.com');
+    expect(screen.getByTestId('registro-password').props.value).toBe('contraseña1');
+    volverDeRuta.mockRestore();
   });
 });

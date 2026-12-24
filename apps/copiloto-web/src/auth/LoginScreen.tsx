@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Button, Surface } from '../design-system';
 import { Marca } from '../design-system/Marca';
 import './login.css';
+import { LegalScreen, type LegalKind } from './LegalScreen';
 import { googleAuthUrl } from './oauth';
 import { useSession } from './useSession';
 
@@ -35,6 +36,8 @@ export function LoginScreen({ emailInicial = '', onCrearCuenta }: LoginScreenPro
   const [email, setEmail] = useState(emailInicial);
   const [password, setPassword] = useState('');
   const [formState, setFormState] = useState<FormState>('idle');
+  // Mismo swap de pantalla que `SignupScreen`: el correo y la clave siguen en este estado al volver.
+  const [legalAbierto, setLegalAbierto] = useState<LegalKind | null>(null);
 
   // Botón "Entrar con Google": solo si el build trae `VITE_AUTH_URL` (vhost público de auth). En dev/mock
   // o builds sin Google, `googleAuthUrl()` devuelve null → no se renderiza (feature-flag por build).
@@ -46,6 +49,10 @@ export function LoginScreen({ emailInicial = '', onCrearCuenta }: LoginScreenPro
     formState !== 'idle' ? formState : status === 'no-habilitada' ? 'no-habilitada' : 'idle';
 
   const disabled = formState === 'enviando';
+
+  if (legalAbierto) {
+    return <LegalScreen kind={legalAbierto} onVolver={() => setLegalAbierto(null)} />;
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -159,6 +166,25 @@ export function LoginScreen({ emailInicial = '', onCrearCuenta }: LoginScreenPro
               <a href={googleUrl} className="login-screen__google" data-testid="login-google">
                 Entrar con Google
               </a>
+              <p className="login-screen__link-row" style={{ marginTop: 12 }}>
+                Al continuar con Google aceptás los{' '}
+                <button
+                  type="button"
+                  className="login-screen__link-hint"
+                  onClick={() => setLegalAbierto('tos')}
+                >
+                  Términos y Condiciones
+                </button>{' '}
+                y la{' '}
+                <button
+                  type="button"
+                  className="login-screen__link-hint"
+                  onClick={() => setLegalAbierto('privacidad')}
+                >
+                  Política de Privacidad
+                </button>
+                .
+              </p>
             </>
           )}
         </Surface>

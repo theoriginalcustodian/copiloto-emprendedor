@@ -12,10 +12,13 @@ jest.mock('@copiloto/core', () => {
   const actual = jest.requireActual('@copiloto/core');
   return {
     ...actual,
+    aceptarLegal: jest.fn(),
+    registrarCuenta: jest.fn(),
     apiReal: {
       ...actual.apiReal,
       login: jest.fn(),
       me: jest.fn(),
+      ensureOauthTenant: jest.fn(),
     },
   };
 });
@@ -28,10 +31,20 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
   isSuccessResponse: (r: { type: string }) => r.type === 'success',
 }));
 
-import { apiReal as api, ForbiddenError, UnauthorizedError } from '@copiloto/core';
+import {
+  aceptarLegal,
+  ApiError,
+  apiReal as api,
+  ForbiddenError,
+  LEGAL_VERSION,
+  registrarCuenta,
+  UnauthorizedError,
+  type MeResponse,
+} from '@copiloto/core';
+import { GoogleSignin } from '@react-native-google-signin/google-signin';
 
 import { almacenTokens } from '../../adapters/almacen';
-import { SessionProvider } from './SessionProvider';
+import { ESPERA_MAXIMA_ACEPTACION_MS, SessionProvider } from './SessionProvider';
 import { useSession } from './useSession';
 
 // La sesión es compartida vía contexto: el hook se consume SIEMPRE dentro de <SessionProvider>.
@@ -158,5 +171,136 @@ describe('useSession (vía SessionProvider)', () => {
 
     expect(result.current.estado).toBe('anon');
     expect(result.current.me).toBeNull();
+  });
+});
+
+/** E1.8 — la aceptación se registra sólo cuando nace la cuenta, e informa: nunca frena el ingreso. */
+describe('registro de la aceptación legal al nacer la cuenta (E1.8)', () => {
+  const identidad: MeResponse = { cliente_id: 'cli-1', email: 'nueva@copiloto.test', es_admin: false, mp_connected: false, composio_connected: [], legal_aceptado: false, legal_version_aceptada: null };
+  const tokens = { access_token: 'tok', token_type: 'bearer', expires_in: 3600, expires_at: 0, refresh_token: 'r', user: {}, weak_password: null };
+  const orden: string[] = [];
+
+  beforeEach(async () => {
+    await almacenTokens.limpiar();
+    orden.length = 0;
+    jest.mocked(api.login).mockReset().mockImplementation(async () => {
+      orden.push('login');
+      return tokens;
+    });
+    jest.mocked(api.me).mockReset().mockImplementation(async () => {
+      orden.push('me');
+      return identidad;
+    });
+    jest.mocked(api.ensureOauthTenant).mockReset().mockResolvedValue({ cliente_id: 'cli-1' });
+    jest.mocked(registrarCuenta).mockReset().mockResolvedValue({ ok: true });
+    jest.mocked(aceptarLegal).mockReset().mockImplementation(async (version) => {
+      orden.push('aceptar');
+      return { aceptado: true, version, en: '' };
+    });
+    jest.mocked(GoogleSignin.signIn).mockReset().mockResolvedValue({ type: 'success', data: { idToken: 'id', user: {} } } as any);
+    jest.mocked(GoogleSignin.hasPlayServices).mockReset().mockResolvedValue(true);
+    (global as any).fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ access_token: 'tok-g', refresh_token: 'r-g' }) });
+    process.env.EXPO_PUBLIC_API_BASE = 'https://copilotoemprendedor.duckdns.org';
+  });
+
+  async function sesionAnonima() {
+    const { result } = await renderHook(() => useSession(), { wrapper });
+    await waitFor(() => expect(result.current.estado).toBe('anon'));
+    return result;
+  }
+
+  async function altaPorMail() {
+    const result = await sesionAnonima();
+    let salida: unknown;
+    await act(async () => {
+      salida = await result.current.registrar('nueva@copiloto.test', 'contraseña1');
+    });
+    return { result, salida };
+  }
+
+  const cuentaNuevaDeGoogle = () => jest.mocked(api.me).mockRejectedValueOnce(new ForbiddenError('sin tenant'));
+
+  async function entrarConGoogle() {
+    const result = await sesionAnonima();
+    await act(async () => {
+      await result.current.loginConGoogle();
+    });
+    return result;
+  }
+
+  it('(a) alta por mail: una sola llamada, con la versión vigente, después de iniciar sesión y antes de cargar /me', async () => {
+    const { result, salida } = await altaPorMail();
+    expect(salida).toEqual({ ok: true });
+    expect(aceptarLegal).toHaveBeenCalledTimes(1);
+    expect(aceptarLegal).toHaveBeenCalledWith(LEGAL_VERSION);
+    expect(orden).toEqual(['login', 'aceptar', 'me']);
+    expect(result.current.estado).toBe('autenticado');
+  });
+
+  it('(b) alta rechazada porque el mail ya tenía cuenta: entra con su clave y no registra', async () => {
+    jest.mocked(registrarCuenta).mockResolvedValueOnce({ ok: false, motivo: 'rechazada', mensaje: 'x' });
+    const { salida } = await altaPorMail();
+    expect(salida).toEqual({ ok: true });
+    expect(aceptarLegal).not.toHaveBeenCalled();
+  });
+
+  it('ingreso por mail de una cuenta existente: no registra', async () => {
+    const result = await sesionAnonima();
+    await act(async () => {
+      await result.current.login('a@a.com', 'secreta');
+    });
+    expect(aceptarLegal).not.toHaveBeenCalled();
+  });
+
+  it('(c) Google con cuenta nueva (403, alta, 200): una llamada', async () => {
+    cuentaNuevaDeGoogle();
+    const result = await entrarConGoogle();
+    expect(aceptarLegal).toHaveBeenCalledTimes(1);
+    expect(aceptarLegal).toHaveBeenCalledWith(LEGAL_VERSION);
+    expect(result.current.estado).toBe('autenticado');
+  });
+
+  it('(d) Google con cuenta existente: ninguna llamada', async () => {
+    const result = await entrarConGoogle();
+    expect(result.current.estado).toBe('autenticado');
+    expect(aceptarLegal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['la red falla dos veces', () => new Error('sin red'), 2],
+    ['el cliente corta por tiempo dos veces', () => new ApiError(408, 'tardó'), 2],
+    ['la versión cambió (409), sin reintento', () => new ApiError(409, 'vieja'), 1],
+  ])('(f) %s: entra igual', async (_caso, error, llamadas) => {
+    jest.mocked(aceptarLegal).mockRejectedValue(error());
+    const { result, salida } = await altaPorMail();
+    expect(salida).toEqual({ ok: true });
+    expect(result.current.estado).toBe('autenticado');
+    expect(aceptarLegal).toHaveBeenCalledTimes(llamadas);
+    // Lo que «Mi cuenta» usa para seguir ofreciendo aceptar: la identidad cargada no la trae.
+    expect(result.current.me?.legal_aceptado).toBe(false);
+  });
+
+  it('corte de red una vez: el reintento la deja registrada', async () => {
+    jest.mocked(aceptarLegal).mockRejectedValueOnce(new Error('sin red'));
+    await altaPorMail();
+    expect(aceptarLegal).toHaveBeenCalledTimes(2);
+  });
+
+  it('un registro colgado no retiene el ingreso más que la espera máxima', async () => {
+    jest.mocked(aceptarLegal).mockImplementation(() => new Promise(() => {}));
+    const result = await sesionAnonima();
+    jest.useFakeTimers();
+    try {
+      let salida: unknown;
+      await act(async () => {
+        const alta = result.current.registrar('nueva@copiloto.test', 'contraseña1');
+        await jest.advanceTimersByTimeAsync(ESPERA_MAXIMA_ACEPTACION_MS);
+        salida = await alta;
+      });
+      expect(salida).toEqual({ ok: true });
+      expect(result.current.estado).toBe('autenticado');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

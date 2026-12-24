@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
+  aceptarLegal,
   alExpirarSesion,
+  ApiError,
   apiReal as api,
   ForbiddenError,
+  LEGAL_VERSION,
   marcarSesionViva,
   MENSAJE_SESION_EXPIRADA,
   registrarCuenta,
@@ -21,6 +24,35 @@ import {
 } from './useSession';
 
 type ValidateOutcome = 'ok' | 'forbidden' | 'failed';
+
+/** Cuánto espera el ingreso al registro de la aceptación antes de seguir sin él. */
+export const ESPERA_MAXIMA_ACEPTACION_MS = 4000;
+
+/**
+ * Deja registrada la versión de los textos que aceptó una cuenta recién creada. Informa, no bloquea:
+ * reintenta una vez si falló la red y nunca rechaza. Si no quedó, «Mi cuenta» la sigue ofreciendo.
+ */
+async function registrarAceptacion(): Promise<void> {
+  for (let intento = 0; intento < 2; intento += 1) {
+    try {
+      await aceptarLegal(LEGAL_VERSION);
+      return;
+    } catch (err) {
+      // 408 es el corte por tiempo del cliente HTTP; el resto de `ApiError` son respuestas del servidor.
+      if (err instanceof ApiError && err.status !== 408) return;
+    }
+  }
+}
+
+/** Espera el registro (para que `/me` ya lo refleje), pero un pedido colgado no retiene el ingreso. */
+async function registrarAceptacionSinFrenar(): Promise<void> {
+  let reloj: ReturnType<typeof setTimeout> | undefined;
+  const limite = new Promise<void>((resolver) => {
+    reloj = setTimeout(resolver, ESPERA_MAXIMA_ACEPTACION_MS);
+  });
+  await Promise.race([registrarAceptacion(), limite]);
+  clearTimeout(reloj);
+}
 
 /**
  * Estado de sesión COMPARTIDO — port de `_staging/documed/apps/mobile/src/modules/auth/SessionProvider.tsx`
@@ -114,8 +146,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [validarSesion]);
 
-  const login = useCallback(
-    async (email: string, password: string): Promise<LoginResult> => {
+  // `alAbrirSesion` corre con los tokens ya guardados y ANTES del probe de `/me`: es donde el alta deja
+  // registrada la aceptación, para que la identidad que se carga ya la traiga.
+  const ingresar = useCallback(
+    async (email: string, password: string, alAbrirSesion?: () => Promise<void>): Promise<LoginResult> => {
       // El aviso habla de la sesión anterior; el intento nuevo tiene su propio resultado que mostrar.
       setAvisoSesion(undefined);
       try {
@@ -126,6 +160,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (err instanceof UnauthorizedError) return { ok: false, error: 'credenciales' };
         return { ok: false, error: 'red' };
       }
+      await alAbrirSesion?.();
 
       const outcome = await validarSesion();
       if (outcome === 'ok') return { ok: true };
@@ -135,10 +170,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [validarSesion],
   );
 
+  const login = useCallback((email: string, password: string) => ingresar(email, password), [ingresar]);
+
   // Alta con mail y contraseña (Martin 12/11). El backend crea user + tenant pero no devuelve tokens:
-  // se entra con el mismo `login` de siempre, así el camino post-login (probe de `/me`, onboarding) es
-  // uno solo. Si el mail ya existía, el alta es idempotente y lo que decide es la contraseña: un
-  // `credenciales` acá significa «ese mail ya tiene cuenta con otra contraseña».
+  // se entra con el mismo camino de siempre, así el post-login (probe de `/me`, onboarding) es uno solo.
+  // Si el mail ya existía, el alta es idempotente y lo que decide es la contraseña: un `credenciales`
+  // acá significa «ese mail ya tiene cuenta con otra contraseña». La aceptación se registra sólo si el
+  // alta respondió bien (ver el PR de E1.8 sobre el mail que ya existía).
   const registrar = useCallback(
     async (email: string, password: string): Promise<LoginResult & { mensaje?: string }> => {
       setAvisoSesion(undefined);
@@ -147,9 +185,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Alta rechazada: lo más común es que el mail YA tenga cuenta (reinstaló la app y cayó en «Creá tu
       // cuenta»). Se prueba entrar con lo que escribió: si es su contraseña, entra a su cuenta de siempre;
       // si no, `credenciales` sin mensaje = «ese mail ya tiene cuenta» en la pantalla.
-      return login(email, password);
+      return ingresar(email, password, alta.ok ? registrarAceptacionSinFrenar : undefined);
     },
-    [login],
+    [ingresar],
   );
 
   const loginConGoogle = useCallback(async (): Promise<LoginResult> => {
@@ -179,6 +217,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } catch {
       return { ok: false, error: 'no-habilitada' };
     }
+    // El 403 de arriba es lo que dice que la cuenta acaba de nacer: sólo acá se registra.
+    await registrarAceptacionSinFrenar();
     const segundoIntento = await validarSesion();
     if (segundoIntento === 'ok') return { ok: true };
     return { ok: false, error: 'no-habilitada' };

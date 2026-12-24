@@ -8,6 +8,8 @@ vi.mock('../lib/api', async (importOriginal) => {
     ...actual,
     api: {
       login: vi.fn(),
+      ensureOauthTenant: vi.fn(),
+      aceptarLegal: vi.fn(),
       me: vi.fn(),
       catalog: vi.fn(),
       connect: vi.fn(),
@@ -17,7 +19,7 @@ vi.mock('../lib/api', async (importOriginal) => {
   };
 });
 
-import { api } from '../lib/api';
+import { api, ApiError, ForbiddenError } from '../lib/api';
 import { setToken } from './session';
 import { SessionProvider } from './SessionProvider';
 import { useSession } from './useSession';
@@ -151,5 +153,182 @@ describe('SessionProvider — cierreVoluntario (BL-X12w)', () => {
     );
     await waitFor(() => expect(screen.getByTestId('sonda-status')).toHaveTextContent('anon'));
     expect(screen.getByTestId('sonda-cierre')).toHaveTextContent('null');
+  });
+});
+
+describe('SessionProvider — aceptación legal al crear la cuenta con Google', () => {
+  const ME = {
+    cliente_id: 'c1',
+    email: 'ana@x.com',
+    mp_connected: false,
+    composio_connected: [],
+    es_admin: false,
+    legal_aceptado: false,
+    legal_version_aceptada: null,
+  };
+  const RESULTADO = { aceptado: true, version: LEGAL_VERSION, en: '2026-12-23T00:00:00Z' };
+  let orden: string[] = [];
+  let estados: string[] = [];
+
+  function SondaEstados() {
+    const { status } = useSession();
+    if (estados[estados.length - 1] !== status) {
+      estados.push(status);
+      orden.push(status);
+    }
+    return <span data-testid="sonda-status">{status}</span>;
+  }
+
+  function volverDeGoogle() {
+    window.location.hash = '#access_token=tok-google&refresh_token=r-google';
+    render(
+      <SessionProvider>
+        <SondaEstados />
+      </SessionProvider>,
+    );
+  }
+
+  const entro = () =>
+    waitFor(() => expect(screen.getByTestId('sonda-status')).toHaveTextContent('authed'));
+
+  function cuentaNueva() {
+    vi.mocked(api.me)
+      .mockImplementationOnce(async () => {
+        orden.push('me-403');
+        throw new ForbiddenError('sin tenant');
+      })
+      .mockImplementation(async () => {
+        orden.push('me-200');
+        return ME;
+      });
+  }
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.location.hash = '';
+    orden = [];
+    estados = [];
+    vi.mocked(api.login).mockReset();
+    vi.mocked(api.me).mockReset();
+    vi.mocked(api.ensureOauthTenant)
+      .mockReset()
+      .mockImplementation(async () => {
+        orden.push('ensure');
+        return {} as never;
+      });
+    vi.mocked(api.aceptarLegal)
+      .mockReset()
+      .mockImplementation(async () => {
+        orden.push('aceptar');
+        return RESULTADO;
+      });
+  });
+
+  it('cuenta nueva: crea el tenant, registra la versión vigente y recién ahí queda authed', async () => {
+    cuentaNueva();
+    volverDeGoogle();
+    await entro();
+
+    expect(api.aceptarLegal).toHaveBeenCalledTimes(1);
+    expect(api.aceptarLegal).toHaveBeenCalledWith(LEGAL_VERSION);
+    expect(orden).toEqual(['checking', 'me-403', 'ensure', 'aceptar', 'me-200', 'authed']);
+  });
+
+  it('cuenta existente: no crea tenant ni registra nada', async () => {
+    vi.mocked(api.me).mockResolvedValue(ME);
+    volverDeGoogle();
+    await entro();
+
+    expect(api.ensureOauthTenant).not.toHaveBeenCalled();
+    expect(api.aceptarLegal).not.toHaveBeenCalled();
+  });
+
+  it('la red falla dos veces: entra igual, con un solo reintento', async () => {
+    cuentaNueva();
+    vi.mocked(api.aceptarLegal).mockRejectedValue(new TypeError('network down'));
+    volverDeGoogle();
+    await entro();
+
+    expect(api.aceptarLegal).toHaveBeenCalledTimes(2);
+  });
+
+  it('408: cuenta como fallo de red y se reintenta una vez', async () => {
+    cuentaNueva();
+    vi.mocked(api.aceptarLegal).mockRejectedValue(new ApiError(408, 'timeout'));
+    volverDeGoogle();
+    await entro();
+
+    expect(api.aceptarLegal).toHaveBeenCalledTimes(2);
+  });
+
+  it('409: entra igual y no reintenta', async () => {
+    cuentaNueva();
+    vi.mocked(api.aceptarLegal).mockRejectedValue(new ApiError(409, 'versión vieja'));
+    volverDeGoogle();
+    await entro();
+
+    expect(api.aceptarLegal).toHaveBeenCalledTimes(1);
+  });
+
+  it('el registro nunca responde: entra igual al vencer el plazo', async () => {
+    vi.useFakeTimers();
+    try {
+      cuentaNueva();
+      vi.mocked(api.aceptarLegal).mockReturnValue(new Promise(() => {}));
+      volverDeGoogle();
+
+      await act(() => vi.advanceTimersByTimeAsync(3999));
+      expect(screen.getByTestId('sonda-status')).toHaveTextContent('checking');
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(screen.getByTestId('sonda-status')).toHaveTextContent('authed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('si falla el alta del tenant no registra y decide /me', async () => {
+    vi.mocked(api.me).mockRejectedValue(new ForbiddenError('sin tenant'));
+    vi.mocked(api.ensureOauthTenant).mockRejectedValue(new ApiError(500, 'boom'));
+    volverDeGoogle();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('sonda-status')).toHaveTextContent('no-habilitada'),
+    );
+    expect(api.aceptarLegal).not.toHaveBeenCalled();
+  });
+
+  it('ingreso por correo: no registra', async () => {
+    vi.mocked(api.login).mockResolvedValueOnce({
+      access_token: 'tok',
+      token_type: 'bearer',
+      expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      refresh_token: 'r',
+      user: {},
+      weak_password: null,
+    });
+    vi.mocked(api.me).mockResolvedValue(ME);
+
+    function SondaLogin() {
+      const { status, login } = useSession();
+      return (
+        <>
+          <span data-testid="sonda-status">{status}</span>
+          <button type="button" onClick={() => void login('ana@x.com', 'secreta')}>
+            entrar
+          </button>
+        </>
+      );
+    }
+    render(
+      <SessionProvider>
+        <SondaLogin />
+      </SessionProvider>,
+    );
+    act(() => screen.getByRole('button', { name: 'entrar' }).click());
+    await entro();
+
+    expect(api.ensureOauthTenant).not.toHaveBeenCalled();
+    expect(api.aceptarLegal).not.toHaveBeenCalled();
   });
 });
