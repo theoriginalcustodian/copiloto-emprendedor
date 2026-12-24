@@ -23,8 +23,11 @@ export function loginWithGoogleIdToken(idToken: string): Promise<LoginResponse> 
  * Resultado del alta con mail y contraseña (Martin 12/11, flujo «Entrada a Odobi»). Los rechazos
  * esperables —mail inválido, contraseña que GoTrue no acepta— vuelven como valor con un `mensaje`
  * para mostrar; un fallo de red o un 5xx vuelve como `red`.
+ *
+ * `cuentaNueva` es `true` sólo si el servidor lo dice: el alta de un mail que ya existía también responde
+ * 200, y sin el dato (servidor viejo) no se la toma por nueva.
  */
-export type ResultadoAlta = { ok: true } | { ok: false; motivo: 'rechazada'; mensaje: string } | { ok: false; motivo: 'red' };
+export type ResultadoAlta = { ok: true; cuentaNueva: boolean } | { ok: false; motivo: 'rechazada'; mensaje: string } | { ok: false; motivo: 'red' };
 
 /**
  * POST /auth/signup — alta self-service con mail y contraseña (sin Bearer: todavía no hay tenant).
@@ -36,8 +39,8 @@ export type ResultadoAlta = { ok: true } | { ok: false; motivo: 'rechazada'; men
  */
 export async function registrarCuenta(email: string, password: string): Promise<ResultadoAlta> {
   try {
-    await apiClient.post<unknown>('/auth/signup', { email, password }, { auth: false });
-    return { ok: true };
+    const res = await apiClient.post<{ cuenta_nueva?: unknown }>('/auth/signup', { email, password }, { auth: false });
+    return { ok: true, cuentaNueva: res?.cuenta_nueva === true };
   } catch (err) {
     if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
       // El texto de GoTrue llega en inglés («Password should be…»): se muestra uno propio, en castellano.

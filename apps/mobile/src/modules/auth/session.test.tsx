@@ -200,7 +200,7 @@ describe('registro de la aceptación legal al nacer la cuenta (E1.8)', () => {
       return identidad;
     });
     jest.mocked(api.ensureOauthTenant).mockReset().mockResolvedValue({ cliente_id: 'cli-1' });
-    jest.mocked(registrarCuenta).mockReset().mockResolvedValue({ ok: true });
+    jest.mocked(registrarCuenta).mockReset().mockResolvedValue({ ok: true, cuentaNueva: true });
     jest.mocked(aceptarLegal).mockReset().mockImplementation(async (version) => {
       orden.push('aceptar');
       return { aceptado: true, version, en: '' };
@@ -249,6 +249,61 @@ describe('registro de la aceptación legal al nacer la cuenta (E1.8)', () => {
     jest.mocked(registrarCuenta).mockResolvedValueOnce({ ok: false, motivo: 'rechazada', mensaje: 'x' });
     const { salida } = await altaPorMail();
     expect(salida).toEqual({ ok: true });
+    expect(aceptarLegal).not.toHaveBeenCalled();
+  });
+
+  const existente = () => jest.mocked(registrarCuenta).mockResolvedValue({ ok: true, cuentaNueva: false });
+
+  it('E1.27b (c) el alta dice que la cuenta ya existía y la clave es correcta: entra y no registra', async () => {
+    existente();
+    const { result, salida } = await altaPorMail();
+    expect(salida).toEqual({ ok: true });
+    expect(result.current.estado).toBe('autenticado');
+    expect(aceptarLegal).not.toHaveBeenCalled();
+  });
+
+  it('E1.27b (d) cuenta existente y clave equivocada: credenciales, sin registrar', async () => {
+    existente();
+    jest.mocked(api.login).mockReset().mockRejectedValue(new UnauthorizedError('bad creds'));
+    const { salida } = await altaPorMail();
+    expect(salida).toEqual({ ok: false, error: 'credenciales' });
+    expect(aceptarLegal).not.toHaveBeenCalled();
+  });
+
+  async function altaCortadaYReintento(correoDelReintento: string) {
+    jest
+      .mocked(registrarCuenta)
+      .mockReset()
+      .mockResolvedValueOnce({ ok: true, cuentaNueva: true })
+      .mockResolvedValue({ ok: true, cuentaNueva: false });
+    jest.mocked(api.login).mockRejectedValueOnce(new Error('sin red'));
+    const { result, salida } = await altaPorMail();
+    expect(salida).toEqual({ ok: false, error: 'red' });
+    expect(aceptarLegal).not.toHaveBeenCalled();
+    let segunda: unknown;
+    await act(async () => {
+      segunda = await result.current.registrar(correoDelReintento, 'contraseña1');
+    });
+    expect(segunda).toEqual({ ok: true });
+    return result;
+  }
+
+  it('E1.27b (k) el ingreso se corta tras crear la cuenta y el reintento la registra una sola vez', async () => {
+    const result = await altaCortadaYReintento('nueva@copiloto.test');
+    expect(aceptarLegal).toHaveBeenCalledTimes(1);
+
+    // Ya registrada: otra alta con el mismo correo (el servidor dice que existe) no vuelve a registrar.
+    await act(async () => {
+      result.current.logout();
+    });
+    await act(async () => {
+      await result.current.registrar('nueva@copiloto.test', 'contraseña1');
+    });
+    expect(aceptarLegal).toHaveBeenCalledTimes(1);
+  });
+
+  it('E1.27b (k) si el reintento es con otro correo, no registra', async () => {
+    await altaCortadaYReintento('otra@copiloto.test');
     expect(aceptarLegal).not.toHaveBeenCalled();
   });
 
@@ -570,7 +625,7 @@ describe('la sesión de cada pedido', () => {
   );
 
   it('(n) salir mientras se guardan los tokens del alta: no se registra ninguna aceptación', async () => {
-    jest.mocked(registrarCuenta).mockResolvedValue({ ok: true });
+    jest.mocked(registrarCuenta).mockResolvedValue({ ok: true, cuentaNueva: true });
     jest.mocked(api.login).mockResolvedValue({ access_token: 'tok-alta', refresh_token: 'rt-alta' } as never);
     const { result } = await renderHook(() => useSession(), { wrapper });
     await waitFor(() => expect(result.current.estado).toBe('anon'));

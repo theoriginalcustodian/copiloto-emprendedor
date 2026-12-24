@@ -68,6 +68,7 @@ describe('SignupScreen', () => {
       cliente_id: 'c-nuevo',
       auth_user_id: 'u-nuevo',
       email: 'nueva@a.com',
+      cuenta_nueva: true,
     });
     vi.mocked(api.login).mockResolvedValueOnce({
       access_token: 'tok',
@@ -109,6 +110,7 @@ describe('SignupScreen', () => {
       cliente_id: 'c-nuevo',
       auth_user_id: 'u-nuevo',
       email: 'nueva@a.com',
+      cuenta_nueva: true,
     });
     vi.mocked(api.login).mockResolvedValueOnce({
       access_token: 'tok',
@@ -145,6 +147,7 @@ describe('SignupScreen', () => {
       cliente_id: 'c-nuevo',
       auth_user_id: 'u-nuevo',
       email: 'nueva@a.com',
+      cuenta_nueva: true,
     });
     vi.mocked(api.login).mockResolvedValueOnce({
       access_token: 'tok',
@@ -185,6 +188,7 @@ describe('SignupScreen', () => {
       cliente_id: 'c-nuevo',
       auth_user_id: 'u-nuevo',
       email: 'nueva@a.com',
+      cuenta_nueva: true,
     });
     vi.mocked(api.login).mockResolvedValueOnce({
       access_token: 'tok',
@@ -229,6 +233,7 @@ describe('SignupScreen', () => {
       cliente_id: 'c-viejo',
       auth_user_id: 'u-viejo',
       email: 'ya@existe.com',
+      cuenta_nueva: false,
     });
     vi.mocked(api.login).mockRejectedValueOnce(new Error('401'));
 
@@ -241,6 +246,69 @@ describe('SignupScreen', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Ya existe una cuenta con ese email'),
     );
     expect(onSignupExitoso).not.toHaveBeenCalled();
+  });
+
+  const sesion = {
+    access_token: 'tok',
+    token_type: 'bearer',
+    expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    refresh_token: 'r',
+    user: {},
+    weak_password: null,
+  };
+  const yo = {
+    cliente_id: 'c-viejo',
+    mp_connected: false,
+    composio_connected: [],
+    es_admin: false,
+    legal_aceptado: false,
+    legal_version_aceptada: null,
+  };
+  const alta = (cuenta_nueva?: boolean) => ({
+    cliente_id: 'c-viejo',
+    auth_user_id: 'u-viejo',
+    email: 'ya@existe.com',
+    ...(cuenta_nueva === undefined ? {} : { cuenta_nueva }),
+  });
+
+  it.each([
+    ['cuenta_nueva: false', false],
+    ['sin el campo', undefined],
+  ])('E1.27b (h) cuenta existente con su clave (%s): entra sin registrar ni avisar', async (_caso, campo) => {
+    vi.mocked(api.signup).mockResolvedValueOnce(alta(campo));
+    vi.mocked(api.login).mockResolvedValueOnce(sesion);
+    vi.mocked(api.me).mockResolvedValue(yo);
+
+    const { onSignupExitoso } = renderSignupScreen();
+    await waitFor(() => expect(screen.getByTestId('signup-screen')).toBeInTheDocument());
+    await fillAndSubmit('ya@existe.com', 'unaClaveLarga1');
+
+    await waitFor(() => expect(api.me).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.aceptarLegal).not.toHaveBeenCalled();
+    expect(onSignupExitoso).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('E1.27b (l) el ingreso se corta tras crear la cuenta: el reintento la registra una vez', async () => {
+    vi.mocked(api.signup).mockResolvedValueOnce(alta(true)).mockResolvedValueOnce(alta(false));
+    vi.mocked(api.login).mockRejectedValueOnce(new Error('network down')).mockResolvedValueOnce(sesion);
+    vi.mocked(api.me).mockResolvedValue(yo);
+    vi.mocked(api.aceptarLegal).mockResolvedValue({ aceptado: true, version: LEGAL_VERSION, en: '' });
+
+    const { onSignupExitoso } = renderSignupScreen();
+    await waitFor(() => expect(screen.getByTestId('signup-screen')).toBeInTheDocument());
+    await fillAndSubmit('ya@existe.com', 'unaClaveLarga1');
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No pudimos crear tu cuenta'));
+    expect(screen.queryByText(/Ya existe una cuenta/)).not.toBeInTheDocument();
+    expect(api.aceptarLegal).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
+
+    await waitFor(() => expect(onSignupExitoso).toHaveBeenCalledTimes(1));
+    expect(api.aceptarLegal).toHaveBeenCalledTimes(1);
   });
 
   it('signup falla (red/servidor) -> aviso genérico, no llama a login', async () => {
