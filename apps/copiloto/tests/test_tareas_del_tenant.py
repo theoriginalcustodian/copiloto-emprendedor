@@ -199,7 +199,7 @@ def _app(monkeypatch, temporal, *, claims: dict | None = None):
     monkeypatch.setenv("COPILOTO_FERNET_KEY", FernetCrypto.generate_key())
     monkeypatch.setenv(web_module.SIGNUP_ALLOWLIST_ENV, "g@test.com")
     filas: dict = {}
-    conn = SimpleNamespace(cursor=lambda: _Cursor(filas))
+    conn = SimpleNamespace(cursor=lambda: _Cursor(filas), close=lambda: None)
 
     def _sin_tenant():
         raise HTTPException(status_code=401)

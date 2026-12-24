@@ -16,6 +16,7 @@ condición para registrar.
 """
 from __future__ import annotations
 
+import traceback
 from typing import Any, Callable
 
 from trauma_store import TraumaStore, avisar_deposito_fallido
@@ -34,9 +35,21 @@ def fabrica_desde(conn_factory) -> FabricaDeTraumas:  # noqa: ANN001
     return fabrica
 
 
+def _soltar_conexiones(exc: BaseException | None) -> None:
+    """Borra las variables de las funciones ya terminadas de `exc` y de sus causas (quedan archivo y línea).
+
+    Un error guarda esas variables, y con ellas la conexión que la operación fallida tenía tomada:
+    registrarlo pediría una segunda."""
+    vistos: set[int] = set()
+    while exc is not None and id(exc) not in vistos:
+        vistos.add(id(exc))
+        traceback.clear_frames(exc.__traceback__)
+        exc = exc.__cause__ or exc.__context__
+
+
 def depositar(fabrica: FabricaDeTraumas | None, *, fingerprint: str, workflow: str,
               error_type: str, cliente_id: str | None, costura: str,
-              contexto: dict[str, Any] | None = None) -> bool:
+              contexto: dict[str, Any] | None = None, exc: BaseException | None = None) -> bool:
     """Deposita el trauma si hay DLQ y hay tenant. **Nunca lanza.** Devuelve si depositó.
 
     Tres motivos legítimos para no depositar, y ninguno es un fallo:
@@ -63,6 +76,7 @@ def depositar(fabrica: FabricaDeTraumas | None, *, fingerprint: str, workflow: s
     if fabrica is None or not cliente_id:
         return False
     try:
+        _soltar_conexiones(exc)
         store = fabrica(cliente_id)
         if store is None:
             return False
@@ -70,10 +84,10 @@ def depositar(fabrica: FabricaDeTraumas | None, *, fingerprint: str, workflow: s
         # lanza). Ese `None` es el caso que importa distinguir: hubo intento y no quedó nada.
         return store.depositar(fingerprint=fingerprint, workflow=workflow, error_type=error_type,
                                costura=costura, contexto=contexto) is not None
-    except Exception as exc:  # noqa: BLE001 — depositar un error jamás puede generar uno nuevo
+    except Exception as fallo:  # noqa: BLE001 — depositar un error jamás puede generar uno nuevo
         # La fábrica o el store reventaron por fuera de lo que el store ya captura: mismo rastro
         # que un INSERT fallido. Los dos `return False` de arriba NO avisan a propósito: son los
         # motivos legítimos (sin base, sin tenant) y gritarían en cada ruta pública.
-        avisar_deposito_fallido(exc, cliente_id=cliente_id, fingerprint=fingerprint,
+        avisar_deposito_fallido(fallo, cliente_id=cliente_id, fingerprint=fingerprint,
                                 workflow=workflow)
         return False

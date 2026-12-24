@@ -177,7 +177,8 @@ class _CapturaInbound(ActivityInboundInterceptor):
                             "attempt": info.attempt,
                             # Sin archivo:línea el trauma es contable pero no reparable — el ciclo de
                             # la Fase 3 lee de la DLQ, no del journal donde vive el traceback.
-                            "origen": origen_en_el_codigo(exc)})
+                            "origen": origen_en_el_codigo(exc)},
+                  exc=exc)
 
 
 class CapturaDeErroresInterceptor(Interceptor):
