@@ -210,27 +210,31 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
   // SM-D2 (3): la cifra sale de lo cargado. Mientras falte traer, se declara parcial.
   const resumenParcial = listadoTruncado(presupuestos.length, total);
 
+  // El formulario se muestra aunque la lista esté cargando o en error: una relectura que falla no
+  // puede sacar de la pantalla un formulario con datos.
+  const estadoVisible: EstadoLista = vista === 'formulario' ? 'ok' : estado;
+
   return (
     <MarcoGlass titulo="Presupuestos" icono="presupuestos" sinIcono testID="pantalla-presupuestos">
-      {estado === 'cargando' && (
+      {estadoVisible === 'cargando' && (
         <View style={styles.centro}>
           <ActivityIndicator testID="presupuestos-cargando" color={tema.color.acento} />
         </View>
       )}
 
-      {estado === 'error' && (
+      {estadoVisible === 'error' && (
         <View style={styles.centro}>
           <AvisoReintentar testID="presupuestos-error" texto="No pudimos cargar tus presupuestos." onReintentar={() => cargar()} />
         </View>
       )}
 
-      {estado === 'no_disponible' && (
+      {estadoVisible === 'no_disponible' && (
         <View style={styles.centro}>
           <AvisoReintentar testID="presupuestos-no-disponible" texto="No pudimos cargar tus presupuestos." onReintentar={() => cargar()} />
         </View>
       )}
 
-      {estado === 'ok' && (
+      {estadoVisible === 'ok' && (
         <ScrollFormulario
           testID="presupuestos-lista"
           contenidoVisible={vista}

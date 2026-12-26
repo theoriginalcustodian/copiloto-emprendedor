@@ -200,3 +200,73 @@ describe('IngresosScreen — «Cargar más» (E1.21a)', () => {
     expect(screen.queryByTestId('ingresos-cargando')).toBeNull();
   });
 });
+
+describe('E1.83 · una recarga que falla no borra lo que se está cargando', () => {
+  type Listado = Awaited<ReturnType<typeof listarIngresos>>;
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.click(screen.getByTestId(testID)); });
+  };
+  const escribir = (value: string) => fireEvent.change(screen.getByTestId('ingreso-monto'), { target: { value } });
+  const dictarCobro = async () => {
+    vi.mocked(dictarPorChat).mockResolvedValue({ status: 'ok', resultado: { destino: 'ingreso', propuesta: { monto: '1500.00', clienteNombre: null, medio: null, concepto: 'pan', fecha: '' } } } as never);
+    const campo = screen.getByPlaceholderText('Contale un cobro al copiloto…');
+    fireEvent.change(campo, { target: { value: 'pan' } });
+    await act(async () => { fireEvent.keyDown(campo, { key: 'Enter' }); });
+  };
+  const FALLAS = [
+    ['rechazo', () => mockListar.mockRejectedValue(new ApiError(500, 'x')), 'ingresos-error-carga'],
+    ['no disponible', () => mockListar.mockResolvedValue({ status: 'no_disponible' }), 'ingresos-no-disponible'],
+  ] as const;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    tomarPendiente();
+    mockListar.mockResolvedValue({ status: 'ok', ingresos: [], total: '0.00' });
+    mockResumen.mockResolvedValue({ status: 'ok', resumen: { periodo: '2026-10', total: '0.00', mesAnterior: null } });
+  });
+
+  async function empezar() {
+    render(<IngresosScreen />, { wrapper: StrictMode });
+    await screen.findByTestId('ingresos-nuevo');
+  }
+
+  it.each(FALLAS)('%s: el formulario sigue con lo escrito y al volver se ve el error', async (_caso, fallar, testID) => {
+    await empezar();
+    await tocar('ingresos-nuevo');
+    escribir('20');
+    fallar();
+    await tocar('ingresos-actualizar');
+    expect(screen.getByTestId('ingreso-monto')).toHaveValue('20');
+    expect(screen.queryByTestId(testID)).toBeNull();
+    await tocar('ingreso-cancelar');
+    expect(screen.getByTestId(testID)).toBeInTheDocument();
+    if (testID === 'ingresos-error-carga') expect(screen.getByText('Reintentar')).toBeInTheDocument();
+  });
+
+  it('una carga en vuelo al abrir el formulario que falla no lo saca', async () => {
+    await empezar();
+    let fallar: () => void = () => {};
+    mockListar.mockReturnValueOnce(new Promise<Listado>((_ok, mal) => { fallar = () => mal(new ApiError(500, 'x')); }));
+    await tocar('ingresos-actualizar');
+    await tocar('ingresos-nuevo');
+    escribir('20');
+    await act(async () => { fallar(); });
+    expect(screen.getByTestId('ingreso-monto')).toHaveValue('20');
+  });
+
+  it('dictar con la lista en error muestra el formulario', async () => {
+    mockListar.mockRejectedValue(new ApiError(500, 'x'));
+    render(<IngresosScreen />);
+    await screen.findByTestId('ingresos-error-carga');
+    await dictarCobro();
+    expect(await screen.findByTestId('ingreso-concepto')).toHaveValue('pan');
+  });
+
+  it('dictar con la primera carga en vuelo muestra el formulario', async () => {
+    mockListar.mockReturnValue(new Promise<Listado>(() => {}));
+    render(<IngresosScreen />);
+    await dictarCobro();
+    expect(await screen.findByTestId('ingreso-concepto')).toHaveValue('pan');
+    expect(screen.queryByTestId('ingresos-cargando')).toBeNull();
+  });
+});

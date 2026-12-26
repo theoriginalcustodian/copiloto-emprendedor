@@ -229,6 +229,10 @@ export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: Presupu
   const comparacion = `${sinContestar.length} sin contestar · ${aceptados.length} aceptado${aceptados.length === 1 ? '' : 's'}`;
   const rotuloLista = verHistorial ? 'Historial' : 'Activos';
 
+  // El formulario se muestra aunque la lista esté cargando o en error: una relectura que falla no
+  // puede sacar de la pantalla un formulario con datos.
+  const estadoVisible: EstadoLista = vista === 'formulario' ? 'ok' : estado;
+
   return (
     <div className="presupuestos-screen dock-host" data-testid="pantalla-presupuestos">
       {/* Anatomía de función (Tarea 3, CLAUDE.md §5): stack con nombre + período, misma card blanca
@@ -252,7 +256,7 @@ export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: Presupu
         <span className="presupuestos-screen__periodo">{mesActual()}</span>
       </header>
 
-      {estado === 'cargando' && (
+      {estadoVisible === 'cargando' && (
         <div className="presupuestos-screen__loading" data-testid="presupuestos-cargando">
           {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
             <Skeleton key={i} height={64} radius={16} />
@@ -260,7 +264,7 @@ export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: Presupu
         </div>
       )}
 
-      {estado === 'error' && (
+      {estadoVisible === 'error' && (
         <div className="presupuestos-screen__empty" data-testid="presupuestos-error">
           <p>No pudimos cargar tus presupuestos.</p>
           <Button variant="cancel" onClick={() => void cargar()}>
@@ -269,13 +273,13 @@ export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: Presupu
         </div>
       )}
 
-      {estado === 'no_disponible' && (
+      {estadoVisible === 'no_disponible' && (
         <p className="presupuestos-screen__empty" data-testid="presupuestos-no-disponible">
           Los presupuestos todavía no están disponibles en tu copiloto.
         </p>
       )}
 
-      {estado === 'ok' && (
+      {estadoVisible === 'ok' && (
         <div className="presupuestos-screen__body">
           {vista === 'formulario' ? (
             <FormularioPresupuesto

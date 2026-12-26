@@ -129,6 +129,10 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
 
   const hayIngresos = ingresos.length > 0;
 
+  // El formulario se muestra aunque la lista esté cargando o en error: una relectura que falla no
+  // puede sacar de la pantalla un formulario con datos.
+  const estadoVisible: EstadoLista = vista === 'formulario' ? 'ok' : estado;
+
   return (
     <div className="ingresos-screen dock-host" data-testid="pantalla-ingresos">
       {/* Anatomía de función (Tarea 3, CLAUDE.md §5): stack con nombre + período. Mismo criterio que
@@ -154,7 +158,7 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
         {resumen != null && <span className="ingresos-screen__periodo">{formatearFechaCorta(resumen.periodo)}</span>}
       </header>
 
-      {estado === 'cargando' && (
+      {estadoVisible === 'cargando' && (
         <div className="ingresos-screen__loading" data-testid="ingresos-cargando">
           {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
             <Skeleton key={i} height={64} radius={16} />
@@ -162,7 +166,7 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
         </div>
       )}
 
-      {estado === 'error' && (
+      {estadoVisible === 'error' && (
         <div className="ingresos-screen__empty" data-testid="ingresos-error-carga">
           <p>No pudimos cargar tus ingresos.</p>
           <Button variant="cancel" onClick={() => void cargar()}>
@@ -171,13 +175,13 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
         </div>
       )}
 
-      {estado === 'no_disponible' && (
+      {estadoVisible === 'no_disponible' && (
         <p className="ingresos-screen__empty" data-testid="ingresos-no-disponible">
           Los ingresos todavía no están disponibles en tu copiloto.
         </p>
       )}
 
-      {estado === 'ok' && (
+      {estadoVisible === 'ok' && (
         <div className="ingresos-screen__body">
           {vista === 'formulario' ? (
             <FormularioIngreso
