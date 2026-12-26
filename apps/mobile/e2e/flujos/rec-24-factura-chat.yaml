@@ -1,7 +1,7 @@
 # Recorrida E1.75 (conversación): cancelar por chat una factura sin emitir, y ARCA caída. Sólo mira y captura.
 appId: app.copiloto.emprendedor.e2e
 name: rec-24
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:

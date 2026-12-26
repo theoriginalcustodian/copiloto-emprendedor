@@ -1,7 +1,7 @@
 # Recorrida E1.75 (conversación): tarjeta de ingreso. Sólo mira y captura.
 appId: app.copiloto.emprendedor.e2e
 name: rec-21
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:

@@ -1,0 +1,85 @@
+# Recorrida E1.75: gasto: doble toque en guardar, descartar y reabrir
+appId: app.copiloto.emprendedor.e2e
+name: rec-40
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-abrir-chat.yaml
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "gaste 2750 en nafta"
+- extendedWaitUntil:
+    visible:
+      id: gasto-guardar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- runFlow:
+    file: _rec-teclado.yaml
+- takeScreenshot: g1-tarjeta
+- tapOn:
+    id: gasto-guardar
+    repeat: 2
+    delay: 50
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: g2-guardado
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      RUTA: /gastos?limit=50
+      CAMPO: gastos
+      MONTOS: "2750"
+      ESPERADO: "1"
+- runFlow:
+    file: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: g3-reabierta
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "gaste 500 en nafta"
+- extendedWaitUntil:
+    visible:
+      id: gasto-cancelar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- runFlow:
+    file: _rec-teclado.yaml
+- takeScreenshot: g4-segunda
+- tapOn:
+    id: gasto-cancelar
+    optional: true
+- waitForAnimationToEnd
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- takeScreenshot: g5-descartada
+- runFlow:
+    file: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: g6-reabierta

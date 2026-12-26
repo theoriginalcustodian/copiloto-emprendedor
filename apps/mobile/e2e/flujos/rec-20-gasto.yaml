@@ -1,7 +1,7 @@
 # Recorrida E1.75 (conversación): tarjeta de gasto: corregir, doble toque en guardar, reabrir, descartar. Sólo mira y captura.
 appId: app.copiloto.emprendedor.e2e
 name: rec-20
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:

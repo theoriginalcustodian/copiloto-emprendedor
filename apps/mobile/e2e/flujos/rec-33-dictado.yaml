@@ -1,7 +1,7 @@
 # Recorrida E1.75 (conversación): dictado: mantener, soltar, cancelar, fijar, sin permiso. Sólo mira y captura.
 appId: app.copiloto.emprendedor.e2e
 name: rec-33
-tags: [recorrida, solo-android]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:

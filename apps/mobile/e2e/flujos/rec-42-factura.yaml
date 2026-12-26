@@ -1,0 +1,79 @@
+# Recorrida E1.75: factura: cancelar y emitir, y cómo quedan al reabrir
+appId: app.copiloto.emprendedor.e2e
+name: rec-42
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: "completo@copiloto.test"
+- runFlow:
+    file: _rec-abrir-chat.yaml
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "facturale 9000 a Marta Prueba"
+- extendedWaitUntil:
+    visible:
+      id: factura-propuesta-cancelar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- runFlow:
+    file: _rec-teclado.yaml
+- takeScreenshot: f1-tarjeta
+- tapOn:
+    id: factura-propuesta-cancelar
+    optional: true
+- waitForAnimationToEnd
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: f2-cancelada
+- runFlow:
+    file: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "4000"
+- takeScreenshot: f3-reabierta
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "facturale 7000 a Luis Prueba"
+- extendedWaitUntil:
+    visible:
+      id: factura-propuesta-emitir
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- runFlow:
+    file: _rec-teclado.yaml
+- tapOn:
+    id: factura-propuesta-emitir
+    repeat: 2
+    delay: 50
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "15000"
+- takeScreenshot: f4-emitida
+- runFlow:
+    file: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "4000"
+- takeScreenshot: f5-reabierta

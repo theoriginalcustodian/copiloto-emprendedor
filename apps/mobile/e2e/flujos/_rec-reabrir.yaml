@@ -1,4 +1,4 @@
-# Cierra la app y la abre, sin borrar nada, y vuelve a la charla.
+# Cierra la app y la abre, sin borrar nada, y sube la charla arrastrando (tocar la rayita no la sube: #66, fila 148).
 appId: app.copiloto.emprendedor.e2e
 ---
 - launchApp:
@@ -7,6 +7,9 @@ appId: app.copiloto.emprendedor.e2e
     visible:
       id: chat-composer-tocar
     timeout: 60000
-- tapOn:
-    id: panel-handle
+- waitForAnimationToEnd
+- swipe:
+    start: 50%, 82%
+    end: 50%, 10%
+    duration: 400
 - waitForAnimationToEnd

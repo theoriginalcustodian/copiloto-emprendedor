@@ -1,7 +1,7 @@
 # Recorrida E1.75 (conversación): sin red al enviar, reintentar, cerrar con un mensaje saliendo. Sólo mira y captura.
 appId: app.copiloto.emprendedor.e2e
 name: rec-32
-tags: [recorrida, solo-android]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:

@@ -1,7 +1,7 @@
 # Recorrida E1.75 (conversación): datos del negocio, link de cobro, hoja para conectar una app. Sólo mira y captura.
 appId: app.copiloto.emprendedor.e2e
 name: rec-30
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:

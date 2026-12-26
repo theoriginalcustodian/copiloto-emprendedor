@@ -1,7 +1,7 @@
 # Recorrida E1.75 (conversación): tarjeta de factura: editar, cancelar, emitir en homologación. Sólo mira y captura.
 appId: app.copiloto.emprendedor.e2e
 name: rec-23
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
