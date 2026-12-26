@@ -18,10 +18,22 @@ from fastapi.testclient import TestClient
 from clients.agent.providers.crypto import FernetCrypto  # noqa: E402
 from cobro_store import CobroInvalido, CobroStore, ORIGEN_MANUAL, ORIGEN_MP  # noqa: E402
 from mp_payment_store import MpPaymentStore  # noqa: E402
-from mp_web import create_mp_app  # noqa: E402
+from mp_web import _dia_del_pago, create_mp_app  # noqa: E402
 
 necesita_pg = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
                                  reason="requiere Postgres del VPS (DATABASE_URL)")
+
+
+@pytest.mark.parametrize("instante, dia", [
+    # Sin zona se toma el día escrito. Con zona UTC, a esa hora en Argentina todavía es el día anterior.
+    ("2026-12-24T01:30:00", "2026-12-24"),
+    ("2026-12-24T01:30:00-00:00", "2026-12-23"),
+    ("2026-12-24T01:30:00Z", "2026-12-23"),
+    ("2026-12-24 a la tarde", "2026-12-24"),
+    (None, None),
+], ids=["sin_zona", "menos_cero", "zeta", "ilegible", "sin_fecha"])
+def test_dia_del_pago(instante, dia):
+    assert _dia_del_pago(instante) == dia
 
 
 class _GatewayMp:
