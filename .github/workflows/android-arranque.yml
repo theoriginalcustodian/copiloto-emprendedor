@@ -52,16 +52,17 @@ jobs:
         timeout-minutes: 15
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
-          ANDROID_API_ESPERADA: "99"
+          ANDROID_API_ESPERADA: ${{ env.ANDROID_API }}
           REPETICION: ${{ matrix.repeticion }}
         with:
           api-level: ${{ env.ANDROID_API }}
+          emulator-build: 16970787 # 37.3.10.0; si cambia, las 20 se cuentan de cero
           target: default
           arch: x86_64
           cores: 2
           ram-size: 2048M
           disable-animations: true
-          emulator-boot-timeout: 300
+          emulator-boot-timeout: 20
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none > salida/emulador.txt 2>&1
           pre-emulator-launch-script: nohup adb -s emulator-5554 wait-for-device logcat > salida/logcat-arranque.txt 2>&1 &
           script: bash apps/mobile/e2e/comprobar-arranque.sh salida
