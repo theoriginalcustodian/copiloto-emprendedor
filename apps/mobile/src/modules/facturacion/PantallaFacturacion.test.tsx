@@ -24,10 +24,12 @@ jest.mock('expo-router', () => {
 
 /** Qué contenido declara la pantalla en cada dibujo: `ScrollFormulario` vuelve arriba cuando cambia. */
 const mockContenidos: Array<string | undefined> = [];
+const mockRevelar = jest.fn();
 jest.mock('../../theme/glass/campos/ScrollFormulario', () => {
   const real = jest.requireActual('../../theme/glass/campos/ScrollFormulario');
   return {
     ...real,
+    useRevelarCampo: () => mockRevelar,
     ScrollFormulario: (props: { contenidoVisible?: string }) => {
       mockContenidos.push(props.contenidoVisible);
       return real.ScrollFormulario(props);
@@ -1411,6 +1413,16 @@ describe('PantallaFacturacion (mobile) — dice por qué no avanza (E1.90)', () 
   const tocar = (id: string) => fireEvent.press(screen.getByTestId(`facturacion-paso-${id}`));
   const eco = (estado: EstadoFacturaResp, cambio = true) =>
     jest.mocked(esperarEcoDelSignal).mockResolvedValue({ estado, cambio });
+
+  it.each(AVISOS)('%s: el aviso se trae a la vista', async (_caso, paso, over) => {
+    await abrir(estadoMock(over), paso);
+    expect(mockRevelar).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin aviso no se mueve nada', async () => {
+    await abrir(estadoMock({ estado: 'items_ok', faltantes: [] }), 'cliente');
+    expect(mockRevelar).not.toHaveBeenCalled();
+  });
 
   it.each(AVISOS)('%s: se ve el texto del servidor', async (_caso, paso, over) => {
     await abrir(estadoMock(over), paso);

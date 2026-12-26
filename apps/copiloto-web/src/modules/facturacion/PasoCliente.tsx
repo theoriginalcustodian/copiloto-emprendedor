@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { avisosDelFormulario, textoDeFalloAlGuardar, type EstadoFacturaResp, type ReceptorInput } from '@copiloto/core';
 
@@ -81,13 +81,19 @@ export function PasoCliente({
   }
 
   const avisos = avisosDelFormulario(estado, 'cliente', { enviando, fallo, sinEco });
+  // El aviso va arriba y «Continuar» abajo: sin traerlo a la vista, puede quedar fuera.
+  const refAviso = useRef<HTMLDivElement>(null);
+  const textoAviso = avisos.join('\n');
+  useEffect(() => {
+    if (textoAviso !== '') refAviso.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [textoAviso]);
 
   return (
     <div ref={foco} className="paso-cliente" data-testid={testID}>
       <h2 className="paso-cliente__titulo">Cliente</h2>
 
       {avisos.length > 0 && (
-        <div className="paso-cliente__motivo" role="alert" data-testid={`${testID}-motivo`}>
+        <div ref={refAviso} className="paso-cliente__motivo" role="alert" data-testid={`${testID}-motivo`}>
           {avisos.map((aviso) => (
             <div key={aviso}>{aviso}</div>
           ))}

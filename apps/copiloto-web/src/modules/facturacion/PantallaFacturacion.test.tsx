@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: sólo la red — mismo arnés que `ClientesScreen.test.tsx`/`TarjetaClientePropuesto.test.tsx`. */
@@ -992,6 +992,21 @@ describe('PantallaFacturacion (web) — dice por qué no avanza (E1.90)', () => 
     fireEvent.change(screen.getByTestId('facturacion-paso-cliente-nombre'), { target: { value: nombre } });
   const eco = (estado: EstadoFacturaResp, cambio = true) =>
     vi.mocked(esperarEcoDelSignal).mockResolvedValue({ estado, cambio });
+
+  it.each([
+    ['cliente', 'items_ok', CUIT_MALO],
+    ['datos-venta', 'borrador', f('fecha_fuera_de_rango', 'fecha', 'ARCA sólo acepta ±10 días.')],
+  ] as const)('el aviso de %s se trae a la vista, y sin aviso no se mueve nada', async (paso, estado, falta) => {
+    const traer = vi.fn();
+    Element.prototype.scrollIntoView = traer;
+    await abrir(estadoMock({ estado, faltantes: [] }), paso);
+    expect(traer).not.toHaveBeenCalled();
+    cleanup();
+
+    await abrir(estadoMock({ estado, faltantes: [falta] }), paso);
+    expect(traer).toHaveBeenCalledWith({ block: 'nearest' });
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
 
   it.each(AVISOS)('%s: se ve el texto del servidor', async (_caso, paso, over) => {
     await abrir(estadoMock(over), paso);
