@@ -1495,6 +1495,35 @@ describe('useChat -- una lista armada antes de saber la falla (F84)', () => {
   });
 });
 
+describe('useChat -- una escritura que falla no traba las que siguen', () => {
+  it('el mensaje mandado después de la falla del almacén queda guardado', async () => {
+    const store = new Map<string, string>();
+    let romper = false;
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave) => store.get(clave) ?? null);
+    jest.mocked(almacenClave.guardar).mockImplementation(async (clave, valor) => {
+      if (romper && clave.startsWith('copiloto-chat-msgs')) throw new Error('almacén lleno');
+      store.set(clave, valor);
+    });
+    jest.mocked(api.sendChat).mockReset().mockResolvedValue({ wf_id: 'w', accepted: true });
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+
+    const { result, unmount } = await renderHook(() => useChat('cli-cola-rota'));
+    await waitFor(() => expect(result.current.estado).not.toBeNull());
+    romper = true;
+    await act(async () => void result.current.send('primero'));
+    romper = false;
+    await act(async () => void result.current.send('segundo'));
+
+    const guardado = () =>
+      [...store.entries()]
+        .filter(([k]) => k.startsWith('copiloto-chat-msgs:cli-cola-rota'))
+        .flatMap(([, v]) => JSON.parse(v) as { text: string }[])
+        .map((m) => m.text);
+    await waitFor(() => expect(guardado()).toEqual(['primero', 'segundo']));
+    unmount();
+  });
+});
+
 describe('useChat -- la carga de una cuenta que ya no está en pantalla', () => {
   it('con una escritura de A demorada, reabrir A y pasar a B sin desmontar no deja nada de A en B', async () => {
     const store = new Map<string, string>();
