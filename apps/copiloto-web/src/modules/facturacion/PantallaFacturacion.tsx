@@ -323,7 +323,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
         setCreandoBorrador(false);
         return;
       }
-      // FACTID §2(6): la clave se borra en cuanto llega el `facturaId`, no al emitir -- desde acá la
+      // La clave se borra después de la primera lectura del borrador, no al emitir -- desde acá la
       // próxima "Nueva factura" tiene que generar una clave distinta.
       const { estado } = await esperarEstadoEstable(res.facturaId);
       if (cancelado || !vivo.current) return;

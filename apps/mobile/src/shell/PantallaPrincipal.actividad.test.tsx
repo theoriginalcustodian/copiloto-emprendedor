@@ -66,6 +66,24 @@ describe('PantallaPrincipal — no poder preguntar no es «no hay movimientos» 
     expect(screen.getByText('Nafta')).toBeTruthy();
   });
 
+  it('una respuesta vieja no pisa la nueva', async () => {
+    const item = (titulo: string) =>
+      ({ id: `gasto:${titulo}`, tipo: 'gasto', titulo, subtitulo: null, monto: '10.00', fecha: '2026-11-05T10:00:00-03:00' }) as never;
+    let contestarVieja!: () => void;
+    jest
+      .mocked(listarActividad)
+      .mockReset()
+      .mockReturnValueOnce(new Promise((r) => (contestarVieja = () => r({ status: 'ok', items: [item('Vieja')], cursor: null }))))
+      .mockResolvedValue({ status: 'ok', items: [item('Nueva')], cursor: null });
+    await envolver();
+    await act(async () => void mockVolver());
+    await waitFor(() => expect(screen.getByText('Nueva')).toBeTruthy());
+
+    await act(async () => contestarVieja());
+    expect(screen.getByText('Nueva')).toBeTruthy();
+    expect(screen.queryByText('Vieja')).toBeNull();
+  });
+
   it('si el pedido revienta, también lo dice', async () => {
     jest.mocked(listarActividad).mockReset().mockRejectedValue(new Error('500'));
     await envolver();

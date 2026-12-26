@@ -1223,6 +1223,139 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     expect(b === undefined || b.sinAcuse === true).toBe(true);
   });
 
+  /** La próxima lectura de esa clave falla, como un disco que no contesta. */
+  const fallaLeer = (prefijo: string, veces = 1) => {
+    let quedan = veces;
+    jest.mocked(almacenClave.leer).mockImplementation(async (k: string, o?: { avisarFalla: boolean }) => {
+      if (k.startsWith(prefijo) && quedan-- > 0) {
+        if (o?.avisarFalla) throw new Error('disco');
+        return null;
+      }
+      return disco.get(k) ?? null;
+    });
+  };
+  const textosGuardados = () => guardados().map((m) => m.text);
+
+  it('(h1) falla el envío y falla la lectura: el historial no se vacía', async () => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    fallaLeer('copiloto-chat-msgs:');
+    await resolver(0, 'falla');
+    expect(textosGuardados()).toEqual(['uno']);
+    await v.unmount();
+  });
+
+  it('(h2) falla la lectura al abrir: lo nuevo se suma a lo guardado, en orden y sin repetir', async () => {
+    const primero = await abrir();
+    for (const t of ['uno', 'dos']) {
+      llega(`de ${t}`);
+      await manda(primero, t);
+    }
+    await primero.unmount();
+    const clave = [...disco.keys()].find((k) => k.startsWith('copiloto-chat-msgs:'))!;
+    const antes = guardados().map((m) => (m.text === 'de uno' ? { ...m, hitlRespondido: true } : m));
+    disco.set(clave, JSON.stringify(antes));
+
+    fallaLeer('copiloto-chat-msgs:');
+    await pasa(60_000);
+    const segundo = await abrir();
+    llega('de tres');
+    await manda(segundo, 'tres');
+    await segundo.unmount();
+    expect(textosGuardados()).toEqual(['uno', 'de uno', 'dos', 'de dos', 'tres', 'de tres']);
+    expect(guardados().slice(0, 4)).toEqual(antes); // la tarjeta ya respondida sigue respondida
+
+    const tercero = await abrir();
+    expect(textos(tercero)).toEqual(['uno', 'de uno', 'dos', 'de dos', 'tres', 'de tres']);
+    expect((estado(tercero).messages[4] as { sinAcuse?: true }).sinAcuse).toBeUndefined();
+    await tercero.unmount();
+  });
+
+  it('(h3) mientras no se pueda leer, no se escribe', async () => {
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount();
+    fallaLeer('copiloto-chat-msgs:', Infinity);
+    const segundo = await abrir();
+    await manda(segundo, 'dos');
+    expect(textosGuardados()).toEqual(['uno']);
+    await segundo.unmount();
+  });
+
+  it('(h4) falla la lectura de la sesión: no se pierde la que había', async () => {
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    const sesion = estado(primero).sessionId;
+    await primero.unmount();
+    fallaLeer('copiloto-chat-session-id:');
+    await (await abrir()).unmount();
+    const tercero = await abrir();
+    expect(estado(tercero).sessionId).toBe(sesion);
+    expect(textos(tercero)).toContain('uno');
+    await tercero.unmount();
+  });
+
+  it('(h5) sin poder leer, sale una foto; se reabre bien y la foto termina: no pisa lo guardado', async () => {
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount();
+
+    fallaLeer('copiloto-chat-msgs:');
+    const segundo = await abrir();
+    let terminar!: () => void;
+    jest.mocked(api.sendFoto).mockImplementationOnce(
+      () => new Promise((r) => (terminar = () => r({ accepted: true } as never))),
+    );
+    await act(async () => void segundo.result.current.enviarFoto(ARCHIVO as never));
+    await segundo.unmount();
+
+    const tercero = await abrir();
+    expect(textos(tercero)).toEqual(['uno']);
+    await act(async () => terminar());
+    await pasa(0);
+    expect(textosGuardados()[0]).toBe('uno');
+    await tercero.unmount();
+  });
+
+  it('(h6) con el historial en el tope, las respuestas que ya habían salido no vuelven', async () => {
+    const primero = await abrir();
+    await manda(primero, 'x');
+    await primero.unmount();
+    const largo = Array.from({ length: 200 }, (_, i) => [
+      { id: `user-${i + 1}`, role: 'user', text: `p${i + 1}`, creadoEn: 1 },
+      { id: `assistant-${i + 1}`, role: 'assistant', text: `r${i + 1}` },
+    ]).flat();
+    largo.forEach((m) => void (m.role === 'assistant' && llega(m.text)));
+    disco.set([...disco.keys()].find((k) => k.startsWith('copiloto-chat-msgs:'))!, JSON.stringify(largo.slice(-300)));
+    const antes = textosGuardados();
+
+    fallaLeer('copiloto-chat-msgs:');
+    const segundo = await abrir();
+    await manda(segundo, 'nuevo');
+    expect(textosGuardados()).toEqual([...antes, 'nuevo'].slice(-300));
+    await segundo.unmount();
+  });
+
+  it.each([
+    ['ok', [undefined, undefined]],
+    ['falla', [true, undefined]],
+  ] as const)('(h7) no se pudo leer ni al abrir ni al volver el envío (%s): el guardado siguiente deja bien la marca', async (como, marcas) => {
+    enMano = true;
+    const v0 = await abrir();
+    await v0.unmount();
+    fallaLeer('copiloto-chat-msgs:');
+    const v = await abrir();
+    await manda(v, 'dos');
+    fallaLeer('copiloto-chat-msgs:');
+    await resolver(0, como);
+    await act(async () => v.result.current.descartarConexion('ninguna'));
+    await pasa(0);
+    const dos = guardados().find((m) => m.text === 'dos') as { noEnviado?: true; sinAcuse?: true };
+    expect([dos.noEnviado, dos.sinAcuse]).toEqual(marcas);
+    await v.unmount();
+  });
+
   it('(d) sin nada pendiente: idle y una sola consulta', async () => {
     const primero = await abrir();
     await manda(primero, 'hola');
