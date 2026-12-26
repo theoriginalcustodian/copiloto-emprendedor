@@ -70,6 +70,12 @@ tags: [factura]
     visible:
       id: facturacion-paso-resumen-confirmar
     timeout: 60000
+# TEMP (E1.70): fuerza el caso, confirmando con la pantalla corrida hacia abajo.
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-resumen-cancelar
+    centerElement: true
+- waitForAnimationToEnd
 - tapOn:
     id: facturacion-paso-resumen-confirmar
 - extendedWaitUntil:
