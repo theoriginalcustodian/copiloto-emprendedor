@@ -5,7 +5,6 @@ import {
   esDecimal,
   esResultadoIncierto,
   esSesionCambiada,
-  itemEnLaLista,
   normalizarDecimal,
   type EstadoFacturaResp,
   type ItemFactura,
@@ -57,9 +56,8 @@ export function PasoItems({
   const [sinVer, setSinVer] = useState(false);
   const [ofreceActualizar, setOfreceActualizar] = useState(false);
   const enCurso = useRef(false);
-  /** Clave del pedido que «Actualizar» no encontró: puede llegar después, y con la misma clave no duplica.
-   * Se suelta recién al guardar o quitar un ítem con esa clave. */
-  const claveSuelta = useRef<string | null>(null);
+  /** Clave cuya anulación ya se mandó: el servidor puede descartarla, así que no se vuelve a guardar con ella. */
+  const claveAnulada = useRef<string | null>(null);
 
   const listoLocal = descripcion.trim() !== '' && cantidad !== '' && precioUnitario !== '';
   const enviando = ocupado && quitando === null;
@@ -71,16 +69,6 @@ export function PasoItems({
     setDescripcion('');
     setCantidad('');
     setPrecioUnitario('');
-  }
-
-  /** La suelta sirve sólo si no figura en la lista: si ya llegó, usarla pisaría ese ítem. */
-  function sueltaLibre() {
-    const clave = claveSuelta.current;
-    return estado.items.some((i) => i.clave === clave) ? null : clave;
-  }
-
-  function soltar(clave: string | null) {
-    if (clave === claveSuelta.current) claveSuelta.current = null;
   }
 
   /** Un pedido por vez: el `ref` corta el segundo toque del mismo instante, antes de deshabilitar. */
@@ -112,6 +100,7 @@ export function PasoItems({
   }
 
   function agregar() {
+    if (enDuda?.clave === claveAnulada.current) return void actualizar();
     void deAUno(async () => {
       let item = enDuda;
       if (item === null) {
@@ -119,7 +108,7 @@ export function PasoItems({
         if (!esDecimal(cantidad)) return (setAviso('Revisá la cantidad: escribila como 1.500,50.'), false);
         if (!esDecimal(precioUnitario)) return (setAviso('Revisá el precio: escribilo como 1.500,50.'), false);
         item = {
-          clave: sueltaLibre() ?? generarId(),
+          clave: generarId(),
           descripcion,
           cantidad: normalizarDecimal(cantidad),
           precioUnitario: normalizarDecimal(precioUnitario),
@@ -129,7 +118,6 @@ export function PasoItems({
       setOfreceActualizar(false);
       try {
         const leido = await onAgregar(item);
-        soltar(item.clave);
         limpiar();
         anotarLectura(leido);
         return true;
@@ -145,8 +133,6 @@ export function PasoItems({
   function quitar(item: ItemFactura, indice: number) {
     void deAUno(async () => {
       setQuitando(indice);
-      // El servidor descarta en silencio lo que llegue con una clave quitada.
-      soltar(item.clave);
       limpiar();
       try {
         anotarLectura(await onQuitar(item, indice));
@@ -169,15 +155,29 @@ export function PasoItems({
       } catch {
         return false; // todo queda como estaba: el aviso y el botón siguen
       }
+      let llego = false;
+      if (enDuda !== null) {
+        llego = enDuda.clave !== claveAnulada.current && leido.items.some((i) => i.clave === enDuda.clave);
+        // El alta puede llegar después: se anula su clave en el servidor antes de soltarla.
+        if (!llego) {
+          claveAnulada.current = enDuda.clave;
+          try {
+            // Sin ver cómo quedó, la lista podría mostrar un ítem ya anulado: sigue en duda.
+            if ((await onQuitar({ ...enDuda, subtotal: '' } as ItemFactura, -1)) === null) return false;
+          } catch (err) {
+            // 404: la factura se cerró y ya no recibe nada. Con otra falla sigue en duda.
+            if (!(err instanceof ApiError && err.status === 404)) return false;
+          }
+        }
+      }
       setSinVer(false);
       setOfreceActualizar(false);
       if (enDuda === null) setAviso(null);
-      else if (itemEnLaLista(leido, enDuda)) limpiar();
+      else if (llego) limpiar();
       else {
-        // Una clave que ya figura es de otro cambio (una corrección): no pisa la suelta.
-        if (!leido.items.some((i) => i.clave === enDuda.clave)) claveSuelta.current = enDuda.clave;
         setEnDuda(null);
         setAviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
+        return false; // «Volver al resumen» se queda: irse perdería lo escrito
       }
       return true;
     });
