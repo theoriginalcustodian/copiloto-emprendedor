@@ -27,11 +27,15 @@ import { borrarArchivosTemporales } from './archivosTemporales';
  * interfaz nació acá antes de que el core tuviera un módulo `chat`, y quedó duplicada (misma forma,
  * dos declaraciones) cuando `packages/core/src/chat/ports.ts` la sumó. Una sola fuente de verdad.
  */
-export const almacenClave: AlmacenClave = {
-  async leer(clave) {
+export const almacenClave: Omit<AlmacenClave, 'leer'> & {
+  /** Con `avisarFalla`, una lectura que falla rechaza: `null` queda sólo para «no hay nada guardado». */
+  leer(clave: string, opciones?: { avisarFalla: boolean }): Promise<string | null>;
+} = {
+  async leer(clave, opciones) {
     try {
       return await AsyncStorage.getItem(clave);
-    } catch {
+    } catch (error) {
+      if (opciones?.avisarFalla) throw error;
       return null;
     }
   },

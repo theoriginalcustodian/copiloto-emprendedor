@@ -779,6 +779,15 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     expect(v.result.current.messages.map((m) => (m as { sinAcuse?: true }).sinAcuse)).toEqual([undefined, undefined]);
     v.unmount();
   });
+  it('(w5) aceptado con el chat cerrado y sin reabrir: lo guardado pierde la marca', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    primero.unmount();
+    await resolver(0, 'ok');
+    expect((guardados()[0] as { sinAcuse?: true }).sinAcuse).toBeUndefined();
+  });
+
   it('(w3) falla: no enviado y sin la otra marca', async () => {
     enMano = true;
     const v = await abrir();

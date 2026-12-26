@@ -31,7 +31,7 @@ import {
 import { guardarCuitCacheado, leerCuitCacheado } from '../modules/afip/cuitCache';
 import { SessionProvider } from '../modules/auth/SessionProvider';
 import { useSession } from '../modules/auth/useSession';
-import { almacenTokens } from './almacen';
+import { almacenClave, almacenTokens } from './almacen';
 
 const CUIT = '20111111112';
 const identidad = { cliente_id: 'cli-1', email: 'ana@copiloto.test' } as MeResponse;
@@ -52,6 +52,15 @@ async function sesionAbierta() {
   expect(await leerCuitCacheado()).toBe(CUIT);
   return hook.result;
 }
+
+describe('leer cuando el almacenamiento falla', () => {
+  it('con `avisarFalla` rechaza; sin eso devuelve null', async () => {
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error('disco')).mockRejectedValueOnce(new Error('disco'));
+    await expect(almacenClave.leer('x', { avisarFalla: true })).rejects.toThrow('disco');
+    expect(await almacenClave.leer('x')).toBeNull();
+    expect(await almacenClave.leer('x', { avisarFalla: true })).toBeNull();
+  });
+});
 
 describe('al terminar la sesión se olvida lo guardado de la cuenta (E1.10d)', () => {
   it('(a) limpiar() borra el CUIT del alta de ARCA', async () => {

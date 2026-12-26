@@ -10,6 +10,7 @@ import {
   fijarSessionIdActividad,
   hidratarEstado,
   marcarNoEnviado,
+  MAX_MENSAJES_HISTORIAL,
   quitarAcuse,
   motivoDeError,
   quedaRespuestaPendiente,
@@ -96,12 +97,12 @@ function claveMensajes(clienteId: string, sessionId: string): string {
 }
 
 /** Lee (o crea) el `session_id` activo PARA ESTE `clienteId`. Best-effort: si `AlmacenClave` falla,
- * degrada a una sesión nueva en memoria — perder la persistencia no puede romper el chat. */
+ * degrada a una sesión nueva en memoria, sin guardarla: pisaría la que tiene el historial. */
 export async function leerOCrearSessionId(clienteId: string): Promise<string> {
   if (clienteId === '') return generarId(); // sin identidad todavía -- efímero, nunca compartido.
   try {
     const clave = claveSession(clienteId);
-    const existente = await almacenClave.leer(clave);
+    const existente = await almacenClave.leer(clave, { avisarFalla: true });
     if (existente) return existente;
     const creado = generarId();
     await almacenClave.guardar(clave, creado);
@@ -111,12 +112,17 @@ export async function leerOCrearSessionId(clienteId: string): Promise<string> {
   }
 }
 
-/** Rehidrata el historial de esta sesión — best-effort: cualquier problema (storage caído, JSON
- * corrupto) degrada a "sin historial", nunca rompe el mount. */
-async function leerMensajesPersistidos(clienteId: string, sessionId: string): Promise<ChatMessage[]> {
+/** Historial guardado de esta sesión. `null`: no se pudo leer, y entonces nadie lo pisa. Un JSON corrupto no
+ * tiene arreglo y cuenta como vacío. Nunca rechaza. */
+async function leerMensajesPersistidos(clienteId: string, sessionId: string): Promise<ChatMessage[] | null> {
+  let raw: string | null;
   try {
-    const raw = await almacenClave.leer(claveMensajes(clienteId, sessionId));
-    if (!raw) return [];
+    raw = await almacenClave.leer(claveMensajes(clienteId, sessionId), { avisarFalla: true });
+  } catch {
+    return null;
+  }
+  if (!raw) return [];
+  try {
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as ChatMessage[]) : [];
   } catch {
@@ -128,7 +134,33 @@ function persistirMensajes(clienteId: string, sessionId: string, messages: ChatM
   if (clienteId === '') return; // sin identidad resuelta todavía -- nunca a una clave compartida.
   const clave = claveMensajes(clienteId, sessionId);
   const lista = conEstadoDeEnvio(messages);
-  void escribirEnCola(clave, () => lista);
+  void escribirEnCola(clave, async () => {
+    if (!sinLeer.has(clave)) return lista;
+    const guardados = await leerMensajesPersistidos(clienteId, sessionId);
+    return guardados && conEstadoDeEnvio(sumarAlHistorial(guardados, lista));
+  });
+}
+
+/**
+ * Historiales que alguna vez no se pudieron leer al abrir: esa pantalla no los tiene, así que lo que guarda se les
+ * suma. No se saca al reabrir: la pantalla anterior todavía puede guardar (una foto que termina de subir).
+ */
+const sinLeer = new Set<string>();
+
+/**
+ * En el orden guardado; una tarjeta conserva si ya se respondió. Sin historial la pantalla pide todas las respuestas
+ * desde el principio: las anteriores al cursor guardado ya estuvieron, y las que faltan salieron por el tope.
+ */
+function sumarAlHistorial(guardados: ChatMessage[], nuevos: ChatMessage[]): ChatMessage[] {
+  const porId = new Map(nuevos.map((m) => [m.id, m]));
+  const juntos = guardados.map((m) => ({ ...porId.get(m.id), ...m }));
+  const ids = new Set(guardados.map((m) => m.id));
+  const cursor = hidratarEstado('', guardados).nextId;
+  const esNuevo = (m: ChatMessage) => {
+    const respuesta = hidratarEstado('', [m]).nextId; // 0 si no es una respuesta del servidor
+    return !ids.has(m.id) && (respuesta === 0 || respuesta > cursor);
+  };
+  return [...juntos, ...nuevos.filter(esNuevo)].slice(-MAX_MENSAJES_HISTORIAL);
 }
 
 /**
@@ -172,9 +204,10 @@ function escribirEnCola(clave: string, lista: () => ChatMessage[] | null | Promi
 async function guardarNoEnviado(clienteId: string, sessionId: string, mensajeId: string): Promise<void> {
   if (clienteId === '') return;
   const clave = claveMensajes(clienteId, sessionId);
-  await escribirEnCola(clave, async () =>
-    conEstadoDeEnvio(marcarNoEnviado(await leerMensajesPersistidos(clienteId, sessionId), mensajeId)),
-  );
+  await escribirEnCola(clave, async () => {
+    const guardados = await leerMensajesPersistidos(clienteId, sessionId);
+    return guardados?.length ? conEstadoDeEnvio(marcarNoEnviado(guardados, mensajeId)) : null;
+  });
 }
 
 /** El servidor aceptó: se quita `sinAcuse` de lo guardado, esté o no el chat que lo mandó. */
@@ -183,8 +216,7 @@ async function guardarAcuse(clienteId: string, sessionId: string): Promise<void>
   const clave = claveMensajes(clienteId, sessionId);
   await escribirEnCola(clave, async () => {
     const guardados = await leerMensajesPersistidos(clienteId, sessionId);
-    // una lectura que falló no puede vaciar el historial
-    return guardados.length === 0 ? null : conEstadoDeEnvio(guardados);
+    return guardados?.length ? conEstadoDeEnvio(guardados) : null;
   });
 }
 
@@ -400,9 +432,11 @@ export function useChat(clienteId: string): UseChatResult {
       await colas.get(claveMensajes(clienteId, sessionId)); // lo que un chat anterior dejó a medio guardar
       const persistidos = await leerMensajesPersistidos(clienteId, sessionId);
       if (!montadoRef.current || !vigente) return;
+      const clave = claveMensajes(clienteId, sessionId);
+      if (!persistidos) sinLeer.add(clave);
       // H-A4-9 — migra historial viejo (sin `hitlRespondido`, o con el token legacy pre-#624) ANTES
       // de sembrar el reducer: ver el docstring de `sanitizarHitlRespondido`.
-      const hidratado = hidratarEstado(sessionId, sanitizarHitlRespondido(persistidos));
+      const hidratado = hidratarEstado(sessionId, sanitizarHitlRespondido(persistidos ?? []));
       // Si quedó una pregunta sin contestar, se la espera como recién enviada.
       if (quedaRespuestaPendiente(hidratado.messages, Date.now())) {
         actualizarEstado(reducirChat(hidratado, { tipo: 'envio_ok' }));
