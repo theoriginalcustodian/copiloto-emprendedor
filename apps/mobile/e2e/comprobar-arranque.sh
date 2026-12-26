@@ -30,6 +30,7 @@ igual() { local v; v=$(leer getprop "$1"); [ "$v" = "$2" ] || fallar "$1 es «$v
 
 uptime=$(leer cat /proc/uptime | cut -d' ' -f1)
 version=$(timeout 20 "${ANDROID_HOME:-/no-hay}/emulator/emulator" -version 2>/dev/null | grep -m1 -i version || true)
+echo "comprobar-arranque: ${version:-emulador sin versión}"
 igual sys.boot_completed 1
 igual ro.build.version.sdk "$esperada"
 igual ro.product.cpu.abi x86_64
