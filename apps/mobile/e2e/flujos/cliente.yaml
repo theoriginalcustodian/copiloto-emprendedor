@@ -57,10 +57,15 @@ tags: [cliente]
     element:
       id: ficha-facturas-[0-9]+
     timeout: 60000
+# El importe, debajo del título del historial (la deuda, con la misma cifra, está arriba) y
+# adentro de la ficha (la lista tapada de atrás también la muestra). No con `containsDescendants`
+# sobre `ficha-historial`: Android crea esa View sin sus hijos adentro.
 - assertVisible:
-    id: ficha-historial
-    containsDescendants:
-      - text: ".*${output.importe}.*"
+    text: ".*${output.importe}.*"
+    below:
+      text: "Historial"
+    childOf:
+      id: ficha-cliente
 - scrollUntilVisible:
     element:
       id: ficha-cliente-archivar
