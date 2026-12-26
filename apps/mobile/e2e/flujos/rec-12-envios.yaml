@@ -1,13 +1,13 @@
 # Recorrida E1.75 (conversación): 10 envíos a-los-2s (#306). Sólo mira y captura.
 appId: app.copiloto.emprendedor.e2e
 name: rec-12
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
   - runFlow: _rec-limpio.yaml
 ---
-- runFlow: _alta.yaml
+- runFlow: _rec-alta.yaml
 - runFlow: _rec-abrir-chat.yaml
 - evalScript: ${output.n = 10}
 - repeat:

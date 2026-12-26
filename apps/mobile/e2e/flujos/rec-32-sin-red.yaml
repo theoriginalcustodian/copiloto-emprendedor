@@ -7,7 +7,7 @@ onFlowStart:
 onFlowComplete:
   - runFlow: _rec-limpio.yaml
 ---
-- runFlow: _alta.yaml
+- runFlow: _rec-alta.yaml
 - runFlow: _rec-abrir-chat.yaml
 - setAirplaneMode: enabled
 - runFlow:

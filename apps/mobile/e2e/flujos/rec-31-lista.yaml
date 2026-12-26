@@ -1,13 +1,13 @@
 # Recorrida E1.75 (conversación): muchos mensajes, subir a los viejos, teclado con el último a la vista. Sólo mira y captura.
 appId: app.copiloto.emprendedor.e2e
 name: rec-31
-tags: [despues]
+tags: [recorrida]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
   - runFlow: _rec-limpio.yaml
 ---
-- runFlow: _alta.yaml
+- runFlow: _rec-alta.yaml
 - runFlow: _rec-abrir-chat.yaml
 - evalScript: ${output.k = 0}
 - repeat:

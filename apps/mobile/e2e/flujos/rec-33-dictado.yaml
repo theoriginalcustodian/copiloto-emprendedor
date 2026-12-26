@@ -7,7 +7,7 @@ onFlowStart:
 onFlowComplete:
   - runFlow: _rec-limpio.yaml
 ---
-- runFlow: _alta.yaml
+- runFlow: _rec-alta.yaml
 - runFlow: _rec-abrir-chat.yaml
 - longPressOn:
     id: boton-voz
@@ -71,11 +71,24 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "8000"
+- takeScreenshot: v07-abre-sin-permiso
+- tapOn:
+    text: "(?i)don.t allow"
+    optional: true
 - runFlow: _rec-abrir-chat.yaml
+- takeScreenshot: v08-charla
 - longPressOn:
     id: boton-voz
 - runFlow:
     file: _rec-espera.yaml
     env:
-      MS: "4000"
-- takeScreenshot: v07-sin-permiso
+      MS: "3000"
+- takeScreenshot: v09-toca-microfono
+- tapOn:
+    text: "(?i)don.t allow"
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: v10-negado

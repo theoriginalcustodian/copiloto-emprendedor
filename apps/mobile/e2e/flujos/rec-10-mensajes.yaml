@@ -7,7 +7,7 @@ onFlowStart:
 onFlowComplete:
   - runFlow: _rec-limpio.yaml
 ---
-- runFlow: _alta.yaml
+- runFlow: _rec-alta.yaml
 - takeScreenshot: m01-portada
 - runFlow: _rec-abrir-chat.yaml
 - takeScreenshot: m02-chat-vacio
@@ -58,6 +58,16 @@ onFlowComplete:
     env:
       MS: "6000"
 - takeScreenshot: m08-largo
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - runFlow:
+          file: _rec-espera.yaml
+          env:
+            MS: "1500"
+      - takeScreenshot: m03b-sin-teclado
 - tapOn:
     id: chat-composer
     optional: true

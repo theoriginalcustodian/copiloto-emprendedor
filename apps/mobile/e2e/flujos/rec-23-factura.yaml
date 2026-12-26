@@ -1,7 +1,7 @@
 # Recorrida E1.75 (conversación): tarjeta de factura: editar, cancelar, emitir en homologación. Sólo mira y captura.
 appId: app.copiloto.emprendedor.e2e
 name: rec-23
-tags: [despues]
+tags: [recorrida]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
@@ -26,6 +26,16 @@ onFlowComplete:
     env:
       MS: "3000"
 - takeScreenshot: f01-tarjeta
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - runFlow:
+          file: _rec-espera.yaml
+          env:
+            MS: "1500"
+      - takeScreenshot: f01b-sin-teclado
 - runFlow:
     file: _rec-tocar.yaml
     env:
