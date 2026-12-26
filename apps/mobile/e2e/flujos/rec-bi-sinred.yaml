@@ -19,6 +19,37 @@ onFlowComplete:
     visible:
       id: inteligencia-caja
     timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: inteligencia-grafico-margen-trabajo-ver-todos
+    optional: true
+    timeout: 30000
+- setAirplaneMode: enabled
+- tapOn:
+    id: inteligencia-grafico-margen-trabajo-ver-todos
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: trabajos-error
+    timeout: 45000
+    optional: true
+- takeScreenshot: 02-trabajos-sin-red
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: nunca-existe
+    timeout: 15000
+    optional: true
+- takeScreenshot: 03-trabajos-vuelve-la-red
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 04-atras-de-trabajos
+- scrollUntilVisible:
+    element:
+      id: inteligencia-caja
+    direction: UP
+    optional: true
+    timeout: 30000
 - setAirplaneMode: enabled
 - swipe:
     start: "50%,35%"
@@ -30,25 +61,10 @@ onFlowComplete:
     timeout: 8000
     optional: true
 - takeScreenshot: 01-refrescar-sin-red
-- scrollUntilVisible:
-    element:
-      id: inteligencia-grafico-margen-trabajo-ver-todos
-    optional: true
-    timeout: 20000
-- takeScreenshot: 02-abajo
-- tapOn:
-    id: inteligencia-grafico-margen-trabajo-ver-todos
-    optional: true
-- extendedWaitUntil:
-    visible:
-      id: trabajos-error
-    timeout: 45000
-    optional: true
-- takeScreenshot: 03-trabajos-sin-red
 - setAirplaneMode: disabled
 - extendedWaitUntil:
     visible:
       id: nunca-existe
-    timeout: 8000
+    timeout: 15000
     optional: true
-- takeScreenshot: 04-vuelve-la-red
+- takeScreenshot: 05-vuelve-la-red

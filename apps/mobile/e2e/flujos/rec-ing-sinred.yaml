@@ -8,7 +8,7 @@ onFlowComplete:
   - runFlow: _rec-limpio.yaml
 ---
 - runFlow:
-    file: _alta.yaml
+    file: _rec-alta.yaml
 - runFlow:
     file: _rec-abrir.yaml
     env:
@@ -85,10 +85,19 @@ onFlowComplete:
 - extendedWaitUntil:
     visible:
       id: nunca-existe
-    timeout: 6000
+    timeout: 20000
     optional: true
 - tapOn:
-    text: ".*[Rr]eintentar.*|.*de nuevo.*"
+    text: "Probar de nuevo"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: ingresos-resumen|ingresos-nuevo
+    timeout: 15000
+    optional: true
+- takeScreenshot: 04b-primer-reintento
+- tapOn:
+    text: "Probar de nuevo"
     optional: true
 - extendedWaitUntil:
     visible:

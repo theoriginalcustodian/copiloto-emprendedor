@@ -20,41 +20,76 @@ onFlowComplete:
       id: inteligencia-caja
     timeout: 60000
 - takeScreenshot: 01-bi
-- tapOn:
-    id: inteligencia-ganancia-mes-.*
-    index: 1
-    optional: true
 - takeScreenshot: 01b-otro-mes
-- scroll
+- swipe:
+    start: "50%,65%"
+    end: "50%,22%"
+    duration: 600
 - waitForAnimationToEnd
 - takeScreenshot: 02-bi
-- scroll
+- swipe:
+    start: "50%,65%"
+    end: "50%,22%"
+    duration: 600
 - waitForAnimationToEnd
 - takeScreenshot: 03-bi
-- scroll
+- swipe:
+    start: "50%,65%"
+    end: "50%,22%"
+    duration: 600
 - waitForAnimationToEnd
 - takeScreenshot: 04-bi
-- scroll
+- swipe:
+    start: "50%,65%"
+    end: "50%,22%"
+    duration: 600
 - waitForAnimationToEnd
 - takeScreenshot: 05-bi
-- scroll
+- swipe:
+    start: "50%,65%"
+    end: "50%,22%"
+    duration: 600
 - waitForAnimationToEnd
 - takeScreenshot: 06-bi
-- scroll
+- swipe:
+    start: "50%,65%"
+    end: "50%,22%"
+    duration: 600
 - waitForAnimationToEnd
 - takeScreenshot: 07-bi
+- swipe:
+    start: "50%,65%"
+    end: "50%,35%"
+    duration: 600
+- waitForAnimationToEnd
+- takeScreenshot: 07b-bi
+- swipe:
+    start: "50%,65%"
+    end: "50%,35%"
+    duration: 600
+- waitForAnimationToEnd
+- takeScreenshot: 07c-bi
+- scrollUntilVisible:
+    element:
+      id: inteligencia-grafico-margen-trabajo-ver-todos
+    optional: true
+    timeout: 15000
 - scrollUntilVisible:
     element:
       id: inteligencia-grafico-margen-trabajo-ver-todos
     direction: UP
     optional: true
-    timeout: 15000
+    timeout: 10000
+- takeScreenshot: 07d-margen
 - tapOn:
     id: inteligencia-grafico-margen-trabajo-ver-todos
     optional: true
 - waitForAnimationToEnd
 - takeScreenshot: 08-trabajos
-- scroll
+- swipe:
+    start: "50%,65%"
+    end: "50%,22%"
+    duration: 600
 - waitForAnimationToEnd
 - takeScreenshot: 09-trabajos-abajo
 - back
