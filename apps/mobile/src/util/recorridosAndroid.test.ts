@@ -36,6 +36,14 @@ case "$*" in
   "shell rm -f "*) rm -f "$ESTADO/\${4##*/}";;
   "shell settings put secure "*) echo "$5=$6" >> "$ESTADO/ajustes";;
   "logcat -d") echo registro;;
+  "shell date"*) [ -z "\${SIN_HORA:-}" ] || exit 1; printf '12-26 12:22:10.000\\r\\n';;
+  "logcat -d -b main,system,events,crash -T 12-26 12:22:10.000")
+    echo '12-26 12:22:11.000 I ActivityTaskManager: START u0 {cmp=app.copiloto.emprendedor.e2e/.MainActivity}'
+    echo '12-26 12:22:11.500 I am_kill : [0,7894,app.copiloto.emprendedor.e2e,0,clear data]'
+    echo '12-26 12:22:12.000 I ActivityTaskManager: START u0 {cat=[android.intent.category.HOME] cmp=com.android.launcher3/.Launcher}'
+    echo '12-26 12:22:12.100 I Otra: com.android.launcher3 sin relación';;
+  "shell pidof "*) echo 7894;;
+  "shell dumpsys activity activities") echo '  topResumedActivity=ActivityRecord{1 u0 com.android.launcher3/.Launcher t2}';;
   *) :;;
 esac
 `;
@@ -44,6 +52,7 @@ const MAESTRO_DE_MENTIRA = `#!/bin/sh
 for ultimo; do :; done
 nombre="\${ultimo##*/}"
 echo "$nombre" >> "$ESTADO/corridos"
+echo "Tapping at (540, 2200)" > maestro.log
 [ "$nombre" != "\${FALLA_EN:-}" ]
 `;
 
@@ -83,7 +92,7 @@ describe('correr-android.sh', () => {
   const resumen = () => readFileSync(salida('resumen.md'), 'utf8');
   const corridos = () =>
     existsSync(join(estado, 'corridos')) ? readFileSync(join(estado, 'corridos'), 'utf8').trim().split('\n') : [];
-  const correr = (env: Record<string, string> = {}, etiqueta = '') =>
+  const correrCon = (env: Record<string, string> = {}, etiqueta = '') =>
     spawnSync(
       'bash',
       ['-c', 'PATH="$1"; export PATH; exec "$BASH" "$2" "$3" "$4"', '_', bin, GUION, join(carpeta, 'app.apk'), etiqueta],
@@ -102,7 +111,8 @@ describe('correr-android.sh', () => {
           ...env,
         },
       },
-    ).status;
+    );
+  const correr = (env: Record<string, string> = {}, etiqueta = '') => correrCon(env, etiqueta).status;
 
   it('(a) todo bien: 0, corren todos, con video por guion y los registros', () => {
     expect(GUIONES).toEqual(expect.arrayContaining(['cliente.yaml', 'corte-de-red.yaml', 'listas.yaml']));
@@ -122,6 +132,20 @@ describe('correr-android.sh', () => {
     expect(corridos().sort()).toEqual(GUIONES);
     expect(resumen()).toContain('FALLA  alta');
     expect(resumen()).toContain(`pasaron ${GUIONES.length - 1} de ${GUIONES.length}`);
+  }, 30000);
+
+  it('(b2) de una falla se ve cómo abrió la app y quién la cerró, desde que empezó ese guion', () => {
+    const { stdout } = correrCon({ FALLA_EN: 'alta.yaml' }, 'alta');
+    expect(stdout.split('Toques:')[1].split('Caídas y cierres')[0]).toContain('Tapping at (540, 2200)');
+    const apertura = stdout.split('Cómo abrió la app:')[1].split('En pantalla:')[0];
+    expect(apertura).toContain('START u0 {cmp=app.copiloto.emprendedor.e2e/.MainActivity}');
+    expect(apertura).toContain('am_kill');
+    // Quién se quedó con la pantalla, y si la app sigue viva detrás.
+    expect(apertura).toContain('category.HOME');
+    expect(apertura).not.toContain('sin relación');
+    expect(apertura).toContain('topResumedActivity=ActivityRecord{1 u0 com.android.launcher3');
+    expect(apertura).toContain('proceso de la app: 7894');
+    expect(correr({ SIN_HORA: '1' }, 'alta')).toBe(2);
   }, 30000);
 
   it('(c) una etiqueta que no existe: 1, «0 corridos»', () => {

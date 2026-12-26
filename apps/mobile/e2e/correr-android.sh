@@ -112,6 +112,8 @@ esperar_red si || no_pude "después del modo avión el servidor no vuelve a cont
 adb shell settings put secure show_ime_with_hard_keyboard 1 >/dev/null || no_pude "no se pudo prender el teclado en pantalla"
 # La app va a pantalla completa y la primera vez Android la tapa con un cartel propio («Viewing full screen»).
 adb shell settings put secure immersive_mode_confirmations confirmed >/dev/null || no_pude "no se pudo sacar el cartel de pantalla completa"
+# Con el tamaño de fábrica, lo de la apertura ya se perdió cuando un guion falla un minuto después.
+adb logcat -b main,system,events,crash -G 16M >/dev/null 2>&1 || echo "correr-android: no se pudo agrandar el registro de Android" >&2
 anotar "## Recorridos en Android"
 anotar "- Pantalla: $(adb shell wm size | tr -d '\r' | tr '\n' ' ') · $(adb shell wm density | tr -d '\r' | tr '\n' ' ')"
 [ -z "${MINUTOS_COMPILAR:-}" ] || anotar "- Compilar: $MINUTOS_COMPILAR min"
@@ -160,6 +162,13 @@ correr() { # correr <archivo> <intento>
     "$AQUI/flujos/$1") >"$carpeta/consola.log" 2>&1
 }
 
+desde=""
+# Con el reloj del aparato, que es el del registro (en UTC; Maestro escribe la hora de acá).
+marcar_comienzo() {
+  desde="$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')" || no_pude "no se pudo leer la hora del aparato"
+}
+registro_del_guion() { adb logcat -d -b main,system,events,crash ${desde:+-T "$desde"} 2>/dev/null || true; }
+
 # La nube no baja los archivos de la corrida: lo necesario para entender una falla va también al registro.
 contar_falla() { # contar_falla <carpeta>
   echo "::group::falla en $(basename "$1")"
@@ -167,9 +176,20 @@ contar_falla() { # contar_falla <carpeta>
   grep -rhsE --include=maestro.log "CommandFailed|Exception:" "$1" | tail -n 15 || true
   echo "Últimos pasos:"
   grep -rhsE --include=maestro.log "(RUNNING|COMPLETED|FAILED)$" "$1" | tail -n 15 || true
+  # Sin el punto no se sabe si un toque cayó donde se esperaba.
+  echo "Toques:"
+  grep -rhs --include=maestro.log "Tapping at" "$1" | tail -n 15 || true
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
   echo "Caídas y cierres de la app:"
-  adb logcat -d -t 4000 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|ANR in|lowmemorykiller|Process .*$PAQUETE.*has died|Force stopping $PAQUETE" | tail -n 25 || true
+  registro_del_guion | grep -E "FATAL EXCEPTION|AndroidRuntime|ANR in|lowmemorykiller|Process .*$PAQUETE.*has died|Force stopping $PAQUETE" | tail -n 25 || true
+  # Si la app no quedó en pantalla: ¿Android recibió el pedido de abrirla?, ¿arrancó el proceso?, ¿quién lo cerró?
+  echo "Cómo abrió la app:"
+  registro_del_guion |
+    grep -E "(ActivityTaskManager|ActivityManager|WindowManager|am_[a-z_]+|wm_[a-z_]+) *:.*$PAQUETE|(START|wm_set_resumed_activity|wm_task_to_front).*(HOME|launcher3)" |
+    head -n 60 || true
+  echo "Al frente, y si la app sigue viva:"
+  adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedActivity:" | head -n 4 || true
+  echo "proceso de la app: $(adb shell pidof "$PAQUETE" 2>/dev/null | tr -d '\r' || true)"
   echo "En pantalla:"
   adb shell cat /data/local/tmp/ui.xml 2>/dev/null |
     grep -oE '(resource-id|text|content-desc)="[^"]+"' | head -n 60 || true
@@ -183,6 +203,7 @@ for guion in "${guiones[@]}"; do
   nombre="${guion%.yaml}"
   inicio=$SECONDS
   avion disable
+  marcar_comienzo
   adb shell pm clear "$PAQUETE" >/dev/null || no_pude "no se pudieron borrar los datos de la app"
   rm -f "$SALIDA/.cortar"
   grabar "$nombre" &
@@ -193,6 +214,7 @@ for guion in "${guiones[@]}"; do
   if [ "$rc" != 0 ] && se_cayo_maestro "$carpeta/consola.log" "$carpeta"; then
     repetidos+=("$nombre")
     avion disable
+    marcar_comienzo
     adb shell pm clear "$PAQUETE" >/dev/null || no_pude "no se pudieron borrar los datos de la app"
     rc=0
     carpeta="$SALIDA/$nombre-2"
