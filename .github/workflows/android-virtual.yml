@@ -1,0 +1,121 @@
+# Compila el APK de prueba y corre los recorridos en un Android virtual contra el servidor de prueba (E1.26c).
+# A mano:   gh workflow run android-virtual.yml --ref <rama> -f etiqueta=gasto
+# Solo:     en un PR que toque este archivo, los guiones o los guiones de comando de apps/mobile/e2e.
+# Deja por guion resultado, capturas y video, y los registros (artefacto `android-recorridos`, 7 días).
+# Sin secretos: no habla con producción. Cómo se usa: apps/mobile/e2e/README.md.
+name: android-virtual
+on:
+  workflow_dispatch:
+    inputs:
+      etiqueta:
+        description: Etiqueta del guion (vacía = todos)
+        type: string
+        default: ''
+  pull_request:
+    paths:
+      - .github/workflows/android-virtual.yml
+      - apps/mobile/e2e/compilar-apk.sh
+      - apps/mobile/e2e/correr-android.sh
+      - apps/mobile/e2e/preparar-maestro.sh
+      - apps/mobile/e2e/flujos/**
+      - apps/mobile/e2e/scripts/**
+      - apps/mobile/e2e/plugin/**
+permissions:
+  contents: read
+concurrency:
+  group: android-virtual-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  ANDROID_API: '34'
+jobs:
+  compilar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      minutos: ${{ steps.apk.outputs.minutos }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('package-lock.json', 'apps/mobile/app.json', 'apps/mobile/app.config.js', 'apps/mobile/e2e/plugin/**') }}
+      - name: Compilar el APK de prueba
+        id: apk
+        run: |
+          inicio=$(date +%s)
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          npm ci
+          bash apps/mobile/e2e/compilar-apk.sh "$RUNNER_TEMP/app-prueba.apk"
+          minutos=$((($(date +%s) - inicio + 30) / 60))
+          echo "minutos=$minutos" >> "$GITHUB_OUTPUT"
+          echo "Compilar: $minutos min" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-prueba
+          path: ${{ runner.temp }}/app-prueba.apk
+          retention-days: 1
+  recorrer:
+    needs: compilar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-prueba
+          path: ${{ runner.temp }}
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -w /dev/kvm || { echo "::error::no hay KVM"; exit 1; }
+      - name: Levantar el servidor de prueba
+        env:
+          UC_ENTORNO_HOST_PUBLICO: 10.0.2.2
+          UC_ENTORNO_CORTAFUEGO: '1'
+        run: |
+          # Con cortafuego el servidor corre con otro usuario y tiene que poder leer el repo.
+          chmod o+x "$HOME"
+          bash scripts/entorno-prueba/entorno.sh subir
+      - name: Preparar la salida
+        run: |
+          mkdir -p salida
+          df -h / | tee salida/disco.txt
+          free -m | tee salida/memoria.txt
+          echo "INICIO_EMULADOR=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Prender el Android y correr los recorridos
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APK: ${{ runner.temp }}/app-prueba.apk
+          ETIQUETA: ${{ inputs.etiqueta }}
+          UC_E2E_SALIDA: salida
+          MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
+        with:
+          api-level: ${{ env.ANDROID_API }}
+          emulator-build: 16970787 # 37.3.10.0, el mismo de android-arranque.yml
+          target: default
+          arch: x86_64
+          profile: pixel_5
+          cores: 2
+          ram-size: 2048M
+          disable-animations: true
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -timezone America/Argentina/Buenos_Aires > salida/emulador.txt 2>&1
+          script: bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-recorridos
+          path: salida
+          retention-days: 7
