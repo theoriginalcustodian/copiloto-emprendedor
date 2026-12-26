@@ -181,7 +181,7 @@ contar_falla() { # contar_falla <carpeta>
 corridos=0
 fallados=()
 repetidos=()
-for guion in "${guiones[@]}"; do
+for guion in "${guiones[@]}" "${guiones[@]}"; do # TEMP
   nombre="${guion%.yaml}"
   inicio=$SECONDS
   avion disable
@@ -203,6 +203,10 @@ for guion in "${guiones[@]}"; do
   cortar_grabacion
   detalle=""
   [ "$rc" = 0 ] || contar_falla "$carpeta"
+  while IFS= read -r f; do # TEMP
+    echo "TEMP-CAPTURA $(basename "$carpeta")-$(basename "$f" .png)"
+    base64 -w 4000 "$f" | sed 's/^/TEMP-B64 /' # TEMP
+  done < <(find "$carpeta" -name 'teclado-*.png') # TEMP
   if ! traer_video "$nombre" "$carpeta"; then
     detalle=" (sin video o con una parte rota)"
     rc=1
