@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import type { EstadoFacturaResp, ReceptorInput } from '@copiloto/core';
+import { avisosDelFormulario, textoDeFalloAlGuardar, type EstadoFacturaResp, type ReceptorInput } from '@copiloto/core';
 
 import { useTema } from '../../theme/ThemeProvider';
-import { CampoSelect, CampoTexto, FilaBotones } from '../../theme/glass/campos';
+import { CampoSelect, CampoTexto, FilaBotones, useRevelarCampo } from '../../theme/glass/campos';
 import { OPCIONES_CONDICION_IVA_RECEPTOR, OPCIONES_TIPO_DOC, TIPO_DOC_CONSUMIDOR_FINAL } from './catalogos';
 
 /**
@@ -15,7 +15,8 @@ import { OPCIONES_CONDICION_IVA_RECEPTOR, OPCIONES_TIPO_DOC, TIPO_DOC_CONSUMIDOR
  */
 export interface PasoClienteProps {
   estado: EstadoFacturaResp;
-  onGuardar: (receptor: ReceptorInput) => Promise<void>;
+  /** `false` = se mandó y no se vio el cambio. */
+  onGuardar: (receptor: ReceptorInput) => Promise<boolean | void>;
   modoEdicion?: boolean;
   onVolverResumen?: () => void;
   testID?: string;
@@ -37,6 +38,8 @@ export function PasoCliente({
   const [nombre, setNombre] = useState(cargado?.nombre ?? '');
   const [domicilio, setDomicilio] = useState(cargado?.domicilio ?? '');
   const [enviando, setEnviando] = useState(false);
+  const [fallo, setFallo] = useState<string | null>(null);
+  const [sinEco, setSinEco] = useState(false);
 
   /**
    * 🔴 **Sólo se exige lo que el backend exige. Ni un campo más.**
@@ -67,20 +70,32 @@ export function PasoCliente({
 
   async function continuar() {
     setEnviando(true);
+    setFallo(null);
+    setSinEco(false);
     try {
-      await onGuardar({
+      const visto = await onGuardar({
         condicionIva: Number(condicionIva),
         tipoDoc: Number(tipoDoc),
         nroDoc,
         nombre,
         domicilio,
       });
+      setSinEco(visto === false);
+    } catch (err) {
+      setFallo(textoDeFalloAlGuardar(err));
     } finally {
       setEnviando(false);
     }
   }
 
-  const hayMotivo = estado.motivo != null && estado.motivo !== '';
+  const avisos = avisosDelFormulario(estado, 'cliente', { enviando, fallo, sinEco });
+  // El aviso va arriba y «Continuar» abajo: sin traerlo a la vista, queda tapado.
+  const refAviso = useRef<Text>(null);
+  const revelar = useRevelarCampo();
+  const textoAviso = avisos.join('\n');
+  useEffect(() => {
+    if (textoAviso !== '') revelar(refAviso.current);
+  }, [textoAviso, revelar]);
 
   return (
     <View testID={testID} style={[styles.contenedor, { gap: tema.espacio.md }]}>
@@ -88,12 +103,14 @@ export function PasoCliente({
         Cliente
       </Text>
 
-      {hayMotivo && (
+      {avisos.length > 0 && (
         <Text
+          ref={refAviso}
           testID={`${testID}-motivo`}
+          accessibilityRole="alert"
           style={{ color: tema.color.peligro, fontSize: tema.tipo.chico, fontFamily: tema.fuente.mono }}
         >
-          {estado.motivo}
+          {textoAviso}
         </Text>
       )}
 

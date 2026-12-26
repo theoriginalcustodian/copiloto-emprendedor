@@ -10,6 +10,8 @@ import {
   TEXTO_FACTURACION_MOTIVO_DESCONOCIDO,
   type MotivoNoPuedeFacturar,
   esperarEcoDelSignal,
+  mismoReceptor,
+  mismosDatos,
   guardarItem,
   esperarEstadoEstable,
   estadoFactura as consultarEstadoFactura,
@@ -424,10 +426,24 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   const actualizarEstadoTrasSignal = useCallback(
     async (previo: EstadoFacturaResp | null) => {
       if (!facturaId) return;
-      const { estado } = await esperarEcoDelSignal(facturaId, previo);
-      if (vivo.current) setEstadoFacturaActual(estado);
+      const eco = await esperarEcoDelSignal(facturaId, previo);
+      if (vivo.current) setEstadoFacturaActual(eco.estado);
+      return eco;
     },
     [facturaId],
+  );
+
+  /** Tras guardar un paso: visto el cambio (o no había ninguno) y sin nada pendiente, se vuelve al Resumen. */
+  const verPasoGuardado = useCallback(
+    async (previo: EstadoFacturaResp | null, sinCambios: boolean) => {
+      const eco = await actualizarEstadoTrasSignal(previo);
+      const visto = sinCambios || eco?.cambio !== false;
+      // Un `motivo` nuevo es que el servidor no tomó el dato: el paso queda abierto y lo dice.
+      const rechazado = eco?.estado.motivo != null && eco.estado.motivo !== previo?.motivo;
+      if (vivo.current && visto && !rechazado && eco?.estado.estado === 'esperando_confirmacion') setPasoEdicion(null);
+      return visto;
+    },
+    [actualizarEstadoTrasSignal],
   );
 
   const guardarDatosVenta = useCallback(
@@ -436,9 +452,9 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       const previo = estadoFacturaActual;
       await setDatosVenta(facturaId, datos);
       if (vivo.current) setDatosVentaLocal(datos);
-      await actualizarEstadoTrasSignal(previo);
+      return verPasoGuardado(previo, mismosDatos(datos, previo?.datosVenta));
     },
-    [facturaId, actualizarEstadoTrasSignal, estadoFacturaActual],
+    [facturaId, verPasoGuardado, estadoFacturaActual],
   );
 
   const agregarItemYActualizar = useCallback(
@@ -467,9 +483,9 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       const previo = estadoFacturaActual;
       await setCliente(facturaId, receptor);
       if (vivo.current) setClienteLocal(receptor);
-      await actualizarEstadoTrasSignal(previo);
+      return verPasoGuardado(previo, mismoReceptor(receptor, previo?.receptor));
     },
-    [facturaId, actualizarEstadoTrasSignal, estadoFacturaActual],
+    [facturaId, verPasoGuardado, estadoFacturaActual],
   );
 
   const confirmarYEmitir = useCallback(async (): Promise<ConfirmarResultado> => {
@@ -496,8 +512,17 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
 
   const cancelarYActualizar = useCallback(async () => {
     if (!facturaId) return;
-    await cancelarFactura(facturaId);
-    await actualizarEstado();
+    try {
+      await cancelarFactura(facturaId);
+      await actualizarEstado();
+    } catch (error) {
+      if (esSesionCambiada(error)) throw error;
+      // Lo que manda es cómo quedó: un 409 puede ser que ya se emitió.
+      const nuevo = await actualizarEstado().catch(() => null);
+      // Sin relectura no se sabe cómo quedó: un error que no es `ApiError` se dice como «sin confirmar».
+      if (!nuevo) throw new Error('cancelacion_sin_confirmar');
+      if (nuevo.estado !== 'cancelada' && !confirmacionTomada(nuevo)) throw error;
+    }
   }, [facturaId, actualizarEstado]);
 
   /**
@@ -716,11 +741,11 @@ interface PasoActivoProps {
   ambienteActivo: AmbienteAfip | null;
   datosVentaLocal: DatosVentaInput | null;
   clienteLocal: ReceptorInput | null;
-  onGuardarDatosVenta: (datos: DatosVentaInput) => Promise<void>;
+  onGuardarDatosVenta: (datos: DatosVentaInput) => Promise<boolean | void>;
   onAgregarItem: (item: NuevoItem) => Promise<EstadoFacturaResp | null>;
   onQuitarItem: (item: ItemFactura, indice: number) => Promise<EstadoFacturaResp | null>;
   onActualizarItems: () => Promise<EstadoFacturaResp>;
-  onGuardarCliente: (receptor: ReceptorInput) => Promise<void>;
+  onGuardarCliente: (receptor: ReceptorInput) => Promise<boolean | void>;
   onConfirmar: () => Promise<ConfirmarResultado>;
   onCancelar: () => Promise<void>;
   onEditar: (paso: PasoEditable) => void;

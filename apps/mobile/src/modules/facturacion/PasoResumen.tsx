@@ -1,7 +1,17 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import type { AmbienteAfip, ConfirmarResultado, DatosVentaInput, EstadoFacturaResp, ReceptorInput } from '@copiloto/core';
+import {
+  esResultadoIncierto,
+  esSesionCambiada,
+  formatearFechaLarga,
+  formatearImporte,
+  type AmbienteAfip,
+  type ConfirmarResultado,
+  type DatosVentaInput,
+  type EstadoFacturaResp,
+  type ReceptorInput,
+} from '@copiloto/core';
 
 import { useTema } from '../../theme/ThemeProvider';
 import { FilaBotones } from '../../theme/glass/campos';
@@ -91,8 +101,12 @@ export function PasoResumen({
 
   async function cancelar() {
     setEnviando(true);
+    setAvisoNoOp(null);
     try {
       await onCancelar();
+    } catch (err) {
+      if (esSesionCambiada(err)) return;
+      setAvisoNoOp(esResultadoIncierto(err) ? 'No pudimos confirmar si se canceló. Probá de nuevo.' : 'No pudimos cancelarla. Probá de nuevo.');
     } finally {
       setEnviando(false);
     }
@@ -134,16 +148,17 @@ export function PasoResumen({
           <View style={styles.filaResumen}>
             <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>Venta</Text>
             <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
-              {datosVenta.fecha} · {etiquetaDe(OPCIONES_CONCEPTO, String(datosVenta.concepto))} ·{' '}
+              {formatearFechaLarga(datosVenta.fecha)} · {etiquetaDe(OPCIONES_CONCEPTO, String(datosVenta.concepto))} ·{' '}
               {etiquetaDe(OPCIONES_CONDICION_VENTA, datosVenta.condicionVenta)}
             </Text>
             {(datosVenta.fechaServicioDesde || datosVenta.fechaServicioHasta) && (
               <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
-                Servicio: del {datosVenta.fechaServicioDesde ?? '—'} al {datosVenta.fechaServicioHasta ?? '—'}
+                Servicio: del {formatearFechaLarga(datosVenta.fechaServicioDesde ?? '') || '—'} al{' '}
+                {formatearFechaLarga(datosVenta.fechaServicioHasta ?? '') || '—'}
               </Text>
             )}
             {datosVenta.fechaVtoPago ? (
-              <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>Vence el pago: {datosVenta.fechaVtoPago}</Text>
+              <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>Vence el pago: {formatearFechaLarga(datosVenta.fechaVtoPago)}</Text>
             ) : null}
           </View>
         </Row>
@@ -159,13 +174,13 @@ export function PasoResumen({
           <View style={styles.filaResumen}>
             <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>{item.descripcion}</Text>
             <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
-              {item.cantidad} × {item.precioUnitario} = {item.subtotal}
+              {item.cantidad} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
             </Text>
           </View>
         </Row>
       ))}
       <Text testID={`${testID}-total`} style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiBold, fontSize: tema.tipo.grande }}>
-        Total: {estado.total}
+        Total: {formatearImporte(estado.total)}
       </Text>
 
       {cliente ? (
@@ -192,7 +207,7 @@ export function PasoResumen({
       )}
 
       {avisoNoOp != null && (
-        <Text testID={`${testID}-aviso-no-op`} style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
+        <Text testID={`${testID}-aviso-no-op`} accessibilityRole="alert" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
           {avisoNoOp}
         </Text>
       )}

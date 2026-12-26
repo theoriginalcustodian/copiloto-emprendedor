@@ -34,6 +34,7 @@ tags: [factura]
     id: facturacion-paso-datos-venta-fecha-anio
 - inputText: ${ANIO}
 - hideKeyboard
+- takeScreenshot: fecha-cargada
 - tapOn:
     id: facturacion-paso-datos-venta-condicion-venta-opcion-contado
 - tapOn:
@@ -62,6 +63,24 @@ tags: [factura]
     timeout: 60000
 - tapOn:
     id: facturacion-paso-cliente-condicion-iva-opcion-5
+# Un CUIT que el servidor no acepta: el paso dice por qué, a la vista, sin desplazar.
+- tapOn:
+    id: facturacion-paso-cliente-tipo-doc-opcion-80
+- tapOn:
+    id: facturacion-paso-cliente-nro-doc-input
+- inputText: "20123"
+- hideKeyboard
+- tapOn:
+    id: facturacion-paso-cliente-continuar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-cliente-motivo
+    timeout: 60000
+- takeScreenshot: cuit-malo
+- tapOn:
+    id: facturacion-paso-cliente-nro-doc-input
+- eraseText
+- hideKeyboard
 - tapOn:
     id: facturacion-paso-cliente-tipo-doc-opcion-99
 - tapOn:

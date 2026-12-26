@@ -2,9 +2,11 @@ import { useRef, useState } from 'react';
 
 import {
   ApiError,
+  avisosDelPaso,
   esDecimal,
   esResultadoIncierto,
   esSesionCambiada,
+  formatearImporte,
   normalizarDecimal,
   type EstadoFacturaResp,
   type ItemFactura,
@@ -61,6 +63,7 @@ export function PasoItems({
 
   const listoLocal = descripcion.trim() !== '' && cantidad !== '' && precioUnitario !== '';
   const enviando = ocupado && quitando === null;
+  const avisos = ocupado ? [] : avisosDelPaso(estado, 'items');
 
   function limpiar() {
     setAviso(null);
@@ -207,7 +210,7 @@ export function PasoItems({
             <div className="paso-items__fila-textos">
               <p className="paso-items__fila-descripcion">{item.descripcion}</p>
               <p className="paso-items__fila-detalle">
-                {item.cantidad} × {item.precioUnitario} = {item.subtotal}
+                {item.cantidad} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
               </p>
             </div>
             <Button
@@ -255,6 +258,13 @@ export function PasoItems({
             onChange={(e) => setPrecioUnitario(e.target.value)}
           />
         </label>
+        {avisos.length > 0 && (
+          <div className="seccion-cobro__error" role="alert" data-testid={`${testID}-avisos`}>
+            {avisos.map((a) => (
+              <div key={a}>{a}</div>
+            ))}
+          </div>
+        )}
         {aviso != null && (
           <p className="seccion-cobro__error" role="alert" data-testid={`${testID}-error`}>
             {aviso}
@@ -275,9 +285,12 @@ export function PasoItems({
         )}
       </div>
 
-      <p className="paso-items__total" data-testid={`${testID}-total`}>
-        Total: {estado.total}
-      </p>
+      {/* Sin cliente el servidor manda 0: no es un total. */}
+      {estado.receptor && (
+        <p className="paso-items__total" data-testid={`${testID}-total`}>
+          Total: {formatearImporte(estado.total)}
+        </p>
+      )}
 
       {modoEdicion && onVolverResumen && (
         <div className="paso-items__acciones" data-testid={`${testID}-volver-botones`}>

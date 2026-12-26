@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   anularComprobante,
+  avisosDelFormulario,
+  avisosDelPaso,
+  mismoReceptor,
+  mismosDatos,
+  textoDeFalloAlGuardar,
+  type EstadoFacturaResp,
   cancelarFactura,
   conectarArca,
   confirmarConTokenFresco,
@@ -1533,5 +1539,81 @@ describe('ítems de factura — repetir no duplica, y no se afirma lo que no se 
     expect(itemEnLaLista(estado, { ...ITEM, clave: 'c-2' })).toBe(false);
     expect(itemEnLaLista(estado, { ...ITEM, descripcion: 'Otra' })).toBe(false);
     expect(itemEnLaLista(estado, { ...ITEM, cantidad: '2' })).toBe(false);
+  });
+});
+
+describe('avisosDelPaso: por qué no avanza', () => {
+  const f = (codigo: string, campo: string, mensaje = codigo) => ({ codigo, campo, mensaje });
+  const con = (over: Partial<EstadoFacturaResp>) =>
+    ({ estado: 'items_ok', faltantes: [], motivo: null, motivoCodigo: null, ...over }) as EstadoFacturaResp;
+
+  it('lo que todavía no se cargó no es un aviso', () => {
+    const e = con({ faltantes: [f('datos_venta_ausentes', 'datos_venta'), f('sin_items', 'items'), f('receptor_ausente', 'receptor')] });
+    for (const paso of ['datos_venta', 'items', 'cliente'] as const) expect(avisosDelPaso(e, paso)).toEqual([]);
+  });
+
+  it('cada faltante va a su paso, sin repetir, y el ítem dice cuál es', () => {
+    const e = con({
+      faltantes: [
+        f('fecha_fuera_de_rango', 'fecha', 'a'),
+        f('fecha_servicio_faltante', 'fecha_servicio_desde', 's'),
+        f('fecha_servicio_faltante', 'fecha_vto_pago', 's'),
+        f('condicion_venta_vacia', 'condicion_venta', 'b'),
+        f('item_precio_invalido', 'items[1].precio_unitario', 'p'),
+        f('supera_tope_sin_identificar', 'receptor.nro_doc', 't'),
+        f('condicion_iva_sospechosa', 'receptor.condicion_iva', 'i'),
+        f('condicion_iva_no_soportada', 'condicion_iva', 'perfil'),
+      ],
+    });
+    expect(avisosDelPaso(e, 'datos_venta')).toEqual(['a', 's', 'b']);
+    expect(avisosDelPaso(e, 'items')).toEqual(['Ítem 2: p']);
+    expect(avisosDelPaso(e, 'cliente')).toEqual(['t', 'i']);
+  });
+
+  it('perfil incompleto: sólo en `cliente_ok` y sin nada del cliente', () => {
+    const faltantes = [f('cuit_invalido', 'cuit', 'El CUIT no es válido')];
+    expect(avisosDelPaso(con({ estado: 'cliente_ok', faltantes }), 'cliente')).toEqual([
+      'El CUIT no es válido',
+      'Después de completarlo, empezá la factura de nuevo.',
+    ]);
+    expect(avisosDelPaso(con({ estado: 'items_ok', faltantes }), 'cliente')).toEqual([]);
+  });
+
+  it('los avisos van antes que `motivo`; `motivo` sólo si es del paso', () => {
+    const viejo = { motivo: 'viejo', motivoCodigo: 'cliente_invalido' };
+    expect(avisosDelPaso(con({ ...viejo, faltantes: [f('x', 'receptor.nro_doc', 'nuevo')] }), 'cliente')).toEqual(['nuevo']);
+    expect(avisosDelPaso(con(viejo), 'cliente')).toEqual(['viejo']);
+    expect(avisosDelPaso(con(viejo), 'datos_venta')).toEqual([]);
+    expect(avisosDelPaso(con(viejo), 'items')).toEqual([]);
+  });
+
+  it('formulario: mandando no muestra nada; la falla gana; sin eco y sin avisos lo dice', () => {
+    const e = con({ faltantes: [f('x', 'receptor.nro_doc', 'aviso')] });
+    const envio = { enviando: false, fallo: null, sinEco: true };
+    expect(avisosDelFormulario(e, 'cliente', { ...envio, enviando: true })).toEqual([]);
+    expect(avisosDelFormulario(e, 'cliente', { ...envio, fallo: 'sin red' })).toEqual(['sin red']);
+    expect(avisosDelFormulario(e, 'cliente', envio)).toEqual(['aviso']);
+    expect(avisosDelFormulario(con({}), 'cliente', envio)).toEqual(['Todavía no vemos el cambio. Probá de nuevo.']);
+  });
+
+  it('texto de la falla al guardar', () => {
+    expect(textoDeFalloAlGuardar(new TypeError('sin red'))).toBe('No pudimos confirmar si se guardó. Probá de nuevo.');
+    expect(textoDeFalloAlGuardar(new ApiError(404, 'x', 'No existe esa factura.'))).toBe('No existe esa factura.');
+    expect(textoDeFalloAlGuardar(new ApiError(400, 'x'))).toBe('No pudimos guardar los datos. Probá de nuevo.');
+    expect(textoDeFalloAlGuardar(Object.assign(new Error(), { name: 'SesionCambiadaError' }))).toBeNull();
+  });
+
+  it('mismosDatos: `null` del servidor y `\'\'` valen lo mismo', () => {
+    expect(mismosDatos({ fecha: '2026-11-05', fechaVtoPago: null }, { fecha: '2026-11-05' })).toBe(true);
+    expect(mismosDatos({ fecha: '2026-11-06' }, { fecha: '2026-11-05' })).toBe(false);
+    expect(mismosDatos({ fecha: '2026-11-05' }, null)).toBe(false);
+  });
+
+  it('mismoReceptor: lo que el servidor rellena es lo mismo que mandarlo vacío', () => {
+    const vacio = { condicionIva: 5, tipoDoc: 99, nroDoc: '', nombre: '', domicilio: '' };
+    const guardado = { condicionIva: 5, tipoDoc: 99, nroDoc: '0', nombre: 'Consumidor Final', domicilio: '-' };
+    expect(mismoReceptor(vacio, guardado)).toBe(true);
+    expect(mismoReceptor({ ...vacio, nombre: 'Ana' }, guardado)).toBe(false);
+    expect(mismoReceptor(vacio, null)).toBe(false);
   });
 });

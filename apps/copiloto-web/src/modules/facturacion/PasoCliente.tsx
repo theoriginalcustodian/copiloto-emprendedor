@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import type { EstadoFacturaResp, ReceptorInput } from '@copiloto/core';
+import { avisosDelFormulario, textoDeFalloAlGuardar, type EstadoFacturaResp, type ReceptorInput } from '@copiloto/core';
 
 import { Button, useFocoAlMontar } from '../../design-system';
 import { OPCIONES_CONDICION_IVA_RECEPTOR, OPCIONES_TIPO_DOC, TIPO_DOC_CONSUMIDOR_FINAL } from './catalogos';
@@ -14,7 +14,8 @@ import { OPCIONES_CONDICION_IVA_RECEPTOR, OPCIONES_TIPO_DOC, TIPO_DOC_CONSUMIDOR
  */
 export interface PasoClienteProps {
   estado: EstadoFacturaResp;
-  onGuardar: (receptor: ReceptorInput) => Promise<void>;
+  /** `false` = se mandó y no se vio el cambio. */
+  onGuardar: (receptor: ReceptorInput) => Promise<boolean | void>;
   modoEdicion?: boolean;
   onVolverResumen?: () => void;
   testID?: string;
@@ -36,6 +37,8 @@ export function PasoCliente({
   const [nombre, setNombre] = useState(cargado?.nombre ?? '');
   const [domicilio, setDomicilio] = useState(cargado?.domicilio ?? '');
   const [enviando, setEnviando] = useState(false);
+  const [fallo, setFallo] = useState<string | null>(null);
+  const [sinEco, setSinEco] = useState(false);
 
   /**
    * 🔴 **Sólo se exige lo que el backend exige. Ni un campo más.**
@@ -59,29 +62,42 @@ export function PasoCliente({
 
   async function continuar() {
     setEnviando(true);
+    setFallo(null);
+    setSinEco(false);
     try {
-      await onGuardar({
+      const visto = await onGuardar({
         condicionIva: Number(condicionIva),
         tipoDoc: Number(tipoDoc),
         nroDoc,
         nombre,
         domicilio,
       });
+      setSinEco(visto === false);
+    } catch (err) {
+      setFallo(textoDeFalloAlGuardar(err));
     } finally {
       setEnviando(false);
     }
   }
 
-  const hayMotivo = estado.motivo != null && estado.motivo !== '';
+  const avisos = avisosDelFormulario(estado, 'cliente', { enviando, fallo, sinEco });
+  // El aviso va arriba y «Continuar» abajo: sin traerlo a la vista, puede quedar fuera.
+  const refAviso = useRef<HTMLDivElement>(null);
+  const textoAviso = avisos.join('\n');
+  useEffect(() => {
+    if (textoAviso !== '') refAviso.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [textoAviso]);
 
   return (
     <div ref={foco} className="paso-cliente" data-testid={testID}>
       <h2 className="paso-cliente__titulo">Cliente</h2>
 
-      {hayMotivo && (
-        <p className="paso-cliente__motivo" data-testid={`${testID}-motivo`}>
-          {estado.motivo}
-        </p>
+      {avisos.length > 0 && (
+        <div ref={refAviso} className="paso-cliente__motivo" role="alert" data-testid={`${testID}-motivo`}>
+          {avisos.map((aviso) => (
+            <div key={aviso}>{aviso}</div>
+          ))}
+        </div>
       )}
 
       <label className="paso-cliente__campo">

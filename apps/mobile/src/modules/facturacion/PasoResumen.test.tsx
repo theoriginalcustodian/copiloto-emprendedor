@@ -119,8 +119,8 @@ describe('PasoResumen — lo que se compara al confirmar se ve (F98)', () => {
     await con(venta, receptor);
     expect(screen.getByText('DNI 30111222')).toBeTruthy();
     expect(screen.queryByText(/sin identificar/)).toBeNull();
-    expect(screen.getByText('Servicio: del 2026-11-01 al 2026-11-04')).toBeTruthy();
-    expect(screen.getByText('Vence el pago: 2026-11-20')).toBeTruthy();
+    expect(screen.getByText('Servicio: del 1 nov 2026 al 4 nov 2026')).toBeTruthy();
+    expect(screen.getByText('Vence el pago: 20 nov 2026')).toBeTruthy();
     expect(screen.getByText('IVA: Consumidor Final')).toBeTruthy();
   });
 
@@ -136,4 +136,10 @@ describe('PasoResumen — lo que se compara al confirmar se ve (F98)', () => {
     expect(screen.getByText('IVA: Consumidor Final')).toBeTruthy();
     expect(screen.getByText(/30111222/)).toBeTruthy();
   });
+});
+
+it('los importes del resumen se leen con formato (E1.90)', async () => {
+  await montar('dev');
+  expect(screen.getByText('1 × $1.000,00 = $1.000,00')).toBeTruthy();
+  expect(screen.getByText('Total: $1.000,00')).toBeTruthy();
 });
