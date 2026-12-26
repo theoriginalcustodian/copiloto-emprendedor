@@ -201,6 +201,12 @@ for guion in "${guiones[@]}"; do
   cortar_grabacion
   detalle=""
   [ "$rc" = 0 ] || contar_falla "$carpeta"
+  if [[ "$nombre" == zz-entrada-* ]]; then # TEMP (E1.69): la nube no baja artefactos, la captura va al registro
+    for f in $(find "$carpeta" -name 'diag-*.png'); do
+      echo "TEMP-CAPTURA $nombre $(basename "$f" .png)"; base64 -w 4000 "$f" | sed "s/^/TEMP-B64 /"
+      echo "TEMP-FIN"
+    done
+  fi
   if ! traer_video "$nombre" "$carpeta"; then
     detalle=" (sin video o con una parte rota)"
     rc=1

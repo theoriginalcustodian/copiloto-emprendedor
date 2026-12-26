@@ -1,0 +1,7 @@
+# TEMP (E1.69): entrada 04 de 10. Se revierte.
+appId: app.copiloto.emprendedor.e2e
+name: zz-entrada-04
+tags: [zz-entrada]
+---
+- runFlow:
+    file: _zz_entrada.yaml
