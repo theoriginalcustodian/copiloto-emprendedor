@@ -2,7 +2,7 @@
 # alto-web: 3000
 appId: app.copiloto.emprendedor.e2e
 name: rec-13-como-usar-campo
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:

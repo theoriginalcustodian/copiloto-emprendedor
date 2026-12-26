@@ -2,7 +2,7 @@
 # alto-web: 3000
 appId: app.copiloto.emprendedor.e2e
 name: rec-10-apps-sinred
-tags: [hecho, solo-android]
+tags: [recorrida, solo-android]
 env:
   CORREO: "completo@copiloto.test"
 onFlowStart:
@@ -50,6 +50,13 @@ onFlowComplete:
     optional: true
 - waitForAnimationToEnd
 - takeScreenshot: 02-conectar-sin-red
+- scrollUntilVisible:
+    element:
+      id: apps-estado
+    direction: UP
+    timeout: 15000
+    optional: true
+- takeScreenshot: 02b-arriba-de-la-lista
 - tapOn:
     id: glass-volver
 - waitForAnimationToEnd

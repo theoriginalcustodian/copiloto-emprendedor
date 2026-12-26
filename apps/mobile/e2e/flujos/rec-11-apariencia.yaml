@@ -71,7 +71,7 @@ onFlowComplete:
 - takeScreenshot: oscuro-03-negocio
 - extendedWaitUntil:
     visible:
-      id: catalogo-editar-1
+      id: perfil-negocio-catalogo-editar-[0-9]+
     timeout: 8000
     optional: true
 - runFlow:
@@ -80,15 +80,15 @@ onFlowComplete:
     commands:
       - scrollUntilVisible:
           element:
-            id: catalogo-editar-1
+            id: perfil-negocio-catalogo-editar-[0-9]+
           direction: DOWN
           timeout: 15000
 - tapOn:
-    id: catalogo-editar-1
+    id: perfil-negocio-catalogo-editar-[0-9]+
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
-      id: catalogo-guardar
+      id: perfil-negocio-catalogo-guardar
     timeout: 8000
     optional: true
 - runFlow:
@@ -97,7 +97,7 @@ onFlowComplete:
     commands:
       - scrollUntilVisible:
           element:
-            id: catalogo-guardar
+            id: perfil-negocio-catalogo-guardar
           timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: oscuro-04-campos
@@ -207,7 +207,7 @@ onFlowComplete:
 - takeScreenshot: claro-03-negocio
 - extendedWaitUntil:
     visible:
-      id: catalogo-editar-1
+      id: perfil-negocio-catalogo-editar-[0-9]+
     timeout: 8000
     optional: true
 - runFlow:
@@ -216,15 +216,15 @@ onFlowComplete:
     commands:
       - scrollUntilVisible:
           element:
-            id: catalogo-editar-1
+            id: perfil-negocio-catalogo-editar-[0-9]+
           direction: DOWN
           timeout: 15000
 - tapOn:
-    id: catalogo-editar-1
+    id: perfil-negocio-catalogo-editar-[0-9]+
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
-      id: catalogo-guardar
+      id: perfil-negocio-catalogo-guardar
     timeout: 8000
     optional: true
 - runFlow:
@@ -233,7 +233,7 @@ onFlowComplete:
     commands:
       - scrollUntilVisible:
           element:
-            id: catalogo-guardar
+            id: perfil-negocio-catalogo-guardar
           timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: claro-04-campos

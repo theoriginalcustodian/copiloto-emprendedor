@@ -2,7 +2,7 @@
 # alto-web: 3000
 appId: app.copiloto.emprendedor.e2e
 name: rec-01-ajustes
-tags: [recorrida]
+tags: [hecho]
 env:
   CORREO: "completo@copiloto.test"
 onFlowStart:

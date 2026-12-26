@@ -131,9 +131,21 @@ onFlowComplete:
     optional: true
 - waitForAnimationToEnd
 - takeScreenshot: 03-reintentar
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- tapOn:
+    id: ajuste-tile-perfilNegocio
 - extendedWaitUntil:
     visible:
-      id: catalogo-guardar
+      id: perfil-negocio-ficha
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03b-salir-y-volver-a-entrar
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-catalogo-guardar
     timeout: 8000
     optional: true
 - runFlow:
@@ -142,10 +154,10 @@ onFlowComplete:
     commands:
       - scrollUntilVisible:
           element:
-            id: catalogo-guardar
+            id: perfil-negocio-catalogo-guardar
 - extendedWaitUntil:
     visible:
-      id: catalogo-nombre-input
+      id: perfil-negocio-catalogo-nombre-input
     timeout: 8000
     optional: true
 - runFlow:
@@ -154,11 +166,11 @@ onFlowComplete:
     commands:
       - scrollUntilVisible:
           element:
-            id: catalogo-nombre-input
+            id: perfil-negocio-catalogo-nombre-input
           direction: DOWN
           timeout: 15000
 - tapOn:
-    id: catalogo-nombre-input
+    id: perfil-negocio-catalogo-nombre-input
 - waitForAnimationToEnd
 - inputText: "Trabajo sin red"
 - hideKeyboard
@@ -166,7 +178,7 @@ onFlowComplete:
 - setAirplaneMode: enabled
 - extendedWaitUntil:
     visible:
-      id: catalogo-guardar
+      id: perfil-negocio-catalogo-guardar
     timeout: 8000
     optional: true
 - runFlow:
@@ -175,15 +187,15 @@ onFlowComplete:
     commands:
       - scrollUntilVisible:
           element:
-            id: catalogo-guardar
+            id: perfil-negocio-catalogo-guardar
           direction: DOWN
           timeout: 15000
 - tapOn:
-    id: catalogo-guardar
+    id: perfil-negocio-catalogo-guardar
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
-      id: catalogo-aviso
+      id: perfil-negocio-catalogo-aviso
     timeout: 60000
     optional: true
 - waitForAnimationToEnd

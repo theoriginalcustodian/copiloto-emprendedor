@@ -25,7 +25,7 @@ onFlowComplete:
 - takeScreenshot: 01-ficha
 - extendedWaitUntil:
     visible:
-      id: catalogo-editar-1
+      id: perfil-negocio-catalogo-editar-[0-9]+
     timeout: 8000
     optional: true
 - runFlow:
@@ -34,12 +34,12 @@ onFlowComplete:
     commands:
       - scrollUntilVisible:
           element:
-            id: catalogo-editar-1
+            id: perfil-negocio-catalogo-editar-[0-9]+
 - waitForAnimationToEnd
 - takeScreenshot: 02-lista
 - extendedWaitUntil:
     visible:
-      id: catalogo-editar-1
+      id: perfil-negocio-catalogo-editar-[0-9]+
     timeout: 8000
     optional: true
 - runFlow:
@@ -48,17 +48,17 @@ onFlowComplete:
     commands:
       - scrollUntilVisible:
           element:
-            id: catalogo-editar-1
+            id: perfil-negocio-catalogo-editar-[0-9]+
           direction: DOWN
           timeout: 15000
 - tapOn:
-    id: catalogo-editar-1
+    id: perfil-negocio-catalogo-editar-[0-9]+
 - waitForAnimationToEnd
 - waitForAnimationToEnd
 - takeScreenshot: 03-toque-en-editar-el-primero
 - extendedWaitUntil:
     visible:
-      id: catalogo-guardar
+      id: perfil-negocio-catalogo-guardar
     timeout: 8000
     optional: true
 - runFlow:
@@ -67,7 +67,7 @@ onFlowComplete:
     commands:
       - scrollUntilVisible:
           element:
-            id: catalogo-guardar
+            id: perfil-negocio-catalogo-guardar
           timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: 04-formulario-al-final
