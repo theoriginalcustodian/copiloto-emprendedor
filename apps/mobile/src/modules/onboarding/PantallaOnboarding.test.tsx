@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as ExpoLinking from 'expo-linking';
 import { AppState, Linking, StyleSheet, type ViewStyle } from 'react-native';
 
 jest.mock('@copiloto/core', () => ({
@@ -6,6 +7,7 @@ jest.mock('@copiloto/core', () => ({
   listarCatalogo: jest.fn(),
   pedirLinkDeVinculacion: jest.fn(),
   completarOnboarding: jest.fn(),
+  completarMercadoPago: jest.fn(async () => ({ status: 'ok' })),
   leerPerfilNegocio: jest.fn(),
   guardarPerfilNegocio: jest.fn(),
 }));
@@ -22,6 +24,7 @@ import {
 } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
+import { useVueltaMercadoPago } from '../apps/vueltaMercadoPago';
 import { PantallaOnboarding } from './PantallaOnboarding';
 
 const servicio = (over: Partial<ServicioCatalogo> = {}): ServicioCatalogo => ({
@@ -283,5 +286,35 @@ describe('Configuración inicial · 2 Perfil (SM-C3: el perfil mínimo)', () => 
       escuchas.forEach((cb) => cb('active'));
     });
     expect(screen.getByTestId('onboarding-perfil')).toBeTruthy();
+  });
+});
+
+describe('Configuración inicial · vuelta de MercadoPago', () => {
+  /** Como `app/_layout.tsx`: el regreso se atiende por encima de la bienvenida. */
+  function AtiendeRegreso() {
+    useVueltaMercadoPago('autenticado');
+    return null;
+  }
+
+  it('pide el enlace para la app y, al terminar, relee el catálogo', async () => {
+    let abrir: (e: { url: string }) => void = () => {};
+    jest.spyOn(ExpoLinking, 'getInitialURL').mockResolvedValue(null);
+    jest.spyOn(ExpoLinking, 'addEventListener').mockImplementation(((_: string, fn: (e: { url: string }) => void) => {
+      abrir = fn;
+      return { remove: jest.fn() };
+    }) as never);
+    await render(
+      <ThemeProvider>
+        <AtiendeRegreso />
+        <PantallaOnboarding onTerminar={jest.fn()} />
+      </ThemeProvider>,
+    );
+    await presionar(await screen.findByTestId('onboarding-conectar-mercadopago'));
+    expect(pedirLinkDeVinculacion).toHaveBeenCalledWith('/mp/connect', { origen: 'app' });
+    jest.mocked(listarCatalogo).mockResolvedValue({ status: 'ok', servicios: [mp(true), servicio()] });
+
+    await act(async () => abrir({ url: 'copiloto://apps?mp_vuelta=b-1' }));
+
+    expect(await screen.findByTestId('onboarding-conectado-mercadopago')).toBeTruthy();
   });
 });
