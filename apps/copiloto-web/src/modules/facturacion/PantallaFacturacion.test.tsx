@@ -443,6 +443,7 @@ describe('PantallaFacturacion (web) — SM-P13: dictado de factura prellena, no 
     vi.clearAllMocks();
     tomarPendiente();
     mockEstadoAfip.mockResolvedValue(estadoAfipMock());
+    vi.mocked(estadoFactura).mockResolvedValue(estadoMock({ estado: 'esperando_confirmacion' }));
     mockSendChat.mockResolvedValue({ wf_id: 'wf-1', accepted: true, session_id: EFECTIVA });
     mockEsperarEstadoEstable.mockResolvedValue({ convergio: true, estado: estadoMock() });
   });
