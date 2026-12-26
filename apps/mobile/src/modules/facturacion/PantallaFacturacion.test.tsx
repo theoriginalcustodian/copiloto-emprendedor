@@ -22,6 +22,19 @@ jest.mock('expo-router', () => {
   };
 });
 
+/** Qué contenido declara la pantalla en cada dibujo: `ScrollFormulario` vuelve arriba cuando cambia. */
+const mockContenidos: Array<string | undefined> = [];
+jest.mock('../../theme/glass/campos/ScrollFormulario', () => {
+  const real = jest.requireActual('../../theme/glass/campos/ScrollFormulario');
+  return {
+    ...real,
+    ScrollFormulario: (props: { contenidoVisible?: string }) => {
+      mockContenidos.push(props.contenidoVisible);
+      return real.ScrollFormulario(props);
+    },
+  };
+});
+
 /** Partial mock de `../../adapters/almacen` -- mismo patrón que `PantallaSkins.test.tsx`/
  *  `ChatView.test.tsx`: reemplaza el ADAPTADOR, no `AsyncStorage` (que ya está mockeado globalmente en
  *  `jest.setup.js`), para poder controlar determinísticamente qué CUIT "encuentra" `cuitCache.ts`. */
@@ -1153,6 +1166,15 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
     mockLeer.mockResolvedValue(conCae());
     await avanzar(1500);
     esta('facturacion-comprobante');
+  });
+
+  it('🔴 con el CAE la pantalla vuelve arriba: confirmar está al pie y el comprobante empieza arriba', async () => {
+    jest.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: true, estado: conCae() });
+    await montarEnResumen();
+    const antes = mockContenidos.length;
+    await confirmar();
+    esta('facturacion-comprobante-cae');
+    expect([mockContenidos[antes - 1], mockContenidos.at(-1)]).toEqual(['resumen', 'comprobante']);
   });
 
   it('(i2) confirma con lo que está a la vista; si cambió, muestra la nueva y el próximo toque va con ésa', async () => {

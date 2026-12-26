@@ -136,6 +136,19 @@ function resumen(over: Partial<ResumenGastos> = {}): ResumenGastos {
   };
 }
 
+/** Qué contenido declara la pantalla en cada dibujo: `ScrollFormulario` vuelve arriba cuando cambia. */
+const mockContenidos: Array<string | undefined> = [];
+jest.mock('../../theme/glass/campos/ScrollFormulario', () => {
+  const real = jest.requireActual('../../theme/glass/campos/ScrollFormulario');
+  return {
+    ...real,
+    ScrollFormulario: (props: { contenidoVisible?: string }) => {
+      mockContenidos.push(props.contenidoVisible);
+      return real.ScrollFormulario(props);
+    },
+  };
+});
+
 /** 🔴 `render` es ASÍNCRONO en RNTL 14 + React 19 — sin `await` el árbol no existe todavía. */
 async function montar() {
   return render(
@@ -1266,5 +1279,19 @@ describe('E1.33b · «Probar de nuevo»', () => {
 
     expect(await screen.findByTestId('gastos-lista')).toBeTruthy();
     expect(mockListar).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('PantallaGastos — al cambiar de vista la pantalla vuelve arriba (E1.70)', () => {
+  it('🔴 de la lista al formulario cambia el contenido declarado; al escribir, no', async () => {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('gastos-nuevo')).toBeTruthy());
+    expect(mockContenidos.at(-1)).toBe('listado');
+    await act(async () => { fireEvent.press(screen.getByTestId('gastos-nuevo')); });
+    expect(mockContenidos.at(-1)).toBe('formulario');
+    const antes = mockContenidos.length;
+    await act(async () => { fireEvent.changeText(screen.getByTestId('gasto-monto-input'), '12'); });
+    expect(screen.getByTestId('gasto-monto-input').props.value).toBe('12');
+    expect(new Set(mockContenidos.slice(antes - 1))).toEqual(new Set(['formulario']));
   });
 });

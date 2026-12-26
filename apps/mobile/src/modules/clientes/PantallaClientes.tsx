@@ -283,6 +283,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
       {estado === 'ok' && (
         <ScrollFormulario
           testID="clientes-lista"
+          contenidoVisible={formulario != null ? 'formulario' : 'listado'}
           contentContainerStyle={{ padding: tema.espacio.md, gap: 24, paddingBottom: 120 }}
           refreshControl={
             <RefreshControl

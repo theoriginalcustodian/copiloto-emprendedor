@@ -105,6 +105,19 @@ function ficha(over: Partial<FichaCliente> = {}): FichaCliente {
   return { cliente: cliente(), presupuestos: [], facturas: [], ...over };
 }
 
+/** Qué contenido declara la pantalla en cada dibujo: `ScrollFormulario` vuelve arriba cuando cambia. */
+const mockContenidos: Array<string | undefined> = [];
+jest.mock('../../theme/glass/campos/ScrollFormulario', () => {
+  const real = jest.requireActual('../../theme/glass/campos/ScrollFormulario');
+  return {
+    ...real,
+    ScrollFormulario: (props: { contenidoVisible?: string }) => {
+      mockContenidos.push(props.contenidoVisible);
+      return real.ScrollFormulario(props);
+    },
+  };
+});
+
 async function montar() {
   return render(
     <ThemeProvider>
@@ -1057,5 +1070,19 @@ describe('E1.33b · reintentar conserva lo que se estaba mirando', () => {
 
     expect(mockListar).toHaveBeenLastCalledWith(archivados ? { q: 'ana', archivados: true } : { q: 'ana' });
     expect(screen.getByTestId('clientes-buscar-input').props.value).toBe('ana');
+  });
+});
+
+describe('PantallaClientes — al cambiar de vista la pantalla vuelve arriba (E1.70)', () => {
+  it('🔴 de la lista al formulario cambia el contenido declarado; al escribir, no', async () => {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('clientes-nuevo')).toBeTruthy());
+    expect(mockContenidos.at(-1)).toBe('listado');
+    await act(async () => { fireEvent.press(screen.getByTestId('clientes-nuevo')); });
+    expect(mockContenidos.at(-1)).toBe('formulario');
+    const antes = mockContenidos.length;
+    await act(async () => { fireEvent.changeText(screen.getByTestId('formulario-cliente-nombre-input'), '12'); });
+    expect(screen.getByTestId('formulario-cliente-nombre-input').props.value).toBe('12');
+    expect(new Set(mockContenidos.slice(antes - 1))).toEqual(new Set(['formulario']));
   });
 });

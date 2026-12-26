@@ -233,6 +233,7 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
       {estado === 'ok' && (
         <ScrollFormulario
           testID="presupuestos-lista"
+          contenidoVisible={vista}
           contentContainerStyle={{ padding: tema.espacio.md, gap: 24, paddingBottom: 120 }}
           refreshControl={
             // El tirón es el ÚNICO disparador que cubre lo que cambió afuera de esta pantalla.
