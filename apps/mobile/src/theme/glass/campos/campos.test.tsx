@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { Dimensions, StyleSheet, Text, TextInput } from 'react-native';
 
 // Jest (jest-expo) -- describe/it/expect son globales. `render` de RNTL 14 es ASYNC (devuelve
 // Promise) -- mismo patrón que `primitivos.test.tsx`/`PantallaAjustes.test.tsx`: hay que `await`-earlo.
@@ -282,5 +282,42 @@ describe('FilaBotones', () => {
     );
     await fireEvent.press(screen.getByTestId('fb-boton-0'));
     expect(onPress).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampoFecha — por qué no hay fecha, y ancho según la letra (E1.90)', () => {
+  async function tipear(dia: string, mes: string, anio: string, error?: string) {
+    await envolver(<CampoFecha etiqueta="Fecha" valor="" onChange={() => {}} error={error} testID="cf" />);
+    await fireEvent.changeText(screen.getByTestId('cf-dia'), dia);
+    await fireEvent.changeText(screen.getByTestId('cf-mes'), mes);
+    await fireEvent.changeText(screen.getByTestId('cf-anio'), anio);
+  }
+
+  it.each([
+    ['31', '02', '2026', 'Esa fecha no existe'],
+    ['05', '03', '0000', 'Esa fecha no existe'],
+    ['5', '3', '2026', 'Poné el día y el mes con dos cifras'],
+  ])('%s/%s/%s: %s', async (dia, mes, anio, texto) => {
+    await tipear(dia, mes, anio);
+    expect(screen.getByTestId('cf-error')).toHaveTextContent(texto);
+  });
+
+  it('a medio escribir no dice nada', async () => {
+    await tipear('31', '02', '202');
+    expect(screen.queryByTestId('cf-error')).toBeNull();
+  });
+
+  it('el `error` del padre gana', async () => {
+    await tipear('31', '02', '2026', 'Del padre');
+    expect(screen.getByTestId('cf-error')).toHaveTextContent('Del padre');
+  });
+
+  it('con letra 1,3 la caja crece y no tiene relleno propio', async () => {
+    jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 3, fontScale: 1.3 });
+    await envolver(<CampoFecha etiqueta="Fecha" valor="2026-03-05" onChange={() => {}} testID="cf" />);
+    const estilo = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style);
+    expect(estilo('cf-dia')).toMatchObject({ width: 32 * 1.3, paddingHorizontal: 0, flexShrink: 1 });
+    expect(estilo('cf-anio').width).toBeCloseTo(52 * 1.3);
+    jest.restoreAllMocks();
   });
 });

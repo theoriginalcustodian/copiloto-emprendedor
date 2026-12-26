@@ -65,6 +65,7 @@ jest.mock('@copiloto/core', () => {
     crearFactura: jest.fn(),
     esperarEstadoEstable: jest.fn(),
     estadoFactura: jest.fn(),
+    esperarEcoDelSignal: jest.fn(),
     setDatosVenta: jest.fn(),
     guardarItem: jest.fn(),
     quitarItemYLeer: jest.fn(),
@@ -107,6 +108,7 @@ import {
   estadoAfip,
   estadoAnulacion,
   estadoFactura,
+  esperarEcoDelSignal,
   esperarEstadoEstable,
   leerPortada,
   listarComprobantes,
@@ -1012,8 +1014,8 @@ describe('PantallaFacturacion (mobile) — idem_key en "Nueva factura" (FACTID)'
 
     it('dictado COMPLETO: adopta el borrador propuesto (facturaId) y abre el wizard; NO emite ni crea otro', async () => {
       dictar.mockResolvedValue({ facturaId: 'fac-dictada-1' });
-      jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: { estado: 'borrador' } } as never);
-      jest.mocked(estadoFactura).mockResolvedValue({ estado: 'borrador' } as never);
+      jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: { estado: 'borrador', faltantes: [], items: [] } } as never);
+      jest.mocked(estadoFactura).mockResolvedValue({ estado: 'borrador', faltantes: [], items: [] } as never);
       await conCuit();
 
       await escribir('Factura a Pérez por 1500');
@@ -1030,8 +1032,8 @@ describe('PantallaFacturacion (mobile) — idem_key en "Nueva factura" (FACTID)'
     it('ORDEN 2026-11-06: el dictado NO depende del chat — sin chat registrado no sale «todavía no está listo»', async () => {
       baja(); // sin chat hidratado: era la causa de CHAT_NO_LISTO cuando el dock despachaba al chat
       dictar.mockResolvedValue({ facturaId: 'fac-sin-chat' });
-      jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: { estado: 'borrador' } } as never);
-      jest.mocked(estadoFactura).mockResolvedValue({ estado: 'borrador' } as never);
+      jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: { estado: 'borrador', faltantes: [], items: [] } } as never);
+      jest.mocked(estadoFactura).mockResolvedValue({ estado: 'borrador', faltantes: [], items: [] } as never);
       await conCuit();
 
       await escribir('Facturale a Pérez por 1500');
@@ -1357,7 +1359,7 @@ describe('PantallaFacturacion (mobile) — lo que pinta el resumen y «Reintenta
     await waitFor(() => expect(screen.getByTestId('facturacion-paso-resumen-confirmar')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('facturacion-paso-resumen-confirmar'));
     await waitFor(() => expect(screen.getByTestId('facturacion-paso-resumen-aviso-no-op')).toBeTruthy());
-    expect(screen.getByText(/2026-12-09/)).toBeTruthy();
+    expect(screen.getByText(/9 dic 2026/)).toBeTruthy();
   });
 
   it('F247-2: si falla la lectura de una factura existente, «Reintentar» vuelve a leerla', async () => {
@@ -1367,5 +1369,114 @@ describe('PantallaFacturacion (mobile) — lo que pinta el resumen y «Reintenta
     await fireEvent.press(screen.getByTestId('facturacion-error-borrador-reintentar'));
     await waitFor(() => expect(screen.getByTestId('facturacion-paso-resumen')).toBeTruthy());
     expect(crearFactura).not.toHaveBeenCalled();
+  });
+});
+
+describe('PantallaFacturacion (mobile) — dice por qué no avanza (E1.90)', () => {
+  const f = (codigo: string, campo: string, mensaje: string) => ({ codigo, campo, mensaje });
+  const CUIT_MALO = f('cuit_receptor_invalido', 'receptor.nro_doc', 'El CUIT del cliente no es válido.');
+  const receptor = { condicionIva: 1, tipoDoc: 80, nroDoc: '20111111111', nombre: '', domicilio: '' };
+  const conCliente = (over: Partial<EstadoFacturaResp> = {}) => estadoMock({ estado: 'items_ok', receptor, ...over });
+  const enResumen = () =>
+    estadoMock({
+      estado: 'esperando_confirmacion',
+      items: [{ clave: 'c-1', descripcion: 'Cable', cantidad: '1', precioUnitario: '10.00', subtotal: '10.00' }],
+      total: '10.00',
+      tokenConfirmacion: 'tok',
+      receptor,
+    });
+  const AVISOS: [string, string, Partial<EstadoFacturaResp>][] = [
+    ['CUIT malo', 'cliente', { estado: 'items_ok', faltantes: [CUIT_MALO] }],
+    ['monto sobre el tope', 'cliente', { estado: 'items_ok', faltantes: [f('supera_tope_sin_identificar', 'receptor.nro_doc', 'Por el monto hay que identificar al cliente.')] }],
+    ['fecha a más de 10 días', 'datos-venta', { estado: 'borrador', faltantes: [f('fecha_fuera_de_rango', 'fecha', 'ARCA sólo acepta ±10 días.')] }],
+    ['perfil incompleto', 'cliente', { estado: 'cliente_ok', faltantes: [f('razon_social_vacio', 'razon_social', 'Falta completar razón social en Ajustes.')] }],
+  ];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(almacenClave.leer).mockReset().mockResolvedValue(null);
+    jest.mocked(estadoAfip).mockReset().mockResolvedValue(estadoAfipMock({ cuit: CUIT }));
+    jest.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'ok', comprobantes: [] });
+    jest.mocked(setCliente).mockReset().mockResolvedValue({ ok: true });
+    jest.mocked(cancelarFactura).mockReset().mockResolvedValue({ ok: true });
+    jest.mocked(esperarEcoDelSignal).mockReset();
+    jest.mocked(estadoFactura).mockReset();
+  });
+
+  async function abrir(estado: EstadoFacturaResp, paso: string) {
+    jest.mocked(esperarEstadoEstable).mockReset().mockResolvedValue({ convergio: true, estado });
+    await montar({ facturaIdInicial: 'presu-12' });
+    await screen.findByTestId(`facturacion-paso-${paso}`);
+  }
+  const tocar = (id: string) => fireEvent.press(screen.getByTestId(`facturacion-paso-${id}`));
+  const eco = (estado: EstadoFacturaResp, cambio = true) =>
+    jest.mocked(esperarEcoDelSignal).mockResolvedValue({ estado, cambio });
+
+  it.each(AVISOS)('%s: se ve el texto del servidor', async (_caso, paso, over) => {
+    await abrir(estadoMock(over), paso);
+    const aviso = screen.getByTestId(`facturacion-paso-${paso}-motivo`);
+    expect(aviso).toHaveTextContent(over.faltantes![0]!.mensaje, { exact: false });
+    expect(aviso.props.accessibilityRole).toBe('alert');
+  });
+
+  it('un paso recién abierto no muestra avisos', async () => {
+    await abrir(estadoMock({ estado: 'items_ok', faltantes: [f('receptor_ausente', 'receptor', 'Faltan los datos del cliente.')] }), 'cliente');
+    expect(screen.queryByTestId('facturacion-paso-cliente-motivo')).toBeNull();
+  });
+
+  it('corregido el CUIT, el aviso se va', async () => {
+    await abrir(conCliente({ faltantes: [CUIT_MALO] }), 'cliente');
+    eco(conCliente());
+    expect(screen.getByTestId('facturacion-paso-cliente-motivo')).toBeTruthy();
+    await tocar('cliente-continuar');
+    await waitFor(() => expect(screen.queryByTestId('facturacion-paso-cliente-motivo')).toBeNull());
+  });
+
+  it('guardar sin red lo dice', async () => {
+    await abrir(conCliente(), 'cliente');
+    jest.mocked(setCliente).mockRejectedValue(new TypeError('Network request failed'));
+    await tocar('cliente-continuar');
+    expect(await screen.findByText('No pudimos confirmar si se guardó. Probá de nuevo.')).toBeTruthy();
+  });
+
+  it('eco agotado: avisa que todavía no se ve el cambio', async () => {
+    await abrir(conCliente(), 'cliente');
+    eco(conCliente(), false);
+    await fireEvent.changeText(screen.getByTestId('facturacion-paso-cliente-nombre-input'), 'Ana');
+    await tocar('cliente-continuar');
+    expect(await screen.findByText('Todavía no vemos el cambio. Probá de nuevo.')).toBeTruthy();
+  });
+
+  it.each([
+    ['con un cambio', 'Ana', true],
+    ['sin cambiar nada', '', false],
+  ])('editar el cliente desde el Resumen %s vuelve al Resumen', async (_caso, nombre, cambio) => {
+    await abrir(enResumen(), 'resumen');
+    await tocar('resumen-editar');
+    await tocar('resumen-editar-cliente');
+    eco(enResumen(), cambio);
+    await fireEvent.changeText(screen.getByTestId('facturacion-paso-cliente-nombre-input'), nombre);
+    await tocar('cliente-continuar');
+    expect(await screen.findByTestId('facturacion-paso-resumen')).toBeTruthy();
+  });
+
+  it.each([
+    ['sigue abierta', () => Promise.resolve(enResumen())],
+    ['no se pudo leer', () => Promise.reject(new TypeError('sin red'))],
+  ])('cancelar con 409 y la factura que %s: avisa', async (_caso, lectura) => {
+    await abrir(enResumen(), 'resumen');
+    jest.mocked(cancelarFactura).mockRejectedValue(new ApiError(409, 'no se puede'));
+    jest.mocked(estadoFactura).mockImplementation(lectura);
+    await tocar('resumen-cancelar');
+    expect(await screen.findByText('No pudimos cancelarla. Probá de nuevo.')).toBeTruthy();
+  });
+
+  it('cancelar con 409 y la factura ya cancelada: muestra cómo quedó', async () => {
+    await abrir(enResumen(), 'resumen');
+    jest.mocked(cancelarFactura).mockRejectedValue(new ApiError(409, 'no se puede'));
+    jest.mocked(estadoFactura).mockResolvedValue(estadoMock({ estado: 'cancelada', terminado: true }));
+    await tocar('resumen-cancelar');
+    expect(await screen.findByTestId('facturacion-cancelada')).toBeTruthy();
+    expect(screen.queryByText('No pudimos cancelarla. Probá de nuevo.')).toBeNull();
   });
 });

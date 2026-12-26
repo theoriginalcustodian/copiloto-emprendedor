@@ -1,6 +1,15 @@
 import { useState } from 'react';
 
-import type { AmbienteAfip, ConfirmarResultado, DatosVentaInput, EstadoFacturaResp, ReceptorInput } from '@copiloto/core';
+import {
+  esSesionCambiada,
+  formatearFechaLarga,
+  formatearImporte,
+  type AmbienteAfip,
+  type ConfirmarResultado,
+  type DatosVentaInput,
+  type EstadoFacturaResp,
+  type ReceptorInput,
+} from '@copiloto/core';
 
 import { Button } from '../../design-system';
 import {
@@ -84,8 +93,11 @@ export function PasoResumen({
 
   async function cancelar() {
     setEnviando(true);
+    setAvisoNoOp(null);
     try {
       await onCancelar();
+    } catch (err) {
+      if (!esSesionCambiada(err)) setAvisoNoOp('No pudimos cancelarla. Probá de nuevo.');
     } finally {
       setEnviando(false);
     }
@@ -112,15 +124,16 @@ export function PasoResumen({
         <div className="paso-resumen__fila" data-testid={`${testID}-datos-venta`}>
           <span className="paso-resumen__fila-etiqueta">Venta</span>
           <p className="paso-resumen__fila-valor">
-            {datosVenta.fecha} · {etiquetaDe(OPCIONES_CONCEPTO, String(datosVenta.concepto))} ·{' '}
+            {formatearFechaLarga(datosVenta.fecha)} · {etiquetaDe(OPCIONES_CONCEPTO, String(datosVenta.concepto))} ·{' '}
             {etiquetaDe(OPCIONES_CONDICION_VENTA, datosVenta.condicionVenta)}
           </p>
           {(datosVenta.fechaServicioDesde || datosVenta.fechaServicioHasta) && (
             <p className="paso-resumen__fila-valor">
-              Servicio: del {datosVenta.fechaServicioDesde ?? '—'} al {datosVenta.fechaServicioHasta ?? '—'}
+              Servicio: del {formatearFechaLarga(datosVenta.fechaServicioDesde ?? '') || '—'} al{' '}
+                {formatearFechaLarga(datosVenta.fechaServicioHasta ?? '') || '—'}
             </p>
           )}
-          {datosVenta.fechaVtoPago ? <p className="paso-resumen__fila-valor">Vence el pago: {datosVenta.fechaVtoPago}</p> : null}
+          {datosVenta.fechaVtoPago ? <p className="paso-resumen__fila-valor">Vence el pago: {formatearFechaLarga(datosVenta.fechaVtoPago)}</p> : null}
         </div>
       ) : (
         <p className="paso-resumen__no-disponible" data-testid={`${testID}-datos-venta-no-disponible`}>
@@ -134,13 +147,13 @@ export function PasoResumen({
           <div className="paso-resumen__fila" data-testid={`${testID}-item-${indice}`} key={`${item.descripcion}-${indice}`}>
             <p className="paso-resumen__fila-valor">{item.descripcion}</p>
             <p className="paso-resumen__fila-detalle">
-              {item.cantidad} × {item.precioUnitario} = {item.subtotal}
+              {item.cantidad} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
             </p>
           </div>
         ))}
       </div>
       <p className="paso-resumen__total" data-testid={`${testID}-total`}>
-        Total: {estado.total}
+        Total: {formatearImporte(estado.total)}
       </p>
 
       {cliente ? (

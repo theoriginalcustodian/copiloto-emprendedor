@@ -501,8 +501,8 @@ describe('TarjetaFacturaPropuesta', () => {
 
         mockEstado.mockResolvedValue(corregido());
         await tocar('factura-propuesta-editar-items-actualizar');
-        await waitFor(() => expect(screen.getByText(/1 × 70000/)).toBeTruthy());
-        expect(screen.getAllByText(/1 × 70000/)).toHaveLength(1);
+        await waitFor(() => expect(screen.getByText(/1 × \$70\.000/)).toBeTruthy());
+        expect(screen.getAllByText(/1 × \$70\.000/)).toHaveLength(1);
         expect(screen.queryByTestId('factura-propuesta-editar-items-actualizar')).toBeNull();
       });
 

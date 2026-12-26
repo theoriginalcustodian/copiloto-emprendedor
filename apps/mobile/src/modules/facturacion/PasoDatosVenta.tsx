@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import type { DatosVentaInput, EstadoFacturaResp } from '@copiloto/core';
+import { avisosDelFormulario, textoDeFalloAlGuardar, type DatosVentaInput, type EstadoFacturaResp } from '@copiloto/core';
 
 import { useTema } from '../../theme/ThemeProvider';
 import { CampoFecha, CampoSelect, FilaBotones } from '../../theme/glass/campos';
@@ -21,7 +21,8 @@ import { OPCIONES_CONCEPTO, OPCIONES_CONDICION_VENTA } from './catalogos';
  */
 export interface PasoDatosVentaProps {
   estado: EstadoFacturaResp;
-  onGuardar: (datos: DatosVentaInput) => Promise<void>;
+  /** `false` = se mandó y no se vio el cambio. */
+  onGuardar: (datos: DatosVentaInput) => Promise<boolean | void>;
   /** `true` cuando se llegó acá desde "Editar y confirmar" del resumen -- suma el botón de volver. */
   modoEdicion?: boolean;
   onVolverResumen?: () => void;
@@ -45,6 +46,8 @@ export function PasoDatosVenta({
   const [fechaServicioHasta, setFechaServicioHasta] = useState(cargado?.fechaServicioHasta ?? '');
   const [fechaVtoPago, setFechaVtoPago] = useState(cargado?.fechaVtoPago ?? '');
   const [enviando, setEnviando] = useState(false);
+  const [fallo, setFallo] = useState<string | null>(null);
+  const [sinEco, setSinEco] = useState(false);
 
   const requiereFechasServicio = concepto === '2' || concepto === '3';
   const listoLocal =
@@ -54,8 +57,10 @@ export function PasoDatosVenta({
 
   async function continuar() {
     setEnviando(true);
+    setFallo(null);
+    setSinEco(false);
     try {
-      await onGuardar({
+      const visto = await onGuardar({
         fecha,
         concepto: Number(concepto) as 1 | 2 | 3,
         condicionVenta,
@@ -63,12 +68,15 @@ export function PasoDatosVenta({
         fechaServicioHasta: requiereFechasServicio ? fechaServicioHasta : null,
         fechaVtoPago: requiereFechasServicio ? fechaVtoPago : null,
       });
+      setSinEco(visto === false);
+    } catch (err) {
+      setFallo(textoDeFalloAlGuardar(err));
     } finally {
       setEnviando(false);
     }
   }
 
-  const hayMotivo = estado.motivo != null && estado.motivo !== '';
+  const avisos = avisosDelFormulario(estado, 'datos_venta', { enviando, fallo, sinEco });
 
   return (
     <View testID={testID} style={[styles.contenedor, { gap: tema.espacio.md }]}>
@@ -76,12 +84,13 @@ export function PasoDatosVenta({
         Datos de venta
       </Text>
 
-      {hayMotivo && (
+      {avisos.length > 0 && (
         <Text
           testID={`${testID}-motivo`}
+          accessibilityRole="alert"
           style={{ color: tema.color.peligro, fontSize: tema.tipo.chico, fontFamily: tema.fuente.mono }}
         >
-          {estado.motivo}
+          {avisos.join('\n')}
         </Text>
       )}
 

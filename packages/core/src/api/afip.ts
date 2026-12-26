@@ -1410,6 +1410,65 @@ export async function esperarEcoDelSignal(
   return { estado, cambio: listo(estado) };
 }
 
+export type PasoConAvisos = 'datos_venta' | 'items' | 'cliente';
+
+/** Faltantes de quien todavía no cargó nada: no son un aviso. */
+const AUN_SIN_CARGAR = ['datos_venta_ausentes', 'sin_items', 'receptor_ausente'];
+
+function pasoDelCampo(campo: string): PasoConAvisos | 'perfil' {
+  if (campo.startsWith('items')) return 'items';
+  if (campo.startsWith('receptor')) return 'cliente';
+  return campo.startsWith('fecha') || campo === 'condicion_venta' ? 'datos_venta' : 'perfil';
+}
+
+/**
+ * Por qué no avanza un paso. Los `faltantes` van antes que `motivo`: el servidor no limpia `motivo` al
+ * corregir, así que sólo vale si no hay avisos y su código es del paso.
+ */
+export function avisosDelPaso(estado: EstadoFacturaResp, paso: PasoConAvisos): string[] {
+  const hay = estado.faltantes.filter((f) => !AUN_SIN_CARGAR.includes(f.codigo));
+  let avisos = hay
+    .filter((f) => pasoDelCampo(f.campo) === paso)
+    .map((f) => {
+      const item = /^items\[(\d+)\]/.exec(f.campo);
+      return item ? `Ítem ${Number(item[1]) + 1}: ${f.mensaje}` : f.mensaje;
+    });
+  if (avisos.length === 0 && paso === 'cliente' && estado.estado === 'cliente_ok') {
+    // El borrador lee el perfil una sola vez: completarlo no destraba éste.
+    avisos = hay.filter((f) => pasoDelCampo(f.campo) === 'perfil').map((f) => f.mensaje);
+    if (avisos.length > 0) avisos.push('Después de completarlo, empezá la factura de nuevo.');
+  }
+  const delPaso = { datos_venta: 'datos_venta_invalidos', items: null, cliente: 'cliente_invalido' }[paso];
+  if (avisos.length === 0 && estado.motivo && estado.motivoCodigo === delPaso) return [estado.motivo];
+  return [...new Set(avisos)];
+}
+
+/** Lo que muestra el formulario de un paso. `sinEco`: se mandó y no se vio ningún cambio. */
+export function avisosDelFormulario(
+  estado: EstadoFacturaResp,
+  paso: PasoConAvisos,
+  envio: { enviando: boolean; fallo: string | null; sinEco: boolean },
+): string[] {
+  if (envio.enviando) return [];
+  if (envio.fallo !== null) return [envio.fallo];
+  const avisos = avisosDelPaso(estado, paso);
+  return avisos.length === 0 && envio.sinEco ? ['Todavía no vemos el cambio. Probá de nuevo.'] : avisos;
+}
+
+/** `null` = cambió la sesión: no se dice nada. */
+export function textoDeFalloAlGuardar(err: unknown): string | null {
+  if (esSesionCambiada(err)) return null;
+  if (esResultadoIncierto(err)) return 'No pudimos confirmar si se guardó. Probá de nuevo.';
+  return (err instanceof ApiError && err.detail) || 'No pudimos guardar los datos. Probá de nuevo.';
+}
+
+/** ¿Lo mandado es lo que el borrador ya tenía? `null`, ausente y `''` valen lo mismo. */
+export function mismosDatos(mandado: object, cargado: object | null | undefined): boolean {
+  if (!cargado) return false;
+  const previo = cargado as Record<string, unknown>;
+  return Object.entries(mandado).every(([clave, valor]) => (valor ?? '') === (previo[clave] ?? ''));
+}
+
 /** ¿Está este ítem, con estos valores? Los números se comparan por valor: el servidor puede reescribirlos. */
 export function itemEnLaLista(estado: EstadoFacturaResp, item: NuevoItem): boolean {
   return estado.items.some(
