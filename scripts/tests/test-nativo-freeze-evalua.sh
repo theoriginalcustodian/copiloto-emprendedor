@@ -108,9 +108,9 @@ check "6 sin base -> exit 0 (fail-open deliberado)" "0" "$rc6"
 check "6 y el fail-open es RUIDOSO, no silencioso" "si" \
   "$(printf '%s' "$sal6" | grep -q 'guard NO evaluado' && echo si || echo no)"
 
-# Caso 6b-6c: los otros dos lugares por donde entra lo nativo. Un `app.config.js` manda sobre `app.json`,
+# Caso 6b-6d: los otros lugares por donde entra lo nativo. Un `app.config.js` manda sobre `app.json`,
 # y un plugin de config toca el proyecto nativo. Cada uno sobre su propia rama, desde la base.
-for caso in "6b apps/mobile/app.config.js" "6c apps/mobile/e2e/plugin/con-algo.js"; do
+for caso in "6b apps/mobile/app.config.js" "6c apps/mobile/e2e/plugin/con-algo.js" "6d apps/mobile/plugins/con-algo.js"; do
   num="${caso%% *}"; archivo="${caso#* }"
   ( cd "$R" && git checkout -q -b "rama-$num" base-de-prueba && mkdir -p "$(dirname "$archivo")" \
       && echo "module.exports = {};" > "$archivo" && git add "$archivo" && git commit -q -m "toca $archivo" )

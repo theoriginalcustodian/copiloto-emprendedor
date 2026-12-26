@@ -27,4 +27,10 @@ npx expo prebuild --platform android --clean --no-install
 (cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 \
   -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g")
 cp android/app/build/outputs/apk/release/app-release.apk "$salida"
+# Sin esto, Android 14 en adelante cierra la app en algunos arranques (plugins/sinGwpAsan.js). `never` es 0.
+aapt2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+manifiesto="$("$aapt2" dump xmltree --file AndroidManifest.xml "$salida")" # si aapt2 falla, corta acá
+modo="$(grep gwpAsanMode <<<"$manifiesto" || true)"
+echo "compilar-apk: ${modo:-sin gwpAsanMode}"
+[[ "$modo" == *=0 ]] || { echo "compilar-apk: el APK no apaga GWP-ASan" >&2; exit 1; }
 bash "$AQUI/comprobar-direccion.sh" "$salida" "$EXPO_PUBLIC_API_BASE"

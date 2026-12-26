@@ -160,6 +160,17 @@ describe('APK de prueba (app.config.js)', () => {
   });
 });
 
+it('todo APK, el real y el de prueba, sale con GWP-ASan apagado (E1.95)', async () => {
+  expect(leerJson('app.json').expo.plugins).toContain('./plugins/sinGwpAsan');
+  const config = require('../../plugins/sinGwpAsan')({ name: 'x', slug: 'x' });
+  const manifiesto = await config.mods.android.manifest({
+    ...config,
+    modRequest: { nextMod: (c: unknown) => c },
+    modResults: { manifest: { application: [{ $: { 'android:name': '.MainApplication' } }] } },
+  });
+  expect(manifiesto.modResults.manifest.application[0].$['android:gwpAsanMode']).toBe('never');
+});
+
 describe('comprobar-direccion.sh', () => {
   const ESPERADA = 'http://10.0.2.2:18099';
   const PRODUCCION = new URL(API_PRODUCCION).host;
