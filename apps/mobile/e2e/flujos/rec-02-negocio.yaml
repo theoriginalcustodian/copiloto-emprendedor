@@ -2,7 +2,7 @@
 # alto-web: 3000
 appId: app.copiloto.emprendedor.e2e
 name: rec-02-negocio
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
@@ -33,7 +33,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-editar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -53,7 +52,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-horario-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -76,7 +74,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-telefono-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -97,7 +94,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-email-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -120,7 +116,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-guardar-negocio
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -140,7 +135,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-telefono-input
-          centerElement: true
           direction: UP
           timeout: 15000
 - tapOn:
@@ -162,7 +156,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-email-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -184,7 +177,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-guardar-negocio
-          centerElement: true
 - tapOn:
     id: perfil-negocio-guardar-negocio
     repeat: 2
@@ -222,7 +214,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: ajuste-tile-perfilNegocio
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:

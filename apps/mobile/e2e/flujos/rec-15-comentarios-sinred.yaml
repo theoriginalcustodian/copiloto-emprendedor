@@ -32,7 +32,6 @@ onFlowComplete:
       id: feedback-texto-error
     timeout: 60000
     optional: true
-- hideKeyboard
 - waitForAnimationToEnd
 - waitForAnimationToEnd
 - takeScreenshot: 02-sin-red

@@ -2,7 +2,7 @@
 # alto-web: 3000
 appId: app.copiloto.emprendedor.e2e
 name: rec-08-apps
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
@@ -41,7 +41,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: app-gmail-conectar
-          centerElement: true
           direction: UP
           timeout: 15000
 - tapOn:

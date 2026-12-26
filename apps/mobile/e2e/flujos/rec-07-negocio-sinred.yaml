@@ -26,7 +26,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-editar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -44,7 +43,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-horario-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -66,7 +64,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-guardar-negocio
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -94,7 +91,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: ajuste-tile-perfilNegocio
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -108,9 +104,26 @@ onFlowComplete:
 - waitForAnimationToEnd
 - takeScreenshot: 02-abrir-sin-red
 - setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe-pausa
+    timeout: 10000
+    optional: true
 - tapOn:
     id: perfil-negocio-error-reintentar
     optional: true
+- extendedWaitUntil:
+    visible:
+      id: no-existe-pausa
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: perfil-negocio-error-reintentar
+    commands:
+      - tapOn:
+          id: perfil-negocio-error-reintentar
 - extendedWaitUntil:
     visible:
       id: perfil-negocio-ficha
@@ -130,7 +143,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-guardar
-          centerElement: true
 - extendedWaitUntil:
     visible:
       id: catalogo-nombre-input
@@ -143,7 +155,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-nombre-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -165,7 +176,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-guardar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:

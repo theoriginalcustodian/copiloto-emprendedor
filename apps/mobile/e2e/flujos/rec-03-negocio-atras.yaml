@@ -2,7 +2,7 @@
 # alto-web: 3000
 appId: app.copiloto.emprendedor.e2e
 name: rec-03-negocio-atras
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
@@ -26,7 +26,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-editar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -44,7 +43,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-horario-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -70,7 +68,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: ajuste-tile-perfilNegocio
-          centerElement: true
           direction: DOWN
           timeout: 15000
           optional: true
@@ -97,7 +94,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-tono-fila
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -125,7 +121,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: ajuste-tile-perfilNegocio
-          centerElement: true
           direction: DOWN
           timeout: 15000
           optional: true
@@ -145,7 +140,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-modo-fila
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -188,7 +182,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: ajuste-tile-perfilNegocio
-          centerElement: true
           direction: DOWN
           timeout: 15000
           optional: true
@@ -208,7 +201,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-editar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -226,7 +218,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-horario-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -247,7 +238,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-cancelar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:

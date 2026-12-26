@@ -38,12 +38,14 @@ onFlowComplete:
     env:
       QUE: voz
       TEXTO: "como anoto un ingreso"
+- stopApp
+- launchApp:
+    stopApp: false
 - runFlow:
     file: _rec-ir-ajustes.yaml
 - scrollUntilVisible:
     element:
       id: ajuste-tile-comoUsar
-    centerElement: true
     optional: true
 - tapOn:
     id: ajuste-tile-comoUsar

@@ -2,7 +2,7 @@
 # alto-web: 3000
 appId: app.copiloto.emprendedor.e2e
 name: rec-10-apps-sinred
-tags: [recorrida, solo-android]
+tags: [hecho, solo-android]
 env:
   CORREO: "completo@copiloto.test"
 onFlowStart:
@@ -36,7 +36,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: app-mercadopago-conectar
-          centerElement: true
           direction: DOWN
           timeout: 15000
           optional: true
@@ -66,7 +65,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: ajuste-tile-apps
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:

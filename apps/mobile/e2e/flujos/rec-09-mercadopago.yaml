@@ -31,7 +31,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: app-mercadopago-conectar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -51,6 +50,10 @@ onFlowComplete:
 - tapOn:
     text: "Open|Continue|OK|Abrir"
     optional: true
+- tapOn:
+    text: "Volver a la app"
+    optional: true
+- waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
       id: app-mercadopago-conectada
@@ -82,7 +85,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: app-mercadopago-desconectar
-          centerElement: true
           direction: DOWN
           timeout: 15000
           optional: true
@@ -104,7 +106,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: app-mercadopago-baja-no
-          centerElement: true
           direction: DOWN
           timeout: 15000
           optional: true
@@ -126,7 +127,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: app-mercadopago-desconectar
-          centerElement: true
           direction: DOWN
           timeout: 15000
           optional: true
@@ -146,7 +146,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: app-mercadopago-baja-si
-          centerElement: true
           direction: DOWN
           timeout: 15000
           optional: true

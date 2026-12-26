@@ -26,7 +26,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-guardar
-          centerElement: true
 - waitForAnimationToEnd
 - takeScreenshot: 01-vacio
 - extendedWaitUntil:
@@ -41,7 +40,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-guardar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -61,7 +59,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-nombre-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -82,7 +79,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-precio-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -105,7 +101,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-guardar
-          centerElement: true
 - tapOn:
     id: catalogo-guardar
     repeat: 2
@@ -131,7 +126,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-nombre-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -152,7 +146,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-guardar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -172,7 +165,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-editar-[0-9]+
-          centerElement: true
           direction: UP
           timeout: 15000
 - tapOn:
@@ -192,7 +184,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-precio-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -214,7 +205,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-guardar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -240,7 +230,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-alternar-[0-9]+
-          centerElement: true
           direction: UP
           timeout: 15000
 - tapOn:
@@ -260,7 +249,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-alternar-[0-9]+
-          centerElement: true
           direction: UP
           timeout: 15000
 - tapOn:
@@ -280,7 +268,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-nombre-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -301,7 +288,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-precio-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -322,7 +308,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-guardar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -342,7 +327,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-nombre-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -363,7 +347,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-precio-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -384,7 +367,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: catalogo-guardar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:

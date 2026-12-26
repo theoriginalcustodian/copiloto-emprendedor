@@ -2,7 +2,7 @@
 # alto-web: 3000
 appId: app.copiloto.emprendedor.e2e
 name: rec-12-como-usar
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
@@ -43,7 +43,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: como-usar-tema-0
-          centerElement: true
           direction: UP
           timeout: 15000
 - tapOn:

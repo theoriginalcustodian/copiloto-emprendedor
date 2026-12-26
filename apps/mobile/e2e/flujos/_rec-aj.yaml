@@ -19,7 +19,6 @@ appId: app.copiloto.emprendedor.e2e
       - scrollUntilVisible:
           element:
             id: ajuste-tile-${FILA}
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:

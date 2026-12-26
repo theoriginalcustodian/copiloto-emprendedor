@@ -30,36 +30,42 @@ onFlowComplete:
 - takeScreenshot: 02-enviar-vacio
 - hideKeyboard
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      platform: Web
+    commands:
+      - waitForAnimationToEnd
+      - tapOn:
+          id: chat-composer-campo
+      - inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+      - inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+      - inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+      - inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+      - inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+      - inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+      - inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+      - inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+      - inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+      - inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+      - inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+      - waitForAnimationToEnd
+      - takeScreenshot: 03-largo-escrito
+      - tapOn:
+          id: chat-enviar
+      - extendedWaitUntil:
+          visible:
+            id: feedback-texto-error
+          timeout: 30000
+          optional: true
+      - waitForAnimationToEnd
+      - waitForAnimationToEnd
+      - takeScreenshot: 04-largo-enviado
+      - tapOn:
+          id: chat-composer-campo
+      - waitForAnimationToEnd
+      - takeScreenshot: 05-campo-despues-del-error
 - tapOn:
     id: chat-composer-campo
-- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
-- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
-- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
-- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
-- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
-- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
-- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
-- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
-- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
-- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
-- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
-- waitForAnimationToEnd
-- takeScreenshot: 03-largo-escrito
-- tapOn:
-    id: chat-enviar
-- extendedWaitUntil:
-    visible:
-      id: feedback-texto-error
-    timeout: 30000
-    optional: true
-- hideKeyboard
-- waitForAnimationToEnd
-- waitForAnimationToEnd
-- takeScreenshot: 04-largo-enviado
-- tapOn:
-    id: chat-composer-campo
-- waitForAnimationToEnd
-- takeScreenshot: 05-campo-despues-del-error
 - inputText: "Que se pueda ordenar la lista"
 - tapOn:
     id: chat-enviar
@@ -70,7 +76,6 @@ onFlowComplete:
       id: feedback-texto-confirmado
     timeout: 30000
     optional: true
-- hideKeyboard
 - waitForAnimationToEnd
 - waitForAnimationToEnd
 - takeScreenshot: 06-enviado
@@ -105,7 +110,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: feedback-a-soporte
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:

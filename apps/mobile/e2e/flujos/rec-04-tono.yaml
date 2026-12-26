@@ -2,7 +2,7 @@
 # alto-web: 3000
 appId: app.copiloto.emprendedor.e2e
 name: rec-04-tono
-tags: [recorrida]
+tags: [hecho]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
@@ -26,7 +26,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: perfil-negocio-tono-fila
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -51,7 +50,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: tono-formalidad-opcion-formal
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -69,7 +67,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: tono-largo-opcion-detallado
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -94,7 +91,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: tono-nombre-input
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -117,7 +113,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: tono-guardar
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
@@ -151,7 +146,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: tono-volver
-          centerElement: true
           direction: UP
           timeout: 15000
 - tapOn:
@@ -174,7 +168,6 @@ onFlowComplete:
       - scrollUntilVisible:
           element:
             id: ajuste-tile-perfilNegocio
-          centerElement: true
           direction: DOWN
           timeout: 15000
 - tapOn:
