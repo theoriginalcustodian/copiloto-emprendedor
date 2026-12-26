@@ -1,0 +1,114 @@
+# «Atrás» con cada panel abierto, y arrastrar y tocar las pestañas.
+appId: app.copiloto.emprendedor.e2e
+name: rec-atras
+tags: [recorrida, solo-android]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+    optional: true
+- tapOn:
+    id: panel-funciones-pestana
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-funciones-abierto
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 02-atras-con-funciones
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- waitForAnimationToEnd
+- takeScreenshot: 03-al-volver
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+    optional: true
+- swipe:
+    from:
+      id: panel-funciones-pestana
+    direction: DOWN
+    duration: 200
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-arrastre-abajo
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+    optional: true
+- tapOn:
+    id: panel-handle
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-toque-en-asa-chat
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+    optional: true
+- swipe:
+    from:
+      id: panel-handle
+    direction: UP
+    duration: 1500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-arrastre-lento-chat
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 07-atras-con-chat
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- waitForAnimationToEnd
+- takeScreenshot: 08-al-volver
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+    optional: true
+- swipe:
+    from:
+      id: panel-handle
+    direction: UP
+    duration: 150
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 09-arrastre-rapido-chat
+- tapOn:
+    id: panel-handle
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 10-bajar-por-asa
+- tapOn:
+    id: panel-funciones-pestana
+    optional: true
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 11-funciones-atras-despues-del-chat
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 12-atras-en-midia

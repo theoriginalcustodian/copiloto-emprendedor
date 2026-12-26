@@ -1,7 +1,7 @@
 # Sin red: Mi día, tablero, anotar, agenda, actividad y Recientes; y al volver la red.
 appId: app.copiloto.emprendedor.e2e
 name: rec-sinred
-tags: [espera]
+tags: [recorrida, solo-android]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:
@@ -92,7 +92,7 @@ onFlowComplete:
 - setAirplaneMode: disabled
 - evalScript: ${(function(){var t=Date.now();while(Date.now()-t<5000){}})()}
 - tapOn:
-    text: Reintentar
+    text: Probar de nuevo
     optional: true
 - waitForAnimationToEnd
 - takeScreenshot: 07-recientes-con-red

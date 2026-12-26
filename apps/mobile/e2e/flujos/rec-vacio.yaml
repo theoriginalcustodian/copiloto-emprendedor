@@ -2,7 +2,7 @@
 # alto-web: 1600
 appId: app.copiloto.emprendedor.e2e
 name: rec-vacio
-tags: [recorrida]
+tags: [espera]
 env:
   CORREO: vacio@copiloto.test
 onFlowStart:
