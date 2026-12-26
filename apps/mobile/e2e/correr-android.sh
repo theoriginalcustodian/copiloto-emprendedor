@@ -168,11 +168,13 @@ contar_falla() { # contar_falla <carpeta>
   echo "Últimos pasos:"
   grep -rhsE --include=maestro.log "(RUNNING|COMPLETED|FAILED)$" "$1" | tail -n 15 || true
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  echo "Caídas y cierres de la app:"
+  adb logcat -d -t 4000 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|ANR in|lowmemorykiller|Process .*$PAQUETE.*has died|Force stopping $PAQUETE" | tail -n 25 || true
   echo "En pantalla:"
   adb shell cat /data/local/tmp/ui.xml 2>/dev/null |
     grep -oE '(resource-id|text|content-desc)="[^"]+"' | head -n 60 || true
   echo "TEMP-CAPTURA $(basename "$1")"
-  adb exec-out screencap -p | convert png:- -resize 25% -quality 45 jpg:- | base64 -w 4000 | sed 's/^/TEMP-B64 /' || true
+  adb exec-out screencap -p | base64 -w 4000 | sed 's/^/TEMP-B64 /' || true
   echo "::endgroup::"
 }
 

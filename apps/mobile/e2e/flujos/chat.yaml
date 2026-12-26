@@ -32,6 +32,7 @@ env:
     commands:
       - tapOn:
           id: chat-composer-tocar
+- waitForAnimationToEnd
 - inputText: gasté ${MONTO} en nafta
 - tapOn:
     id: chat-enviar
