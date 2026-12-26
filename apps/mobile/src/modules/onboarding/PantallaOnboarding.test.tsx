@@ -346,10 +346,13 @@ describe('Configuración inicial · teclado y «atrás» (E1.84)', () => {
 
   it('el perfil esquiva el teclado con `padding` y ocupa la pantalla', async () => {
     await hastaElPerfil();
-    const estilo = StyleSheet.flatten(screen.getByTestId('onboarding-perfil-teclado').props.style as ViewStyle);
-    // `paddingBottom` sólo lo agrega `behavior="padding"`.
-    expect(estilo).toMatchObject({ flex: 1, paddingBottom: 0 });
-    expect(estilo.backgroundColor).toBeDefined();
+    // El contenedor no lleva `testID` (la web no lo tiene): se busca subiendo desde el formulario.
+    // `paddingBottom: 0` sólo lo agrega `behavior="padding"`.
+    let nodo = screen.getByTestId('onboarding-perfil').parent;
+    const estiloDe = () => StyleSheet.flatten(nodo?.props.style as ViewStyle | undefined) ?? {};
+    while (nodo != null && estiloDe().paddingBottom !== 0) nodo = nodo.parent;
+    expect(estiloDe()).toMatchObject({ flex: 1, paddingBottom: 0 });
+    expect(estiloDe().backgroundColor).toBeDefined();
   });
 
   it('en conectar no registra nada; en perfil «atrás» vuelve a conectar', async () => {

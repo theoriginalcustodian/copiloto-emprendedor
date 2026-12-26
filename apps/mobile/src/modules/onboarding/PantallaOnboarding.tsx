@@ -483,7 +483,7 @@ function PasoPerfil({
 
   return (
     // El teclado, como en `PantallaRegistro`: `ScrollFormulario` solo no lo esquiva.
-    <KeyboardAvoidingView testID="onboarding-perfil-teclado" style={[styles.raiz, { backgroundColor: tema.color.fondo }]} behavior="padding">
+    <KeyboardAvoidingView style={[styles.raiz, { backgroundColor: tema.color.fondo }]} behavior="padding">
       <ScrollFormulario
         testID="onboarding-perfil"
         style={{ backgroundColor: tema.color.fondo }}
