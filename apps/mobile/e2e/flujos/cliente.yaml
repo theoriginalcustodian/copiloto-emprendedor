@@ -1,0 +1,77 @@
+# Criterio 13 del MVP: la ficha del cliente, con su historial y su deuda; archivarlo y recuperarlo.
+# alto-web: 2400
+appId: app.copiloto.emprendedor.e2e
+name: cliente
+tags: [cliente]
+---
+# Antes de abrir la app: un cliente con documento y una factura que debe.
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: cliente_con_deuda
+      CORREO: completo@copiloto.test
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: clientes
+- extendedWaitUntil:
+    visible:
+      id: clientes-buscar
+    timeout: 60000
+- tapOn:
+    id: clientes-buscar
+- inputText: ${output.clienteNombre}
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: cliente-${output.clienteId}
+    timeout: 60000
+- tapOn:
+    id: cliente-${output.clienteId}
+- extendedWaitUntil:
+    visible:
+      id: ficha-cliente-deuda
+      text: "Te debe.*${output.importe}.*"
+    timeout: 60000
+- takeScreenshot: ficha-deuda
+- scrollUntilVisible:
+    element:
+      id: ficha-facturas-[0-9]+
+    timeout: 60000
+- assertVisible:
+    id: ficha-historial
+    containsDescendants:
+      - text: ".*${output.importe}.*"
+- scrollUntilVisible:
+    element:
+      id: ficha-cliente-archivar
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: ficha-cliente-archivar
+- extendedWaitUntil:
+    visible:
+      id: ficha-cliente-recuperar
+    timeout: 60000
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: cliente_archivado
+      CORREO: completo@copiloto.test
+- takeScreenshot: archivado
+- tapOn:
+    id: ficha-cliente-recuperar
+- extendedWaitUntil:
+    visible:
+      id: ficha-cliente-archivar
+    timeout: 60000
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: cliente_recuperado
+      CORREO: completo@copiloto.test
