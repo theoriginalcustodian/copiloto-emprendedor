@@ -29,6 +29,10 @@ env:
   ANDROID_API: '34'
 jobs:
   compilar:
+    strategy:
+      fail-fast: false
+      matrix:
+        variante: [con-cambio, sin-cambio] # TEMP (E1.69)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -52,26 +56,35 @@ jobs:
           inicio=$(date +%s)
           export JAVA_HOME="$JAVA_HOME_17_X64"
           npm ci
+          if [ '${{ matrix.variante }}' = sin-cambio ]; then # TEMP
+            git fetch -q --depth=1 origin 8bb738fa30e4380c043a4ed2f9c88d3d819c0061
+            git show FETCH_HEAD:apps/mobile/src/shell/PanelFunciones.tsx > apps/mobile/src/shell/PanelFunciones.tsx
+          fi
+          echo "Variante ${{ matrix.variante }}: PanelFunciones $(sha256sum apps/mobile/src/shell/PanelFunciones.tsx | cut -c1-12)"
           bash apps/mobile/e2e/compilar-apk.sh "$RUNNER_TEMP/app-prueba.apk"
           minutos=$((($(date +%s) - inicio + 30) / 60))
           echo "minutos=$minutos" >> "$GITHUB_OUTPUT"
           echo "Compilar: $minutos min" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: app-prueba
+          name: app-prueba-${{ matrix.variante }}
           path: ${{ runner.temp }}/app-prueba.apk
           retention-days: 1
   recorrer:
     needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        variante: [con-cambio, sin-cambio] # TEMP
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: app-prueba
+          name: app-prueba-${{ matrix.variante }}
           path: ${{ runner.temp }}
       - name: Habilitar KVM
         run: |
@@ -98,7 +111,7 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           APK: ${{ runner.temp }}/app-prueba.apk
-          ETIQUETA: ${{ inputs.etiqueta }}
+          ETIQUETA: factura # TEMP
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
         with:
@@ -117,6 +130,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-recorridos
+          name: android-recorridos-${{ matrix.variante }}
           path: salida
           retention-days: 7

@@ -29,7 +29,14 @@ for f in "$AQUI"/flujos/[!_]*.yaml; do
   [ -z "$ETIQUETA" ] || [[ "$etiquetas" == *",$ETIQUETA,"* ]] || continue
   guiones+=("$(basename "$f")")
 done
+guiones=(factura.yaml factura.yaml factura.yaml factura.yaml factura.yaml factura.yaml factura.yaml factura.yaml factura.yaml factura.yaml) # TEMP
 esperados=${#guiones[@]}
+# TEMP (E1.69): sólo datos del servidor simulado; sin cabeceras ni variables de entorno.
+emitidos() { sudo cat "$DIR/arca.json" 2>/dev/null | python3 -c 'import json,sys
+d=json.loads(sys.stdin.read() or "{}")
+print(" ".join("tipo%s=%d" % (k.split("|")[2], len(v["cbtes"])) for k,v in sorted(d.items())) or "ninguno")'; }
+lineas() { sudo cat "$DIR/$1.log" 2>/dev/null | wc -l || true; }
+vuelta=0
 [ "$esperados" -gt 0 ] || { echo "correr-android: no hay ningún guion con la etiqueta «$ETIQUETA»: 0 corridos" >&2; exit 1; }
 
 source "$AQUI/preparar-maestro.sh"
@@ -185,6 +192,10 @@ for guion in "${guiones[@]}"; do
   avion disable
   adb shell pm clear "$PAQUETE" >/dev/null || no_pude "no se pudieron borrar los datos de la app"
   rm -f "$SALIDA/.cortar"
+  vuelta=$((vuelta + 1))
+  adb logcat -c || true
+  web0=$(lineas web); worker0=$(lineas worker)
+  echo "TEMP factura $vuelta emitidos antes: $(emitidos)"
   grabar "$nombre" &
   grabando_pid=$!
   rc=0
@@ -201,10 +212,25 @@ for guion in "${guiones[@]}"; do
   cortar_grabacion
   detalle=""
   [ "$rc" = 0 ] || contar_falla "$carpeta"
+  echo "TEMP factura $vuelta rc=$rc emitidos despues: $(emitidos)"
+  grep -rhsE --include=maestro.log 'paso-resumen-confirmar.*(RUNNING|COMPLETED|FAILED)|CAE: .*(RUNNING|COMPLETED|FAILED)' "$carpeta" | sed "s/^/TEMP $vuelta toque: /" || true
+  adb logcat -d -v time -s ReactNativeJS 2>/dev/null | grep DIAG | sed "s/^/TEMP $vuelta app: /" || true
+  sudo cat "$DIR/web.log" 2>/dev/null | tail -n +$((web0 + 1)) | grep -E '"(POST|PUT|DELETE) /afip|" [45][0-9][0-9]' | sed -E 's/\?[^ ]*//' | sed "s/^/TEMP $vuelta servidor: /" | tail -n 30 || true
+  sudo cat "$DIR/worker.log" 2>/dev/null | tail -n +$((worker0 + 1)) | grep -iE 'error|exception|traceback|timeout|factur' | cut -c1-200 | sed "s/^/TEMP $vuelta worker: /" | tail -n 15 || true
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  adb shell cat /data/local/tmp/ui.xml 2>/dev/null | grep -oE '(resource-id="facturacion[^"]*"|(text|content-desc)="[^"]*(CAE|emit|Emit|factur|Factur)[^"]*")' | head -n 40 | sed "s/^/TEMP $vuelta pantalla: /" || true
+  if [ "$rc" != 0 ]; then
+    adb exec-out screencap -p >"$carpeta/diag-final.png" 2>/dev/null || true
+    for f in "$carpeta/diag-final.png" $(find "$carpeta" -name 'paso-3*.png' -o -name 'screenshot-*.png' | head -n 2); do
+      echo "TEMP-CAPTURA factura-$vuelta $(basename "$f" .png)"; base64 -w 4000 "$f" | sed "s/^/TEMP-B64 /"
+      echo "TEMP-FIN"
+    done
+  fi
   if ! traer_video "$nombre" "$carpeta"; then
     detalle=" (sin video o con una parte rota)"
     rc=1
   fi
+  rm -rf "$SALIDA/factura-v$vuelta"; mv "$carpeta" "$SALIDA/factura-v$vuelta" # TEMP
   corridos=$((corridos + 1))
   duro="$(((SECONDS - inicio) / 60)) min $(((SECONDS - inicio) % 60)) s"
   if [ "$rc" = 0 ]; then
