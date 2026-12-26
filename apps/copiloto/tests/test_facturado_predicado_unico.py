@@ -26,7 +26,7 @@ from decimal import Decimal
 import pytest
 
 from afip_comprobante_store import AfipComprobanteStore
-from afip_rules import (NOTAS_CREDITO, TipoComprobante, facturado_filtro_sql,
+from afip_rules import (NOTAS_CREDITO, TipoComprobante, del_ambiente_sql, facturado_filtro_sql,
                         facturado_monto_sql)
 from cliente_store import DOC_CUIT, ClienteStore
 from cobro_store import CobroStore
@@ -139,8 +139,8 @@ def test_el_sql_del_predicado_sale_del_enum_no_de_una_lista_a_mano():
     sql = facturado_monto_sql()
     for codigo in NOTAS_CREDITO:
         assert str(int(codigo)) in sql
-    assert "-total" in sql and facturado_filtro_sql() == "cae IS NOT NULL"
-    assert facturado_monto_sql("c").count("c.") == 3 and facturado_filtro_sql("c") == "c.cae IS NOT NULL"
+    assert "-total" in sql and facturado_filtro_sql() == f"cae IS NOT NULL AND {del_ambiente_sql()}"
+    assert facturado_monto_sql("c").count("c.") == 3 and facturado_filtro_sql("c") == f"c.cae IS NOT NULL AND {del_ambiente_sql('c')}"
 
 
 @pytest.mark.parametrize("modulo", ["afip_comprobante_store.py", "inteligencia_queries.py",

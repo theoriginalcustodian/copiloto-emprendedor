@@ -75,7 +75,16 @@ _NC_SQL = "(" + ", ".join(str(int(t)) for t in NOTAS_CREDITO) + ")"
 def facturado_filtro_sql(alias: str = "") -> str:
     """Fragmento WHERE: el comprobante cuenta como facturado. Sin parámetros (sólo enteros del enum)."""
     pre = f"{alias}." if alias else ""
-    return f"{pre}cae IS NOT NULL"
+    return f"{pre}cae IS NOT NULL AND {del_ambiente_sql(alias)}"
+
+
+def del_ambiente_sql(alias: str = "") -> str:
+    """Fragmento WHERE: el comprobante es del ambiente ACTIVO de la cuenta para su CUIT. Homologación y
+    producción son libros distintos. Se ve igual lo que no dice su ambiente, y todo si no hay credencial activa.
+    Sin `alias`, el FROM tiene que ser `afip_comprobantes` sin renombrar."""
+    a = alias or "afip_comprobantes"
+    return (f"coalesce({a}.ambiente = (SELECT cr.ambiente FROM uc_factory.afip_credentials cr "
+            f"WHERE cr.cliente_id = {a}.cliente_id AND cr.cuit = {a}.cuit AND cr.activo), true)")
 
 
 def facturado_monto_sql(alias: str = "") -> str:

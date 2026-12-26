@@ -13,7 +13,7 @@ from typing import Callable
 
 from psycopg2.extras import Json
 
-from afip_rules import NOTAS_CREDITO, facturado_filtro_sql, facturado_monto_sql
+from afip_rules import NOTAS_CREDITO, del_ambiente_sql, facturado_filtro_sql, facturado_monto_sql
 from evento_store import registrar_evento
 from gasto_store import dos_decimales, hoy_del_negocio
 from paginado import cursor_siguiente
@@ -246,7 +246,8 @@ class AfipComprobanteStore:
                 f"SELECT id, cuit, tipo_cbte, punto_venta, nro, cae, cae_vto, fecha_emision, total, "
                 f"estado, pdf_url, cbte_asoc_nro, drive_file_id, drive_link, "
                 f"doc_tipo, doc_nro, receptor_nombre, created_at FROM {_TABLE} "
-                f"WHERE cliente_id=%s AND cuit=%s {filtro}ORDER BY created_at DESC, id DESC LIMIT %s",
+                f"WHERE cliente_id=%s AND cuit=%s AND {del_ambiente_sql()} "
+                f"{filtro}ORDER BY created_at DESC, id DESC LIMIT %s",
                 (*params, limite))
             filas = cur.fetchall()
         # `created_at` viene última sólo para armar el cursor: no sale en la respuesta.
@@ -311,7 +312,7 @@ class AfipComprobanteStore:
         with conn.cursor() as cur:
             cur.execute(
                 f"SELECT id, nro, cae_vto, (cae_vto - %s::date) FROM {_TABLE} "
-                f"WHERE cliente_id=%s AND estado != %s AND cae_vto IS NOT NULL",
+                f"WHERE cliente_id=%s AND estado != %s AND cae_vto IS NOT NULL AND {del_ambiente_sql()}",
                 (hoy_del_negocio(), self._cid, ESTADO_ANULADA))
             filas = cur.fetchall()
         return [{"id": i, "nro": n, "cae_vto": v.isoformat() if v else None, "dias_para_vencer": d}

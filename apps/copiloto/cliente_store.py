@@ -685,7 +685,7 @@ class ClienteStore:
             presupuestos = cur.fetchall()
             cur.execute(f"SELECT doc_tipo, doc_nro, receptor_nombre "
                         f"FROM {_SCHEMA}.afip_comprobantes WHERE cliente_id = %s "
-                        f"AND cae IS NOT NULL ORDER BY id", (self._cliente_id,))
+                        f"AND {facturado_filtro_sql()} ORDER BY id", (self._cliente_id,))
             comprobantes = cur.fetchall()
 
         for presu_id, nombre, doc_tipo, doc_nro, cond, domicilio, contacto in presupuestos:
