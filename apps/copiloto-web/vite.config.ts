@@ -44,7 +44,9 @@ export default defineConfig(({ mode }) => ({
         // GoTrue → el login OAuth "recarga y no hace nada". Excluir /auth/* (authorize Y callback)
         // deja esas navegaciones ir a la red (Caddy → GoTrue). Los paths de API del front-door
         // (/chat,/me,/reply…) son fetch/XHR, no navegaciones, así que la NavigationRoute no los toca.
-        navigateFallbackDenylist: [/^\/auth\//],
+        // Lo mismo vale para /mp/* (vuelta de MercadoPago) y /_prueba/* (sólo el servidor de prueba,
+        // donde todo comparte dirección): son navegaciones que tiene que contestar el servidor.
+        navigateFallbackDenylist: [/^\/auth\//, /^\/mp\//, /^\/_prueba\//],
       },
       includeAssets: ['favicon.png', 'apple-touch-icon.png'],
       manifest: {
