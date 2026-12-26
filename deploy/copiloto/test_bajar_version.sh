@@ -28,6 +28,10 @@ done
 cat > "$RAIZ/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 url="${*: -1}"
+# Corte al consultar healthz con las condiciones ya medidas: justo antes de anotar \`instalando\`.
+if [[ "$url" == */healthz ]] && [ -f "$MUNDO/corte-healthz" ] && [ -s "$MUNDO/api.log" ]; then
+  rm "$MUNDO/corte-healthz"; pkill -9 -f "$MECANISMO_DIR/bajar-version.sh"; exit 7
+fi
 case "$url" in
   */healthz) [ -f "$MUNDO/sha" ] || exit 7; printf '{"sha":"%s"}\n' "$(cat "$MUNDO/sha")" ;;
   https://api.github.com/*)
@@ -45,7 +49,14 @@ case "$url" in
   *) exit 6 ;;
 esac
 STUB
-chmod +x "$RAIZ/bin/curl"
+# Corte justo después de anotar `instalando`, antes de gastar el intento.
+cat > "$RAIZ/bin/cp" <<STUB
+#!/usr/bin/env bash
+if [ -f "\$MUNDO/corte-cp" ] && grep -q instalando "\$1"; then rm "\$MUNDO/corte-cp"; kill -9 "\$PPID"; exit 9; fi
+exec "$(command -v cp)" "\$@"
+STUB
+chmod +x "$RAIZ/bin/curl" "$RAIZ/bin/cp"
+export MECANISMO_DIR="$M"
 
 nuevo_mundo() {
   MUNDO="$(mktemp -d "$RAIZ/mundo-XXXXXX")"; export MUNDO
@@ -168,6 +179,15 @@ echo verde > "$MUNDO/api"; correr
 verificar "vencida: ya no se instala, callada" sin_deploy
 verificar "vencida: sin salida" test -z "$SALIDA"
 
+# --- el plazo vence aunque las condiciones ya se cumplan ---
+nuevo_mundo; version apps/copiloto/web.py; echo "$V2 1" > "$D/visto"; correr
+rechaza vencida
+# --- pedida mientras hay un fallo sin mirar: el plazo corre igual ---
+nuevo_mundo; version apps/copiloto/web.py; : > "$D/fallo"; correr
+verificar "durante un fallo: anota cuándo se pidió" grep -q "^$V2 [0-9]*$" "$D/visto"
+echo "$V2 1" > "$D/visto"; rm "$D/fallo"; correr
+rechaza vencida
+
 # --- API caída ---
 nuevo_mundo; version apps/copiloto/web.py; echo caida > "$MUNDO/api"; correr
 espera no_se_pudo_medir
@@ -213,7 +233,8 @@ for f in apps/copiloto/nueva_migrations.sql apps/copiloto/provision.py deploy/wo
   rechaza cambia_base
 done
 for f in deploy/copiloto/{bajar-version.sh,ssh-local.sh,gh-publico.sh,uc-copiloto-bajar.service,uc-copiloto-bajar.timer} \
-         deploy/copiloto/previas.sh deploy/copiloto/previas_remoto.py .github/workflows/tests.yml; do
+         deploy/copiloto/previas.sh deploy/copiloto/previas_remoto.py .github/workflows/tests.yml \
+         deploy/copiloto/durabilidad-gate.sh deploy/copiloto/dependencias.sh; do
   echo "-- $f"; nuevo_mundo; version "$f"; correr
   rechaza cambia_mecanismo
 done
@@ -245,6 +266,18 @@ nuevo_mundo; version apps/copiloto/web.py; echo corte > "$MUNDO/deploy-falla"; c
 verificar "cortada: quedó instalando" es instalando/
 correr
 verificar "vuelta siguiente: fallo, sin repetir" test "$(estado resultado):$(grep -c '^sha=' "$MUNDO/deploy.log")" = fallo:1
+
+# --- cortes alrededor de gastar el intento ---
+nuevo_mundo; version apps/copiloto/web.py; touch "$MUNDO/corte-healthz"; correr
+verificar "cortada antes de anotar: no desplegó" sin_deploy
+correr
+verificar "vuelta siguiente: instala, el pedido no se pierde" es instalada/
+nuevo_mundo; version apps/copiloto/web.py; touch "$MUNDO/corte-cp"; correr
+verificar "cortada antes de gastar el intento: quedó instalando" es instalando/
+correr
+verificar "vuelta siguiente: fallo" es fallo/hay_que_mirar
+verificar "y el intento queda gastado" intento_es "$V2"
+verificar "sin desplegar" sin_deploy
 
 # --- el clon con un archivo suelto ---
 nuevo_mundo; version apps/copiloto/web.py; echo x > "$MUNDO/clon/suelto"; correr

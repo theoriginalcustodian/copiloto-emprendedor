@@ -20,6 +20,7 @@
 #
 # Parámetros: UC_BAJAR_DIR (/var/lib/uc-bajar-version) · UC_BAJAR_CLON ($UC_BAJAR_DIR/repo) · los de deploy.sh.
 # Si una condición pasajera da NO, espera hasta dos horas (UC_BAJAR_PLAZO_S) y después la da por vencida.
+# El plazo corre desde que ve la versión: vencido, no instala aunque las condiciones se cumplan.
 # Un sha que ya se empezó a instalar no se reintenta. Después de un fallo no instala nada más hasta que alguien
 # mire y borre $UC_BAJAR_DIR/fallo.
 # Estado, visible en https://<sitio>/publicacion.json: pedida, instalada (a esa hora; lo
@@ -38,7 +39,8 @@ PLAZO_S="${UC_BAJAR_PLAZO_S:-7200}"
 SOLO_PC=(':(glob)**/*.sql' ':(glob)**/provision.py' ':(glob)**/provision_tables.py'
          ':(glob)**/uc_tables.json' ':(glob)deploy/copiloto/provision-*.sh')
 # Lo que decide si una versión se puede instalar: la nueva no se juzga a sí misma.
-JUECES=(deploy/copiloto/previas.sh deploy/copiloto/previas_remoto.py .github/workflows/tests.yml)
+JUECES=(deploy/copiloto/previas.sh deploy/copiloto/previas_remoto.py deploy/copiloto/durabilidad-gate.sh
+        deploy/copiloto/dependencias.sh .github/workflows/tests.yml)
 MECANISMO=(bajar-version.sh ssh-local.sh gh-publico.sh uc-copiloto-bajar.service uc-copiloto-bajar.timer)
 
 mkdir -p "$DIR"
@@ -64,29 +66,36 @@ anotar() {
   local viva; viva="$(version_viva)"
   [[ "$viva" =~ ^[0-9a-f]{40}$ ]] || viva=""
   printf '{"pedida":"%s","instalada":"%s","hora":"%s","resultado":"%s","motivo":"%s"}\n' \
-    "$pedida" "$viva" "$(date -u +%FT%TZ)" "$1" "${2:-}" > "$DIR/publicacion.json"
+    "$pedida" "$viva" "$(date -u +%FT%TZ)" "$1" "${2:-}" > "$DIR/publicacion.tmp"
+  mv "$DIR/publicacion.tmp" "$DIR/publicacion.json"
   publicar_estado
   echo "bajar-version: ${pedida:0:8} $1 ${2:-}"
 }
 
 # `terminar` deja el sha como intentado; `esperar` no, y se vuelve a mirar en la próxima vuelta, hasta el plazo.
 terminar() { echo "$pedida" > "$DIR/intento"; anotar "$@"; exit 0; }
+vencida() { [ $(( $(date +%s) - desde )) -gt "$PLAZO_S" ]; }
 esperar() {
-  local sha="" desde=0
-  read -r sha desde 2>/dev/null < "$DIR/visto" || true
-  if [ "$sha" != "$pedida" ]; then
-    echo "$pedida $(date +%s)" > "$DIR/visto"
-  elif [ $(( $(date +%s) - desde )) -gt "$PLAZO_S" ]; then
-    terminar rechazada vencida
-  fi
+  if vencida; then terminar rechazada vencida; fi
   anotar pendiente "$1"; exit 0
 }
 # No se vuelve atrás solo: con una emisión a medias puede duplicar una factura, y `previas.sh volver` deja
 # condiciones que sólo comprueba una persona.
 fallar() { : > "$DIR/fallo"; anotar fallo hay_que_mirar; exit 1; }
 
+# El plazo corre desde que se vio la versión, también mientras hay un fallo sin mirar.
+sha="" desde=0
+read -r sha desde 2>/dev/null < "$DIR/visto" || true
+if [ "$sha" != "$pedida" ]; then
+  desde="$(date +%s)"
+  echo "$pedida $desde" > "$DIR/visto"
+fi
+
 # Con el candado tomado nadie está instalando: un `instalando` viejo es una corrida cortada.
-if grep -q '"resultado":"instalando"' "$DIR/publicacion.json" 2>/dev/null; then fallar; fi
+if grep -q '"resultado":"instalando"' "$DIR/publicacion.json" 2>/dev/null; then
+  jq -r .pedida "$DIR/publicacion.json" > "$DIR/intento"
+  fallar
+fi
 publicar_estado
 [ ! -f "$DIR/fallo" ] || exit 0
 [ "$pedida" != "$(cat "$DIR/intento" 2>/dev/null)" ] || exit 0
@@ -130,9 +139,11 @@ if [ "$rc" != 0 ]; then
   esperar previas_no
 fi
 
-# El intento se gasta ANTES: si algo corta la corrida a la mitad, no se repite sola.
-echo "$pedida" > "$DIR/intento"
+if vencida; then terminar rechazada vencida; fi   # el sí también vence si las condiciones se cumplen tarde
+
+# Se anota ANTES: si algo corta la corrida a la mitad, la vuelta siguiente lo ve y no la repite.
 anotar instalando
+echo "$pedida" > "$DIR/intento"
 # sync-web.sh no se corre: deploy.sh ya arma y publica la web, y aquél la borra mientras la vuelve a armar.
 # FUERA_DE_MAIN y SKIP_DRIFT: `pedida` es un commit de main que puede no ser la punta (comprobado arriba); el
 # manifiesto lo deja escrito.
