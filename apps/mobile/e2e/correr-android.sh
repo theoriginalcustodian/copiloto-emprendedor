@@ -179,7 +179,9 @@ contar_falla() { # contar_falla <carpeta>
 corridos=0
 fallados=()
 repetidos=()
-for guion in "${guiones[@]}"; do
+adb shell settings put system pointer_location 1 # TEMP
+for vuelta in 1 2 3 4 5 6 7 8; do guion="${guiones[0]}" # TEMP
+  rm -rf "$SALIDA/midia-1"; adb logcat -c # TEMP
   nombre="${guion%.yaml}"
   inicio=$SECONDS
   avion disable
@@ -201,6 +203,14 @@ for guion in "${guiones[@]}"; do
   cortar_grabacion
   detalle=""
   [ "$rc" = 0 ] || contar_falla "$carpeta"
+  echo "TEMP vuelta=$vuelta rc=$rc"
+  adb logcat -d -s ReactNativeJS 2>/dev/null | grep DIAG || true
+  grep -rhiE --include=maestro.log "tapping|tap at|point|Tap on" "$carpeta" | tail -n 8 || true
+  if [ "$rc" != 0 ] || [ "$vuelta" = 1 ]; then
+    for f in $(find "$carpeta" -name 'diag-*.png'); do
+      echo "TEMP-CAPTURA v$vuelta-$(basename "$f" .png)"; base64 -w 4000 "$f" | sed 's/^/TEMP-B64 /'
+    done
+  fi
   if ! traer_video "$nombre" "$carpeta"; then
     detalle=" (sin video o con una parte rota)"
     rc=1

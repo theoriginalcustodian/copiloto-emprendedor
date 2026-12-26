@@ -18,40 +18,12 @@ tags: [midia]
       id: midia-ver-tablero
     centerElement: true
 - waitForAnimationToEnd
+- takeScreenshot: diag-antes
 - tapOn:
     id: midia-ver-tablero
+- waitForAnimationToEnd
+- takeScreenshot: diag-despues
 - extendedWaitUntil:
     visible:
       id: midia-alta-abrir
-    timeout: 60000
-- tapOn:
-    id: midia-alta-abrir
-- tapOn:
-    id: midia-alta-texto-input
-# La tarea lleva la hora de la corrida: la cuenta completa se comparte y sólo se mira la creada acá.
-- evalScript: ${output.tarea = 'Recorrido ' + Date.now()}
-- inputText: ${output.tarea}
-# Android: el teclado tapa «Agregar»; se cierra antes de tocarlo.
-- hideKeyboard
-- waitForAnimationToEnd
-- tapOn:
-    id: midia-alta-enviar
-- waitForAnimationToEnd
-# Lo anotado queda al final de más de cien tarjetas: se filtra por «tuyas».
-- scrollUntilVisible:
-    element:
-      id: midia-chip-tuyas
-    direction: UP
-- tapOn:
-    id: midia-chip-tuyas
-- extendedWaitUntil:
-    visible:
-      text: ${output.tarea}
-    timeout: 60000
-- takeScreenshot: tarea-anotada
-- runScript:
-    file: ../scripts/api.js
-    env:
-      ACCION: tarea_existe
-      CORREO: completo@copiloto.test
-      TEXTO: ${output.tarea}
+    timeout: 8000

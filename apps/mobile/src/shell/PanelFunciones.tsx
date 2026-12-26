@@ -132,7 +132,9 @@ export function PanelFunciones({
   useEffect(() => {
     onAbiertoChangeRef.current = onAbiertoChange;
   }, [onAbiertoChange]);
+  const diag = useCallback((m: string) => console.log(`DIAG ${m}`), []); // TEMP
   const marcar = useCallback((v: boolean) => {
+    console.log(`DIAG funciones marcar abierto=${v}`); // TEMP
     setAbierto(v);
     onAbiertoChangeRef.current?.(v);
   }, []);
@@ -188,6 +190,7 @@ export function PanelFunciones({
       .withTestId(`${testID}-toque`)
       .maxDuration(500)
       .onEnd((_e, success) => {
+        runOnJS(diag)(`toque pestana success=${success} x=${_e.absoluteX} y=${_e.absoluteY} panelY=${y.value}`); // TEMP
         if (success && !capturaViva.value) alternar();
       });
 
@@ -200,6 +203,7 @@ export function PanelFunciones({
         y.value = Math.min(Math.max(inicio.value + e.translationY, -alto.value), 0);
       })
       .onEnd((e) => {
+        runOnJS(diag)(`arrastre pestana dy=${e.translationY} y=${e.absoluteY} v=${e.velocityY} panelY=${y.value}`); // TEMP
         if (capturaViva.value) return;
         // Un toque de verdad es quieto en las DOS cosas: poco desplazamiento y poca velocidad. Un
         // flick corto llega acá con `translationY` casi en cero y no es un toque.
@@ -236,6 +240,7 @@ export function PanelFunciones({
     // Si la capa estaba cerrada y su alto cambia (los insets llegan tarde), sigue cerrada: sin
     // esto quedaría asomando de más o de menos justo el tamaño de la diferencia.
     const estabaCerrada = y.value <= -alto.value + 0.5;
+    console.log(`DIAG medida capa=${altoCapa.current} pestana=${altoPestana} h=${h} y=${y.value} cerrada=${estabaCerrada}`); // TEMP
     alto.value = h;
     // Arranca CERRADO: la app abre en la base. Sin animación — no se "desliza" al abrir.
     if ((primeraMedida || estabaCerrada) && h > 0) y.value = -h;
