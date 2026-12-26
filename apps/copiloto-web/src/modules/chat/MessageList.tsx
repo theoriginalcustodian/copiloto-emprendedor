@@ -249,7 +249,7 @@ interface FilaMensajeProps {
  * mida exactamente el contenido de ESTA fila (no el scroller entero). */
 function FilaMensaje({ message, sinConfirmar, onChoice, onAbrirCliente, onFacturar }: FilaMensajeProps) {
   if (message.role === 'user') {
-    return <Bubble role="user" text={message.text} porVoz={message.porVoz} recibido={!sinConfirmar && !message.noEnviado} />;
+    return <Bubble role="user" text={message.text} porVoz={message.porVoz} recibido={!sinConfirmar && !message.noEnviado && !message.sinAcuse} />;
   }
 
   // Ninguna card `*_propuesto` lleva `choices` (mismo motivo en las 4: `classifyChoices` las

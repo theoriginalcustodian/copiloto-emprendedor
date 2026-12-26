@@ -21,6 +21,7 @@ describe('MessageList', () => {
     const mensajes: ChatMessage[] = [
       { id: 'u1', role: 'user', text: 'salió' },
       { id: 'u2', role: 'user', text: 'no salió', noEnviado: true },
+      { id: 'u3', role: 'user', text: 'no se sabe', sinAcuse: true },
     ];
     render(<MessageList messages={mensajes} onChoice={vi.fn()} />);
     expect(screen.getByText('no salió')).toBeInTheDocument();
