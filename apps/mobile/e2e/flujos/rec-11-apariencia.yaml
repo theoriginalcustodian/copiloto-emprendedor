@@ -1,0 +1,315 @@
+# Oscuro y claro: las mismas pantallas en los dos, y que quede al reabrir.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-11-apariencia
+tags: [recorrida]
+env:
+  CORREO: "completo@copiloto.test"
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: apariencia
+- extendedWaitUntil:
+    visible:
+      id: pantalla-skins
+    timeout: 30000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: skin-card-oscuro
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: skin-card-oscuro
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: skin-card-oscuro
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: oscuro-01-apariencia
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: oscuro-02-ajustes
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-perfilNegocio
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-perfilNegocio
+          centerElement: true
+          direction: UP
+          timeout: 15000
+- tapOn:
+    id: ajuste-tile-perfilNegocio
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-ficha
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: oscuro-03-negocio
+- extendedWaitUntil:
+    visible:
+      id: catalogo-editar-1
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-editar-1
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-editar-1
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+          timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: oscuro-04-campos
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: escritorio-avatar|pantalla-midia
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: oscuro-05-midia
+- runFlow:
+    when:
+      notVisible:
+        id: tile-gastos
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+- waitForAnimationToEnd
+- takeScreenshot: oscuro-06-funciones
+- tapOn:
+    id: tile-gastos
+- extendedWaitUntil:
+    visible:
+      id: gastos-resumen
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: oscuro-07-gastos
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: oscuro-08-reabierta
+- stopApp
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: apariencia
+- extendedWaitUntil:
+    visible:
+      id: pantalla-skins
+    timeout: 30000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: skin-card-claro
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: skin-card-claro
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: skin-card-claro
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: claro-01-apariencia
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: claro-02-ajustes
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-perfilNegocio
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-perfilNegocio
+          centerElement: true
+          direction: UP
+          timeout: 15000
+- tapOn:
+    id: ajuste-tile-perfilNegocio
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-ficha
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: claro-03-negocio
+- extendedWaitUntil:
+    visible:
+      id: catalogo-editar-1
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-editar-1
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-editar-1
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+          timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: claro-04-campos
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: escritorio-avatar|pantalla-midia
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: claro-05-midia
+- runFlow:
+    when:
+      notVisible:
+        id: tile-gastos
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+- waitForAnimationToEnd
+- takeScreenshot: claro-06-funciones
+- tapOn:
+    id: tile-gastos
+- extendedWaitUntil:
+    visible:
+      id: gastos-resumen
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: claro-07-gastos
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: claro-08-reabierta
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: apariencia
+- extendedWaitUntil:
+    visible:
+      id: skin-card-sistema
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: skin-card-sistema
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: skin-card-sistema
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 09-sistema

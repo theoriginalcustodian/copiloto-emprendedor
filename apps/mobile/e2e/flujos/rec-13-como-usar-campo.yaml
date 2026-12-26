@@ -1,0 +1,56 @@
+# Preguntar escribiendo desde Cómo usar la app.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-13-como-usar-campo
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: comoUsar
+- extendedWaitUntil:
+    visible:
+      id: como-usar-tema-0
+    timeout: 30000
+    optional: true
+- tapOn:
+    id: chat-composer-campo
+- waitForAnimationToEnd
+- inputText: "como cargo un gasto"
+- waitForAnimationToEnd
+- takeScreenshot: 01-teclado
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 02-atras-con-texto
+- tapOn:
+    id: chat-enviar
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-enviado
+- runScript:
+    file: ../scripts/ayuda.js
+    env:
+      QUE: voz
+      TEXTO: "como anoto un ingreso"
+- runFlow:
+    file: _rec-ir-ajustes.yaml
+- scrollUntilVisible:
+    element:
+      id: ajuste-tile-comoUsar
+    centerElement: true
+    optional: true
+- tapOn:
+    id: ajuste-tile-comoUsar
+    optional: true
+- waitForAnimationToEnd
+- longPressOn:
+    id: boton-voz
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-dictado

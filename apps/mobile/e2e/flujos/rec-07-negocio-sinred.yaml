@@ -1,0 +1,181 @@
+# Mi negocio y catálogo sin red.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-07-negocio-sinred
+tags: [recorrida, solo-android]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: perfilNegocio
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-editar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-editar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-editar
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-horario-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-horario-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-horario-input
+- waitForAnimationToEnd
+- inputText: "Escrito sin red"
+- hideKeyboard
+- waitForAnimationToEnd
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-guardar-negocio
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-guardar-negocio
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-guardar-negocio
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-error-guardado
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-guardar-sin-red
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-perfilNegocio
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-perfilNegocio
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: ajuste-tile-perfilNegocio
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-error
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-abrir-sin-red
+- setAirplaneMode: disabled
+- tapOn:
+    id: perfil-negocio-error-reintentar
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-ficha
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-reintentar
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+- extendedWaitUntil:
+    visible:
+      id: catalogo-nombre-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-nombre-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-nombre-input
+- waitForAnimationToEnd
+- inputText: "Trabajo sin red"
+- hideKeyboard
+- waitForAnimationToEnd
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-guardar
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: catalogo-aviso
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-catalogo-sin-red
+- setAirplaneMode: disabled

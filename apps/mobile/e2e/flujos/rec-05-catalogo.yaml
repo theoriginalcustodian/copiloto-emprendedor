@@ -1,0 +1,394 @@
+# Catálogo: vacío, agregar, repetido, corregir, dar de baja, largo y monto grande.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-05-catalogo
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: perfilNegocio
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-vacio
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-guardar
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 02-sin-nombre
+- extendedWaitUntil:
+    visible:
+      id: catalogo-nombre-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-nombre-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-nombre-input
+- waitForAnimationToEnd
+- inputText: "Corte de pelo"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: catalogo-precio-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-precio-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-precio-input
+- waitForAnimationToEnd
+- inputText: "1.500,50"
+- hideKeyboard
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 03-antes-de-agregar
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+- tapOn:
+    id: catalogo-guardar
+    repeat: 2
+    delay: 80
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 04-agregado
+- runScript:
+    file: ../scripts/rec-api.js
+    env:
+      ACCION: concepto
+      NOMBRE: "Corte de pelo"
+      VALOR: "1500.50"
+- extendedWaitUntil:
+    visible:
+      id: catalogo-nombre-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-nombre-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-nombre-input
+- waitForAnimationToEnd
+- inputText: "Corte de pelo"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-guardar
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 05-repetido
+- extendedWaitUntil:
+    visible:
+      id: catalogo-editar-[0-9]+
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-editar-[0-9]+
+          centerElement: true
+          direction: UP
+          timeout: 15000
+- tapOn:
+    id: catalogo-editar-[0-9]+
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-editando
+- extendedWaitUntil:
+    visible:
+      id: catalogo-precio-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-precio-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-precio-input
+- waitForAnimationToEnd
+- eraseText: 12
+- inputText: "2000"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-guardar
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 07-corregido
+- runScript:
+    file: ../scripts/rec-api.js
+    env:
+      ACCION: concepto
+      NOMBRE: "Corte de pelo"
+      VALOR: "2000.00"
+- extendedWaitUntil:
+    visible:
+      id: catalogo-alternar-[0-9]+
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-alternar-[0-9]+
+          centerElement: true
+          direction: UP
+          timeout: 15000
+- tapOn:
+    id: catalogo-alternar-[0-9]+
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 08-ya-no
+- extendedWaitUntil:
+    visible:
+      id: catalogo-alternar-[0-9]+
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-alternar-[0-9]+
+          centerElement: true
+          direction: UP
+          timeout: 15000
+- tapOn:
+    id: catalogo-alternar-[0-9]+
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 09-vuelve
+- extendedWaitUntil:
+    visible:
+      id: catalogo-nombre-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-nombre-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-nombre-input
+- waitForAnimationToEnd
+- inputText: "Instalacion completa de tablero electrico principal con materiales incluidos y garantia escrita"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: catalogo-precio-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-precio-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-precio-input
+- waitForAnimationToEnd
+- inputText: "999999999999,99"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-guardar
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 10-largo-y-monto-grande
+- extendedWaitUntil:
+    visible:
+      id: catalogo-nombre-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-nombre-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-nombre-input
+- waitForAnimationToEnd
+- inputText: "Precio raro"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: catalogo-precio-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-precio-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-precio-input
+- waitForAnimationToEnd
+- inputText: "1,2,3"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-guardar
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 11-precio-invalido

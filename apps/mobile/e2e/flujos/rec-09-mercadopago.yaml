@@ -1,0 +1,158 @@
+# Conectar MercadoPago de mentira y desconectarlo.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-09-mercadopago
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: apps
+- extendedWaitUntil:
+    visible:
+      id: apps-estado
+    timeout: 30000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: app-mercadopago-conectar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: app-mercadopago-conectar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: app-mercadopago-conectar
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 01-navegador
+- runFlow:
+    when:
+      visible: "Use without an account|Accept & continue"
+    commands:
+      - tapOn: "Use without an account|Accept & continue"
+      - tapOn:
+          text: "No thanks|Got it"
+          optional: true
+- takeScreenshot: 02-navegador
+- tapOn:
+    text: "Open|Continue|OK|Abrir"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: app-mercadopago-conectada
+    timeout: 40000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-despues-de-autorizar
+- tapOn:
+    text: "OK"
+    optional: true
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: app-mercadopago-conectada
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-en-la-app
+- extendedWaitUntil:
+    visible:
+      id: app-mercadopago-desconectar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: app-mercadopago-desconectar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+          optional: true
+- tapOn:
+    id: app-mercadopago-desconectar
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 05-confirmar-baja
+- extendedWaitUntil:
+    visible:
+      id: app-mercadopago-baja-no
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: app-mercadopago-baja-no
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+          optional: true
+- tapOn:
+    id: app-mercadopago-baja-no
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-no
+- extendedWaitUntil:
+    visible:
+      id: app-mercadopago-desconectar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: app-mercadopago-desconectar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+          optional: true
+- tapOn:
+    id: app-mercadopago-desconectar
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: app-mercadopago-baja-si
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: app-mercadopago-baja-si
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+          optional: true
+- tapOn:
+    id: app-mercadopago-baja-si
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 07-desconectada

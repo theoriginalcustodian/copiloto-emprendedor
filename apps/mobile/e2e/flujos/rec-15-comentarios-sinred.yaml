@@ -1,0 +1,43 @@
+# Mandar un comentario sin red.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-15-comentarios-sinred
+tags: [recorrida, solo-android]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: feedback
+- extendedWaitUntil:
+    visible:
+      id: pantalla-feedback
+    timeout: 30000
+    optional: true
+- tapOn:
+    id: chat-composer-campo
+- inputText: "Comentario escrito sin red que no quiero perder"
+- waitForAnimationToEnd
+- takeScreenshot: 01-escrito
+- setAirplaneMode: enabled
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: feedback-texto-error
+    timeout: 60000
+    optional: true
+- hideKeyboard
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 02-sin-red
+- setAirplaneMode: disabled
+- tapOn:
+    id: chat-composer-campo
+- waitForAnimationToEnd
+- takeScreenshot: 03-campo-despues

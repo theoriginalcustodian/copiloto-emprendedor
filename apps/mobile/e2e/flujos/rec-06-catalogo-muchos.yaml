@@ -1,0 +1,79 @@
+# Catálogo con muchos: tocar el primero y ver dónde se edita.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-06-catalogo-muchos
+tags: [recorrida]
+env:
+  CORREO: "completo@copiloto.test"
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: perfilNegocio
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-ficha
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-ficha
+- extendedWaitUntil:
+    visible:
+      id: catalogo-editar-1
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-editar-1
+          centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-lista
+- extendedWaitUntil:
+    visible:
+      id: catalogo-editar-1
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-editar-1
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: catalogo-editar-1
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 03-toque-en-editar-el-primero
+- extendedWaitUntil:
+    visible:
+      id: catalogo-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: catalogo-guardar
+          centerElement: true
+          timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 04-formulario-al-final
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 05-atras-editando

@@ -46,23 +46,36 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-android-${{ hashFiles('package-lock.json', 'apps/mobile/app.json', 'apps/mobile/app.config.js', 'apps/mobile/e2e/plugin/**') }}
+      # El APK depende sólo de la app: si cambian los guiones, se usa el de la corrida anterior.
+      - uses: actions/cache@v4
+        id: guardado
+        with:
+          path: apk-recorrida
+          key: apk-recorrida-${{ hashFiles('package-lock.json', 'packages/**', 'apps/mobile/app/**', 'apps/mobile/src/**', 'apps/mobile/assets/**', 'apps/mobile/patches/**', 'apps/mobile/*.js*', 'apps/mobile/*.ts', 'apps/mobile/e2e/plugin/**', 'apps/mobile/e2e/compilar-apk.sh') }}
       - name: Compilar el APK de prueba
         id: apk
+        if: steps.guardado.outputs.cache-hit != 'true'
         run: |
           inicio=$(date +%s)
           export JAVA_HOME="$JAVA_HOME_17_X64"
           npm ci
-          bash apps/mobile/e2e/compilar-apk.sh "$RUNNER_TEMP/app-prueba.apk"
+          mkdir -p apk-recorrida
+          bash apps/mobile/e2e/compilar-apk.sh "$PWD/apk-recorrida/app-prueba.apk"
           minutos=$((($(date +%s) - inicio + 30) / 60))
           echo "minutos=$minutos" >> "$GITHUB_OUTPUT"
           echo "Compilar: $minutos min" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: app-prueba
-          path: ${{ runner.temp }}/app-prueba.apk
+          path: apk-recorrida/app-prueba.apk
           retention-days: 1
   recorrer:
+    name: recorrer (letra ${{ matrix.letra }})
     needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        letra: ['1.0', '1.3']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -91,14 +104,18 @@ jobs:
       - name: Preparar la salida
         run: |
           mkdir -p salida
+          python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" -q install pillow==11.0.0
+          nohup python3 apps/mobile/e2e/recorrida/ayuda.py /tmp/uc-entorno-prueba 18200 >salida/ayuda.log 2>&1 &
+          sleep 2; curl -fsS "http://127.0.0.1:18200/arca?texto="
           df -h / | tee salida/disco.txt
           free -m | tee salida/memoria.txt
           echo "INICIO_EMULADOR=$(date +%s)" >> "$GITHUB_ENV"
       - name: Prender el Android y correr los recorridos
+        timeout-minutes: 50 # deja lugar para imprimir las capturas
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           APK: ${{ runner.temp }}/app-prueba.apk
-          ETIQUETA: ${{ inputs.etiqueta }}
+          ETIQUETA: ${{ inputs.etiqueta || 'recorrida' }}
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
         with:
@@ -113,10 +130,15 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -timezone America/Argentina/Buenos_Aires > salida/emulador.txt 2>&1
-          script: bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"
+          script: |
+            adb shell settings put system font_scale ${{ matrix.letra }}
+            bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"
+      - name: Capturas en el registro
+        if: always()
+        run: '"$RUNNER_TEMP/pil/bin/python" apps/mobile/e2e/recorrida/mostrar.py salida'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-recorridos
+          name: android-recorridos-${{ matrix.letra }}
           path: salida
           retention-days: 7

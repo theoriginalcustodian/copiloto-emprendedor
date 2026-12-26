@@ -1,0 +1,64 @@
+# Apps conectadas con cuenta nueva; conectar Gmail y cancelar a la mitad.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-08-apps
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: apps
+- extendedWaitUntil:
+    visible:
+      id: apps-estado
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-apps-ninguna
+- swipe:
+    direction: UP
+- waitForAnimationToEnd
+- takeScreenshot: 02-medio
+- swipe:
+    direction: UP
+- waitForAnimationToEnd
+- takeScreenshot: 03-abajo
+- extendedWaitUntil:
+    visible:
+      id: app-gmail-conectar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: app-gmail-conectar
+          centerElement: true
+          direction: UP
+          timeout: 15000
+- tapOn:
+    id: app-gmail-conectar
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 04-navegador
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 05-atras-del-navegador
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - pressKey: Home
+      - launchApp:
+          stopApp: false
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-vuelta

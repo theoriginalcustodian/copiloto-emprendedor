@@ -1,0 +1,92 @@
+# Apps con conexión caída y sin red.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-10-apps-sinred
+tags: [recorrida, solo-android]
+env:
+  CORREO: "completo@copiloto.test"
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: apps
+- extendedWaitUntil:
+    visible:
+      id: apps-estado
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-conexion-caida
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: app-mercadopago-conectar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: app-mercadopago-conectar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+          optional: true
+- tapOn:
+    id: app-mercadopago-conectar
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: apps-error-vinculo
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-conectar-sin-red
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-apps
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-apps
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: ajuste-tile-apps
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: apps-error
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-abrir-sin-red
+- setAirplaneMode: disabled
+- tapOn:
+    id: apps-error-reintentar
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: apps-estado
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-reintentar

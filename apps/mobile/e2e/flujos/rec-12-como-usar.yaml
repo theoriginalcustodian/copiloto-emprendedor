@@ -1,0 +1,60 @@
+# Cómo usar la app: leer y tocar un tema.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-12-como-usar
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: comoUsar
+- extendedWaitUntil:
+    visible:
+      id: como-usar-tema-0
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-guia
+- swipe:
+    direction: UP
+- waitForAnimationToEnd
+- takeScreenshot: 02-medio
+- swipe:
+    direction: UP
+- swipe:
+    direction: UP
+- waitForAnimationToEnd
+- takeScreenshot: 03-abajo
+- extendedWaitUntil:
+    visible:
+      id: como-usar-tema-0
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: como-usar-tema-0
+          centerElement: true
+          direction: UP
+          timeout: 15000
+- tapOn:
+    id: como-usar-tema-0
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      text: ".*"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: 04-tema-en-el-chat
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 05-atras

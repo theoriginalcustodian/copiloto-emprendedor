@@ -1,0 +1,253 @@
+# Mi negocio: leer, editar, errores de contacto, guardar y que quede.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-02-negocio
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: perfilNegocio
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-ficha
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-ficha-nueva
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-editar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-editar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-editar
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 02-formulario
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-horario-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-horario-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-horario-input
+- waitForAnimationToEnd
+- inputText: "Lunes a viernes de 9 a 18"
+- waitForAnimationToEnd
+- takeScreenshot: 03-teclado-horario
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-telefono-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-telefono-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-telefono-input
+- waitForAnimationToEnd
+- inputText: "123"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-email-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-email-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-email-input
+- waitForAnimationToEnd
+- inputText: "mal"
+- waitForAnimationToEnd
+- takeScreenshot: 04-teclado-mail
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-guardar-negocio
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-guardar-negocio
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-guardar-negocio
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 05-errores-de-contacto
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-telefono-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-telefono-input
+          centerElement: true
+          direction: UP
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-telefono-input
+- waitForAnimationToEnd
+- eraseText: 10
+- inputText: "3415906309"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-email-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-email-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-email-input
+- waitForAnimationToEnd
+- eraseText: 10
+- inputText: "contacto@prueba.com.ar"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-guardar-negocio
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-guardar-negocio
+          centerElement: true
+- tapOn:
+    id: perfil-negocio-guardar-negocio
+    repeat: 2
+    delay: 80
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-ficha
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-guardado
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - pressKey: Home
+      - launchApp:
+          stopApp: false
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 07-volver-del-inicio
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-perfilNegocio
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-perfilNegocio
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: ajuste-tile-perfilNegocio
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-ficha
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 08-reabierto
+- swipe:
+    direction: UP
+- waitForAnimationToEnd
+- takeScreenshot: 09-reabierto-abajo
+- runScript:
+    file: ../scripts/rec-api.js
+    env:
+      ACCION: perfil
+      CAMPO: "horario_atencion"
+      VALOR: "Lunes a viernes de 9 a 18"
+- runScript:
+    file: ../scripts/rec-api.js
+    env:
+      ACCION: perfil
+      CAMPO: "email"
+      VALOR: "contacto@prueba.com.ar"

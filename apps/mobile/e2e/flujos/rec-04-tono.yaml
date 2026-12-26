@@ -1,0 +1,196 @@
+# Cómo hablarle: cambiar, guardar y que quede.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-04-tono
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: perfilNegocio
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-tono-fila
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-tono-fila
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-tono-fila
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: tono-ejemplo-caja
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-tono
+- extendedWaitUntil:
+    visible:
+      id: tono-formalidad-opcion-formal
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: tono-formalidad-opcion-formal
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: tono-formalidad-opcion-formal
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: tono-largo-opcion-detallado
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: tono-largo-opcion-detallado
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: tono-largo-opcion-detallado
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: tono-ejemplo
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-ejemplo
+- extendedWaitUntil:
+    visible:
+      id: tono-nombre-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: tono-nombre-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: tono-nombre-input
+- waitForAnimationToEnd
+- inputText: "Don Asistente De La Casa Central Con Nombre Largo"
+- waitForAnimationToEnd
+- takeScreenshot: 03-teclado
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: tono-guardar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: tono-guardar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: tono-guardar
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: tono-guardado
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: tono-guardado
+          optional: true
+          timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: 04-guardado
+- extendedWaitUntil:
+    visible:
+      id: tono-volver
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: tono-volver
+          centerElement: true
+          direction: UP
+          timeout: 15000
+- tapOn:
+    id: tono-volver
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 05-resumen
+- tapOn:
+    id: glass-volver
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-perfilNegocio
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-perfilNegocio
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: ajuste-tile-perfilNegocio
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-reabierto
+- runScript:
+    file: ../scripts/rec-api.js
+    env:
+      ACCION: perfil
+      CAMPO: "formalidad"
+      VALOR: "formal"
+- runScript:
+    file: ../scripts/rec-api.js
+    env:
+      ACCION: perfil
+      CAMPO: "largo_respuesta"
+      VALOR: "detallado"

@@ -1,0 +1,257 @@
+# Atrás y Cancelar en Mi negocio, con algo escrito y en sus vistas.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-03-negocio-atras
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: perfilNegocio
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-editar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-editar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-editar
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-horario-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-horario-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-horario-input
+- waitForAnimationToEnd
+- inputText: "Sin guardar todavia"
+- hideKeyboard
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 01-editando
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 02-atras-editando
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-perfilNegocio
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-perfilNegocio
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+          optional: true
+- tapOn:
+    id: ajuste-tile-perfilNegocio
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-ficha
+    timeout: 8000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-al-reabrir
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-tono-fila
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-tono-fila
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-tono-fila
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: pantalla-tono
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-tono
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 05-atras-en-tono
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-perfilNegocio
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-perfilNegocio
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+          optional: true
+- tapOn:
+    id: ajuste-tile-perfilNegocio
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-modo-fila
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-modo-fila
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-modo-fila
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: pantalla-modo
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-modo
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-modo-volver
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-modo-volver
+          optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 07-modo-abajo
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 08-atras-en-modo
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-perfilNegocio
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-perfilNegocio
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+          optional: true
+- tapOn:
+    id: ajuste-tile-perfilNegocio
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-editar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-editar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-editar
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-horario-input
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-horario-input
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-horario-input
+- waitForAnimationToEnd
+- inputText: "Se cancela"
+- hideKeyboard
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-cancelar
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: perfil-negocio-cancelar
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: perfil-negocio-cancelar
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 09-cancelar

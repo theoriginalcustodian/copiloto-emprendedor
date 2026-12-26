@@ -1,0 +1,19 @@
+# Desde Mi día o desde Tus funciones, entra a Ajustes por el avatar (la única puerta).
+appId: app.copiloto.emprendedor.e2e
+---
+- extendedWaitUntil:
+    visible:
+      id: escritorio-avatar|panel-funciones-pestana
+    timeout: 60000
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: escritorio-avatar
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+      - waitForAnimationToEnd
+- tapOn:
+    id: escritorio-avatar
+- waitForAnimationToEnd

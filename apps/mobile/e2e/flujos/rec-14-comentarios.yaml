@@ -1,0 +1,118 @@
+# Contanos qué tal: vacío, demasiado largo, corto con dos toques y paso a Soporte.
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-14-comentarios
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-aj.yaml
+    env:
+      FILA: feedback
+- extendedWaitUntil:
+    visible:
+      id: pantalla-feedback
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-vacio
+- tapOn:
+    id: chat-composer-campo
+- tapOn:
+    id: chat-enviar
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-enviar-vacio
+- hideKeyboard
+- waitForAnimationToEnd
+- tapOn:
+    id: chat-composer-campo
+- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+- inputText: "Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. Cambiaria esto. "
+- waitForAnimationToEnd
+- takeScreenshot: 03-largo-escrito
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: feedback-texto-error
+    timeout: 30000
+    optional: true
+- hideKeyboard
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 04-largo-enviado
+- tapOn:
+    id: chat-composer-campo
+- waitForAnimationToEnd
+- takeScreenshot: 05-campo-despues-del-error
+- inputText: "Que se pueda ordenar la lista"
+- tapOn:
+    id: chat-enviar
+    repeat: 2
+    delay: 80
+- extendedWaitUntil:
+    visible:
+      id: feedback-texto-confirmado
+    timeout: 30000
+    optional: true
+- hideKeyboard
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-enviado
+- runScript:
+    file: ../scripts/rec-api.js
+    env:
+      ACCION: comentarios
+      TEXTO: "Que se pueda ordenar la lista"
+      CUANTOS: "1"
+- runScript:
+    file: ../scripts/ayuda.js
+    env:
+      QUE: voz
+      TEXTO: "Que el dictado funcione en los comentarios"
+- longPressOn:
+    id: boton-voz
+- extendedWaitUntil:
+    visible:
+      id: feedback-audio-confirmado
+    timeout: 30000
+    optional: true
+- takeScreenshot: 06b-dictado
+- extendedWaitUntil:
+    visible:
+      id: feedback-a-soporte
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: feedback-a-soporte
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: feedback-a-soporte
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 07-a-soporte
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 08-atras

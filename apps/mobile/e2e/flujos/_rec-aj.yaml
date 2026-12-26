@@ -1,0 +1,27 @@
+# Desde Mi día, entra a Ajustes y abre una fila. FILA = clave de la fila.
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    file: _rec-ir-ajustes.yaml
+- extendedWaitUntil:
+    visible:
+      id: pantalla-ajustes
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-${FILA}
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-${FILA}
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: ajuste-tile-${FILA}
+- waitForAnimationToEnd

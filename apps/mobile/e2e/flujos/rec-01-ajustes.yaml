@@ -1,0 +1,105 @@
+# La lista de Ajustes, volver y Soporte (sólo que abra y vuelva).
+# alto-web: 3000
+appId: app.copiloto.emprendedor.e2e
+name: rec-01-ajustes
+tags: [recorrida]
+env:
+  CORREO: "completo@copiloto.test"
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _rec-ir-ajustes.yaml
+- extendedWaitUntil:
+    visible:
+      id: pantalla-ajustes
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-ajustes
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - pressKey: Home
+      - launchApp:
+          stopApp: false
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 02-volver-del-inicio
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-feedback
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-feedback
+          centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-ajustes-abajo
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-soporte
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-soporte
+          centerElement: true
+          direction: DOWN
+          timeout: 15000
+- tapOn:
+    id: ajuste-tile-soporte
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: glass-titulo
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-soporte
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 05-atras-de-soporte
+- extendedWaitUntil:
+    visible:
+      id: ajuste-tile-soporte
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ajuste-tile-soporte
+          centerElement: true
+          direction: UP
+          timeout: 15000
+          optional: true
+- tapOn:
+    id: ajuste-tile-soporte
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    id: glass-volver
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-volver-de-soporte
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 07-atras-de-ajustes

@@ -1,0 +1,67 @@
+# Del primer arranque a la pantalla principal con una cuenta nueva.
+appId: app.copiloto.emprendedor.e2e
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: reveal-entrada-primario
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: reveal-entrada-primario
+- tapOn:
+    id: metodo-mail
+- tapOn:
+    id: registro-email
+- inputText: ${CORREO}
+- tapOn:
+    id: registro-password
+- inputText: ${CLAVE}
+- hideKeyboard
+- tapOn:
+    id: registro-submit
+- extendedWaitUntil:
+    visible:
+      id: onboarding-despues
+    timeout: 60000
+- tapOn:
+    id: onboarding-despues
+- extendedWaitUntil:
+    visible:
+      id: onboarding-perfil
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: onboarding-perfil-nombre-comercial-input
+    centerElement: true
+- tapOn:
+    id: onboarding-perfil-nombre-comercial-input
+- inputText: Prueba de recorrido
+# En Android el teclado achica la pantalla y «qué vendés», que está arriba, queda afuera.
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: onboarding-perfil-que-vende-input
+    direction: UP
+- tapOn:
+    id: onboarding-perfil-que-vende-input
+- inputText: Cosas de prueba
+- hideKeyboard
+# Y en un teléfono el botón queda debajo de los dos campos.
+- scrollUntilVisible:
+    element:
+      id: onboarding-perfil-guardar
+- waitForAnimationToEnd
+- tapOn:
+    id: onboarding-perfil-guardar
+- extendedWaitUntil:
+    visible:
+      id: tutorial-saltar
+    timeout: 30000
+- tapOn:
+    id: tutorial-saltar
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 30000
