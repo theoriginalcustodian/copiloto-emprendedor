@@ -91,6 +91,7 @@ jobs:
       - name: Preparar la salida
         run: |
           mkdir -p salida
+          python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" -q install pillow==11.0.0
           df -h / | tee salida/disco.txt
           free -m | tee salida/memoria.txt
           echo "INICIO_EMULADOR=$(date +%s)" >> "$GITHUB_ENV"
@@ -98,7 +99,7 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           APK: ${{ runner.temp }}/app-prueba.apk
-          ETIQUETA: ${{ inputs.etiqueta }}
+          ETIQUETA: atras
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
         with:
@@ -114,6 +115,9 @@ jobs:
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -timezone America/Argentina/Buenos_Aires > salida/emulador.txt 2>&1
           script: bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"
+      - name: Capturas en el registro
+        if: always()
+        run: '"$RUNNER_TEMP/pil/bin/python" apps/mobile/e2e/recorrida/mostrar.py salida'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
