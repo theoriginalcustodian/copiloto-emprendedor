@@ -22,7 +22,7 @@ jest.mock('react-native-gesture-handler', () => {
 });
 
 import { ThemeProvider } from '../theme/ThemeProvider';
-import { altoPestanaCon, opacidadRotuloAbierto, PanelFunciones } from './PanelFunciones';
+import { altoPestanaCon, desplazamientoCapa, opacidadRotuloAbierto, PanelFunciones } from './PanelFunciones';
 import { espacioSuperior } from './PanelDeslizable';
 
 async function envolver() {
@@ -41,6 +41,41 @@ describe('PanelFunciones — el escritorio colgado del borde de arriba (Ola 4)',
     expect(screen.getByText('base-mi-dia')).toBeTruthy();
     expect(screen.getByText('escritorio-arriba')).toBeTruthy();
     expect(screen.getByTestId('panel-funciones-capa')).toBeTruthy();
+  });
+
+  // La escritura de `y` hecha al montar puede no llegar a la vista: la app abría en «Tus funciones» 4 de 8 veces.
+  it('🔴 nace cerrada por su posición, sin depender de ningún movimiento', async () => {
+    await envolver();
+    const { top, height, marginTop } = StyleSheet.flatten(screen.getByTestId('panel-funciones-capa').props.style) as Record<
+      string,
+      unknown
+    >;
+    expect({ top, height, marginTop }).toEqual({ top: '-100%', height: '100%', marginTop: altoPestanaCon(0) });
+  });
+
+  it('cerrada (medida o sin medir) no se mueve; abierta baja todo el recorrido', () => {
+    expect(desplazamientoCapa(0, 0)).toBe(0);
+    expect(desplazamientoCapa(-756, 0)).toBe(0);
+    expect(desplazamientoCapa(-756, 756)).toBe(0);
+    expect(desplazamientoCapa(-378, 756)).toBe(378);
+    expect(desplazamientoCapa(0, 756)).toBe(756);
+  });
+
+  it('🔴 medida al abrir, la capa sigue sin moverse', async () => {
+    const estilos: Array<() => { transform?: { translateY: number }[] }> = [];
+    const espia = jest.spyOn(Reanimated, 'useAnimatedStyle').mockImplementation(((actualizar: (typeof estilos)[number]) => {
+      estilos.push(actualizar);
+      return {};
+    }) as never);
+    try {
+      await medirCapa();
+      // Se calculan DESPUÉS de medir: en el dispositivo, reanimated los vuelve a correr cuando cambian `y` y `alto`.
+      const desplazamientos = estilos.map((e) => e().transform?.[0].translateY).filter((y) => y !== undefined);
+      expect(desplazamientos.length).toBeGreaterThan(0);
+      expect(desplazamientos.every((y) => y === 0)).toBe(true);
+    } finally {
+      espia.mockRestore();
+    }
   });
 
   // SM-N23: la pestaña de arriba no puede nacer pegada a la barra de estado (el shade del sistema se come y<~48).

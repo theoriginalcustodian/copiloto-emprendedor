@@ -100,6 +100,12 @@ export function opacidadRotuloAbierto(y: number, alto: number): number {
   return Math.min(Math.max((1 + y / alto - 0.4) / 0.2, 0), 1);
 }
 
+/** Cuánto baja la capa desde su lugar cerrado: 0 cerrada (o sin medir), `alto` abierta. */
+export function desplazamientoCapa(y: number, alto: number): number {
+  'worklet';
+  return alto <= 0 ? 0 : y + alto;
+}
+
 export function PanelFunciones({
   escritorio,
   children,
@@ -243,7 +249,10 @@ export function PanelFunciones({
   // Los insets pueden llegar después del primer layout: el layout de la capa no cambia, pero la pestaña sí.
   useEffect(aplicarMedida, [altoPestana]);
 
-  const estilo = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
+  // 🔴 Cerrada es 0: la capa nace cerrada por su posición (`styles.capa`), no por una escritura. La que se hace
+  // durante el montaje puede no llegar a la vista (medido en `PanelDeslizable` y también acá): el modelo quedaba
+  // cerrado y la capa dibujada abierta.
+  const estilo = useAnimatedStyle(() => ({ transform: [{ translateY: desplazamientoCapa(y.value, alto.value) }] }));
 
   const estiloRotuloCerrado = useAnimatedStyle(() => ({ opacity: 1 - opacidadRotuloAbierto(y.value, alto.value) }));
   const estiloRotuloAbierto = useAnimatedStyle(() => ({ opacity: opacidadRotuloAbierto(y.value, alto.value) }));
@@ -256,7 +265,7 @@ export function PanelFunciones({
       <View testID={`${testID}-base`} style={[StyleSheet.absoluteFill, { paddingTop: espacio }]}>{children}</View>
 
       <Animated.View
-        style={[styles.capa, estilo]}
+        style={[styles.capa, { marginTop: altoPestana }, estilo]}
         testID={`${testID}-capa`}
         onLayout={(e) => {
           altoCapa.current = e.nativeEvent.layout.height;
@@ -300,7 +309,8 @@ const styles = StyleSheet.create({
   raiz: { flex: 1 },
   // `zIndex: 2`: por encima de la base y por debajo del panel de conversación (`zIndex: 3`), que es
   // el orden del modelo de capas — la conversación es lo que uno tiene entre manos.
-  capa: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 2 },
+  // Cuelga por encima del borde de arriba: con el `marginTop` de la pestaña, sin transform sólo asoma ella.
+  capa: { position: 'absolute', top: '-100%', right: 0, left: 0, height: '100%', zIndex: 2 },
   cristal: { flex: 1 },
   contenido: { flex: 1 },
   // La pestaña va ABAJO de la capa: es el borde que asoma cuando el escritorio está arriba, fuera de
