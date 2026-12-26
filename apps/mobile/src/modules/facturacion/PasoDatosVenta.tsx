@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { avisosDelFormulario, textoDeFalloAlGuardar, type DatosVentaInput, type EstadoFacturaResp } from '@copiloto/core';
 
 import { useTema } from '../../theme/ThemeProvider';
-import { CampoFecha, CampoSelect, FilaBotones } from '../../theme/glass/campos';
+import { CampoFecha, CampoSelect, FilaBotones, useRevelarCampo } from '../../theme/glass/campos';
 import { OPCIONES_CONCEPTO, OPCIONES_CONDICION_VENTA } from './catalogos';
 
 /**
@@ -77,6 +77,13 @@ export function PasoDatosVenta({
   }
 
   const avisos = avisosDelFormulario(estado, 'datos_venta', { enviando, fallo, sinEco });
+  // El aviso va arriba y «Continuar» abajo: sin traerlo a la vista, queda tapado.
+  const refAviso = useRef<Text>(null);
+  const revelar = useRevelarCampo();
+  const textoAviso = avisos.join('\n');
+  useEffect(() => {
+    if (textoAviso !== '') revelar(refAviso.current);
+  }, [textoAviso, revelar]);
 
   return (
     <View testID={testID} style={[styles.contenedor, { gap: tema.espacio.md }]}>
@@ -86,11 +93,12 @@ export function PasoDatosVenta({
 
       {avisos.length > 0 && (
         <Text
+          ref={refAviso}
           testID={`${testID}-motivo`}
           accessibilityRole="alert"
           style={{ color: tema.color.peligro, fontSize: tema.tipo.chico, fontFamily: tema.fuente.mono }}
         >
-          {avisos.join('\n')}
+          {textoAviso}
         </Text>
       )}
 
