@@ -374,15 +374,19 @@ def test_emitiendo(mundo, temporal):
     assert mundo.medir("emitiendo") == ("NO", "emitiendo: 2; abiertos: 5; sin respuesta: 1")
 
 
-@pytest.mark.parametrize("valor,estado,emitiendo", [
-    ("esperando_confirmacion", "SI", 0),
-    ("actividad:generar_pdf", "SI", 0),
-    ("actividad:reservar_numero_comprobante", "NO", 1),
-    ("actividad:emitir_comprobante", "NO", 1),
-    ("actividad:buscar_emision_registrada", "NO", 1),
+@pytest.mark.parametrize("clase,valor,estado,emitiendo", [
+    (_Factura, "esperando_confirmacion", "SI", 0),
+    (_Factura, "actividad:generar_pdf_comprobante", "SI", 0),   # la factura ya salió de «emitiendo»
+    (_Factura, "actividad:reservar_numero_comprobante", "NO", 1),
+    (_Factura, "actividad:emitir_comprobante", "NO", 1),
+    (_Factura, "actividad:buscar_emision_registrada", "NO", 1),
+    (_Anulacion, "esperando_confirmacion", "SI", 0),
+    (_Anulacion, "actividad:emitir_comprobante", "NO", 1),
+    (_Anulacion, "actividad:generar_pdf_comprobante", "NO", 1),
+    (_Anulacion, "actividad:marcar_comprobante_anulado", "NO", 1),
 ])
-def test_emitiendo_sin_respuesta_a_la_consulta(mundo, temporal, valor, estado, emitiendo):
-    temporal.abrir(_Factura, valor)
+def test_emitiendo_sin_respuesta_a_la_consulta(mundo, temporal, clase, valor, estado, emitiendo):
+    temporal.abrir(clase, valor)
     temporal.apagar()
     assert mundo.medir("emitiendo") == (estado, f"emitiendo: {emitiendo}; abiertos: 1; sin respuesta: 0")
 
@@ -427,8 +431,13 @@ def test_los_nombres_que_consulta_son_los_del_codigo():
     factura = (RAIZ / "apps/copiloto/afip_factura_workflow.py").read_text()
     anulacion = (RAIZ / "apps/copiloto/afip_anulacion_workflow.py").read_text()
     # Las actividades del tramo «emitiendo» de cada flujo, desde que entra hasta que sale.
-    tramos = (factura.split("self._estado = EstadoFactura.EMITIENDO\n")[1].split("self._resultado = emision")[0],
-              anulacion.split('self._paso = "emitiendo_nota_credito"')[1].split("self._resultado = nc")[0])
-    assert {a for t in tramos for a in re.findall(r'execute_activity\(\s*"(\w+)"', t)} == set(m.EMITEN)
+    tramos = {
+        "FacturaWorkflow":
+            factura.split("self._estado = EstadoFactura.EMITIENDO\n")[1].split("self._resultado = emision")[0],
+        "AnulacionWorkflow":
+            anulacion.split('self._paso = "emitiendo_nota_credito"')[1].split('self._paso = "anulada"')[0],
+    }
+    assert {flujo: set(re.findall(r'execute_activity\(\s*"(\w+)"', t)) for flujo, t in tramos.items()} == {
+        flujo: set(actividades) for flujo, actividades in m.EMITEN.items()}
     pruebas = (RAIZ / ".github/workflows/tests.yml").read_text().split("\njobs:\n")[1]
     assert set(re.findall(r"^  (\w+):$", pruebas, re.M)) == set(m.PRUEBAS)

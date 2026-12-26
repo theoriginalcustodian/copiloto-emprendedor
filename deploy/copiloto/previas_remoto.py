@@ -31,7 +31,12 @@ ARCHIVOS_ENV = ("copiloto.env", "fusion-pg.env", "fusion-supabase.env")
 NOMBRADOS_EN_LEGALES = ("OpenAI", "Groq", "OpenRouter")
 HORAS_COPIA = 24
 # Actividades que sólo corren mientras el flujo está emitiendo: sin worker que conteste, se miran éstas.
-EMITEN = ("reservar_numero_comprobante", "emitir_comprobante", "buscar_emision_registrada")
+# La anulación sigue «emitiendo» hasta marcar la factura original.
+EMITEN = {
+    "FacturaWorkflow": ("reservar_numero_comprobante", "emitir_comprobante", "buscar_emision_registrada"),
+    "AnulacionWorkflow": ("reservar_numero_comprobante", "emitir_comprobante", "generar_pdf_comprobante",
+                          "marcar_comprobante_anulado"),
+}
 
 CONTROLES: list[tuple[str, str, tuple[str, ...], object]] = []
 
@@ -296,7 +301,7 @@ def c_emitiendo(ctx):
                     d = (await handle.describe(rpc_timeout=timedelta(seconds=10))).raw_description
                 except Exception:  # noqa: BLE001 -- sin respuesta no es «no emite»
                     return None
-                if any(a.activity_type.name in EMITEN for a in d.pending_activities):
+                if any(a.activity_type.name in EMITEN[flujo.workflow_type] for a in d.pending_activities):
                     return True
                 return None if d.HasField("pending_workflow_task") else False
 
