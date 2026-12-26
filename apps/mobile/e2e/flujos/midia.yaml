@@ -31,11 +31,9 @@ tags: [midia]
 # La tarea lleva la hora de la corrida: la cuenta completa se comparte y sólo se mira la creada acá.
 - evalScript: ${output.tarea = 'Recorrido ' + Date.now()}
 - inputText: ${output.tarea}
-- takeScreenshot: teclado-abierto
 # Android: el teclado tapa «Agregar»; se cierra antes de tocarlo.
 - hideKeyboard
 - waitForAnimationToEnd
-- takeScreenshot: teclado-cerrado
 - tapOn:
     id: midia-alta-enviar
 - waitForAnimationToEnd
