@@ -306,3 +306,35 @@ describe('SeccionMisComprobantes — «Cargar más» (web, E1.21b)', () => {
     expect(filas()).toEqual(['1', '2']);
   });
 });
+
+describe('SeccionMisComprobantes (web) — no poder preguntar no es «no hay»', () => {
+  const sinRed = () => vi.mocked(listarComprobantes).mockRejectedValue(new TypeError('Failed to fetch'));
+  const sinRuta = () => vi.mocked(listarComprobantes).mockResolvedValue({ status: 'no_disponible' });
+  const bien = () => vi.mocked(listarComprobantes).mockResolvedValue({ status: 'ok', comprobantes: [comprobanteMock()] });
+
+  it.each([['sin red', sinRed], ['no disponible', sinRuta]])('%s: lo dice y ofrece reintentar', async (_, fallar) => {
+    vi.mocked(listarComprobantes).mockReset();
+    fallar();
+    montar();
+    expect(await screen.findByText('No pudimos cargar tus comprobantes.')).toBeInTheDocument();
+    expect(screen.queryByText(/Todavía no/)).toBeNull();
+    bien();
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByTestId(`${TESTID}-fila-${CLAVE}`)).toBeInTheDocument();
+  });
+
+  it.each([['sin red', sinRed], ['no disponible', sinRuta]])('%s al recargar: la lista se queda y avisa', async (_, fallar) => {
+    vi.mocked(listarComprobantes).mockReset();
+    bien();
+    const ref = createRef<SeccionMisComprobantesHandle>();
+    render(<SeccionMisComprobantes ref={ref} cuit={CUIT} onVerDetalle={() => {}} />);
+    await screen.findByTestId(`${TESTID}-fila-${CLAVE}`);
+    fallar();
+    await act(async () => { await ref.current!.recargar(); });
+    expect(screen.getByTestId(`${TESTID}-fila-${CLAVE}`)).toBeInTheDocument();
+    expect(screen.getByText('No pudimos actualizar tus comprobantes.')).toBeInTheDocument();
+    bien();
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(screen.queryByText('No pudimos actualizar tus comprobantes.')).toBeNull());
+  });
+});

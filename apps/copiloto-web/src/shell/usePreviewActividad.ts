@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { listarActividad, type ActividadItem } from '@copiloto/core';
 
@@ -16,13 +16,14 @@ const LIMITE_PREVIEW = 5;
  * cacheado en este hook (vive en el shell, que no desmonta al cambiar de tab) y no se vuelve a
  * pedir en visitas siguientes: es un preview, no necesita "Actualizar".
  *
- * Un fetch fallido o `no_disponible` deja `actividad` en `[]` — el mismo estado que "todavía no hay
- * movimientos" — nunca tumba el Escritorio ni bloquea su primer paint (el fetch corre en un efecto,
- * después del render inicial de la pantalla).
+ * Un fetch fallido o `no_disponible` marca `falloActividad` (no poder preguntar no es "no hay
+ * movimientos") y `reintentarActividad` vuelve a pedir. Nunca tumba el Escritorio ni bloquea su primer
+ * paint (el fetch corre en un efecto, después del render inicial de la pantalla).
  */
 export function usePreviewActividad(activo: boolean) {
   const [actividad, setActividad] = useState<readonly ActividadItem[]>([]);
   const [cargandoActividad, setCargandoActividad] = useState(false);
+  const [falloActividad, setFalloActividad] = useState(false);
   const pedido = useRef(false);
   const vivo = useRef(true);
 
@@ -33,23 +34,28 @@ export function usePreviewActividad(activo: boolean) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!activo || pedido.current) return;
-    pedido.current = true;
+  const cargar = useCallback(() => {
     setCargandoActividad(true);
+    setFalloActividad(false);
     listarActividad({ limit: LIMITE_PREVIEW })
       .then((res) => {
         if (!vivo.current) return;
         if (res.status === 'ok') setActividad(res.items);
+        else setFalloActividad(true);
       })
       .catch(() => {
-        // Degradación silenciosa, igual que `ActividadScreen`/`RecientesScreen`: el preview se queda
-        // vacío en vez de tumbar el Escritorio.
+        if (vivo.current) setFalloActividad(true);
       })
       .finally(() => {
         if (vivo.current) setCargandoActividad(false);
       });
-  }, [activo]);
+  }, []);
 
-  return { actividad, cargandoActividad };
+  useEffect(() => {
+    if (!activo || pedido.current) return;
+    pedido.current = true;
+    cargar();
+  }, [activo, cargar]);
+
+  return { actividad, cargandoActividad, falloActividad, reintentarActividad: cargar };
 }

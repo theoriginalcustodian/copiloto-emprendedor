@@ -1290,3 +1290,60 @@ describe('PantallaFacturacion — ítem sin ver (E1.47b)', () => {
     expect(guardarItem).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('PantallaFacturacion (mobile) — lo que pinta el resumen y «Reintentar»', () => {
+  const venta = { fecha: '2026-11-05', concepto: 2 as const, condicionVenta: 'contado', fechaServicioDesde: '2026-11-01', fechaServicioHasta: '2026-11-04', fechaVtoPago: '2026-11-20' };
+  const enResumen = (over: Partial<EstadoFacturaResp> = {}) =>
+    estadoMock({
+      estado: 'esperando_confirmacion',
+      items: [{ clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '10.00', subtotal: '10.00' }],
+      total: '10.00',
+      tokenConfirmacion: 'tok',
+      datosVenta: venta,
+      receptor: { condicionIva: 5, tipoDoc: 96, nroDoc: '30111222', nombre: '', domicilio: '' },
+      ...over,
+    });
+
+  beforeEach(() => {
+    jest.mocked(almacenClave.leer).mockReset().mockResolvedValue(null);
+    jest.mocked(almacenClave.guardar).mockReset().mockResolvedValue(undefined);
+    jest.mocked(estadoAfip).mockReset().mockResolvedValue(estadoAfipMock({ cuit: CUIT }));
+    jest.mocked(crearFactura).mockReset();
+    jest.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'ok', comprobantes: [] });
+    jest.mocked(esperarEstadoEstable).mockReset().mockResolvedValue({ convergio: true, estado: enResumen() });
+  });
+
+  it('crear sale bien y falla la primera lectura: «Reintentar» crea con la MISMA clave', async () => {
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave: string) => (clave === CLAVE_CUIT_AFIP ? CUIT : null));
+    jest.mocked(crearFactura).mockResolvedValue({ status: 'ok', ok: true, facturaId: 'factura-1' });
+    jest.mocked(esperarEstadoEstable).mockReset().mockRejectedValueOnce(new Error('sin red')).mockResolvedValue({ convergio: true, estado: estadoMock() });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('facturacion-nueva-factura-pill')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('facturacion-nueva-factura-pill'));
+    await waitFor(() => expect(screen.getByTestId('facturacion-error-borrador-reintentar')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('facturacion-error-borrador-reintentar'));
+    await waitFor(() => expect(crearFactura).toHaveBeenCalledTimes(2));
+    const [primera, segunda] = jest.mocked(crearFactura).mock.calls;
+    expect(segunda![1]).toBe(primera![1]);
+  });
+
+  it('F247-1: si la venta cambió, el resumen pinta la del servidor y no la que se tenía', async () => {
+    jest.mocked(confirmarConTokenFresco).mockReset().mockResolvedValueOnce({
+      emitida: false, cambio: true, motivo: 'cambió', estado: enResumen({ datosVenta: { ...venta, fecha: '2026-12-09' } }),
+    });
+    await montar({ facturaIdInicial: 'presu-12' });
+    await waitFor(() => expect(screen.getByTestId('facturacion-paso-resumen-confirmar')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('facturacion-paso-resumen-confirmar'));
+    await waitFor(() => expect(screen.getByTestId('facturacion-paso-resumen-aviso-no-op')).toBeTruthy());
+    expect(screen.getByText(/2026-12-09/)).toBeTruthy();
+  });
+
+  it('F247-2: si falla la lectura de una factura existente, «Reintentar» vuelve a leerla', async () => {
+    jest.mocked(esperarEstadoEstable).mockReset().mockRejectedValueOnce(new Error('sin red')).mockResolvedValue({ convergio: true, estado: enResumen() });
+    await montar({ facturaIdInicial: 'presu-12' });
+    await waitFor(() => expect(screen.getByText('No pudimos abrir esta factura.')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('facturacion-error-borrador-reintentar'));
+    await waitFor(() => expect(screen.getByTestId('facturacion-paso-resumen')).toBeTruthy());
+    expect(crearFactura).not.toHaveBeenCalled();
+  });
+});

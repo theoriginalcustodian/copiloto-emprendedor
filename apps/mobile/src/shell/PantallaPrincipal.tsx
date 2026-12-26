@@ -66,6 +66,7 @@ export function PantallaPrincipal() {
   // de `documed-front/apps/mobile/app/(tabs)/index.tsx`. Ver `empujarUnaVez.ts`.
   const [actividad, setActividad] = useState<readonly ActividadItem[]>([]);
   const [cargandoActividad, setCargandoActividad] = useState(true);
+  const [falloActividad, setFalloActividad] = useState(false);
   const vivo = useRef(true);
 
   /**
@@ -82,29 +83,34 @@ export function PantallaPrincipal() {
    *
    * Tampoco hay polling: gastaría batería para un caso que el foco ya cubre casi siempre.
    */
+  const pedidoActividad = useRef(0);
+  const cargarActividad = useCallback(() => {
+    const pedido = ++pedidoActividad.current;
+    const vigente = () => pedido === pedidoActividad.current && vivo.current;
+    return listarActividad({ limit: 20 })
+      .then((res) => {
+        if (!vigente()) return;
+        // Sin lista, se avisa que no se pudo cargar. **Nunca un fallback con datos inventados**:
+        // convertiría cada caída del backend en una mentira silenciosa.
+        if (res.status === 'ok') setActividad(res.items);
+        setFalloActividad(res.status !== 'ok');
+        setCargandoActividad(false);
+      })
+      .catch(() => {
+        if (!vigente()) return;
+        setFalloActividad(true);
+        setCargandoActividad(false);
+      });
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       reabrirNavegacion();
-      let cancelado = false;
-      void listarActividad({ limit: 20 })
-        .then((res) => {
-          if (cancelado || !vivo.current) return;
-          // `no_disponible` deja la lista vacía y el texto honesto. **Nunca un fallback con datos
-          // inventados**: convertiría cada caída del backend en una mentira silenciosa, que es
-          // exactamente lo que hacía el mock que se borró.
-          setActividad(res.status === 'ok' ? res.items : []);
-          setCargandoActividad(false);
-        })
-        .catch(() => {
-          if (!cancelado && vivo.current) {
-            setActividad([]);
-            setCargandoActividad(false);
-          }
-        });
+      void cargarActividad();
       return () => {
-        cancelado = true;
+        pedidoActividad.current += 1;
       };
-    }, [])
+    }, [cargarActividad])
   );
 
   // 🔴 `empujarUnaVez` y NO `router.push` directo. Verificado en device el 2026-07-21: dos toques
@@ -290,6 +296,8 @@ export function PantallaPrincipal() {
               onFuncion={alFuncion}
               actividad={actividad}
               cargandoActividad={cargandoActividad}
+              falloActividad={falloActividad}
+              onReintentarActividad={cargarActividad}
               onAbrirActividad={alAbrirActividad}
               // El encabezado "Actividad reciente" entra a la lista COMPLETA. `empujarUnaVez` y no
               // `router.push`, igual que los tiles y las filas: dos toques rápidos apilarían dos glass.

@@ -242,6 +242,8 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   const [creandoBorrador, setCreandoBorrador] = useState(false);
   const [errorBorrador, setErrorBorrador] = useState(false);
   const [reintentoBorrador, setReintentoBorrador] = useState(0);
+  /** Sube para volver a leer el borrador adoptado. */
+  const [relectura, setRelectura] = useState(0);
   const [estadoFacturaActual, setEstadoFacturaActual] = useState<EstadoFacturaResp | null>(null);
   // Eco LOCAL de lo que el usuario tipeó en los pasos 1 y 3 -- `FacturaWorkflow.estado()` no lo
   // devuelve (ver el docstring de `PasoResumen` para las 9 claves reales). Sólo alimenta el resumen;
@@ -372,7 +374,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     return () => {
       cancelado = true;
     };
-  }, [idAdoptado]);
+  }, [idAdoptado, relectura]);
 
   // 3. Gate pasado, vista wizard y sin factura activa -> crear el borrador y esperar a que el estado
   // se estabilice. `vista !== 'wizard'` es el guard de H-A4-5: sin él, este efecto crea un borrador
@@ -400,10 +402,10 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       }
       // FACTID §2(6): la clave se borra en cuanto llega el `facturaId`, no al emitir -- desde acá la
       // próxima "Nueva factura" tiene que generar una clave distinta.
-      claveIdem.current = null;
-      await borrarClaveIdem();
       const { estado } = await esperarEstadoEstable(res.facturaId);
       if (cancelado || !vivo.current) return;
+      claveIdem.current = null;
+      await borrarClaveIdem();
       setFacturaId(res.facturaId);
       setEstadoFacturaActual(estado);
       if (estado.receptor) setClienteLocal(estado.receptor);
@@ -419,6 +421,12 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       cancelado = true;
     };
   }, [vista, gate, facturaId, reintentoBorrador]);
+
+  /** Si lo que falló fue leer una factura que ya existe, se vuelve a leer; si fue crearla, a crearla. */
+  const reintentarBorrador = () => {
+    setReintentoBorrador((t) => t + 1);
+    if (idAdoptado !== null && idAdoptado === facturaId) setRelectura((t) => t + 1);
+  };
 
   const pasoBackend = estadoFacturaActual ? derivarPasoVisible(estadoFacturaActual) : null;
 
@@ -689,14 +697,14 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
         ) : errorBorrador ? (
           <View testID="facturacion-error-borrador" style={{ gap: tema.espacio.sm }}>
             <Text style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-              No pudimos iniciar una factura nueva.
+              {facturaId !== null && idAdoptado === facturaId ? 'No pudimos abrir esta factura.' : 'No pudimos iniciar una factura nueva.'}
             </Text>
             <FilaBotones
               testID="facturacion-error-borrador-botones"
               botones={[
                 {
                   etiqueta: 'Reintentar',
-                  onPress: () => setReintentoBorrador((t) => t + 1),
+                  onPress: reintentarBorrador,
                   testID: 'facturacion-error-borrador-reintentar',
                 },
               ]}

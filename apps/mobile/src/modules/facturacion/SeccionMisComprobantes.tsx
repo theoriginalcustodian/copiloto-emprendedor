@@ -19,6 +19,7 @@ import {
   type EstadoAnulacion,
 } from '@copiloto/core';
 
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { useTema } from '../../theme/ThemeProvider';
 import { CargarMas } from '../paginas/CargarMas';
 import { usePaginas } from '../paginas/usePaginas';
@@ -95,6 +96,9 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
   const tema = useTema();
   const [estadoLista, setEstadoLista] = useState<EstadoLista>('cargando');
   const [comprobantes, setComprobantes] = useState<Comprobante[]>([]);
+  // La relectura falló con una lista en pantalla: la lista se queda y se avisa que puede estar vieja.
+  const [falloRecarga, setFalloRecarga] = useState(false);
+  const hayLista = useRef(false);
   // La factura del panel abierto y el número de ese panel van juntos: un botón lee las dos cosas del mismo
   // dibujo, así que no puede mezclar la factura de un panel con el número de otro.
   const [panel, setPanel] = useState<{ comprobante: Comprobante; pedido: number } | null>(null);
@@ -133,11 +137,19 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
    * porque ahí no hay nada que preservar.
    */
   const cargar = useCallback((silencioso = false): Promise<void> => {
-    if (!silencioso) setEstadoLista('cargando');
+    if (!silencioso) {
+      hayLista.current = false;
+      setFalloRecarga(false);
+      setEstadoLista('cargando');
+    }
     const vigente = cortar();
     return listarComprobantes(cuit)
       .then((res) => {
         if (!vivo.current || !vigente()) return;
+        if (res.status === 'no_disponible' && hayLista.current) {
+          setFalloRecarga(true);
+          return;
+        }
         // Un panel cuya fila no está en la primera página se cierra: si no, seguiría consultando sin verse.
         const objetivo = objetivoRef.current;
         const filas = res.status === 'ok' ? res.comprobantes : [];
@@ -147,12 +159,16 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
           setComprobantes([]);
           return;
         }
+        hayLista.current = res.comprobantes.length > 0;
+        setFalloRecarga(false);
         setComprobantes(res.comprobantes);
         empezar(res.cursor);
         setEstadoLista('ok');
       })
       .catch(() => {
-        if (vivo.current && vigente()) setEstadoLista('error');
+        if (!vivo.current || !vigente()) return;
+        if (hayLista.current) setFalloRecarga(true);
+        else setEstadoLista('error');
       });
   }, [cuit, cortar, empezar]);
 
@@ -336,16 +352,20 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
 
       {estadoLista === 'cargando' && <ActivityIndicator testID={`${testID}-cargando`} color={tema.color.acento} />}
 
-      {estadoLista === 'error' && (
-        <Text testID={`${testID}-error`} style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-          No pudimos cargar tus comprobantes. Probá de nuevo.
-        </Text>
+      {(estadoLista === 'error' || estadoLista === 'no_disponible') && (
+        <AvisoReintentar
+          testID={`${testID}-${estadoLista === 'error' ? 'error' : 'no-disponible'}`}
+          texto="No pudimos cargar tus comprobantes."
+          onReintentar={() => cargar()}
+        />
       )}
 
-      {estadoLista === 'no_disponible' && (
-        <Text testID={`${testID}-no-disponible`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
-          Todavía no hay comprobantes para mostrar.
-        </Text>
+      {estadoLista === 'ok' && falloRecarga && (
+        <AvisoReintentar
+          testID={`${testID}-recarga-fallo`}
+          texto="No pudimos actualizar tus comprobantes."
+          onReintentar={() => cargar(true)}
+        />
       )}
 
       {vacio && (

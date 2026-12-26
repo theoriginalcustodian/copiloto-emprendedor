@@ -290,3 +290,49 @@ describe('SeccionMisComprobantes — «Cargar más» (E1.21b)', () => {
     expect(screen.getByTestId(`${TESTID}-anulacion-11-6-1-si`)).toBeTruthy();
   });
 });
+
+describe('SeccionMisComprobantes — no poder preguntar no es «no hay» (F32)', () => {
+  it.each([
+    ['sin red', () => jest.mocked(listarComprobantes).mockRejectedValue(new TypeError('Network request failed'))],
+    ['ruta sin montar', () => jest.mocked(listarComprobantes).mockResolvedValue({ status: 'no_disponible' })],
+  ])('%s: lo dice y ofrece probar de nuevo', async (_, preparar) => {
+    jest.mocked(listarComprobantes).mockReset();
+    preparar();
+    await render(
+      <ThemeProvider>
+        <SeccionMisComprobantes cuit={CUIT} onVerDetalle={() => {}} />
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(screen.getByText('No pudimos cargar tus comprobantes.')).toBeTruthy());
+    expect(screen.queryByText(/Todavía no hay/)).toBeNull();
+
+    jest.mocked(listarComprobantes).mockResolvedValue({ status: 'ok', comprobantes: [] });
+    await fireEvent.press(screen.getByText('Probar de nuevo'));
+    await waitFor(() => expect(screen.getByTestId(`${TESTID}-vacio`)).toBeTruthy());
+  });
+});
+
+describe('SeccionMisComprobantes — falla la recarga en segundo plano', () => {
+  it.each([
+    ['sin red', () => jest.mocked(listarComprobantes).mockRejectedValue(new Error('sin red'))],
+    ['no disponible', () => jest.mocked(listarComprobantes).mockResolvedValue({ status: 'no_disponible' })],
+  ])('%s: la lista que se veía se queda, avisa y se puede reintentar', async (_, fallar) => {
+    jest.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'ok', comprobantes: [comprobanteMock()] });
+    const ref = createRef<SeccionMisComprobantesHandle>();
+    await render(
+      <ThemeProvider>
+        <SeccionMisComprobantes ref={ref} cuit={CUIT} onVerDetalle={() => {}} />
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId(`${TESTID}-fila-${CLAVE}`)).toBeTruthy());
+
+    fallar();
+    await act(async () => { await ref.current!.recargar(); });
+    expect(screen.getByTestId(`${TESTID}-fila-${CLAVE}`)).toBeTruthy();
+    expect(screen.getByText('No pudimos actualizar tus comprobantes.')).toBeTruthy();
+
+    jest.mocked(listarComprobantes).mockResolvedValue({ status: 'ok', comprobantes: [comprobanteMock()] });
+    await act(async () => { fireEvent.press(screen.getByText('Probar de nuevo')); });
+    await waitFor(() => expect(screen.queryByText('No pudimos actualizar tus comprobantes.')).toBeNull());
+  });
+});

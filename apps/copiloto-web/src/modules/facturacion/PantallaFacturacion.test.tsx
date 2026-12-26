@@ -864,3 +864,87 @@ describe('PantallaFacturacion — ítem sin ver (E1.47b)', () => {
     expect(guardarItem).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('PantallaFacturacion (web) — lo que pinta el resumen y «Reintentar»', () => {
+  const venta = { fecha: '2026-11-05', concepto: 2 as const, condicionVenta: 'contado', fechaServicioDesde: '2026-11-01', fechaServicioHasta: '2026-11-04', fechaVtoPago: '2026-11-20' };
+  const receptor = { condicionIva: 5, tipoDoc: 96, nroDoc: '30111222', nombre: '', domicilio: '' };
+  const enResumen = (over: Partial<EstadoFacturaResp> = {}) =>
+    estadoMock({
+      estado: 'esperando_confirmacion',
+      items: [{ clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '10.00', subtotal: '10.00' }],
+      total: '10.00',
+      tokenConfirmacion: 'tok',
+      datosVenta: venta,
+      receptor,
+      ...over,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockEstadoAfip.mockResolvedValue(estadoAfipMock());
+  });
+
+  it('F98: muestra el documento, las fechas de servicio, el vencimiento y la condición de IVA', async () => {
+    mockEsperarEstadoEstable.mockResolvedValue({ convergio: true, estado: enResumen() });
+    render(<PantallaFacturacion facturaIdInicial="presu-12" />);
+    const resumen = await screen.findByTestId('facturacion-paso-resumen');
+    expect(resumen).toHaveTextContent('DNI 30111222');
+    expect(resumen).not.toHaveTextContent('sin identificar');
+    expect(resumen).toHaveTextContent('Servicio: del 2026-11-01 al 2026-11-04');
+    expect(resumen).toHaveTextContent('Vence el pago: 2026-11-20');
+    expect(resumen).toHaveTextContent('IVA: Consumidor Final');
+  });
+
+  it('F98: sin documento ni fechas de servicio no inventa renglones', async () => {
+    mockEsperarEstadoEstable.mockResolvedValue({
+      convergio: true,
+      // Lo que manda el servidor cuando no hay datos del cliente (`afip_rules.Receptor`).
+      estado: enResumen({ datosVenta: { fecha: '2026-11-05', concepto: 1, condicionVenta: 'contado' }, receptor: { condicionIva: 5, tipoDoc: 99, nroDoc: '0', nombre: 'Consumidor Final', domicilio: '-' } }),
+    });
+    render(<PantallaFacturacion facturaIdInicial="presu-12" />);
+    const resumen = await screen.findByTestId('facturacion-paso-resumen');
+    expect(within(resumen).getByText('Consumidor Final')).toBeInTheDocument();
+    expect(resumen).not.toHaveTextContent(/Servicio: |Vence el pago|DNI| · -|Consumidor Final 0/);
+  });
+
+  it('con tipo de documento 99 el IVA dice «Consumidor Final», y un número cargado no se oculta', async () => {
+    mockEsperarEstadoEstable.mockResolvedValue({
+      convergio: true,
+      estado: enResumen({ receptor: { ...receptor, condicionIva: 1, tipoDoc: 99 } }),
+    });
+    render(<PantallaFacturacion facturaIdInicial="presu-12" />);
+    const resumen = await screen.findByTestId('facturacion-paso-resumen');
+    expect(resumen).toHaveTextContent('IVA: Consumidor Final');
+    expect(resumen).toHaveTextContent('30111222');
+  });
+
+  it('crear sale bien y falla la primera lectura: «Reintentar» crea con la MISMA clave', async () => {
+    window.localStorage.clear();
+    mockCrearFactura.mockResolvedValue({ status: 'ok', ok: true, facturaId: 'factura-1' });
+    mockEsperarEstadoEstable.mockRejectedValueOnce(new Error('sin red')).mockResolvedValue({ convergio: true, estado: estadoMock() });
+    render(<PantallaFacturacion />);
+    fireEvent.click(await screen.findByTestId('facturacion-nueva-factura-pill'));
+    fireEvent.click(await screen.findByTestId('facturacion-error-borrador-reintentar'));
+    await waitFor(() => expect(mockCrearFactura).toHaveBeenCalledTimes(2));
+    expect(mockCrearFactura.mock.calls[1]![1]).toBe(mockCrearFactura.mock.calls[0]![1]);
+  });
+
+  it('F247-1: si la venta cambió, el resumen pinta la del servidor y no la que se tenía', async () => {
+    mockEsperarEstadoEstable.mockResolvedValue({ convergio: true, estado: enResumen() });
+    mockConfirmar.mockResolvedValueOnce({ emitida: false, cambio: true, motivo: 'cambió', estado: enResumen({ datosVenta: { ...venta, fecha: '2026-12-09' } }) });
+    render(<PantallaFacturacion facturaIdInicial="presu-12" />);
+    fireEvent.click(await screen.findByTestId('facturacion-paso-resumen-confirmar'));
+    await screen.findByTestId('facturacion-paso-resumen-aviso-no-op');
+    expect(screen.getByTestId('facturacion-paso-resumen-datos-venta')).toHaveTextContent('2026-12-09');
+  });
+
+  it('F247-2: si falla la lectura de una factura existente, «Reintentar» vuelve a leerla', async () => {
+    mockEsperarEstadoEstable.mockRejectedValueOnce(new Error('sin red')).mockResolvedValue({ convergio: true, estado: enResumen() });
+    render(<PantallaFacturacion facturaIdInicial="presu-12" />);
+    expect(await screen.findByText('No pudimos abrir esta factura.')).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('facturacion-error-borrador-reintentar'));
+    expect(await screen.findByTestId('facturacion-paso-resumen')).toBeInTheDocument();
+    expect(mockEsperarEstadoEstable).toHaveBeenCalledTimes(2);
+    expect(mockCrearFactura).not.toHaveBeenCalled();
+  });
+});
