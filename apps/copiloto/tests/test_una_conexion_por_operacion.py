@@ -396,6 +396,36 @@ def test_f_devolver_la_primera_antes_de_pedir_no_avisa(cuentas):
         _falso_store()["una_a_la_vez"](factory_de(cuentas()))
 
 
+def test_f_un_pedido_en_espera_no_retiene_la_conexion_de_otro_hilo(cuentas, monkeypatch):
+    """B104: mientras un hilo espera su conexión, el control no puede seguir sujetando la que vio de otro."""
+    import conftest
+
+    tomar = {}
+    exec(compile("def tomar(f):\n    return f()\n", "falso_store.py", "exec"), tomar)  # noqa: S102
+    esperando, seguir = threading.Event(), threading.Event()
+    real = conftest._prestar_del_pool
+
+    def prestar():
+        if threading.current_thread().name == "otro":
+            esperando.set()
+            assert seguir.wait(10)
+        return real()
+
+    monkeypatch.setattr(conftest, "_prestar_del_pool", prestar)
+    with _una_por_operacion() as factory_de:
+        factory = factory_de(cuentas())
+        primera = tomar["tomar"](factory)
+        otro = threading.Thread(target=tomar["tomar"], args=(factory,), name="otro")
+        otro.start()
+        try:
+            assert esperando.wait(10)
+            del primera                          # este hilo ya la devolvió
+            tomar["tomar"](factory)
+        finally:
+            seguir.set()
+            otro.join()
+
+
 # ── (g) hostil: la conexión reusada no deja tocar lo de otra cuenta ──────────────────────────────────
 
 

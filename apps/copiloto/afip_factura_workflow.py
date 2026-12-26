@@ -235,6 +235,9 @@ class FacturaWorkflow:
         # procesó la cancelación. Sin esto `confirmar` tras `cancelar` marcaba `_confirmado` y sólo
         # el orden de los `if` del `run` (cancelado primero) evitaba la emisión: correcto por
         # casualidad de orden, no por contrato. El rechazo lleva su propio código.
+        # Ya confirmada: repetir no cambia nada, y menos deja un rechazo en una factura que se está emitiendo.
+        if self._confirmado:
+            return
         if self._cancelado:
             self._motivo = "la factura ya fue cancelada"
             self._motivo_codigo = MOTIVO_CODIGO_CANCELADA
