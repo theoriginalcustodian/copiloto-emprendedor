@@ -207,7 +207,7 @@ class _HandleCerrado:
         raise RPCError("update not found", RPCStatusCode.NOT_FOUND, b"")
 
     async def query(self, nombre, *args):
-        return {"estado": self._estado}
+        return self._estado if isinstance(self._estado, dict) else {"estado": self._estado}
 
 
 class _ClienteTemporal:
@@ -234,3 +234,22 @@ def test_web_cancelar_sobre_emitida_da_factura_ya_emitida():
     import web
     r = asyncio.run(web.make_cancelar_factura(_ClienteTemporal("emitida"))("t1", "f1"))
     assert r["aceptado"] is False and r["motivo_codigo"] == "factura_ya_emitida"
+
+
+@pytest.mark.parametrize("hacer,args", [("make_confirmar_factura", ("t1", "f1", "tok")), ("make_cancelar_factura", ("t1", "f1"))])
+@pytest.mark.parametrize("estado,motivo,codigo", [
+    ({"estado": "rechazada", "motivo": "ARCA dijo que no", "motivo_codigo": "rechazo_afip"}, "ARCA dijo que no", "rechazo_afip"),
+    ({"estado": "emitiendo"}, "fijate si salió", "emision_sin_confirmar"),
+    ({"estado": "emitiendo", "motivo": "faltan datos", "motivo_codigo": "faltan_datos"}, "fijate si salió", "emision_sin_confirmar"),
+])
+def test_web_sobre_una_que_termino_sin_salir_no_dice_que_se_emitio(hacer, args, estado, motivo, codigo):
+    import web
+    r = asyncio.run(getattr(web, hacer)(_ClienteTemporal(estado))(*args))
+    assert r["aceptado"] is False and motivo in r["motivo"] and r["motivo_codigo"] == codigo
+    assert "ya se emitió" not in r["motivo"]
+
+
+def test_web_confirmar_sobre_entregada_sigue_diciendo_que_se_emitio():
+    import web
+    r = asyncio.run(web.make_confirmar_factura(_ClienteTemporal("entregada"))("t1", "f1", "tok"))
+    assert "ya se emitió" in r["motivo"] and r["motivo_codigo"] == "factura_ya_emitida"
