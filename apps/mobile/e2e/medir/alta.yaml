@@ -1,0 +1,5 @@
+# TEMPORAL (E1.71): cuenta nueva y sesión iniciada, una sola vez por emulador.
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    file: ../flujos/_alta.yaml

@@ -1,5 +1,5 @@
-# TEMPORAL (E1.71): 60 aperturas intercaladas. Se carga con `source` desde correr-android.sh.
-#   A: launchApp de Maestro con clearState · B: pm clear, force-stop, am start · C: pm clear, am start
+# TEMPORAL (E1.71): 40 reaperturas intercaladas con la sesión guardada, sin borrar datos. Se carga con `source` desde correr-android.sh.
+#   D: am force-stop y am start · E: botón de inicio, 10 s y am start
 # A los 2 y a los 20 s del pedido: qué está al frente, si vive el proceso y una captura.
 actividad="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN \
   -c android.intent.category.LAUNCHER "$PAQUETE" | tr -d '\r' | tail -n 1)"
@@ -16,58 +16,68 @@ observar() { # observar <carpeta> <seg> → deja frente_<seg> y pid_<seg>
   printf -v "pid_$2" '%s' "${pid:-no}"
 }
 
+avion disable
+marcar_comienzo
+carpeta="$SALIDA/alta"
+mkdir -p "$carpeta"
+if ! (cd "$carpeta" && "$MAESTRO" test --format junit --output "$carpeta/resultado.xml" --test-output-dir "$carpeta" \
+  -e CORREO="reabrir-$EMULADOR-$(date +%s)@copiloto.test" -e CLAVE=prueba1234 "$AQUI/medir/alta.yaml") >"$carpeta/consola.log" 2>&1; then
+  contar_falla "$carpeta"
+  no_pude "no se pudo entrar antes de medir"
+fi
+echo "ALTA e=$EMULADOR ok"
+
+arrancar=(adb shell "am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $actividad")
 vistas=""
-tope=$((SECONDS + 45 * 60))
+tope=$((SECONDS + 35 * 60))
 hechas=0
-grupos=(A B C)
-for ((i = 1; i <= 60; i++)); do
+nd=0
+for ((i = 1; i <= 40; i++)); do
   [ "$SECONDS" -lt "$tope" ] || break
-  g="${grupos[$(((i - 1) % 3))]}"
-  carpeta="$SALIDA/ap$i-$g"
+  if ((i % 2)); then g=D; else g=E; fi
+  carpeta="$SALIDA/re$i-$g"
   mkdir -p "$carpeta"
-  avion disable
   marcar_comienzo
-  adb shell pm clear "$PAQUETE" >/dev/null || no_pude "no se pudieron borrar los datos de la app"
+  antes="$(adb shell pidof "$PAQUETE" 2>/dev/null | tr -d '\r' || true)"
   rm -f "$SALIDA/.cortar"
-  grabar "ap$i" &
+  grabar "re$i" &
   grabando_pid=$!
   rc=0
-  maestro_pid=""
-  pedido=si
   case "$g" in
-    A)
-      (cd "$carpeta" && "$MAESTRO" test --format junit --output "$carpeta/resultado.xml" \
-        --test-output-dir "$carpeta" "$AQUI/medir/abrir.yaml") >"$carpeta/consola.log" 2>&1 &
-      maestro_pid=$!
-      pedido=no
-      while kill -0 "$maestro_pid" 2>/dev/null; do
-        reg="$(registro_del_guion)"
-        if grep -qE "START u0 .*$PAQUETE/" <<<"$reg"; then pedido=si; break; fi
-        sleep 0.3
-      done
-      reg="$(registro_del_guion)"
-      ! grep -qE "START u0 .*$PAQUETE/" <<<"$reg" || pedido=si
+    D)
+      adb shell am force-stop "$PAQUETE" || rc=$?
+      "${arrancar[@]}" >"$carpeta/consola.log" 2>&1 || rc=$?
       ;;
-    B) adb shell "pm clear $PAQUETE; am force-stop $PAQUETE; am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $actividad" >"$carpeta/consola.log" 2>&1 || rc=$? ;;
-    C) adb shell "pm clear $PAQUETE; am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $actividad" >"$carpeta/consola.log" 2>&1 || rc=$? ;;
+    E)
+      adb shell input keyevent KEYCODE_HOME || rc=$?
+      sleep 10
+      marcar_fondo="$(adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -m1 topResumedActivity || true)"
+      echo "FONDO e=$EMULADOR i=$i $marcar_fondo"
+      "${arrancar[@]}" >"$carpeta/consola.log" 2>&1 || rc=$?
+      ;;
   esac
   visto=$SECONDS
   sleep 2
   observar "$carpeta" 2
   while [ $((SECONDS - visto)) -lt 20 ]; do sleep 1; done
   observar "$carpeta" 20
-  if [ -n "$maestro_pid" ]; then wait "$maestro_pid" || rc=$?; fi
-  cortar_grabacion
-  adb shell "rm -f /data/local/tmp/ap$i-*.mp4" >/dev/null 2>&1 || true
-  res=ok
-  if [ "$rc" != 0 ] || [ "$pedido" != si ] || [[ "$frente_20" != "$PAQUETE/"* ]] || [ "$pid_20" = no ]; then res=FALLA; fi
-  if [ "$res" = FALLA ] && [ "$g" = A ] && se_cayo_maestro "$carpeta/consola.log" "$carpeta"; then res=MAESTRO-CAIDO; fi
-  hechas=$((hechas + 1))
-  echo "APERTURA e=$EMULADOR i=$i g=$g pedido=$pedido rc=$rc frente2=$frente_2 pid2=$pid_2 frente20=$frente_20 pid20=$pid_20 res=$res desde=$desde"
-  if [ "$g" = A ]; then
-    grep -rhsE --include=maestro.log "(Tap on|Launch app).*(RUNNING|COMPLETED|FAILED)$" "$carpeta" |
-      sed "s/^/TOQUE e=$EMULADOR i=$i /" || true
+  toques=no-medido
+  if [ "$g" = D ]; then
+    nd=$((nd + 1))
+    if [ "$nd" -le 5 ]; then
+      toques=ok
+      (cd "$carpeta" && "$MAESTRO" test --format junit --output "$carpeta/resultado.xml" --test-output-dir "$carpeta" \
+        "$AQUI/medir/toques.yaml") >"$carpeta/consola.log" 2>&1 || toques=FALLA
+      grep -rhsE --include=maestro.log "(Tap on|Assert).*(RUNNING|COMPLETED|FAILED)$" "$carpeta" |
+        sed "s/^/TOQUE e=$EMULADOR i=$i /" || true
+    fi
   fi
+  cortar_grabacion
+  adb shell "rm -f /data/local/tmp/re$i-*.mp4" >/dev/null 2>&1 || true
+  res=ok
+  if [ "$rc" != 0 ] || [ "$toques" = FALLA ] || [[ "$frente_20" != "$PAQUETE/"* ]] || [ "$pid_20" = no ]; then res=FALLA; fi
+  hechas=$((hechas + 1))
+  echo "APERTURA e=$EMULADOR i=$i g=$g rc=$rc pid_antes=${antes:-no} frente2=$frente_2 pid2=$pid_2 frente20=$frente_20 pid20=$pid_20 toques=$toques res=$res desde=$desde"
   if [ "$res" != ok ]; then
     echo "DETALLE FALLA e=$EMULADOR i=$i g=$g"
     contar_falla "$carpeta"
@@ -77,5 +87,5 @@ for ((i = 1; i <= 60; i++)); do
     contar_falla "$carpeta"
   fi
 done
-echo "MEDICION e=$EMULADOR hechas=$hechas de 60"
-[ "$hechas" = 60 ]
+echo "MEDICION e=$EMULADOR hechas=$hechas de 40"
+[ "$hechas" = 40 ]

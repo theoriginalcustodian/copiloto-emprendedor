@@ -1,0 +1,11 @@
+# TEMPORAL (E1.71): los dos primeros toques con la sesión guardada. No abre la app.
+appId: app.copiloto.emprendedor.e2e
+---
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+- tapOn:
+    id: panel-funciones-pestana
+- tapOn:
+    id: tile-gastos
