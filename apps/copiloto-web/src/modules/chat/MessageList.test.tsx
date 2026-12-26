@@ -17,6 +17,26 @@ const DISAMBIGUATION: ReplyChoice[] = [
 ];
 
 describe('MessageList', () => {
+  it('un mensaje que no se envió no dice «recibido»; el que sí, lo dice', () => {
+    const mensajes: ChatMessage[] = [
+      { id: 'u1', role: 'user', text: 'salió' },
+      { id: 'u2', role: 'user', text: 'no salió', noEnviado: true },
+    ];
+    render(<MessageList messages={mensajes} onChoice={vi.fn()} />);
+    expect(screen.getByText('no salió')).toBeInTheDocument();
+    expect(screen.getAllByTestId('chat-bubble-recibido')).toHaveLength(1);
+  });
+
+  it.each(['sending', 'error'] as const)('con el envío en «%s», el último mensaje propio no dice «recibido»', (sendStatus) => {
+    const mensajes: ChatMessage[] = [
+      { id: 'u1', role: 'user', text: 'anterior' },
+      { id: 'u2', role: 'user', text: 'en camino' },
+    ];
+    render(<MessageList messages={mensajes} sendStatus={sendStatus} onChoice={vi.fn()} />);
+    expect(screen.getByText('en camino')).toBeInTheDocument();
+    expect(screen.getAllByTestId('chat-bubble-recibido')).toHaveLength(1);
+  });
+
   it('muestra el mensaje de bienvenida cuando no hay mensajes', () => {
     render(<MessageList messages={[]} onChoice={vi.fn()} emptyHint="Contame qué necesitás." />);
     expect(screen.getByText('Contame qué necesitás.')).toBeInTheDocument();

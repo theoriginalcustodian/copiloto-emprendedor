@@ -20,6 +20,8 @@ export interface BubbleProps {
   /** BL-J7 (H-A3-7) — el mensaje llegó por dictado (`useChat().sendAudio`): chip «Por voz · m:ss»,
    * mismo criterio que `MicFuncion` fuera del chat. `undefined` en mensajes escritos: sin chip. */
   porVoz?: { duracionSeg: number };
+  /** `false` si el mensaje propio no se envió: no se puede dar por recibido. */
+  recibido?: boolean;
 }
 
 // Detecta URLs sueltas en el texto plano (Task 17) — el LLM NO debería narrarlas (el artifact ya es
@@ -62,7 +64,7 @@ function linkifyText(text: string): ReactNode {
  * pixel del `.quien` (38 blanco con sombra); en web esa rima ES el set de tokens. Ver
  * `.chat-asistente__avatar` en `chat.css`.
  */
-export function Bubble({ role, text, card, porVoz }: BubbleProps) {
+export function Bubble({ role, text, card, porVoz, recibido = true }: BubbleProps) {
   if (role === 'user') {
     return (
       <div className="chat-row chat-row--user">
@@ -74,9 +76,11 @@ export function Bubble({ role, text, card, porVoz }: BubbleProps) {
             </span>
           )}
         </div>
-        <span className="chat-bubble__receipt" data-testid="chat-bubble-recibido">
-          ✓✓ recibido
-        </span>
+        {recibido && (
+          <span className="chat-bubble__receipt" data-testid="chat-bubble-recibido">
+            ✓✓ recibido
+          </span>
+        )}
       </div>
     );
   }

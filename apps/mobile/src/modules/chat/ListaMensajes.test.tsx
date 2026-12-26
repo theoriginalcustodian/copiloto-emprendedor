@@ -1110,3 +1110,18 @@ describe('ListaMensajes — hitl (a.4): «Volver al tablero →» dentro del rec
     expect(screen.queryByTestId('recibo-ejecutado-volver')).toBeNull();
   });
 });
+
+describe('ListaMensajes — lo que no salió no se rotula «recibido» (F79)', () => {
+  const hilo = [
+    { id: 'u1', role: 'user' as const, text: 'no salió', noEnviado: true as const },
+    { id: 'u2', role: 'user' as const, text: 'sí salió' },
+  ];
+  it.each(['idle', 'waiting', 'timeout', undefined] as const)('con el chat en %s, sólo el que salió dice «recibido»', async (sendStatus) => {
+    await render(
+      <ThemeProvider>
+        <ListaMensajes messages={hilo} onChoice={() => {}} sendStatus={sendStatus} />
+      </ThemeProvider>,
+    );
+    expect(screen.getAllByText(/recibido/)).toHaveLength(1);
+  });
+});

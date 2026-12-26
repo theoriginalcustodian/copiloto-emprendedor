@@ -86,6 +86,7 @@ export function ChatScreen({
     <div className="app-frame chat-screen" data-testid="chat-screen">
       <MessageList
         messages={messages}
+        sendStatus={sendStatus}
         onChoice={handleChoice}
         emptyHint={WELCOME_TEXT}
         onHideChange={onHideChange}
