@@ -17,6 +17,7 @@ import {
   firmaDeEstado,
   formatearImporteSinCentavosCero,
   guardarItem,
+  MOTIVO_CAMBIO,
   MOTIVO_EN_DUDA,
   quitarItemYLeer,
   setCliente,
@@ -281,10 +282,10 @@ export function TarjetaFacturaPropuesta({
       const cambio = lectura == null || firmaDeEstado(fresca) !== firmaDeEstado(lectura);
       aplicar(fresca);
       if (cambio) {
-        setMotivo('Esta factura cambió. Revisala y volvé a tocar Emitir la factura.');
+        setMotivo(MOTIVO_CAMBIO);
         return;
       }
-      const res = await confirmarConTokenFresco(facturaId);
+      const res = await confirmarConTokenFresco(facturaId, fresca);
       if (res.enDuda) huboDuda.current = true;
       if (res.estado) aplicar(res.estado);
       if (res.emitida) {

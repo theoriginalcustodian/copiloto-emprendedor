@@ -527,6 +527,20 @@ describe('PantallaFacturacion (web) — SM-P13: dictado de factura prellena, no 
     expect(mockCrearFactura).not.toHaveBeenCalled();
   });
 
+  it('«Revisar la factura» abre la factura aunque ya fuera la del asistente', async () => {
+    vi.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: false, cambio: true, motivo: 'cambió' });
+    mockGetReply.mockResolvedValue({ next_id: 3, replies: [{ id: 3, text: '', card: cardFactura([]) as never }] });
+    render(<PantallaFacturacion facturaIdInicial="fac-7" />);
+    await waitFor(() => expect(screen.getByTestId('facturacion-paso-datos-venta')).toBeInTheDocument());
+
+    dictar('facturá 150 mil');
+    fireEvent.click(await screen.findByTestId('factura-propuesta-emitir', undefined, ESPERA));
+    fireEvent.click(await screen.findByText('Revisar la factura'));
+
+    expect(await screen.findByTestId('facturacion-paso-datos-venta')).toBeInTheDocument();
+    expect(mockEsperarEstadoEstable).toHaveBeenCalledTimes(2);
+  });
+
   it('si el backend no responde: aviso visible y ninguna card (no se degrada en silencio)', async () => {
     mockSendChat.mockRejectedValue(new Error('red'));
     render(<PantallaFacturacion />);
@@ -691,6 +705,23 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
     mockLeer.mockResolvedValue(conCae());
     await avanzar(1500);
     esta('facturacion-comprobante');
+  });
+
+  it('(i2) confirma con lo que está a la vista; si cambió, muestra la nueva y el próximo toque va con ésa', async () => {
+    const vieja = { ...enResumen(), receptor: { condicionIva: 5, tipoDoc: 96, nroDoc: '30111222', nombre: 'Cliente Viejo', domicilio: '' } };
+    vi.mocked(esperarEstadoEstable).mockResolvedValue({ convergio: true, estado: vieja });
+    const nueva = { ...enResumen(), total: '999.00', receptor: { condicionIva: 5, tipoDoc: 96, nroDoc: '30111222', nombre: 'Cliente Nuevo', domicilio: '' } };
+    vi.mocked(confirmarConTokenFresco).mockResolvedValueOnce({ emitida: false, cambio: true, motivo: 'cambió', estado: nueva });
+    vi.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: true });
+    await montarEnResumen();
+    await confirmar();
+    expect(confirmarConTokenFresco).toHaveBeenLastCalledWith(expect.any(String), vieja);
+    esta('facturacion-paso-resumen');
+    aviso('cambió');
+    expect(screen.getByTestId('facturacion-paso-resumen')).toHaveTextContent(/Cliente Nuevo/);
+    expect(screen.getByTestId('facturacion-paso-resumen')).toHaveTextContent(/999/);
+    await confirmar();
+    expect(confirmarConTokenFresco).toHaveBeenLastCalledWith(expect.any(String), nueva);
   });
 
   it('(j) en duda: el motivo en el resumen y después el comprobante', async () => {

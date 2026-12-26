@@ -22,6 +22,7 @@ import {
   leerPerfil,
   listarComprobantes,
   MOTIVO_CANCELADA,
+  MOTIVO_CAMBIO,
   MOTIVO_EN_DUDA,
   obtenerComprobante,
   SinCertificadoError,
@@ -952,6 +953,52 @@ describe('afip.ts', () => {
     });
   });
 
+  const VISTA = { items: [], total: '0.00', receptor: null, datosVenta: null };
+
+  describe('confirmarConTokenFresco — sólo lo que se mostró (E1.59)', () => {
+    const CABLE = { clave: 'c-1', descripcion: 'Cable', cantidad: '1', precio_unitario: '100', subtotal: '100.00' };
+    const RECEPTOR = { condicion_iva: 5, tipo_doc: 96, nro_doc: '30111222', nombre: 'X', domicilio: '' };
+    const actual = (over: Record<string, unknown> = {}) =>
+      estadoFacturaCruda({ estado: 'esperando_confirmacion', token_confirmacion: 'tok', items: [CABLE], total: '100.00',
+                           receptor: RECEPTOR, ...over });
+    /** Lo que quedó a la vista: la lectura anterior. */
+    const mostrada = async () => {
+      responder = () => respuesta(200, actual());
+      return estadoFactura('f-1');
+    };
+    const enviadas = () => peticiones.filter((p) => p.metodo === 'POST');
+
+    it.each([
+      ['un ítem que llegó tarde', { items: [CABLE, { ...CABLE, clave: 'c-2' }], total: '200.00' }],
+      ['otra descripción por el mismo total', { items: [{ ...CABLE, descripcion: 'Caño' }] }],
+      ['otra cantidad por el mismo total', { items: [{ ...CABLE, cantidad: '2', precio_unitario: '50' }] }],
+      ['otro total', { total: '121.00' }],
+      ['otro cliente', { receptor: { ...RECEPTOR, nombre: 'Y' } }],
+    ])('%s: no confirma y devuelve la de ahora', async (_, over) => {
+      const vista = await mostrada();
+      responder = () => respuesta(200, actual(over));
+      const res = await confirmarConTokenFresco('f-1', vista);
+      expect(res).toMatchObject({ emitida: false, cambio: true, motivo: MOTIVO_CAMBIO });
+      expect(enviadas()).toHaveLength(0);
+
+      const segunda = await confirmarConTokenFresco('f-1', res.estado!); // ya la vio: ahora sí
+      expect(segunda.cambio).toBeUndefined();
+      expect(enviadas()).toHaveLength(1);
+    });
+
+    it.each([
+      ['igual', { razonSocial: 'X', cuit: '30.111.222' }, {}, true],
+      ['otro documento', { razonSocial: 'X', cuit: '20111111112' }, {}, false],
+      ['otro nombre, sin documento', { razonSocial: 'Juan', cuit: null }, { receptor: { ...RECEPTOR, tipo_doc: 99, nro_doc: '0', nombre: 'Pedro' } }, false],
+      ['sin identificar', null, { receptor: { ...RECEPTOR, tipo_doc: 99, nro_doc: '0' } }, true],
+    ])('la propuesta del chat, %s', async (_, cliente, over, sale) => {
+      responder = () => respuesta(200, actual(over));
+      const items = [{ descripcion: 'Cable', cantidad: '1', precioUnitario: '100.0' }];
+      await confirmarConTokenFresco('f-1', { items, total: '100', cliente });
+      expect(enviadas()).toHaveLength(sale ? 1 : 0);
+    });
+  });
+
   describe('confirmarConTokenFresco', () => {
     it('emite OK cuando el estado avanza más allá de esperando_confirmacion', async () => {
       responder = secuencia(
@@ -960,7 +1007,7 @@ describe('afip.ts', () => {
         respuesta(200, estadoFacturaCruda({ estado: 'emitiendo', token_confirmacion: null })),
       );
 
-      const result = await confirmarConTokenFresco('f-1');
+      const result = await confirmarConTokenFresco('f-1', VISTA);
 
       expect(result.emitida).toBe(true);
       expect(result.estado?.estado).toBe('emitiendo');
@@ -983,7 +1030,7 @@ describe('afip.ts', () => {
         ),
       );
 
-      const result = await confirmarConTokenFresco('f-1');
+      const result = await confirmarConTokenFresco('f-1', VISTA);
 
       expect(result.emitida).toBe(false);
       expect(result.motivo).toBe('la confirmación no corresponde a los datos actuales; revisá el resumen');
@@ -1005,7 +1052,7 @@ describe('afip.ts', () => {
         respuesta(200, estadoFacturaCruda({ estado: 'esperando_confirmacion', token_confirmacion: 'tok-nuevo' })),
       );
 
-      const result = await confirmarConTokenFresco('f-1');
+      const result = await confirmarConTokenFresco('f-1', VISTA);
 
       expect(result.emitida).toBe(false);
       expect(result.motivo).toBe('revisá el resumen');
@@ -1022,7 +1069,7 @@ describe('afip.ts', () => {
         respuesta(409, { detail: { codigo: 'sin_certificado_afip', mensaje: 'vinculá tu cuenta' } }),
       );
 
-      await expect(confirmarConTokenFresco('f-1')).rejects.toBeInstanceOf(ApiError);
+      await expect(confirmarConTokenFresco('f-1', VISTA)).rejects.toBeInstanceOf(ApiError);
     });
 
     it('un 503 al confirmar no dice si entró: queda en duda', async () => {
@@ -1030,7 +1077,7 @@ describe('afip.ts', () => {
       const esperando = respuesta(200, estadoFacturaCruda({ estado: 'esperando_confirmacion', token_confirmacion: 'tok' }));
       responder = secuencia(esperando, respuesta(503, { detail: 'no se pudo confirmar la factura' }), esperando);
 
-      const result = await confirmarConTokenFresco('f-1');
+      const result = await confirmarConTokenFresco('f-1', VISTA);
 
       expect(result).toMatchObject({ emitida: false, enDuda: true, motivo: MOTIVO_EN_DUDA });
     });
@@ -1038,7 +1085,7 @@ describe('afip.ts', () => {
     it('token_confirmacion null -> NO llama al backend (ni confirmar ni un 2º estado)', async () => {
       responder = () => respuesta(200, estadoFacturaCruda({ estado: 'borrador', token_confirmacion: null }));
 
-      const result = await confirmarConTokenFresco('f-1');
+      const result = await confirmarConTokenFresco('f-1', VISTA);
 
       // `result.estado` es el shape YA NORMALIZADO (camelCase) que devuelve `estadoFactura`, no el
       // crudo que manda el fake `HttpPort` — por eso no se compara contra `estadoFacturaCruda(...)`.
@@ -1087,18 +1134,18 @@ describe('afip.ts', () => {
 
     it('(a) falla la primera lectura: lanza y no confirma', async () => {
       responder = pasos(corte());
-      await expect(confirmarConTokenFresco('f-1')).rejects.toBeDefined();
+      await expect(confirmarConTokenFresco('f-1', VISTA)).rejects.toBeDefined();
       expect(confirmaciones()).toHaveLength(0);
     });
 
     it('(b) confirma y falla la lectura: emitida, sin estado', async () => {
       responder = pasos(lista(), aceptada(), corte());
-      expect(await confirmarConTokenFresco('f-1')).toEqual({ emitida: true });
+      expect(await confirmarConTokenFresco('f-1', VISTA)).toEqual({ emitida: true });
     });
 
     it('(c) la confirmación se corta y la lectura dice `emitiendo`: emitida', async () => {
       responder = pasos(lista(), corte(), lee('emitiendo'));
-      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: true, estado: { estado: 'emitiendo' } });
+      expect(await confirmarConTokenFresco('f-1', VISTA)).toMatchObject({ emitida: true, estado: { estado: 'emitiendo' } });
     });
 
     it.each([
@@ -1106,7 +1153,7 @@ describe('afip.ts', () => {
       ['la lectura también se corta', () => corte()],
     ])('(c2) se corta y %s: en duda', async (_caso, despues) => {
       responder = pasos(lista(), corte(), despues());
-      expect(await confirmarConTokenFresco('f-1')).toMatchObject({
+      expect(await confirmarConTokenFresco('f-1', VISTA)).toMatchObject({
         emitida: false,
         enDuda: true,
         motivo: MOTIVO_EN_DUDA,
@@ -1118,41 +1165,41 @@ describe('afip.ts', () => {
       ['el texto propio', null, MOTIVO_CANCELADA],
     ])('(c3) se corta y está cancelada: %s', async (_caso, motivo, esperado) => {
       responder = pasos(lista(), corte(), lee('cancelada', { motivo }));
-      const result = await confirmarConTokenFresco('f-1');
+      const result = await confirmarConTokenFresco('f-1', VISTA);
       expect(result).toMatchObject({ emitida: false, motivo: esperado });
       expect(result.enDuda).toBeUndefined();
     });
 
     it.each(['emitiendo', 'entregada', 'rechazada'])('(d) ya está `%s`: no confirma otra vez', async (estado) => {
       responder = pasos(lee(estado));
-      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: true, estado: { estado } });
+      expect(await confirmarConTokenFresco('f-1', VISTA)).toMatchObject({ emitida: true, estado: { estado } });
       expect(confirmaciones()).toHaveLength(0);
     });
 
     it('(e) `aceptado` y la lectura atrasada: se le cree al `aceptado`', async () => {
       responder = pasos(lista(), aceptada(), lista());
-      expect(await confirmarConTokenFresco('f-1')).toEqual({ emitida: true });
+      expect(await confirmarConTokenFresco('f-1', VISTA)).toEqual({ emitida: true });
     });
 
     it('(e) sin `aceptado`: como antes', async () => {
       responder = pasos(lista(), respuesta(200, { ok: true }), lista());
-      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: false });
+      expect(await confirmarConTokenFresco('f-1', VISTA)).toMatchObject({ emitida: false });
     });
 
     it('(f) 409 y falla la lectura que sigue: su motivo, sin estado', async () => {
       responder = pasos(lista(), conflicto(), corte());
-      const result = await confirmarConTokenFresco('f-1');
+      const result = await confirmarConTokenFresco('f-1', VISTA);
       expect(result).toEqual({ emitida: false, motivo: 'revisá el resumen' });
     });
 
     it('(f) 404 al confirmar: lanza', async () => {
       responder = pasos(lista(), respuesta(404, { detail: 'no existe' }), lista());
-      await expect(confirmarConTokenFresco('f-1')).rejects.toBeInstanceOf(ApiError);
+      await expect(confirmarConTokenFresco('f-1', VISTA)).rejects.toBeInstanceOf(ApiError);
     });
 
     it('(f3) 409 y la lectura dice `entregada`: emitida', async () => {
       responder = pasos(lista(), conflicto(), lee('entregada'));
-      expect(await confirmarConTokenFresco('f-1')).toMatchObject({ emitida: true });
+      expect(await confirmarConTokenFresco('f-1', VISTA)).toMatchObject({ emitida: true });
     });
 
     it.each<[string, () => Paso[]]>([
@@ -1162,7 +1209,7 @@ describe('afip.ts', () => {
       ['la lectura que sigue a un corte', () => [lista(), corte(), new SesionCambiadaError()]],
     ])('(f2) cambio de sesión en %s: sale', async (_caso, armar) => {
       responder = pasos(...armar());
-      await expect(confirmarConTokenFresco('f-1')).rejects.toMatchObject({ name: 'SesionCambiadaError' });
+      await expect(confirmarConTokenFresco('f-1', VISTA)).rejects.toMatchObject({ name: 'SesionCambiadaError' });
     });
   });
 

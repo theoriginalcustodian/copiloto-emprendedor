@@ -582,10 +582,10 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   );
 
   const confirmarYEmitir = useCallback(async (): Promise<ConfirmarResultado> => {
-    if (!facturaId) return { emitida: false, motivo: 'no hay una factura activa' };
+    if (!facturaId || !estadoFacturaActual) return { emitida: false, motivo: 'no hay una factura activa' };
     let resultado: ConfirmarResultado;
     try {
-      resultado = await confirmarConTokenFresco(facturaId);
+      resultado = await confirmarConTokenFresco(facturaId, estadoFacturaActual);
     } catch (error) {
       if (esSesionCambiada(error)) throw error;
       return { emitida: false, motivo: enDuda ? MOTIVO_EN_DUDA : 'No pudimos emitirla. Probá de nuevo.' };
@@ -601,7 +601,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       );
     }
     return resultado;
-  }, [facturaId, enDuda]);
+  }, [facturaId, estadoFacturaActual, enDuda]);
 
   const cancelarYActualizar = useCallback(async () => {
     if (!facturaId) return;
@@ -941,8 +941,8 @@ function PasoActivo({
         <PasoResumen
           estado={estado}
           ambiente={ambienteActivo}
-          datosVenta={datosVentaLocal}
-          cliente={clienteLocal}
+          datosVenta={estado.datosVenta ?? datosVentaLocal}
+          cliente={estado.receptor ?? clienteLocal}
           onConfirmar={onConfirmar}
           onCancelar={onCancelar}
           onEditar={onEditar}

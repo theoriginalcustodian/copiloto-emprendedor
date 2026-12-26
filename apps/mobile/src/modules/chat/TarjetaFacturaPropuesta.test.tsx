@@ -212,7 +212,7 @@ describe('TarjetaFacturaPropuesta', () => {
       fireEvent.press(screen.getByTestId('factura-propuesta-emitir'));
     });
 
-    expect(mockConfirmar).toHaveBeenCalledWith('presu-12');
+    expect(mockConfirmar).toHaveBeenCalledWith('presu-12', expect.objectContaining({ tokenConfirmacion: expect.anything() }));
     await waitFor(() => expect(screen.getByTestId('factura-propuesta-emitida')).toBeTruthy());
     expect(screen.getByTestId('factura-propuesta-emitida')).toHaveTextContent(/Factura C emitida\./);
   });

@@ -1155,6 +1155,23 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
     esta('facturacion-comprobante');
   });
 
+  it('(i2) confirma con lo que está a la vista; si cambió, muestra la nueva y el próximo toque va con ésa', async () => {
+    const vieja = { ...enResumen(), receptor: { condicionIva: 5, tipoDoc: 96, nroDoc: '30111222', nombre: 'Cliente Viejo', domicilio: '' } };
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ convergio: true, estado: vieja });
+    const nueva = { ...enResumen(), total: '999.00', receptor: { condicionIva: 5, tipoDoc: 96, nroDoc: '30111222', nombre: 'Cliente Nuevo', domicilio: '' } };
+    jest.mocked(confirmarConTokenFresco).mockResolvedValueOnce({ emitida: false, cambio: true, motivo: 'cambió', estado: nueva });
+    jest.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: true });
+    await montarEnResumen();
+    await confirmar();
+    expect(confirmarConTokenFresco).toHaveBeenLastCalledWith(expect.any(String), vieja);
+    esta('facturacion-paso-resumen');
+    aviso('cambió');
+    expect(screen.getByTestId('facturacion-paso-resumen')).toHaveTextContent(/Cliente Nuevo/);
+    expect(screen.getByTestId('facturacion-paso-resumen')).toHaveTextContent(/999/);
+    await confirmar();
+    expect(confirmarConTokenFresco).toHaveBeenLastCalledWith(expect.any(String), nueva);
+  });
+
   it('(j) en duda: el motivo en el resumen y después el comprobante', async () => {
     jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
     await montarEnResumen();

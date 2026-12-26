@@ -1482,6 +1482,8 @@ export interface ConfirmarResultado {
   emitida: boolean;
   /** No se sabe si la confirmación entró. Va siempre con `emitida: false` y con `motivo`. */
   enDuda?: true;
+  /** No se mandó nada: la factura ya no es la que se mostraba. `estado` trae la de ahora. */
+  cambio?: true;
   /** Presente cuando `emitida:false` — por qué no se pudo. */
   motivo?: string;
   /** El estado releído después del intento (o antes, si nunca se llegó a confirmar). */
@@ -1511,6 +1513,42 @@ async function releerTrasConfirmar(facturaId: string): Promise<EstadoFacturaResp
   }
 }
 
+export const MOTIVO_CAMBIO = 'Esta factura cambió. Revisala antes de emitirla.';
+
+/** Lo que la persona tenía a la vista al tocar Emitir: el estado leído, o la propuesta del chat. */
+export interface FacturaALaVista {
+  items: readonly { descripcion: string; cantidad: string; precioUnitario: string }[];
+  total: string;
+  /** Sólo el estado leído los trae enteros; de la propuesta del chat se comparan nombre y documento. */
+  receptor?: ReceptorInput | null;
+  datosVenta?: EstadoFacturaResp['datosVenta'];
+  cliente?: { razonSocial: string | null; cuit: string | null } | null;
+}
+
+/** `0` es «sin identificar»: la propuesta del chat lo manda sin documento. */
+const soloDigitos = (doc: string | null | undefined) => (doc ?? '').replace(/\D/g, '').replace(/^0+/, '');
+
+/** ¿Se va a emitir lo mismo que se mostró? Los números se comparan por valor. */
+function esLaMostrada(vista: FacturaALaVista, actual: EstadoFacturaResp): boolean {
+  const mismosItems =
+    vista.items.length === actual.items.length &&
+    vista.items.every((v, i) => {
+      const a = actual.items[i]!;
+      return (
+        v.descripcion.trim() === a.descripcion.trim() &&
+        Number(v.cantidad) === Number(a.cantidad) &&
+        Number(v.precioUnitario) === Number(a.precioUnitario)
+      );
+    });
+  if (!mismosItems || Number(vista.total) !== Number(actual.total)) return false;
+  if (vista.datosVenta === undefined) {
+    const nombre = vista.cliente?.razonSocial?.trim();
+    if (nombre && nombre !== actual.receptor?.nombre.trim()) return false;
+    return soloDigitos(vista.cliente?.cuit) === soloDigitos(actual.receptor?.nroDoc);
+  }
+  return JSON.stringify([vista.receptor, vista.datosVenta]) === JSON.stringify([actual.receptor, actual.datosVenta]);
+}
+
 /**
  * Confirma con el `tokenConfirmacion` FRESCO (lo relee del estado, nunca uno que la UI tenía guardado)
  * y VERIFICA el resultado releyendo de nuevo.
@@ -1518,13 +1556,18 @@ async function releerTrasConfirmar(facturaId: string): Promise<EstadoFacturaResp
  * Cada falla dice lo que se sabe: si falla la primera lectura, lanza (no se mandó nada); después de
  * confirmar nunca se afirma que no salió sin haberlo leído (`enDuda`). Repetir la confirmación de la
  * misma factura no emite otra.
+ *
+ * Sólo se confirma lo que se mostró: si lo leído no es `vista` (un ítem que llegó tarde, un cambio desde
+ * otro lado), no se manda nada y vuelve con `cambio` y el estado nuevo. El token solo no alcanza: es el
+ * de lo recién leído y no mira las descripciones.
  */
-export async function confirmarConTokenFresco(facturaId: string): Promise<ConfirmarResultado> {
+export async function confirmarConTokenFresco(facturaId: string, vista: FacturaALaVista): Promise<ConfirmarResultado> {
   const previo = await estadoFactura(facturaId);
   if (confirmacionTomada(previo)) return { emitida: true, estado: previo };
   if (!previo.tokenConfirmacion) {
     return { emitida: false, motivo: 'la factura no está lista para emitir', estado: previo };
   }
+  if (!esLaMostrada(vista, previo)) return { emitida: false, cambio: true, motivo: MOTIVO_CAMBIO, estado: previo };
 
   let aceptado: boolean | undefined;
   try {

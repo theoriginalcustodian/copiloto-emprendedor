@@ -188,8 +188,8 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   const [vista, setVista] = useState<'listado' | 'wizard'>(facturaIdInicial != null ? 'wizard' : 'listado');
   const [facturaId, setFacturaId] = useState<string | null>(facturaIdInicial ?? null);
   /** El borrador de afuera del que hay que hacerse cargo: el de `facturaIdInicial` o, desde SM-P13, el que
-   *  el usuario dictó y eligió «Completar a mano». Mismo camino de adopción para los dos. */
-  const [borradorAdoptar, setBorradorAdoptar] = useState<string | null>(facturaIdInicial ?? null);
+   *  el usuario dictó y eligió «Completar a mano». Mismo camino de adopción para los dos. Un objeto, para poder volver a adoptar el mismo id. */
+  const [borradorAdoptar, setBorradorAdoptar] = useState(facturaIdInicial != null ? { id: facturaIdInicial } : null);
   const dictado = useDictadoFuncion('factura');
   // La card se monta al FINAL de la pantalla, detrás del dock sticky: en navegador real (SM-P13) quedaba
   // fuera de pantalla sin ninguna señal. Al aparecer una propuesta nueva se la trae a la vista.
@@ -199,7 +199,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     refTarjetaDictado.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   }, [dictado.propuesta]);
   useEffect(() => {
-    if (facturaIdInicial != null) setBorradorAdoptar(facturaIdInicial);
+    if (facturaIdInicial != null) setBorradorAdoptar((b) => (b?.id === facturaIdInicial ? b : { id: facturaIdInicial }));
   }, [facturaIdInicial]);
   const [creandoBorrador, setCreandoBorrador] = useState(false);
   const [errorBorrador, setErrorBorrador] = useState(false);
@@ -271,7 +271,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     setCreandoBorrador(true);
     setErrorBorrador(false);
     (async () => {
-      const { estado } = await esperarEstadoEstable(borradorAdoptar);
+      const { estado } = await esperarEstadoEstable(borradorAdoptar.id);
       if (cancelado || !vivo.current) return;
       setEstadoFacturaActual(estado);
       if (estado.receptor) setClienteLocal(estado.receptor);
@@ -295,7 +295,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       setFacturaId(id);
       setEstadoFacturaActual(null);
       setVista('wizard');
-      setBorradorAdoptar(id);
+      setBorradorAdoptar({ id });
     },
     [dictado],
   );
@@ -467,10 +467,10 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   );
 
   const confirmarYEmitir = useCallback(async (): Promise<ConfirmarResultado> => {
-    if (!facturaId) return { emitida: false, motivo: 'no hay una factura activa' };
+    if (!facturaId || !estadoFacturaActual) return { emitida: false, motivo: 'no hay una factura activa' };
     let resultado: ConfirmarResultado;
     try {
-      resultado = await confirmarConTokenFresco(facturaId);
+      resultado = await confirmarConTokenFresco(facturaId, estadoFacturaActual);
     } catch (error) {
       if (esSesionCambiada(error)) throw error;
       return { emitida: false, motivo: enDuda ? MOTIVO_EN_DUDA : 'No pudimos emitirla. Probá de nuevo.' };
@@ -486,7 +486,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       );
     }
     return resultado;
-  }, [facturaId, enDuda]);
+  }, [facturaId, estadoFacturaActual, enDuda]);
 
   const cancelarYActualizar = useCallback(async () => {
     if (!facturaId) return;
@@ -791,8 +791,8 @@ function PasoActivo({
         <PasoResumen
           estado={estado}
           ambiente={ambienteActivo}
-          datosVenta={datosVentaLocal}
-          cliente={clienteLocal}
+          datosVenta={estado.datosVenta ?? datosVentaLocal}
+          cliente={estado.receptor ?? clienteLocal}
           onConfirmar={onConfirmar}
           onCancelar={onCancelar}
           onEditar={onEditar}
