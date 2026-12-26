@@ -96,7 +96,7 @@ export function AppShell({ initialTab }: AppShellProps = {}) {
   const [gastoIdAbierto, setGastoIdAbierto] = useState<number | null>(null);
 
   // ESCRACT — el preview de "Actividad reciente" del Escritorio. Ver `usePreviewActividad.ts`.
-  const { actividad: actividadPreview, cargandoActividad } = usePreviewActividad(
+  const { actividad: actividadPreview, cargandoActividad, falloActividad, reintentarActividad } = usePreviewActividad(
     activeTab === 'escritorio',
   );
 
@@ -215,6 +215,8 @@ export function AppShell({ initialTab }: AppShellProps = {}) {
                 }}
                 actividad={actividadPreview}
                 cargandoActividad={cargandoActividad}
+                falloActividad={falloActividad}
+                onReintentarActividad={reintentarActividad}
                 onAbrirGasto={abrirGasto}
                 onAbrirCliente={abrirCliente}
                 onVerRecientes={() => changeTab('recientes')}

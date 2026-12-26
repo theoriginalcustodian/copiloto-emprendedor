@@ -47,6 +47,7 @@ import type { ActividadItem } from '@copiloto/core';
 
 import { FilaActividad } from '../actividad/FilaActividad';
 import { AvatarCuenta } from '../midia/AvatarCuenta';
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { EncabezadoListado } from '../../theme/glass/EncabezadoListado';
 import type { NombreIconoGlass } from '../../theme/glass/icons';
 import { Tile } from '../../theme/glass/Tile';
@@ -206,6 +207,9 @@ export interface EscritorioFuncionesProps {
   actividad?: readonly ActividadItem[];
   /** `true` mientras el shell trae la primera página — para no pintar el vacío antes de tiempo. */
   cargandoActividad?: boolean;
+  /** No se pudo preguntar (sin red, servidor caído): lista vacía no quiere decir «no hay movimientos». */
+  falloActividad?: boolean;
+  onReintentarActividad?: () => void | Promise<unknown>;
   /**
    * Tocar una operación. Llega del shell, que es quien navega — este componente no conoce
    * `expo-router`, igual que con `onFuncion`. Si no se pasa, las filas no son tocables.
@@ -231,6 +235,8 @@ export function EscritorioFunciones({
   onFuncion,
   actividad = [],
   cargandoActividad = false,
+  falloActividad = false,
+  onReintentarActividad = () => {},
   onAbrirActividad,
   onVerRecientes,
   onAjustes,
@@ -302,7 +308,14 @@ export function EscritorioFunciones({
           testID="escritorio-encabezado-recientes"
         />
 
-        {!cargandoActividad && actividad.length === 0 && (
+        {falloActividad && (
+          <AvisoReintentar
+            testID="escritorio-actividad-fallo"
+            texto="No pudimos cargar tu actividad."
+            onReintentar={onReintentarActividad}
+          />
+        )}
+        {!cargandoActividad && !falloActividad && actividad.length === 0 && (
           <Text
             testID="escritorio-actividad-vacia"
             style={[styles.vacio, { color: tema.color.textoTenue, fontFamily: tema.fuente.ui }]}

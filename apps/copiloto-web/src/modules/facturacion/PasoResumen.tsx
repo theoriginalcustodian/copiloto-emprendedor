@@ -3,12 +3,24 @@ import { useState } from 'react';
 import type { AmbienteAfip, ConfirmarResultado, DatosVentaInput, EstadoFacturaResp, ReceptorInput } from '@copiloto/core';
 
 import { Button } from '../../design-system';
-import { OPCIONES_CONCEPTO, OPCIONES_CONDICION_VENTA } from './catalogos';
+import {
+  OPCIONES_CONCEPTO,
+  OPCIONES_CONDICION_IVA_RECEPTOR,
+  OPCIONES_CONDICION_VENTA,
+  OPCIONES_TIPO_DOC,
+  TIPO_DOC_CONSUMIDOR_FINAL,
+} from './catalogos';
 
 type PasoEditable = 'datos_venta' | 'items' | 'cliente';
 
 function etiquetaDe(opciones: { valor: string; etiqueta: string }[], valor: string): string {
   return opciones.find((o) => o.valor === valor)?.etiqueta ?? valor;
+}
+
+/** «DNI 30111222»; vacío si va sin identificar. */
+function documentoDe({ tipoDoc, nroDoc }: ReceptorInput): string {
+  if (!/[1-9]/.test(nroDoc ?? '')) return '';
+  return `${etiquetaDe(OPCIONES_TIPO_DOC, String(tipoDoc))} ${nroDoc.trim()}`;
 }
 
 /**
@@ -103,6 +115,12 @@ export function PasoResumen({
             {datosVenta.fecha} · {etiquetaDe(OPCIONES_CONCEPTO, String(datosVenta.concepto))} ·{' '}
             {etiquetaDe(OPCIONES_CONDICION_VENTA, datosVenta.condicionVenta)}
           </p>
+          {(datosVenta.fechaServicioDesde || datosVenta.fechaServicioHasta) && (
+            <p className="paso-resumen__fila-valor">
+              Servicio: del {datosVenta.fechaServicioDesde ?? '—'} al {datosVenta.fechaServicioHasta ?? '—'}
+            </p>
+          )}
+          {datosVenta.fechaVtoPago ? <p className="paso-resumen__fila-valor">Vence el pago: {datosVenta.fechaVtoPago}</p> : null}
         </div>
       ) : (
         <p className="paso-resumen__no-disponible" data-testid={`${testID}-datos-venta-no-disponible`}>
@@ -133,8 +151,11 @@ export function PasoResumen({
               venta a consumidor final mostraba un " · " suelto. Un separador huérfano parece un
               dato que no cargó, cuando en realidad no hacía falta. */}
           <p className="paso-resumen__fila-valor">
-            {[cliente.nombre, cliente.domicilio].filter((v) => (v ?? '').trim() !== '').join(' · ') ||
+            {[cliente.nombre, documentoDe(cliente), cliente.domicilio].filter((v) => !['', '-'].includes((v ?? '').trim())).join(' · ') ||
               'Consumidor final sin identificar'}
+          </p>
+          <p className="paso-resumen__fila-detalle">
+            IVA: {etiquetaDe(OPCIONES_CONDICION_IVA_RECEPTOR, cliente.tipoDoc === TIPO_DOC_CONSUMIDOR_FINAL ? '5' : String(cliente.condicionIva))}
           </p>
         </div>
       ) : (

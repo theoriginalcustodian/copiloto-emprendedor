@@ -93,6 +93,9 @@ export const SeccionMisComprobantes = forwardRef<SeccionMisComprobantesHandle, S
 function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-comprobantes' }, ref) {
   const [estadoLista, setEstadoLista] = useState<EstadoLista>('cargando');
   const [comprobantes, setComprobantes] = useState<Comprobante[]>([]);
+  // La relectura falló con una lista en pantalla: la lista se queda y se avisa que puede estar vieja.
+  const [falloRecarga, setFalloRecarga] = useState(false);
+  const hayLista = useRef(false);
   // `id` -> días de antigüedad de la deuda (CLAUDE.md §5, chip "Impaga · N días"). Viene de
   // `listarImpagos()`, un endpoint DISTINTO de `listarComprobantes` (ver docstring de
   // `cobros.ts::ComprobanteImpago`) -- se cruza acá por `id` de fila, no se inventa un campo nuevo.
@@ -139,7 +142,11 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
    * porque ahí no hay nada que preservar.
    */
   const cargar = useCallback((silencioso = false): Promise<void> => {
-    if (!silencioso) setEstadoLista('cargando');
+    if (!silencioso) {
+      hayLista.current = false;
+      setFalloRecarga(false);
+      setEstadoLista('cargando');
+    }
     const vigente = cortar();
     // `listarImpagos()` en paralelo, NO en cascada -- son dos preguntas independientes al backend
     // y una no debería esperar a la otra. Si falla o `no_disponible`, el mapa queda vacío: la lista
@@ -147,6 +154,10 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
     return Promise.all([listarComprobantes(cuit), listarImpagos().catch(() => ({ status: 'no_disponible' as const }))])
       .then(([res, resImpagos]) => {
         if (!vivo.current || !vigente()) return;
+        if (res.status === 'no_disponible' && hayLista.current) {
+          setFalloRecarga(true);
+          return;
+        }
         // Un panel cuya fila no está en la primera página se cierra: si no, seguiría consultando sin verse.
         const objetivo = objetivoRef.current;
         const filas = res.status === 'ok' ? res.comprobantes : [];
@@ -157,6 +168,8 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
           setDiasImpagoPorId(new Map());
           return;
         }
+        hayLista.current = res.comprobantes.length > 0;
+        setFalloRecarga(false);
         setComprobantes(res.comprobantes);
         setDiasImpagoPorId(
           new Map(
@@ -167,7 +180,9 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
         setEstadoLista('ok');
       })
       .catch(() => {
-        if (vivo.current && vigente()) setEstadoLista('error');
+        if (!vivo.current || !vigente()) return;
+        if (hayLista.current) setFalloRecarga(true);
+        else setEstadoLista('error');
       });
   }, [cuit, cortar, empezar]);
 
@@ -346,16 +361,25 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
         </div>
       )}
 
-      {estadoLista === 'error' && (
-        <p className="mis-comprobantes__aviso mis-comprobantes__aviso--error" data-testid={`${testID}-error`}>
-          No pudimos cargar tus comprobantes. Probá de nuevo.
-        </p>
+      {(estadoLista === 'error' || estadoLista === 'no_disponible') && (
+        <div
+          className="mis-comprobantes__aviso"
+          data-testid={`${testID}-${estadoLista === 'error' ? 'error' : 'no-disponible'}`}
+        >
+          <p>No pudimos cargar tus comprobantes.</p>
+          <Button variant="cancel" onClick={() => void cargar()}>
+            Reintentar
+          </Button>
+        </div>
       )}
 
-      {estadoLista === 'no_disponible' && (
-        <p className="mis-comprobantes__aviso" data-testid={`${testID}-no-disponible`}>
-          Todavía no hay comprobantes para mostrar.
-        </p>
+      {estadoLista === 'ok' && falloRecarga && (
+        <div className="mis-comprobantes__aviso" data-testid={`${testID}-recarga-fallo`}>
+          <p>No pudimos actualizar tus comprobantes.</p>
+          <Button variant="cancel" onClick={() => void cargar(true)}>
+            Reintentar
+          </Button>
+        </div>
       )}
 
       {estadoLista === 'ok' && comprobantes.length === 0 && (

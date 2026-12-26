@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: sólo la red de Actividad/Clientes — mismo arnés que `TarjetaClientePropuesto.test.tsx`.
@@ -337,6 +337,18 @@ describe('AppShell — ESCRACT (preview de Actividad reciente del Escritorio)', 
     expect(screen.getByTestId('actividad-ingreso:3')).toBeInTheDocument();
     expect(screen.queryByTestId('escritorio-actividad-vacia')).not.toBeInTheDocument();
     expect(mockListarActividad).toHaveBeenCalledWith({ limit: 5 });
+  });
+
+  it('si no se pudo preguntar lo dice (no «no hay movimientos»), y «Reintentar» vuelve a pedir', async () => {
+    mockListarActividad.mockRejectedValueOnce(new Error('sin red')).mockResolvedValue({ status: 'ok', items: [], cursor: null });
+    renderAppShell();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Funciones' }));
+
+    const aviso = await screen.findByTestId('escritorio-actividad-fallo');
+    expect(screen.queryByTestId('escritorio-actividad-vacia')).not.toBeInTheDocument();
+    fireEvent.click(within(aviso).getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByTestId('escritorio-actividad-vacia')).toBeInTheDocument();
   });
 
   // Negativo: actividad genuinamente vacía (tenant nuevo) sigue mostrando el estado vacío -- el

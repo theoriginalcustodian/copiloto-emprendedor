@@ -6,12 +6,24 @@ import type { AmbienteAfip, ConfirmarResultado, DatosVentaInput, EstadoFacturaRe
 import { useTema } from '../../theme/ThemeProvider';
 import { FilaBotones } from '../../theme/glass/campos';
 import { Row } from '../../theme/glass/Row';
-import { OPCIONES_CONCEPTO, OPCIONES_CONDICION_VENTA } from './catalogos';
+import {
+  OPCIONES_CONCEPTO,
+  OPCIONES_CONDICION_IVA_RECEPTOR,
+  OPCIONES_CONDICION_VENTA,
+  OPCIONES_TIPO_DOC,
+  TIPO_DOC_CONSUMIDOR_FINAL,
+} from './catalogos';
 
 type PasoEditable = 'datos_venta' | 'items' | 'cliente';
 
 function etiquetaDe(opciones: { valor: string; etiqueta: string }[], valor: string): string {
   return opciones.find((o) => o.valor === valor)?.etiqueta ?? valor;
+}
+
+/** «DNI 30111222»; vacío si va sin identificar. */
+function documentoDe({ tipoDoc, nroDoc }: ReceptorInput): string {
+  if (!/[1-9]/.test(nroDoc ?? '')) return '';
+  return `${etiquetaDe(OPCIONES_TIPO_DOC, String(tipoDoc))} ${nroDoc.trim()}`;
 }
 
 /**
@@ -125,6 +137,14 @@ export function PasoResumen({
               {datosVenta.fecha} · {etiquetaDe(OPCIONES_CONCEPTO, String(datosVenta.concepto))} ·{' '}
               {etiquetaDe(OPCIONES_CONDICION_VENTA, datosVenta.condicionVenta)}
             </Text>
+            {(datosVenta.fechaServicioDesde || datosVenta.fechaServicioHasta) && (
+              <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+                Servicio: del {datosVenta.fechaServicioDesde ?? '—'} al {datosVenta.fechaServicioHasta ?? '—'}
+              </Text>
+            )}
+            {datosVenta.fechaVtoPago ? (
+              <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>Vence el pago: {datosVenta.fechaVtoPago}</Text>
+            ) : null}
           </View>
         </Row>
       ) : (
@@ -157,8 +177,11 @@ export function PasoResumen({
                 venta a consumidor final mostraba un " · " suelto — visto en device el 2026-07-21.
                 Un separador huérfano parece un dato que no cargó, cuando en realidad no hacía falta. */}
             <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
-              {[cliente.nombre, cliente.domicilio].filter((v) => (v ?? '').trim() !== '').join(' · ') ||
+              {[cliente.nombre, documentoDe(cliente), cliente.domicilio].filter((v) => !['', '-'].includes((v ?? '').trim())).join(' · ') ||
                 'Consumidor final sin identificar'}
+            </Text>
+            <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+              IVA: {etiquetaDe(OPCIONES_CONDICION_IVA_RECEPTOR, cliente.tipoDoc === TIPO_DOC_CONSUMIDOR_FINAL ? '5' : String(cliente.condicionIva))}
             </Text>
           </View>
         </Row>

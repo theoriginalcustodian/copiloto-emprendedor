@@ -986,6 +986,16 @@ describe('afip.ts', () => {
       expect(enviadas()).toHaveLength(1);
     });
 
+    it('sólo otra fecha de servicio: no confirma', async () => {
+      const venta = { fecha: '2026-11-05', concepto: 2, condicion_venta: 'contado', fecha_servicio_desde: '2026-11-01' };
+      responder = () => respuesta(200, actual({ datos_venta: venta }));
+      const vista = await estadoFactura('f-1');
+      responder = () => respuesta(200, actual({ datos_venta: { ...venta, fecha_servicio_desde: '2026-10-01' } }));
+      const res = await confirmarConTokenFresco('f-1', vista);
+      expect(res).toMatchObject({ emitida: false, cambio: true, motivo: MOTIVO_CAMBIO });
+      expect(enviadas()).toHaveLength(0);
+    });
+
     it.each([
       ['igual', { razonSocial: 'X', cuit: '30.111.222' }, {}, true],
       ['otro documento', { razonSocial: 'X', cuit: '20111111112' }, {}, false],
