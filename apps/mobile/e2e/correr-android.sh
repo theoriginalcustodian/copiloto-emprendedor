@@ -29,6 +29,9 @@ for f in "$AQUI"/flujos/[!_]*.yaml; do
   [ -z "$ETIQUETA" ] || [[ "$etiquetas" == *",$ETIQUETA,"* ]] || continue
   guiones+=("$(basename "$f")")
 done
+# TEMP (E1.70): cinco vueltas de factura en cada variante.
+guiones=(factura.yaml factura.yaml factura.yaml factura.yaml factura.yaml)
+vuelta=0
 esperados=${#guiones[@]}
 [ "$esperados" -gt 0 ] || { echo "correr-android: no hay ningún guion con la etiqueta «$ETIQUETA»: 0 corridos" >&2; exit 1; }
 
@@ -201,10 +204,32 @@ for guion in "${guiones[@]}"; do
   cortar_grabacion
   detalle=""
   [ "$rc" = 0 ] || contar_falla "$carpeta"
+  if [ "$nombre" = factura ]; then # TEMP (E1.70): la nube no baja artefactos, va al registro
+    vuelta=$((vuelta + 1))
+    echo "TEMP factura $vuelta ${VARIANTE:-} rc=$rc"
+    grep -rhsE --include=maestro.log '(resumen-cancelar|resumen-confirmar|CAE: ).*(RUNNING|COMPLETED|FAILED)' "$carpeta" | sed "s/^/TEMP $vuelta paso: /" || true
+    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+    adb shell cat /data/local/tmp/ui.xml 2>/dev/null | grep -oE '(resource-id="facturacion[^"]*"|text="[^"]*(CAE|emitida)[^"]*")[^>]*bounds="[^"]*"' | grep -E 'CAE|emitida|comprobante' | sed -E 's/ (class|package|content-desc|checkable|checked|clickable|enabled|focusable|focused|scrollable|long-clickable|password|selected)="[^"]*"//g' | head -n 12 | sed "s/^/TEMP $vuelta pantalla: /" || true
+    # Una captura por variante: con cambio, la primera que pasa; sin cambio, la primera que falla en el título.
+    f=""
+    if [ "${VARIANTE:-}" = con-cambio ] && [ "$rc" = 0 ]; then f="$(find "$carpeta" -name 'emitida*.png' | head -n 1)"
+    elif [ "${VARIANTE:-}" = sin-cambio ] && [ "$rc" != 0 ] && grep -rqs 'Factura emitida' "$carpeta/consola.log"; then
+      f="$carpeta/diag.png"; adb exec-out screencap -p >"$f" 2>/dev/null || true
+    fi
+    if [ -n "$f" ] && [ -z "${capturada:-}" ]; then
+      capturada=1
+      echo "TEMP-CAPTURA ${VARIANTE:-} vuelta $vuelta"; base64 -w 4000 "$f" | sed "s/^/TEMP-B64 /" || true; echo "TEMP-FIN"
+    fi
+    if [ "$rc" != 0 ]; then
+      grep -rhsE --include=maestro.log 'CommandFailed|Assertion' "$carpeta" | head -n 3 | sed "s/^/TEMP $vuelta falla: /" || true
+      adb logcat -d -t 4000 2>/dev/null | grep -E "ActivityTaskManager|ActivityManager.*copiloto|FATAL|AndroidRuntime|ANR in" | tail -n 25 | cut -c1-220 | sed "s/^/TEMP $vuelta android: /" || true
+    fi
+  fi
   if ! traer_video "$nombre" "$carpeta"; then
     detalle=" (sin video o con una parte rota)"
     rc=1
   fi
+  if [ "$nombre" = factura ]; then rm -rf "$SALIDA/factura-v$vuelta"; mv "$carpeta" "$SALIDA/factura-v$vuelta"; fi # TEMP
   corridos=$((corridos + 1))
   duro="$(((SECONDS - inicio) / 60)) min $(((SECONDS - inicio) % 60)) s"
   if [ "$rc" = 0 ]; then

@@ -29,6 +29,10 @@ env:
   ANDROID_API: '34'
 jobs:
   compilar:
+    strategy:
+      fail-fast: false
+      matrix:
+        variante: [con-cambio, sin-cambio] # TEMP (E1.70)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -52,26 +56,36 @@ jobs:
           inicio=$(date +%s)
           export JAVA_HOME="$JAVA_HOME_17_X64"
           npm ci
+          fuentes='apps/mobile/src/theme/glass/campos/ScrollFormulario.tsx apps/mobile/src/modules/facturacion/PantallaFacturacion.tsx apps/mobile/src/modules/gastos/PantallaGastos.tsx apps/mobile/src/modules/ingresos/PantallaIngresos.tsx apps/mobile/src/modules/presupuestos/PantallaPresupuestos.tsx apps/mobile/src/modules/clientes/PantallaClientes.tsx'
+          if [ '${{ matrix.variante }}' = sin-cambio ]; then # TEMP
+            git fetch -q --depth=1 origin ac7b6cc87648b002ff72789f6406d442f39168fb
+            for f in $fuentes; do git show "FETCH_HEAD:$f" > "$f"; done
+          fi
+          echo "Variante ${{ matrix.variante }}: $(cat $fuentes | sha256sum | cut -c1-12)"
           bash apps/mobile/e2e/compilar-apk.sh "$RUNNER_TEMP/app-prueba.apk"
           minutos=$((($(date +%s) - inicio + 30) / 60))
           echo "minutos=$minutos" >> "$GITHUB_OUTPUT"
           echo "Compilar: $minutos min" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: app-prueba
+          name: app-prueba-${{ matrix.variante }}
           path: ${{ runner.temp }}/app-prueba.apk
           retention-days: 1
   recorrer:
     needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        variante: [con-cambio, sin-cambio] # TEMP (E1.70)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: app-prueba
+          name: app-prueba-${{ matrix.variante }}
           path: ${{ runner.temp }}
       - name: Habilitar KVM
         run: |
@@ -100,6 +114,7 @@ jobs:
           APK: ${{ runner.temp }}/app-prueba.apk
           ETIQUETA: ${{ inputs.etiqueta }}
           UC_E2E_SALIDA: salida
+          VARIANTE: ${{ matrix.variante }} # TEMP
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
         with:
           api-level: ${{ env.ANDROID_API }}
@@ -117,6 +132,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-recorridos
+          name: android-recorridos-${{ matrix.variante }}
           path: salida
           retention-days: 7
