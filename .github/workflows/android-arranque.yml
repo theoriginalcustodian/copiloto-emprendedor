@@ -62,7 +62,7 @@ jobs:
           cores: 2
           ram-size: 2048M
           disable-animations: true
-          emulator-boot-timeout: 20
+          emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none > salida/emulador.txt 2>&1
           pre-emulator-launch-script: nohup adb -s emulator-5554 wait-for-device logcat > salida/logcat-arranque.txt 2>&1 &
           script: bash apps/mobile/e2e/comprobar-arranque.sh salida
