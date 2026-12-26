@@ -68,6 +68,8 @@ export function PasoItems({
   const [sinVer, setSinVer] = useState(false);
   const [ofreceActualizar, setOfreceActualizar] = useState(false);
   const enCurso = useRef(false);
+  /** Clave cuya anulación ya se mandó: el servidor puede descartarla, así que no se vuelve a guardar con ella. */
+  const claveAnulada = useRef<string | null>(null);
 
   const listoLocal = descripcion.trim() !== '' && cantidad !== '' && precioUnitario !== '';
   const enviando = ocupado && quitando === null;
@@ -121,6 +123,7 @@ export function PasoItems({
   }
 
   function agregar() {
+    if (enDuda?.clave === claveAnulada.current) return void actualizar();
     void deAUno(async () => {
       let item = enDuda;
       if (item === null) {
@@ -175,13 +178,29 @@ export function PasoItems({
       } catch {
         return false; // todo queda como estaba: el aviso y el botón siguen
       }
+      let llego = enDuda !== null && itemEnLaLista(leido, enDuda);
+      if (enDuda !== null && editando === null) {
+        llego = enDuda.clave !== claveAnulada.current && leido.items.some((i) => i.clave === enDuda.clave);
+        // El alta puede llegar después: se anula su clave en el servidor antes de soltarla.
+        if (!llego) {
+          claveAnulada.current = enDuda.clave;
+          try {
+            // Sin ver cómo quedó, la lista podría mostrar un ítem ya anulado: sigue en duda.
+            if ((await onQuitar({ ...enDuda, subtotal: '' } as ItemFactura, -1)) === null) return false;
+          } catch (err) {
+            // 404: la factura se cerró y ya no recibe nada. Con otra falla sigue en duda.
+            if (!(err instanceof ApiError && err.status === 404)) return false;
+          }
+        }
+      }
       setSinVer(false);
       setOfreceActualizar(false);
       if (enDuda === null) setAviso(null);
-      else if (itemEnLaLista(leido, enDuda)) limpiar();
+      else if (llego) limpiar();
       else {
         setEnDuda(null);
         setAviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
+        return false; // «Volver al resumen» se queda: irse perdería lo escrito
       }
       return true;
     });
@@ -252,21 +271,21 @@ export function PasoItems({
           etiqueta="Descripción"
           valor={descripcion}
           onChange={setDescripcion}
-          deshabilitado={enDuda !== null}
+          deshabilitado={enDuda !== null || enviando}
           testID={`${testID}-descripcion`}
         />
         <CampoNumero
           etiqueta="Cantidad"
           valor={cantidad}
           onChange={setCantidad}
-          deshabilitado={enDuda !== null}
+          deshabilitado={enDuda !== null || enviando}
           testID={`${testID}-cantidad`}
         />
         <CampoNumero
           etiqueta="Precio unitario"
           valor={precioUnitario}
           onChange={setPrecioUnitario}
-          deshabilitado={enDuda !== null}
+          deshabilitado={enDuda !== null || enviando}
           testID={`${testID}-precio-unitario`}
         />
         {aviso != null && (

@@ -14,7 +14,7 @@ from __future__ import annotations
 import datetime
 from typing import Callable
 
-from afip_rules import NOTAS_CREDITO
+from afip_rules import NOTAS_CREDITO, facturado_filtro_sql
 
 _SCHEMA = "uc_factory"
 
@@ -59,7 +59,7 @@ SELECT (fecha_emision::timestamptz) AS fecha,
        total::text                                      AS monto,
        'entra'                                          AS signo
   FROM {_SCHEMA}.afip_comprobantes
- WHERE cliente_id = %(cid)s AND tipo_cbte NOT IN {_NOTAS_CREDITO} AND cae IS NOT NULL
+ WHERE cliente_id = %(cid)s AND tipo_cbte NOT IN {_NOTAS_CREDITO} AND {facturado_filtro_sql()}
 
 UNION ALL
 
@@ -71,7 +71,7 @@ SELECT (fecha_emision::timestamptz),
        total::text,
        'sale'
   FROM {_SCHEMA}.afip_comprobantes
- WHERE cliente_id = %(cid)s AND tipo_cbte IN {_NOTAS_CREDITO} AND cae IS NOT NULL
+ WHERE cliente_id = %(cid)s AND tipo_cbte IN {_NOTAS_CREDITO} AND {facturado_filtro_sql()}
 
 UNION ALL
 
