@@ -90,6 +90,7 @@ tags: [factura]
       id: facturacion-mis-comprobantes-anular-${output.clave}
     direction: DOWN
     timeout: 120000
+- waitForAnimationToEnd
 - tapOn:
     id: facturacion-mis-comprobantes-anular-${output.clave}
 - extendedWaitUntil:

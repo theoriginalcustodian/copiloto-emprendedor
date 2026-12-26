@@ -48,6 +48,7 @@ appId: app.copiloto.emprendedor.e2e
 - scrollUntilVisible:
     element:
       id: onboarding-perfil-guardar
+- waitForAnimationToEnd
 - tapOn:
     id: onboarding-perfil-guardar
 - extendedWaitUntil:

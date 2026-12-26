@@ -12,6 +12,7 @@ tags: [midia]
     visible:
       id: midia-ver-tablero
     timeout: 60000
+- waitForAnimationToEnd
 - tapOn:
     id: midia-ver-tablero
 - extendedWaitUntil:
