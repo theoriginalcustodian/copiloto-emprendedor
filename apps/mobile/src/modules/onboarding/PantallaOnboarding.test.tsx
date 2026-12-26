@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as ExpoLinking from 'expo-linking';
-import { AppState, Linking, StyleSheet, type ViewStyle } from 'react-native';
+import { AppState, BackHandler, Linking, StyleSheet, type ViewStyle } from 'react-native';
 
 jest.mock('@copiloto/core', () => ({
   ...jest.requireActual('@copiloto/core'),
@@ -316,5 +316,89 @@ describe('Configuración inicial · vuelta de MercadoPago', () => {
     await act(async () => abrir({ url: 'copiloto://apps?mp_vuelta=b-1' }));
 
     expect(await screen.findByTestId('onboarding-conectado-mercadopago')).toBeTruthy();
+  });
+});
+
+/** `BackHandler` simulado: manda el último que se registró, como en Android. */
+let manejadores: Parameters<typeof BackHandler.addEventListener>[1][] = [];
+function simularAtras() {
+  beforeEach(() => {
+    manejadores = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_evento, fn) => {
+      manejadores.push(fn);
+      return { remove: () => { manejadores = manejadores.filter((m) => m !== fn); } };
+    });
+  });
+  afterEach(() => jest.mocked(BackHandler.addEventListener).mockRestore());
+}
+/** `false` = nadie lo tomó: sale Android. */
+async function atras() {
+  let tomado = false;
+  await act(async () => {
+    tomado = manejadores.at(-1)?.({} as never) === true;
+  });
+  return tomado;
+}
+
+describe('Configuración inicial · teclado y «atrás» (E1.84)', () => {
+  simularAtras();
+  const valor = (id: string) => screen.getByTestId(`onboarding-perfil-${id}-input`).props.value;
+
+  it('el perfil esquiva el teclado con `padding` y ocupa la pantalla', async () => {
+    await hastaElPerfil();
+    const estilo = StyleSheet.flatten(screen.getByTestId('onboarding-perfil-teclado').props.style as ViewStyle);
+    // `paddingBottom` sólo lo agrega `behavior="padding"`.
+    expect(estilo).toMatchObject({ flex: 1, paddingBottom: 0 });
+    expect(estilo.backgroundColor).toBeDefined();
+  });
+
+  it('en conectar no registra nada; en perfil «atrás» vuelve a conectar', async () => {
+    await montar();
+    await screen.findByTestId('onboarding-despues');
+    expect(await atras()).toBe(false);
+    await presionar(screen.getByTestId('onboarding-despues'));
+    expect(await atras()).toBe(true);
+    expect(screen.getByTestId('onboarding')).toBeTruthy();
+    expect(await atras()).toBe(false);
+  });
+
+  it('perfil → conectar → perfil conserva lo escrito y la precarga no lo pisa', async () => {
+    jest.mocked(leerPerfilNegocio).mockResolvedValue({ status: 'ok', perfil: { queVende: 'Pan', nombreComercial: '' } } as never);
+    await hastaElPerfil();
+    await escribir('que-vende', 'Tortas');
+    await escribir('nombre-comercial', 'Los Tilos');
+    await atras();
+    await presionar(await screen.findByTestId('onboarding-despues'));
+    await screen.findByTestId('onboarding-perfil');
+    expect(valor('que-vende')).toBe('Tortas');
+    expect(valor('nombre-comercial')).toBe('Los Tilos');
+  });
+
+  it('guardando: «atrás» no hace nada; si falla, vuelve a andar', async () => {
+    let fallar!: (e: Error) => void;
+    jest.mocked(guardarPerfilNegocio).mockImplementation(() => new Promise((_r, rechazar) => { fallar = rechazar; }));
+    await hastaElPerfil();
+    await escribir('que-vende', 'Pan');
+    await escribir('nombre-comercial', 'Los Tilos');
+    await presionar(screen.getByTestId('onboarding-perfil-guardar'));
+    expect(await atras()).toBe(true);
+    expect(screen.getByTestId('onboarding-perfil')).toBeTruthy();
+    await act(async () => fallar(new Error('red')));
+    expect(await atras()).toBe(true);
+    expect(screen.getByTestId('onboarding')).toBeTruthy();
+  });
+
+  it('tras un 409 «atrás» funciona y al volver no repite el aviso', async () => {
+    jest.mocked(completarOnboarding).mockResolvedValue({ ok: false, perfilIncompleto: true, faltantes: ['nombreComercial'] });
+    await hastaElPerfil();
+    await escribir('que-vende', 'Pan');
+    await escribir('nombre-comercial', 'Los Tilos');
+    await presionar(screen.getByTestId('onboarding-perfil-guardar'));
+    await screen.findByTestId('onboarding-perfil-error');
+    expect(await atras()).toBe(true);
+    await presionar(await screen.findByTestId('onboarding-despues'));
+    await screen.findByTestId('onboarding-perfil');
+    expect(screen.queryByTestId('onboarding-perfil-error')).toBeNull();
+    expect(valor('nombre-comercial')).toBe('Los Tilos');
   });
 });

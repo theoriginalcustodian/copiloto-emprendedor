@@ -2,7 +2,8 @@
  * BL-X12m — el reveal «volver»: sólo quien salió A PROPÓSITO lo ve; todo lo demás va directo al formulario.
  * ⚠️ Todo `fireEvent`/`render` va con `await` (RNTL 14).
  */
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { BackHandler } from 'react-native';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { EntradaSesion } from './EntradaSesion';
@@ -105,5 +106,216 @@ describe('EntradaSesion', () => {
     await montar(sesion());
     expect(screen.getByTestId('login-screen')).toBeTruthy();
     expect(screen.queryByTestId('reveal-entrada')).toBeNull();
+  });
+});
+
+/** `BackHandler` simulado: manda el último que se registró, como en Android. */
+let manejadores: Parameters<typeof BackHandler.addEventListener>[1][] = [];
+function simularAtras() {
+  beforeEach(() => {
+    manejadores = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_evento, fn) => {
+      manejadores.push(fn);
+      return { remove: () => { manejadores = manejadores.filter((m) => m !== fn); } };
+    });
+  });
+  afterEach(() => jest.mocked(BackHandler.addEventListener).mockRestore());
+}
+/** `false` = nadie lo tomó: sale Android. */
+async function atras() {
+  let tomado = false;
+  await act(async () => {
+    tomado = manejadores.at(-1)?.({} as never) === true;
+  });
+  return tomado;
+}
+
+const tocar = (id: string) => fireEvent.press(screen.getByTestId(id));
+const escribir = (id: string, v: string) => fireEvent.changeText(screen.getByTestId(id), v);
+const valor = (id: string) => screen.getByTestId(id).props.value;
+const enPantalla = (id: string) => expect(screen.getByTestId(id)).toBeTruthy();
+const primeraVez = () => montar(sesion({ primeraVez: true }));
+const salio = () => montar(sesion({ cierreVoluntario: { email: 'ana@x.com' } }));
+const caida = (over: Partial<UseSessionResult> = {}) => montar(sesion(over));
+/** Sin esperar al handler: `fireEvent` esperaría la promesa que la prueba deja pendiente. */
+const enviar = (id: string) => act(async () => { void fireEvent.press(screen.getByTestId(id)); });
+function pendiente<T>() {
+  let resolver!: (v: T) => void;
+  const promesa = new Promise<T>((r) => { resolver = r; });
+  return { promesa, resolver };
+}
+
+describe('EntradaSesion · «atrás» de Android (E1.84)', () => {
+  simularAtras();
+
+  it('primera vez: método → portada, y en la portada sale Android', async () => {
+    await primeraVez();
+    expect(await atras()).toBe(false);
+    await tocar('reveal-entrada-primario');
+    expect(await atras()).toBe(true);
+    enPantalla('reveal-entrada');
+    expect(await atras()).toBe(false);
+  });
+
+  it('primera vez: registro → método, e ingreso → método', async () => {
+    await primeraVez();
+    await tocar('reveal-entrada-primario');
+    await tocar('metodo-mail');
+    expect(await atras()).toBe(true);
+    enPantalla('metodo-screen');
+    await tocar('metodo-mail');
+    await tocar('registro-ir-ingreso');
+    expect(await atras()).toBe(true);
+    enPantalla('metodo-screen');
+  });
+
+  it('cierre voluntario: «Entrar» → ingreso → portada', async () => {
+    await salio();
+    await tocar('reveal-entrada-primario');
+    expect(await atras()).toBe(true);
+    enPantalla('reveal-entrada');
+    expect(await atras()).toBe(false);
+  });
+
+  it('cierre voluntario: «otra cuenta» → método → portada; el ingreso desde ahí → método', async () => {
+    await salio();
+    await tocar('reveal-entrada-secundario');
+    await tocar('metodo-mail');
+    expect(await atras()).toBe(true);
+    enPantalla('metodo-screen');
+    expect(await atras()).toBe(true);
+    enPantalla('reveal-entrada');
+  });
+
+  it('cierre voluntario: un ingreso al que se vuelve desde registro ya no «vino de la portada»', async () => {
+    await salio();
+    await tocar('reveal-entrada-primario');
+    await tocar('login-crear-cuenta');
+    await tocar('registro-ir-ingreso');
+    expect(await atras()).toBe(true);
+    enPantalla('metodo-screen');
+  });
+
+  it('sesión caída: en el ingreso base sale Android; método → ingreso base', async () => {
+    await caida();
+    expect(await atras()).toBe(false);
+    await tocar('login-otras-formas');
+    expect(await atras()).toBe(true);
+    enPantalla('login-screen');
+    expect(await atras()).toBe(false);
+  });
+
+  it('sesión caída: registro → método; ingreso que no es base → método', async () => {
+    await caida();
+    await tocar('login-crear-cuenta');
+    expect(await atras()).toBe(true);
+    enPantalla('metodo-screen');
+    await tocar('metodo-mail'); // `nuevo`: a registro
+    await tocar('registro-ir-ingreso');
+    expect(await atras()).toBe(true);
+    enPantalla('metodo-screen');
+    expect(await atras()).toBe(true);
+    expect(await atras()).toBe(false);
+  });
+
+  it('el mail escrito sobrevive a «atrás» y a los enlaces; la contraseña no', async () => {
+    await primeraVez();
+    await tocar('reveal-entrada-primario');
+    await tocar('metodo-mail');
+    await escribir('registro-email', 'ana@x.com');
+    await escribir('registro-password', 'secreta123');
+    await atras();
+    await tocar('metodo-mail');
+    expect(valor('registro-email')).toBe('ana@x.com');
+    expect(valor('registro-password')).toBe('');
+    await tocar('registro-volver');
+    await tocar('metodo-mail');
+    expect(valor('registro-email')).toBe('ana@x.com');
+    await tocar('registro-ir-ingreso');
+    await escribir('login-email', 'beto@x.com');
+    await escribir('login-password', 'secreta123');
+    await atras();
+    await tocar('metodo-mail'); // tras el ingreso ya no es `nuevo`: con mail, a ingresar
+    expect(valor('login-email')).toBe('beto@x.com');
+    expect(valor('login-password')).toBe('');
+  });
+
+  it('sesión caída: el mail del ingreso base vuelve con «atrás»', async () => {
+    await caida();
+    await escribir('login-email', 'ana@x.com');
+    await tocar('login-otras-formas');
+    await atras();
+    expect(valor('login-email')).toBe('ana@x.com');
+    await tocar('login-otras-formas');
+    await tocar('metodo-mail');
+    expect(valor('login-email')).toBe('ana@x.com');
+  });
+
+  it('al volver a la portada el mail no se conserva', async () => {
+    await salio();
+    await tocar('reveal-entrada-primario');
+    await escribir('login-email', 'otro@x.com');
+    await atras();
+    await tocar('reveal-entrada-primario');
+    expect(valor('login-email')).toBe('ana@x.com');
+    await escribir('login-email', 'otro@x.com');
+    await tocar('login-otras-formas');
+    await atras();
+    await tocar('reveal-entrada-secundario');
+    await tocar('metodo-mail');
+    expect(valor('login-email')).toBe('');
+  });
+
+  it('ingresando: «atrás» no hace nada; si falla, vuelve a andar', async () => {
+    const envio = pendiente<{ ok: false; error: 'credenciales' }>();
+    await caida({ login: jest.fn(() => envio.promesa) });
+    await tocar('login-otras-formas');
+    await tocar('metodo-mail');
+    await escribir('login-email', 'ana@x.com');
+    await escribir('login-password', 'secreta123');
+    await enviar('login-submit');
+    expect(await atras()).toBe(true);
+    enPantalla('login-screen');
+    await act(async () => envio.resolver({ ok: false, error: 'credenciales' }));
+    expect(await atras()).toBe(true);
+    enPantalla('metodo-screen');
+  });
+
+  it('ingresando en la base: se traga el «atrás» y al fallar vuelve a salir Android', async () => {
+    const envio = pendiente<{ ok: false; error: 'credenciales' }>();
+    await caida({ login: jest.fn(() => envio.promesa) });
+    await escribir('login-email', 'ana@x.com');
+    await escribir('login-password', 'secreta123');
+    await enviar('login-submit');
+    expect(await atras()).toBe(true);
+    await act(async () => envio.resolver({ ok: false, error: 'credenciales' }));
+    expect(await atras()).toBe(false);
+  });
+
+  it('creando la cuenta: «atrás» no hace nada; si falla, vuelve a andar', async () => {
+    const envio = pendiente<{ ok: false; error: 'red' }>();
+    await montar(sesion({ primeraVez: true, registrar: jest.fn(() => envio.promesa) }));
+    await tocar('reveal-entrada-primario');
+    await tocar('metodo-mail');
+    await escribir('registro-email', 'ana@x.com');
+    await escribir('registro-password', 'secreta123');
+    await enviar('registro-submit');
+    expect(await atras()).toBe(true);
+    enPantalla('registro-screen');
+    await act(async () => envio.resolver({ ok: false, error: 'red' }));
+    expect(await atras()).toBe(true);
+    enPantalla('metodo-screen');
+  });
+
+  it('con Google pendiente: «atrás» no hace nada; si falla, vuelve a andar', async () => {
+    const envio = pendiente<{ ok: false; error: 'red' }>();
+    await montar(sesion({ primeraVez: true, loginConGoogle: jest.fn(() => envio.promesa) }));
+    await tocar('reveal-entrada-primario');
+    await enviar('metodo-google');
+    expect(await atras()).toBe(true);
+    enPantalla('metodo-screen');
+    await act(async () => envio.resolver({ ok: false, error: 'red' }));
+    expect(await atras()).toBe(true);
+    enPantalla('reveal-entrada');
   });
 });

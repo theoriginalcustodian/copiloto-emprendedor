@@ -4,6 +4,7 @@ import { Platform, ScrollView, StyleSheet, Text, View, type TextStyle } from 're
 
 import type { LegalKind } from '@copiloto/core';
 
+import { useAtras } from '../../navegacion/useAtras';
 import { PORTADA } from '../../theme/identidadPalette';
 import { useTema } from '../../theme/ThemeProvider';
 import { BotonProveedor } from './BotonProveedor';
@@ -14,6 +15,8 @@ import { useSession } from './useSession';
 export interface PantallaMetodoProps {
   /** «Continuar con mail»: el camino del formulario. */
   onMail: () => void;
+  /** «Atrás» de Android. */
+  onAtras?: () => void;
   /** Abrir Términos o Privacidad sin salir de la pantalla. */
   onVerLegal: (kind: LegalKind) => void;
 }
@@ -53,11 +56,12 @@ export function LineaLegal({ testID, inicio, onVerLegal, style }: LineaLegalProp
  * - **Google**: el `loginConGoogle` de siempre. Para Google, entrar y crear cuenta son el mismo acto.
  * - **Mail**: quien llegó por «Empecemos» va a crear la cuenta; quien vuelve, a entrar (lo decide `EntradaSesion`).
  */
-export function PantallaMetodo({ onMail, onVerLegal }: PantallaMetodoProps) {
+export function PantallaMetodo({ onMail, onAtras, onVerLegal }: PantallaMetodoProps) {
   const tema = useTema();
   const { loginConGoogle } = useSession();
   const [procesandoGoogle, setProcesandoGoogle] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  useAtras(onAtras, procesandoGoogle);
 
   async function manejarGoogle() {
     setAviso(null);

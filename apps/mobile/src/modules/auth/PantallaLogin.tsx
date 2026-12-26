@@ -12,6 +12,7 @@ import {
 
 import { TEXTO_CREDENCIALES_INCORRECTAS } from '@copiloto/core';
 
+import { useAtras } from '../../navegacion/useAtras';
 import { COLOR_PALABRA_MARCA } from '../../theme/identidadPalette';
 import { pressableStyle } from '../../theme/glass/presion';
 import { useTema } from '../../theme/ThemeProvider';
@@ -51,10 +52,12 @@ export interface PantallaLoginProps {
   /** «¿Es tu primera vez? Creá tu cuenta» (flujo «Entrada a Odobi»). Sin callback, el enlace no se dibuja. */
   onCrearCuenta?: (email: string) => void;
   /** «Otras formas de entrar»: vuelve a la pantalla de Apple · Google · mail. */
-  onOtrasFormas?: () => void;
+  onOtrasFormas?: (email: string) => void;
+  /** «Atrás» de Android; sin él, el ingreso es la primera pantalla. */
+  onAtras?: (email: string) => void;
 }
 
-export function PantallaLogin({ emailInicial = '', onCrearCuenta, onOtrasFormas }: PantallaLoginProps = {}) {
+export function PantallaLogin({ emailInicial = '', onCrearCuenta, onOtrasFormas, onAtras }: PantallaLoginProps = {}) {
   const tema = useTema();
   const { estado, avisoSesion, login } = useSession();
   const [email, setEmail] = useState(emailInicial);
@@ -73,6 +76,8 @@ export function PantallaLogin({ emailInicial = '', onCrearCuenta, onOtrasFormas 
   // de negocio. El backend igual validaría, pero acá se corta antes de salir del dispositivo.
   const camposVacios = email.trim() === '' || password.trim() === '';
   const deshabilitado = enviando || camposVacios;
+  useAtras(onAtras && (() => onAtras(email.trim())), enviando);
+  const otrasFormas = onOtrasFormas && (() => onOtrasFormas(email.trim()));
 
   async function manejarSubmit() {
     if (email.trim() === '' || password.trim() === '') return;
@@ -264,7 +269,7 @@ export function PantallaLogin({ emailInicial = '', onCrearCuenta, onOtrasFormas 
           </Pressable>
 
           {/* Martin 12/11: quien no se acuerda la contraseña tiene que tener una salida acá mismo. */}
-          {onOtrasFormas != null && <AyudaContrasena testID="login-ayuda-contrasena" onOtrasFormas={onOtrasFormas} />}
+          {otrasFormas != null && <AyudaContrasena testID="login-ayuda-contrasena" onOtrasFormas={otrasFormas} />}
 
 
           {/* CTA5 — la sesión se cayó sola. Sólo mientras el formulario no tenga nada propio que
@@ -295,7 +300,7 @@ export function PantallaLogin({ emailInicial = '', onCrearCuenta, onOtrasFormas 
             )}
             {onCrearCuenta != null && onOtrasFormas != null && <Text style={{ color: tema.color.textoTenue }}>·</Text>}
             {onOtrasFormas != null && (
-              <Pressable testID="login-otras-formas" onPress={onOtrasFormas} hitSlop={10}>
+              <Pressable testID="login-otras-formas" onPress={otrasFormas} hitSlop={10}>
                 <Text style={{ color: tema.color.textoTenue, fontSize: 15, fontFamily: tema.fuente.uiMedium }}>Otras formas de entrar</Text>
               </Pressable>
             )}
