@@ -22,9 +22,24 @@ tags: [cliente]
     visible:
       id: clientes-buscar
     timeout: 60000
+# Buscar no tiene que cerrar el teclado ni perder letras (E1.81): el nombre va en dos partes, con la búsqueda
+# de la primera ya hecha en el medio y sin volver a tocar el campo. «Cliente Prueba 001» es el sembrado que sale
+# primero en la cartera y no coincide: que deje de verse prueba que la búsqueda corrió.
+- extendedWaitUntil:
+    visible:
+      text: "Cliente Prueba 001.*"
+    timeout: 60000
 - tapOn:
     id: clientes-buscar
-- inputText: ${output.clienteNombre}
+- inputText: ${output.clienteNombre.slice(0, 10)}
+- extendedWaitUntil:
+    notVisible:
+      text: "Cliente Prueba 001.*"
+    timeout: 60000
+- inputText: ${output.clienteNombre.slice(10)}
+- assertVisible:
+    id: clientes-buscar-input
+    text: ${output.clienteNombre}
 - hideKeyboard
 - extendedWaitUntil:
     visible:
@@ -42,10 +57,15 @@ tags: [cliente]
     element:
       id: ficha-facturas-[0-9]+
     timeout: 60000
+# El importe, debajo del título del historial (la deuda, con la misma cifra, está arriba) y
+# adentro de la ficha (la lista tapada de atrás también la muestra). No con `containsDescendants`
+# sobre `ficha-historial`: Android crea esa View sin sus hijos adentro.
 - assertVisible:
-    id: ficha-historial
-    containsDescendants:
-      - text: ".*${output.importe}.*"
+    text: ".*${output.importe}.*"
+    below:
+      text: "Historial"
+    childOf:
+      id: ficha-cliente
 - scrollUntilVisible:
     element:
       id: ficha-cliente-archivar

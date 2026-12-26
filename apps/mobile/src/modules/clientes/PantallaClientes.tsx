@@ -98,6 +98,11 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
   const [errorMic, setErrorMic] = useState<string | null>(null);
   const dictado = useDictadoPorFuncion('cliente');
   const [verArchivados, setVerArchivados] = useState(false);
+  /** A qué búsqueda y vista corresponde la última respuesta, buena o mala. */
+  const [respondida, setRespondida] = useState<string | null>(null);
+  /** Desde la primera respuesta buena la pantalla queda montada: cambiar lo de abajo no cierra el teclado. */
+  const [huboRespuesta, setHuboRespuesta] = useState(false);
+  const consulta = JSON.stringify([busquedaAplicada, verArchivados]);
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
 
@@ -131,6 +136,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
       })
         .then((res) => {
           if (!vivo.current || !vigente()) return;
+          setRespondida(consulta);
           if (res.status === 'no_disponible') {
             setEstado('no_disponible');
             setClientes([]);
@@ -140,6 +146,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
           setTotal(res.total);
           empezar(res.cursor);
           setEstado('ok');
+          setHuboRespuesta(true);
           if (busquedaAplicada === '' && !verArchivados) {
             setCarteraBase({
               total: res.total,
@@ -148,10 +155,12 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
           }
         })
         .catch(() => {
-          if (vivo.current && vigente()) setEstado('error');
+          if (!vivo.current || !vigente()) return;
+          setRespondida(consulta);
+          setEstado('error');
         });
     },
-    [busquedaAplicada, verArchivados, cortar, empezar],
+    [busquedaAplicada, verArchivados, consulta, cortar, empezar],
   );
 
   // La ficha avisa cambios cuando quizás ya se cambió de vista: hay que releer la de AHORA.
@@ -259,31 +268,26 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
 
   const hayClientes = clientes.length > 0;
   const buscando = busquedaAplicada !== '';
+  // Se calcula al pintar: ningún dibujo muestra la lista vieja bajo la búsqueda nueva.
+  const cargandoLista = estado === 'cargando' || respondida !== consulta;
+  const listaVisible = !cargandoLista && estado === 'ok';
+  // Lo que ocupa el lugar de la lista; antes de la primera respuesta buena, la pantalla entera.
+  const avisoLista = cargandoLista ? (
+    <ActivityIndicator testID="clientes-cargando" color={tema.color.acento} />
+  ) : estado === 'error' ? (
+    <AvisoReintentar testID="clientes-error" texto="No pudimos cargar tus clientes." onReintentar={() => cargar()} />
+  ) : estado === 'no_disponible' ? (
+    <AvisoReintentar testID="clientes-no-disponible" texto="No pudimos cargar tus clientes." onReintentar={() => cargar()} />
+  ) : null;
 
   return (
     <MarcoGlass titulo="Clientes" icono="clientes" sinIcono testID="pantalla-clientes">
-      {estado === 'cargando' && (
-        <View style={styles.centro}>
-          <ActivityIndicator testID="clientes-cargando" color={tema.color.acento} />
-        </View>
-      )}
+      {!huboRespuesta && avisoLista != null && <View style={styles.centro}>{avisoLista}</View>}
 
-      {estado === 'error' && (
-        <View style={styles.centro}>
-          <AvisoReintentar testID="clientes-error" texto="No pudimos cargar tus clientes." onReintentar={() => cargar()} />
-        </View>
-      )}
-
-      {estado === 'no_disponible' && (
-        <View style={styles.centro}>
-          <AvisoReintentar testID="clientes-no-disponible" texto="No pudimos cargar tus clientes." onReintentar={() => cargar()} />
-        </View>
-      )}
-
-      {estado === 'ok' && (
+      {huboRespuesta && (
         <ScrollFormulario
           testID="clientes-lista"
-          contenidoVisible={formulario != null ? 'formulario' : 'listado'}
+          contenidoVisible={formulario != null ? 'formulario' : verArchivados ? 'archivados' : 'listado'}
           contentContainerStyle={{ padding: tema.espacio.md, gap: 24, paddingBottom: 120 }}
           refreshControl={
             <RefreshControl
@@ -380,7 +384,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
 
               {/* El buscador se va sólo con la cartera vacía de verdad. Si no hay resultados porque se está
                   buscando, se queda: sin el campo no habría cómo borrar lo escrito. */}
-              {(hayClientes || buscando) && (
+              {(hayClientes || busqueda !== '' || buscando || cargandoLista) && (
                 <CampoTexto
                   etiqueta="Buscar"
                   etiquetaOculta
@@ -408,47 +412,54 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
                 ]}
               />
 
-              {!hayClientes && buscando && (
-                <Text testID="clientes-vacio" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
-                  No encontramos ningún cliente con ese nombre.
-                </Text>
-              )}
-              {!hayClientes && !buscando && verArchivados && (
-                <Text testID="clientes-vacio" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
-                  No tenés clientes archivados.
-                </Text>
-              )}
-              {!hayClientes && !buscando && !verArchivados && (
-                <VacioFuncion
-                  testID="clientes-vacio"
-                  dibujo={DIBUJO_CLIENTE}
-                  titulo="Todavía no hay clientes"
-                  cuerpo="Tu cartera se arma sola con lo que factures y presupuestes. Mientras tanto, cargá el primero a mano."
-                />
-              )}
+              {/* Cargando y los avisos van en el lugar de la lista: el campo de arriba no se desmonta. */}
+              {avisoLista != null && <View style={styles.enLista}>{avisoLista}</View>}
 
-              {hayClientes && (
-                <View
-                  testID="clientes-tarjeta"
-                  style={[styles.tarjeta, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}
-                >
-                  {clientes.map((c, i) => (
-                    <TarjetaCliente key={c.id} cliente={c} onPress={setFicha} conDivisor={i > 0} />
-                  ))}
-                </View>
-              )}
+              {listaVisible && (
+                <>
+                  {!hayClientes && buscando && (
+                    <Text testID="clientes-vacio" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
+                      No encontramos ningún cliente con ese nombre.
+                    </Text>
+                  )}
+                  {!hayClientes && !buscando && verArchivados && (
+                    <Text testID="clientes-vacio" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
+                      No tenés clientes archivados.
+                    </Text>
+                  )}
+                  {!hayClientes && !buscando && !verArchivados && (
+                    <VacioFuncion
+                      testID="clientes-vacio"
+                      dibujo={DIBUJO_CLIENTE}
+                      titulo="Todavía no hay clientes"
+                      cuerpo="Tu cartera se arma sola con lo que factures y presupuestes. Mientras tanto, cargá el primero a mano."
+                    />
+                  )}
 
-              <CargarMas
-                hayMas={hayMas}
-                cargando={cargando}
-                error={error}
-                onCargarMas={() => void cargarMas()}
-                testID="clientes-cargar-mas"
-              />
+                  {hayClientes && (
+                    <View
+                      testID="clientes-tarjeta"
+                      style={[styles.tarjeta, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}
+                    >
+                      {clientes.map((c, i) => (
+                        <TarjetaCliente key={c.id} cliente={c} onPress={setFicha} conDivisor={i > 0} />
+                      ))}
+                    </View>
+                  )}
+
+                  <CargarMas
+                    hayMas={hayMas}
+                    cargando={cargando}
+                    error={error}
+                    onCargarMas={() => void cargarMas()}
+                    testID="clientes-cargar-mas"
+                  />
+                </>
+              )}
             </>
           )}
 
-          {formulario == null && hayClientes && total > clientes.length && (
+          {formulario == null && listaVisible && hayClientes && total > clientes.length && (
             <Text testID="clientes-total" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
               Mostrando {clientes.length} de {total} clientes.
             </Text>
@@ -457,7 +468,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
       )}
 
       {/* SM-J1: el dock de SM-I2 al pie, fuera del scroll. Escribir o dictar abren el formulario prellenado; nada se envía solo. */}
-      {estado === 'ok' && formulario === null && (
+      {huboRespuesta && formulario === null && (
         <DockFuncion
           contexto="cliente"
           placeholder={PLACEHOLDER_DOCK}
@@ -482,5 +493,6 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
 
 const styles = StyleSheet.create({
   centro: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  enLista: { alignItems: 'center', padding: 24 },
   tarjeta: { borderRadius: 22, paddingHorizontal: 16 },
 });
