@@ -4,6 +4,7 @@ import {
   anularComprobante,
   avisosDelFormulario,
   avisosDelPaso,
+  mismoReceptor,
   mismosDatos,
   textoDeFalloAlGuardar,
   type EstadoFacturaResp,
@@ -1606,5 +1607,13 @@ describe('avisosDelPaso: por qué no avanza', () => {
     expect(mismosDatos({ fecha: '2026-11-05', fechaVtoPago: null }, { fecha: '2026-11-05' })).toBe(true);
     expect(mismosDatos({ fecha: '2026-11-06' }, { fecha: '2026-11-05' })).toBe(false);
     expect(mismosDatos({ fecha: '2026-11-05' }, null)).toBe(false);
+  });
+
+  it('mismoReceptor: lo que el servidor rellena es lo mismo que mandarlo vacío', () => {
+    const vacio = { condicionIva: 5, tipoDoc: 99, nroDoc: '', nombre: '', domicilio: '' };
+    const guardado = { condicionIva: 5, tipoDoc: 99, nroDoc: '0', nombre: 'Consumidor Final', domicilio: '-' };
+    expect(mismoReceptor(vacio, guardado)).toBe(true);
+    expect(mismoReceptor({ ...vacio, nombre: 'Ana' }, guardado)).toBe(false);
+    expect(mismoReceptor(vacio, null)).toBe(false);
   });
 });
