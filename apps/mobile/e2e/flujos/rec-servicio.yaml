@@ -30,12 +30,9 @@ env:
 - tapOn:
     id: facturacion-paso-datos-venta-fecha-dia
 - inputText: "${DIA}"
-- tapOn:
-    id: facturacion-paso-datos-venta-fecha-mes
 - inputText: "${MES}"
-- tapOn:
-    id: facturacion-paso-datos-venta-fecha-anio
 - inputText: "${ANIO}"
+- takeScreenshot: escrito-fecha
 - hideKeyboard
 - tapOn:
     id: facturacion-paso-datos-venta-concepto-opcion-2
@@ -53,12 +50,9 @@ env:
 - tapOn:
     id: facturacion-paso-datos-venta-servicio-desde-dia
 - inputText: "20"
-- tapOn:
-    id: facturacion-paso-datos-venta-servicio-desde-mes
 - inputText: "12"
-- tapOn:
-    id: facturacion-paso-datos-venta-servicio-desde-anio
 - inputText: "2026"
+- takeScreenshot: escrito-servicio-desde
 - hideKeyboard
 - scrollUntilVisible:
     element:
@@ -68,12 +62,9 @@ env:
 - tapOn:
     id: facturacion-paso-datos-venta-servicio-hasta-dia
 - inputText: "10"
-- tapOn:
-    id: facturacion-paso-datos-venta-servicio-hasta-mes
 - inputText: "12"
-- tapOn:
-    id: facturacion-paso-datos-venta-servicio-hasta-anio
 - inputText: "2026"
+- takeScreenshot: escrito-servicio-hasta
 - hideKeyboard
 - scrollUntilVisible:
     element:
@@ -83,12 +74,9 @@ env:
 - tapOn:
     id: facturacion-paso-datos-venta-vto-pago-dia
 - inputText: "30"
-- tapOn:
-    id: facturacion-paso-datos-venta-vto-pago-mes
 - inputText: "12"
-- tapOn:
-    id: facturacion-paso-datos-venta-vto-pago-anio
 - inputText: "2026"
+- takeScreenshot: escrito-vto-pago
 - hideKeyboard
 - scrollUntilVisible:
     element:
