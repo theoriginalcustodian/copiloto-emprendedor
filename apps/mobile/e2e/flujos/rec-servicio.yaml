@@ -1,0 +1,114 @@
+# Rama de una sola vez, no se mergea: con un aviso a la vista, tocar «Servicio hasta» deja el campo visible.
+appId: app.copiloto.emprendedor.e2e
+name: rec-servicio
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: facturacion
+- extendedWaitUntil:
+    visible:
+      id: facturacion-nueva-factura-pill
+    timeout: 60000
+- tapOn:
+    id: facturacion-nueva-factura-pill
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-datos-venta-fecha-dia
+    timeout: 60000
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-datos-venta-fecha-dia
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: facturacion-paso-datos-venta-fecha-dia
+- inputText: "${DIA}"
+- tapOn:
+    id: facturacion-paso-datos-venta-fecha-mes
+- inputText: "${MES}"
+- tapOn:
+    id: facturacion-paso-datos-venta-fecha-anio
+- inputText: "${ANIO}"
+- hideKeyboard
+- tapOn:
+    id: facturacion-paso-datos-venta-concepto-opcion-2
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-datos-venta-condicion-venta-opcion-contado
+    direction: DOWN
+- tapOn:
+    id: facturacion-paso-datos-venta-condicion-venta-opcion-contado
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-datos-venta-servicio-desde-dia
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: facturacion-paso-datos-venta-servicio-desde-dia
+- inputText: "20"
+- tapOn:
+    id: facturacion-paso-datos-venta-servicio-desde-mes
+- inputText: "12"
+- tapOn:
+    id: facturacion-paso-datos-venta-servicio-desde-anio
+- inputText: "2026"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-datos-venta-servicio-hasta-dia
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: facturacion-paso-datos-venta-servicio-hasta-dia
+- inputText: "10"
+- tapOn:
+    id: facturacion-paso-datos-venta-servicio-hasta-mes
+- inputText: "12"
+- tapOn:
+    id: facturacion-paso-datos-venta-servicio-hasta-anio
+- inputText: "2026"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-datos-venta-vto-pago-dia
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: facturacion-paso-datos-venta-vto-pago-dia
+- inputText: "30"
+- tapOn:
+    id: facturacion-paso-datos-venta-vto-pago-mes
+- inputText: "12"
+- tapOn:
+    id: facturacion-paso-datos-venta-vto-pago-anio
+- inputText: "2026"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-datos-venta-continuar
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: facturacion-paso-datos-venta-continuar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-datos-venta-motivo
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 04-aviso-periodo
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-datos-venta-servicio-hasta-dia
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: facturacion-paso-datos-venta-servicio-hasta-dia
+- waitForAnimationToEnd
+- takeScreenshot: 05-servicio-hasta-con-teclado
