@@ -1,0 +1,61 @@
+# Recorrida E1.75 (conversación): muchos mensajes, subir a los viejos, teclado con el último a la vista. Sólo mira y captura.
+appId: app.copiloto.emprendedor.e2e
+name: rec-31
+tags: [despues]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: _alta.yaml
+- runFlow: _rec-abrir-chat.yaml
+- evalScript: ${output.k = 0}
+- repeat:
+    times: 9
+    commands:
+      - evalScript: ${output.k = output.k + 1}
+      - runFlow:
+          file: _rec-decir.yaml
+          env:
+            TEXTO: mensaje de la lista numero ${output.k}
+      - runFlow:
+          file: _rec-espera.yaml
+          env:
+            MS: "2500"
+- takeScreenshot: l01-fondo
+- swipe:
+    direction: DOWN
+- swipe:
+    direction: DOWN
+- swipe:
+    direction: DOWN
+- swipe:
+    direction: DOWN
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: l02-arriba
+- tapOn:
+    id: chat-composer
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: l03-teclado-arriba
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "ultimo mensaje"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "4000"
+- takeScreenshot: l04-ultimo-con-teclado
+- runFlow: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: l05-reabierta

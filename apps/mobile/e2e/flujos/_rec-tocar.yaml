@@ -1,0 +1,18 @@
+# Desliza hasta ID (con letra grande puede quedar fuera de vista) y lo toca.
+appId: app.copiloto.emprendedor.e2e
+---
+# Primero al final del hilo: Maestro da por visible lo que queda debajo del campo.
+- swipe:
+    start: 50%, 70%
+    end: 50%, 35%
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: ${ID}
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    id: ${ID}
+    optional: true
+- waitForAnimationToEnd

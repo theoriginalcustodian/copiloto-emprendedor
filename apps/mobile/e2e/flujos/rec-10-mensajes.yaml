@@ -1,0 +1,92 @@
+# Recorrida E1.75 (conversación): escribir, respuestas, falla del modelo, respuesta lenta, mensaje largo. Sólo mira y captura.
+appId: app.copiloto.emprendedor.e2e
+name: rec-10
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: _alta.yaml
+- takeScreenshot: m01-portada
+- runFlow: _rec-abrir-chat.yaml
+- takeScreenshot: m02-chat-vacio
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "hola, como va"
+- extendedWaitUntil:
+    visible:
+      id: chat-burbuja-odobi
+    timeout: 45000
+    optional: true
+- takeScreenshot: m03-respuesta
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "falla del modelo"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- takeScreenshot: m04-falla-2s
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "20000"
+- takeScreenshot: m05-falla-22s
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "respuesta lenta"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- takeScreenshot: m06-lenta-2s
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "15000"
+- takeScreenshot: m07-lenta-17s
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "esto es un mensaje muy largo para ver como se parte en la pantalla esto es un mensaje muy largo para ver como se parte en la pantalla esto es un mensaje muy largo para ver como se parte en la pantalla esto es un mensaje muy largo para ver como se parte en la pantalla esto es un mensaje muy largo para ver como se parte en la pantalla esto es un mensaje muy largo para ver como se parte en la pantalla esto es un mensaje muy largo para ver como se parte en la pantalla esto es un mensaje muy largo para ver como se parte en la pantalla esto es un mensaje muy largo para ver como se parte en la pantalla fin"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: m08-largo
+- tapOn:
+    id: chat-composer
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: m09-teclado-abierto
+- back
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: m10-atras1
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - pressKey: Home
+      - launchApp:
+          stopApp: false
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: m11-volver-del-inicio
+- runFlow: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: m12-reabierta

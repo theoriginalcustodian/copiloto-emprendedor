@@ -1,0 +1,79 @@
+# Recorrida E1.75 (conversación): sin red al enviar, reintentar, cerrar con un mensaje saliendo. Sólo mira y captura.
+appId: app.copiloto.emprendedor.e2e
+name: rec-32
+tags: [recorrida, solo-android]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: _alta.yaml
+- runFlow: _rec-abrir-chat.yaml
+- setAirplaneMode: enabled
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "gaste 111 en nafta"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: r01-sin-red-3s
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "25000"
+- takeScreenshot: r02-sin-red-28s
+- runFlow: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: r03-reabierta-sin-red
+- setAirplaneMode: disabled
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "15000"
+- takeScreenshot: r04-vuelve-red
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "gaste 222 en nafta"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "8000"
+- takeScreenshot: r05-reintento
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "respuesta lenta"
+- stopApp
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1000"
+- runFlow: _rec-reabrir.yaml
+- takeScreenshot: r06-reabierta-al-toque
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "15000"
+- takeScreenshot: r07-reabierta-15s
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "respuesta lenta y gaste 333"
+- pressKey: Home
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "15000"
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: r08-desde-inicio

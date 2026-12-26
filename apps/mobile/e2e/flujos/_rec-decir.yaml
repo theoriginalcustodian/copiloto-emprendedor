@@ -1,0 +1,19 @@
+# Escribe TEXTO en la charla ya abierta y lo manda.
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: chat-composer
+- runFlow:
+    when:
+      platform: Web
+    commands:
+      - tapOn:
+          id: chat-composer-tocar
+- waitForAnimationToEnd
+- inputText: ${TEXTO}
+- tapOn:
+    id: chat-enviar

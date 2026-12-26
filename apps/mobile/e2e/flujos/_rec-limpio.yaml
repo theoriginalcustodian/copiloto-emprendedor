@@ -1,0 +1,13 @@
+# ARCA y el dictado de mentira vuelven a lo normal. Va al empezar y al terminar cada `rec-*.yaml`.
+appId: app.copiloto.emprendedor.e2e
+---
+- runScript:
+    file: ../scripts/ayuda.js
+    env:
+      QUE: arca
+      TEXTO: ""
+- runScript:
+    file: ../scripts/ayuda.js
+    env:
+      QUE: voz
+      TEXTO: ""

@@ -1,0 +1,111 @@
+# Recorrida E1.75 (conversación): tarjeta de factura: editar, cancelar, emitir en homologación. Sólo mira y captura.
+appId: app.copiloto.emprendedor.e2e
+name: rec-23
+tags: [despues]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
+- runFlow: _rec-abrir-chat.yaml
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "facturale 9000 a Marta Prueba"
+- extendedWaitUntil:
+    visible:
+      id: factura-propuesta-cancelar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: f01-tarjeta
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: factura-propuesta-editar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: f02-editar
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: factura-propuesta-menu-cliente
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- takeScreenshot: f03-editar-cliente
+- back
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: f04-atras
+- runFlow: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: f05-reabierta
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: factura-propuesta-cancelar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: f06-cancelada
+- runFlow: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: f07-reabierta-cancelada
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "facturale 7000 a Luis Prueba"
+- extendedWaitUntil:
+    visible:
+      id: factura-propuesta-emitir
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: f08-segunda
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: factura-propuesta-emitir
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "15000"
+- takeScreenshot: f09-emitida
+- runFlow: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "4000"
+- takeScreenshot: f10-reabierta-emitida
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "cancela la factura"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "10000"
+- takeScreenshot: f11-cancelar-por-chat

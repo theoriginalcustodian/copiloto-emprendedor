@@ -1,0 +1,106 @@
+# Recorrida E1.75 (conversación): tarjeta de gasto: corregir, doble toque en guardar, reabrir, descartar. Sólo mira y captura.
+appId: app.copiloto.emprendedor.e2e
+name: rec-20
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: _alta.yaml
+- runFlow: _rec-abrir-chat.yaml
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "gaste 2750 en nafta"
+- extendedWaitUntil:
+    visible:
+      id: gasto-guardar
+    timeout: 45000
+    optional: true
+- takeScreenshot: g01-tarjeta
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-monto-cambiar
+- tapOn:
+    id: gasto-monto
+    optional: true
+- eraseText: 20
+- inputText: "3100"
+- takeScreenshot: g02-corrigiendo
+- scrollUntilVisible:
+    element:
+      id: gasto-guardar
+    optional: true
+- takeScreenshot: g03-boton
+- tapOn:
+    id: gasto-guardar
+    repeat: 2
+    delay: 50
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "5000"
+- takeScreenshot: g04-guardado
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      RUTA: /gastos?limit=50
+      CAMPO: gastos
+      MONTOS: "3100,2750"
+      ESPERADO: "1,0"
+- runFlow: _rec-reabrir.yaml
+- takeScreenshot: g05-reabierta
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "gaste 500 en nafta"
+- extendedWaitUntil:
+    visible:
+      id: gasto-guardar
+    timeout: 45000
+    optional: true
+- takeScreenshot: g06-segunda
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-cancelar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- takeScreenshot: g07-descartada
+- runFlow: _rec-reabrir.yaml
+- takeScreenshot: g08-reabierta-descartada
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "gaste 640 en nafta"
+- extendedWaitUntil:
+    visible:
+      id: gasto-guardar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-monto-cambiar
+- tapOn:
+    id: gasto-monto
+    optional: true
+- eraseText: 20
+- inputText: "999"
+- back
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: g09-atras1
+- back
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: g10-atras2

@@ -1,0 +1,73 @@
+# Recorrida E1.75 (conversación): datos del negocio, link de cobro, hoja para conectar una app. Sólo mira y captura.
+appId: app.copiloto.emprendedor.e2e
+name: rec-30
+tags: [despues]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
+- runFlow: _rec-abrir-chat.yaml
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "como vengo con los numeros"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "8000"
+- takeScreenshot: d01-numeros
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "haceme un link de cobro por 1500"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "8000"
+- takeScreenshot: d02-link
+- tapOn:
+    id: sheet-requiere-conexion-ahora-no
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: d04-ahora-no
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "manda un mail al cliente"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "8000"
+- takeScreenshot: d05-mail
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: tarjeta-confirmacion-confirmar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: d06-confirmado
+- runFlow: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- takeScreenshot: d07-reabierta
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: sheet-requiere-conexion-conectar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: d08-conectar

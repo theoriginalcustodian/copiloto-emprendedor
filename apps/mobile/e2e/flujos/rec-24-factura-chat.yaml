@@ -1,0 +1,70 @@
+# Recorrida E1.75 (conversación): cancelar por chat una factura sin emitir, y ARCA caída. Sólo mira y captura.
+appId: app.copiloto.emprendedor.e2e
+name: rec-24
+tags: [despues]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
+- runFlow: _rec-abrir-chat.yaml
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "facturale 3000 a Marta Prueba"
+- extendedWaitUntil:
+    visible:
+      id: factura-propuesta-cancelar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "cancela la factura"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "10000"
+- takeScreenshot: x01-cancelar-por-chat
+- swipe:
+    direction: DOWN
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: x02-tarjeta-vieja
+- runScript:
+    file: ../scripts/ayuda.js
+    env:
+      QUE: arca
+      TEXTO: rechazo
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "facturale 4000 a Marta Prueba"
+- extendedWaitUntil:
+    visible:
+      id: factura-propuesta-emitir
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: factura-propuesta-emitir
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "15000"
+- takeScreenshot: x03-rechazo

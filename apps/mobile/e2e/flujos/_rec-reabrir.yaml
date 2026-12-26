@@ -1,0 +1,12 @@
+# Cierra la app y la abre, sin borrar nada, y vuelve a la charla.
+appId: app.copiloto.emprendedor.e2e
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: chat-composer-tocar
+    timeout: 60000
+- tapOn:
+    id: panel-handle
+- waitForAnimationToEnd

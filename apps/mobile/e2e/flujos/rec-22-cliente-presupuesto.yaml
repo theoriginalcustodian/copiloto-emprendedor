@@ -1,0 +1,119 @@
+# Recorrida E1.75 (conversación): tarjetas de cliente y presupuesto. Sólo mira y captura.
+appId: app.copiloto.emprendedor.e2e
+name: rec-22
+tags: [despues]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: _alta.yaml
+- runFlow: _rec-abrir-chat.yaml
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "agrega un cliente para Marta Prueba"
+- extendedWaitUntil:
+    visible:
+      id: cliente-propuesto-formulario-guardar
+    timeout: 45000
+    optional: true
+- takeScreenshot: c01-tarjeta
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: cliente-propuesto-formulario-guardar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "4000"
+- takeScreenshot: c02-guardado
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "agrega un cliente para Marta Prueba"
+- extendedWaitUntil:
+    visible:
+      id: cliente-propuesto-formulario-guardar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: cliente-propuesto-formulario-guardar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "4000"
+- takeScreenshot: c03-repetido
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "agrega un cliente para Luis Otro"
+- extendedWaitUntil:
+    visible:
+      id: cliente-propuesto-formulario-cancelar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: cliente-propuesto-formulario-cancelar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- takeScreenshot: c04-descartado
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "presupuesto para Marta Prueba de 8000"
+- extendedWaitUntil:
+    visible:
+      id: presupuesto-propuesto-formulario-guardar
+    timeout: 45000
+    optional: true
+- takeScreenshot: p01-tarjeta
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: presupuesto-propuesto-formulario-guardar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: p02-guardado
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "presupuesto para Luis de 900"
+- extendedWaitUntil:
+    visible:
+      id: presupuesto-propuesto-formulario-cancelar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: presupuesto-propuesto-formulario-cancelar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- takeScreenshot: p03-descartado
+- runFlow: _rec-reabrir.yaml
+- takeScreenshot: p04-reabierta
+- swipe:
+    direction: DOWN
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: p05-arriba
+- swipe:
+    direction: DOWN
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: p06-mas-arriba
