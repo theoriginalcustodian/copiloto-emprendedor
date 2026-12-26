@@ -137,7 +137,7 @@ function Historial({
   ].sort((x, y) => y.fecha.localeCompare(x.fecha));
 
   return (
-    <View style={styles.seccion} testID="ficha-historial">
+    <View style={styles.seccion} collapsable={false} testID="ficha-historial">
       <Text accessibilityRole="header" style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.grande }}>
         Historial
       </Text>

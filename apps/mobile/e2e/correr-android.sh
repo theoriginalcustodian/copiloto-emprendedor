@@ -172,7 +172,7 @@ contar_falla() { # contar_falla <carpeta>
   adb logcat -d -t 4000 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|ANR in|lowmemorykiller|Process .*$PAQUETE.*has died|Force stopping $PAQUETE" | tail -n 25 || true
   echo "En pantalla:"
   adb shell cat /data/local/tmp/ui.xml 2>/dev/null |
-    grep -oE '(resource-id|text|content-desc)="[^"]+"' | head -n 60 || true
+    grep -oE '(resource-id|text|content-desc)="[^"]+"' | head -n 300 || true
   echo "::endgroup::"
 }
 
