@@ -43,6 +43,11 @@ onFlowComplete:
 - takeScreenshot: 06-vacio-errores-arriba
 - tapOn: {id: onboarding-perfil-rubro-Electricidad, optional: true}
 - takeScreenshot: 07-rubro
+- scrollUntilVisible: {element: {id: onboarding-perfil-nombre-comercial-input}, visibilityPercentage: 100, optional: true}
+- tapOn: {id: onboarding-perfil-nombre-comercial-input, optional: true}
+- inputText: Nombre que escribi
+- hideKeyboard
+- takeScreenshot: 075-escrito
 - runFlow:
     when: {platform: Android}
     commands:

@@ -36,6 +36,23 @@ onFlowComplete:
       - extendedWaitUntil: {visible: {text: ".*conectarnos.*"}, timeout: 45000, optional: true}
       - takeScreenshot: 04-sin-red
       - setAirplaneMode: disabled
+- runFlow:
+    when: {platform: Android}
+    commands:
+      - back
+      - waitForAnimationToEnd
+      - takeScreenshot: 045-atras-en-ingreso
+      - launchApp: {stopApp: false}
+      - waitForAnimationToEnd: {timeout: 10000}
+      - takeScreenshot: 046-volver-a-la-app
+- runFlow:
+    when: {visible: {id: reveal-entrada-primario}}
+    commands:
+      - tapOn: {id: reveal-entrada-primario}
+      - tapOn: {id: metodo-mail}
+      - tapOn: {id: registro-ir-ingreso}
+      - tapOn: {id: login-email}
+      - inputText: completo@copiloto.test
 - tapOn: {id: login-password}
 - eraseText: 30
 - inputText: prueba1234

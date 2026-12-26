@@ -24,6 +24,7 @@ onFlowComplete:
 - waitForAnimationToEnd: {timeout: 8000}
 - tapOn: {id: onboarding-despues}
 - extendedWaitUntil: {visible: {id: onboarding-perfil}, timeout: 30000}
+- scrollUntilVisible: {element: {id: onboarding-perfil-nombre-comercial-input}, visibilityPercentage: 100, optional: true}
 - tapOn: {id: onboarding-perfil-nombre-comercial-input}
 - inputText: Prueba de recorrida
 - hideKeyboard

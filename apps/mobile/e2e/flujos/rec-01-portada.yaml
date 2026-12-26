@@ -15,31 +15,27 @@ onFlowComplete:
 - tapOn: {id: reveal-entrada-primario}
 - waitForAnimationToEnd
 - takeScreenshot: 02-metodo
-- tapOn: {id: metodo-google}
-- waitForAnimationToEnd: {timeout: 8000}
-- takeScreenshot: 03-google
+- tapOn: {id: metodo-mail}
 - runFlow:
-    when: {visible: {id: metodo-mail}}
-    commands:
-      - tapOn: {id: metodo-mail}
-- takeScreenshot: 04-tras-google
-- runFlow:
-    when: {platform: Android, visible: {id: registro-screen}}
+    when: {platform: Android}
     commands:
       - tapOn: {text: Términos, optional: true}
       - waitForAnimationToEnd
-      - takeScreenshot: 05-terminos-desde-registro
+      - takeScreenshot: 03-terminos
       - scrollUntilVisible: {element: {id: legal-screen-version}, timeout: 40000, speed: 90, optional: true}
-      - takeScreenshot: 06-terminos-final
+      - takeScreenshot: 04-terminos-final
       - back
       - waitForAnimationToEnd
-      - takeScreenshot: 07-atras-de-terminos
+      - takeScreenshot: 05-atras-de-terminos
       - tapOn: {text: Política de privacidad, optional: true}
       - waitForAnimationToEnd
-      - takeScreenshot: 08-privacidad
+      - takeScreenshot: 06-privacidad
       - tapOn: {id: glass-volver, optional: true}
       - waitForAnimationToEnd
-      - takeScreenshot: 09-volver
+      - takeScreenshot: 07-volver
       - back
       - waitForAnimationToEnd
-      - takeScreenshot: 10-atras-desde-registro
+      - takeScreenshot: 08-atras-desde-registro
+      - launchApp: {stopApp: false}
+      - waitForAnimationToEnd: {timeout: 10000}
+      - takeScreenshot: 09-volver-a-la-app

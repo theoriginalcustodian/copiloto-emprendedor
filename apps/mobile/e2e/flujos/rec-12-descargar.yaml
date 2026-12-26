@@ -7,7 +7,7 @@ onFlowStart:
 onFlowComplete:
   - runFlow: _rec-limpio.yaml
 ---
-- runFlow: {file: _alta.yaml}
+- runFlow: {file: _rec-alta.yaml}
 - tapOn: {id: panel-funciones-pestana}
 - waitForAnimationToEnd
 - tapOn: {id: escritorio-avatar}
@@ -15,7 +15,7 @@ onFlowComplete:
 - tapOn: {id: ajuste-tile-cuenta}
 - extendedWaitUntil: {visible: {id: pantalla-cuenta}, timeout: 60000}
 - waitForAnimationToEnd
-- scrollUntilVisible: {element: {id: misdatos-exportar}, centerElement: true}
+- scrollUntilVisible: {element: {id: misdatos-exportar}, optional: true}
 - takeScreenshot: 01-mis-datos
 - tapOn: {id: misdatos-exportar, repeat: 2, delay: 100}
 - waitForAnimationToEnd: {timeout: 10000}

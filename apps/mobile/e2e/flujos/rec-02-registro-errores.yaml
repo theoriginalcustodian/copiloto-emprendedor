@@ -35,3 +35,9 @@ onFlowComplete:
       - back
       - waitForAnimationToEnd
       - takeScreenshot: 05-atras-con-texto
+      - back
+      - waitForAnimationToEnd
+      - takeScreenshot: 06-atras-otra-vez
+      - launchApp: {stopApp: false}
+      - waitForAnimationToEnd: {timeout: 10000}
+      - takeScreenshot: 07-volver-a-la-app

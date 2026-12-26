@@ -7,7 +7,7 @@ onFlowStart:
 onFlowComplete:
   - runFlow: _rec-limpio.yaml
 ---
-- runFlow: {file: _alta.yaml}
+- runFlow: {file: _rec-alta.yaml}
 - tapOn: {id: panel-funciones-pestana}
 - waitForAnimationToEnd
 - tapOn: {id: escritorio-avatar}
@@ -18,54 +18,68 @@ onFlowComplete:
 - takeScreenshot: 01-cuenta
 - tapOn: {id: cuenta-cambiar-contrasena}
 - waitForAnimationToEnd
-- scrollUntilVisible: {element: {id: cuenta-contrasena-actual}, centerElement: true, optional: true}
+- scrollUntilVisible: {element: {id: cuenta-contrasena-actual-campo-input}, optional: true}
 - tapOn: {id: cuenta-contrasena-actual-campo-input}
-- inputText: "equivocada99"
+- inputText: "prueba1234"
 - hideKeyboard
-- scrollUntilVisible: {element: {id: cuenta-contrasena-nueva}, centerElement: true, optional: true}
+- scrollUntilVisible: {element: {id: cuenta-contrasena-nueva-campo-input}, optional: true}
 - tapOn: {id: cuenta-contrasena-nueva-campo-input}
 - inputText: "nueva-clave-1"
 - hideKeyboard
-- scrollUntilVisible: {element: {id: cuenta-contrasena-repetida}, centerElement: true, optional: true}
+- scrollUntilVisible: {element: {id: cuenta-contrasena-repetida-campo-input}, optional: true}
 - tapOn: {id: cuenta-contrasena-repetida-campo-input}
 - inputText: "otra-distinta-1"
 - hideKeyboard
-- scrollUntilVisible: {element: {id: cuenta-contrasena-guardar}, centerElement: true, optional: true}
+- scrollUntilVisible: {element: {id: cuenta-contrasena-guardar}, optional: true}
 - tapOn: {id: cuenta-contrasena-guardar}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 02-no-coinciden
-- scrollUntilVisible: {element: {id: cuenta-contrasena-repetida}, centerElement: true, optional: true}
-- tapOn: {id: cuenta-contrasena-repetida-campo-input}
-- tapOn: {id: cuenta-contrasena-repetida-campo-input}
-- eraseText: 30
-- inputText: nueva-clave-1
+- tapOn: {id: cuenta-contrasena-cancelar, optional: true}
+- waitForAnimationToEnd
+- tapOn: {id: cuenta-cambiar-contrasena}
+- waitForAnimationToEnd
+- scrollUntilVisible: {element: {id: cuenta-contrasena-actual-campo-input}, optional: true}
+- tapOn: {id: cuenta-contrasena-actual-campo-input}
+- inputText: "equivocada99"
 - hideKeyboard
-- scrollUntilVisible: {element: {id: cuenta-contrasena-guardar}, centerElement: true, optional: true}
+- scrollUntilVisible: {element: {id: cuenta-contrasena-nueva-campo-input}, optional: true}
+- tapOn: {id: cuenta-contrasena-nueva-campo-input}
+- inputText: "nueva-clave-1"
+- hideKeyboard
+- scrollUntilVisible: {element: {id: cuenta-contrasena-repetida-campo-input}, optional: true}
+- tapOn: {id: cuenta-contrasena-repetida-campo-input}
+- inputText: "nueva-clave-1"
+- hideKeyboard
+- scrollUntilVisible: {element: {id: cuenta-contrasena-guardar}, optional: true}
 - tapOn: {id: cuenta-contrasena-guardar}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 03-actual-mal
-- scrollUntilVisible: {element: {id: cuenta-contrasena-actual}, direction: UP, optional: true}
+- tapOn: {id: cuenta-contrasena-cancelar, optional: true}
+- waitForAnimationToEnd
+- tapOn: {id: cuenta-cambiar-contrasena}
+- waitForAnimationToEnd
+- scrollUntilVisible: {element: {id: cuenta-contrasena-actual-campo-input}, optional: true}
 - tapOn: {id: cuenta-contrasena-actual-campo-input}
-- eraseText: 30
-- inputText: prueba1234
+- inputText: "prueba1234"
 - hideKeyboard
+- scrollUntilVisible: {element: {id: cuenta-contrasena-nueva-campo-input}, optional: true}
 - tapOn: {id: cuenta-contrasena-nueva-campo-input}
-- eraseText: 30
 - inputText: "123456"
 - hideKeyboard
-- scrollUntilVisible: {element: {id: cuenta-contrasena-repetida}, centerElement: true, optional: true}
+- scrollUntilVisible: {element: {id: cuenta-contrasena-repetida-campo-input}, optional: true}
 - tapOn: {id: cuenta-contrasena-repetida-campo-input}
-- eraseText: 30
 - inputText: "123456"
-- takeScreenshot: 04-teclado
 - hideKeyboard
-- scrollUntilVisible: {element: {id: cuenta-contrasena-guardar}, centerElement: true, optional: true}
+- scrollUntilVisible: {element: {id: cuenta-contrasena-guardar}, optional: true}
 - tapOn: {id: cuenta-contrasena-guardar}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 05-seis-digitos
 - tapOn: {id: cuenta-contrasena-cerrar, optional: true}
-- scrollUntilVisible: {element: {id: cuenta-cerrar-sesion}, centerElement: true}
-- tapOn: {id: cuenta-cerrar-sesion}
+- swipe: {direction: UP}
+- swipe: {direction: UP}
+- waitForAnimationToEnd
+- takeScreenshot: 055-antes-de-salir
+- tapOn: {text: "Cerrar sesión"}
 - waitForAnimationToEnd
 - takeScreenshot: 06-confirmar-salida
 - tapOn: {id: cuenta-cerrar-sesion-si}

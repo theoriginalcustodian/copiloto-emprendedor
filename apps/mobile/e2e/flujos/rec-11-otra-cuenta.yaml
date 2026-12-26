@@ -17,8 +17,11 @@ onFlowComplete:
 - tapOn: {id: ajuste-tile-cuenta}
 - extendedWaitUntil: {visible: {id: pantalla-cuenta}, timeout: 60000}
 - waitForAnimationToEnd
-- scrollUntilVisible: {element: {id: cuenta-cerrar-sesion}, centerElement: true}
-- tapOn: {id: cuenta-cerrar-sesion}
+- swipe: {direction: UP}
+- swipe: {direction: UP}
+- waitForAnimationToEnd
+- takeScreenshot: 055-antes-de-salir
+- tapOn: {text: "Cerrar sesión"}
 - tapOn: {id: cuenta-cerrar-sesion-si}
 - extendedWaitUntil: {visible: {id: reveal-entrada-primario}, timeout: 30000}
 - waitForAnimationToEnd
@@ -38,6 +41,7 @@ onFlowComplete:
 - tapOn: {id: onboarding-despues, optional: true}
 - extendedWaitUntil: {visible: {id: onboarding-perfil}, timeout: 30000, optional: true}
 - takeScreenshot: 04-perfil-nueva
+- scrollUntilVisible: {element: {id: onboarding-perfil-nombre-comercial-input}, visibilityPercentage: 100, optional: true}
 - tapOn: {id: onboarding-perfil-nombre-comercial-input, optional: true}
 - inputText: Otra cuenta
 - hideKeyboard
