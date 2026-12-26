@@ -13,6 +13,7 @@ from gasto_store import ZONA_DEL_NEGOCIO, hoy_del_negocio
 from importes import CANTIDAD_MAXIMA, MONTO_MAXIMO, ImporteInvalido, leer_decimal
 from presupuestos_web import _decimal_o_400
 from test_afip_web_facturas import armar
+from test_confirmar_no_cuelga import al_mediodia
 from test_confirmar_devuelve_si_valio import COLA, CUIT, _actividades
 from test_presupuestos_web import _app
 
@@ -104,11 +105,16 @@ async def test_un_documento_con_puntos_o_letras_no_llega_a_confirmarse(cliente):
 
 
 @pytest.mark.asyncio
-async def test_si_la_fecha_vence_esperando_confirmar_contesta_y_no_emite():
+@pytest.mark.parametrize("arranque", [(0, 0, 30), (0, 1, 30), (15, 0, 0)])     # hora de Argentina
+async def test_si_la_fecha_vence_esperando_confirmar_contesta_y_no_emite(arranque):
     emisiones = []
     async with await WorkflowEnvironment.start_time_skipping() as env:
         async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
                           activities=_actividades(emisiones)):
+            ahora = (await env.get_current_time()).astimezone(ZONA_DEL_NEGOCIO)
+            hora, minuto, segundo = arranque
+            await env.sleep((ahora + timedelta(days=1)).replace(hour=hora, minute=minuto, second=segundo) - ahora)
+            await al_mediodia(env)
             h, estado = await _lista(env, dias=10)
             assert estado["estado"] == "esperando_confirmacion"
             ahora = (await env.get_current_time()).astimezone(ZONA_DEL_NEGOCIO)
