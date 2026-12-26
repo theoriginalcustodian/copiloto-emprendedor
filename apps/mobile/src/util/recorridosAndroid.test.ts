@@ -1,11 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const E2E = join(__dirname, '..', '..', 'e2e');
 const GUION = join(E2E, 'correr-android.sh');
 const WORKFLOWS = join(__dirname, '..', '..', '..', '..', '.github', 'workflows');
+// Un guion por archivo sin `_` adelante, contados acá: un guion nuevo no obliga a tocar esta prueba.
+const GUIONES = readdirSync(join(E2E, 'flujos')).filter((f) => /^[^_].*\.yaml$/.test(f)).length;
 
 // Un Android sano con el APK de prueba puesto. Cada variable rompe una sola cosa.
 const ADB_DE_MENTIRA = `#!/bin/sh
@@ -100,11 +102,12 @@ describe('correr-android.sh', () => {
       },
     ).status;
 
-  it('(a) todo bien: 0, «8 de 8», con video por guion y los registros', () => {
+  it('(a) todo bien: 0, corren todos, con video por guion y los registros', () => {
+    expect(GUIONES).toBeGreaterThan(0);
     expect(correr()).toBe(0);
-    expect(resumen()).toContain('pasaron 8 de 8');
+    expect(resumen()).toContain(`pasaron ${GUIONES} de ${GUIONES}`);
     expect(corridos()).toContain('corte-de-red.yaml');
-    // Sin esto, un cartel de Android tapa la app y fallan los ocho.
+    // Sin esto, un cartel de Android tapa la app y fallan todos.
     expect(readFileSync(join(estado, 'ajustes'), 'utf8')).toContain('immersive_mode_confirmations=confirmed');
     expect(existsSync(salida('gasto-1', 'video-1.mp4'))).toBe(true);
     expect(existsSync(salida('logcat.txt'))).toBe(true);
@@ -114,9 +117,9 @@ describe('correr-android.sh', () => {
 
   it('(b) un guion que falla: 1, y los demás corren igual', () => {
     expect(correr({ FALLA_EN: 'alta.yaml' })).toBe(1);
-    expect(corridos()).toHaveLength(8);
+    expect(corridos()).toHaveLength(GUIONES);
     expect(resumen()).toContain('FALLA  alta');
-    expect(resumen()).toContain('pasaron 7 de 8');
+    expect(resumen()).toContain(`pasaron ${GUIONES - 1} de ${GUIONES}`);
   }, 30000);
 
   it('(c) una etiqueta que no existe: 1, «0 corridos»', () => {
