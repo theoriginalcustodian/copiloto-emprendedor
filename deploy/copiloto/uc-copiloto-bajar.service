@@ -1,0 +1,13 @@
+[Unit]
+Description=Copiloto del Emprendedor - instalar la version de la rama produccion, si cambio
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Root: deploy.sh instala units, escribe en /etc y reinicia servicios. Por eso no lleva sandboxing.
+Type=oneshot
+User=root
+Environment=HOME=/root
+EnvironmentFile=-/etc/unreal-copilot/bajar-version.env
+ExecStart=/usr/local/lib/uc-bajar-version/bajar-version.sh
+TimeoutStartSec=45min
