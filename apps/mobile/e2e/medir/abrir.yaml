@@ -1,0 +1,14 @@
+# TEMPORAL (E1.71): sólo abre la app en limpio y hace los dos primeros toques.
+appId: app.copiloto.emprendedor.e2e
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: reveal-entrada-primario
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: reveal-entrada-primario
+- tapOn:
+    id: metodo-mail
