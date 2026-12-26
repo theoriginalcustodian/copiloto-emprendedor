@@ -38,6 +38,8 @@ case "$*" in
   "logcat -d") echo registro;;
   "shell date"*) [ -z "\${SIN_HORA:-}" ] || exit 1; printf '12-26 12:22:10.000\\r\\n';;
   "logcat -d -b main,system,events,crash -T 12-26 12:22:10.000")
+    echo '12-26 12:22:10.100 I ActivityTaskManager: START u0 {cmp=app.copiloto.emprendedor.e2e/.MainActivity} primera'
+    i=0; while [ $i -lt 70 ]; do echo '12-26 12:22:10.500 I wm_resume_activity: [app.copiloto.emprendedor.e2e/.MainActivity]'; i=$((i+1)); done
     echo '12-26 12:22:11.000 I ActivityTaskManager: START u0 {cmp=app.copiloto.emprendedor.e2e/.MainActivity}'
     echo '12-26 12:22:11.500 I am_kill : [0,7894,app.copiloto.emprendedor.e2e,0,clear data]'
     echo '12-26 12:22:12.000 I ActivityTaskManager: START u0 {cat=[android.intent.category.HOME] cmp=com.android.launcher3/.Launcher}'

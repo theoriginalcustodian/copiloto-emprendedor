@@ -190,8 +190,11 @@ contar_falla() { # contar_falla <carpeta>
   # Si la app no quedó en pantalla: ¿Android recibió el pedido de abrirla?, ¿arrancó el proceso?, ¿quién lo cerró?
   echo "Cómo abrió la app:"
   registro_del_guion |
-    grep -E "(ActivityTaskManager|ActivityManager|WindowManager|am_[a-z_]+|wm_[a-z_]+) *:.*$PAQUETE|(START|wm_set_resumed_activity|wm_task_to_front).*(HOME|launcher3)" |
-    head -n 60 || true
+    grep -E "(ActivityTaskManager|ActivityManager|WindowManager|am_[a-z_]+|wm_[a-z_]+) *:.*$PAQUETE|(START|wm_set_resumed_activity|wm_task_to_front).*(HOME|launcher3)" >"$1/apertura.txt" || true
+  local ultima
+  ultima="$(grep -nE "START u0 .*cmp=$PAQUETE/" "$1/apertura.txt" | tail -n 1 | sed 's/:.*//' || true)"
+  # Un guion puede abrir la app más de una vez: importa la última, con lo que pasó justo antes.
+  tail -n "+$((${ultima:-1} > 15 ? ultima - 15 : 1))" "$1/apertura.txt" | head -n 60 || true
   echo "Al frente, y si la app sigue viva:"
   adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedActivity:" | head -n 4 || true
   echo "proceso de la app: $(adb shell pidof "$PAQUETE" 2>/dev/null | tr -d '\r' || true)"
