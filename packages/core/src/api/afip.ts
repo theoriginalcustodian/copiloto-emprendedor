@@ -1571,8 +1571,11 @@ export async function confirmarConTokenFresco(facturaId: string, vista: FacturaA
 
   let aceptado: boolean | undefined;
   try {
+    console.log(`DIAG pedido enviado factura=${facturaId}`); // TEMP
     ({ aceptado } = await confirmarFactura(facturaId, previo.tokenConfirmacion));
+    console.log(`DIAG pedido respondio aceptado=${aceptado}`); // TEMP
   } catch (error) {
+    console.log(`DIAG pedido fallo ${String(error).slice(0, 120)}`); // TEMP
     if (esSesionCambiada(error)) throw error;
     // 409: el backend dice por qué no la tomó. Corte, 408 o 5xx: no se sabe. El resto es un fallo real.
     const motivo = motivoDeRechazo(error);

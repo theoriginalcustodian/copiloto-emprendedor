@@ -430,6 +430,8 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
 
   const pasoBackend = estadoFacturaActual ? derivarPasoVisible(estadoFacturaActual) : null;
 
+  useEffect(() => { console.log(`DIAG estado en pantalla=${estadoFacturaActual?.estado} terminado=${estadoFacturaActual?.terminado}`); }, [estadoFacturaActual?.estado, estadoFacturaActual?.terminado]); // TEMP
+
   // 4. `pasoEdicion` sólo tiene sentido mientras el backend está en `resumen` -- apenas deja de estarlo
   // (p.ej. el usuario editó datos y ahora falta algo), se limpia solo. Ver el docstring del módulo.
   useEffect(() => {
@@ -593,7 +595,9 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     if (!facturaId || !estadoFacturaActual) return { emitida: false, motivo: 'no hay una factura activa' };
     let resultado: ConfirmarResultado;
     try {
+      console.log(`DIAG confirmar tocado factura=${facturaId}`); // TEMP
       resultado = await confirmarConTokenFresco(facturaId, estadoFacturaActual);
+      console.log(`DIAG resultado emitida=${resultado.emitida} enDuda=${resultado.enDuda} estado=${resultado.estado?.estado} aLaVista=${facturaALaVista.current === facturaId}`); // TEMP
     } catch (error) {
       if (esSesionCambiada(error)) throw error;
       return { emitida: false, motivo: enDuda ? MOTIVO_EN_DUDA : 'No pudimos emitirla. Probá de nuevo.' };
