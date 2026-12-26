@@ -1,0 +1,108 @@
+# Sin red: Mi día, tablero, anotar, agenda, actividad y Recientes; y al volver la red.
+appId: app.copiloto.emprendedor.e2e
+name: rec-sinred
+tags: [recorrida, solo-android]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+    optional: true
+- setAirplaneMode: enabled
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: midia-no-disponible
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-midia-sin-red
+- scrollUntilVisible:
+    element:
+      id: midia-ver-tablero
+    centerElement: true
+    optional: true
+- tapOn:
+    id: midia-ver-tablero
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: midia-alta-abrir
+    timeout: 20000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-tablero-sin-red
+- tapOn:
+    id: midia-alta-abrir
+    optional: true
+- tapOn:
+    id: midia-alta-texto-input
+    optional: true
+- inputText: Sin red
+- hideKeyboard
+- tapOn:
+    id: midia-alta-enviar
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: android:id/message
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-anotar-sin-red
+- tapOn:
+    text: OK|ACEPTAR|Aceptar
+    optional: true
+- tapOn:
+    id: glass-volver
+    optional: true
+- tapOn:
+    id: midia-ver-agenda
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: pantalla-agenda
+    timeout: 20000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-agenda-sin-red
+- tapOn:
+    id: glass-volver
+    optional: true
+- tapOn:
+    id: panel-funciones-pestana
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-actividad-sin-red
+- tapOn:
+    id: escritorio-encabezado-recientes
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-recientes-sin-red
+- setAirplaneMode: disabled
+- evalScript: ${(function(){var t=Date.now();while(Date.now()-t<5000){}})()}
+- tapOn:
+    text: Reintentar
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 07-recientes-con-red
+- tapOn:
+    id: glass-volver
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 08-funciones-con-red
+- tapOn:
+    id: panel-funciones-pestana
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 09-midia-con-red

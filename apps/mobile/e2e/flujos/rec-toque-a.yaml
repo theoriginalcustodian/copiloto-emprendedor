@@ -1,0 +1,40 @@
+# #306: 20 toques en «Tus funciones» apenas aparece.
+appId: app.copiloto.emprendedor.e2e
+name: rec-toque-a
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+    optional: true
+- evalScript: ${output.i = 0}
+- repeat:
+    times: 20
+    commands:
+      - evalScript: ${output.i = output.i + 1}
+      - stopApp
+      - launchApp:
+          stopApp: false
+      - extendedWaitUntil:
+          visible:
+            id: panel-funciones-pestana
+          timeout: 60000
+          optional: true
+      - tapOn:
+          id: panel-funciones-pestana
+          retryTapIfNoChange: false
+          waitToSettleTimeoutMs: 0
+          optional: true
+      - evalScript: ${(function(){var t=Date.now();while(Date.now()-t<800){}})()}
+      - takeScreenshot: t${output.i}-a1s
+      - evalScript: ${(function(){var t=Date.now();while(Date.now()-t<3500){}})()}
+      - takeScreenshot: t${output.i}-b5s

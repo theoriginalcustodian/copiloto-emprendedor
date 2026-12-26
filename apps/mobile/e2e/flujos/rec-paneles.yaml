@@ -1,0 +1,49 @@
+# Los tres paneles abiertos y cerrados tocando.
+# alto-web: 1400
+appId: app.copiloto.emprendedor.e2e
+name: rec-paneles
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-midia
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 02-midia-mas-abajo
+- scroll
+- scroll
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 03-midia-fondo
+- tapOn:
+    id: panel-funciones-pestana
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-funciones
+- tapOn:
+    id: panel-funciones-pestana
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-funciones-cerrado
+- tapOn:
+    id: panel-handle
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-conversacion
+- tapOn:
+    id: panel-handle
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 07-conversacion-cerrada

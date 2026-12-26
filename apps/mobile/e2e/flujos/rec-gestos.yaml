@@ -1,0 +1,63 @@
+# Paneles arrastrando a medias y rápido, «atrás» y «inicio» con cada uno abierto.
+appId: app.copiloto.emprendedor.e2e
+name: rec-gestos
+tags: [recorrida, solo-android]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-midia
+- swipe:
+    start: 50%, 7%
+    end: 50%, 20%
+    duration: 1500
+- waitForAnimationToEnd
+- takeScreenshot: 02-funciones-a-medias
+- swipe:
+    start: 50%, 7%
+    end: 50%, 80%
+    duration: 100
+- waitForAnimationToEnd
+- takeScreenshot: 03-funciones-rapido
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- waitForAnimationToEnd
+- takeScreenshot: 04-funciones-tras-inicio
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 05-funciones-atras
+- swipe:
+    start: 50%, 88%
+    end: 50%, 72%
+    duration: 1500
+- waitForAnimationToEnd
+- takeScreenshot: 06-chat-a-medias
+- swipe:
+    start: 50%, 88%
+    end: 50%, 15%
+    duration: 100
+- waitForAnimationToEnd
+- takeScreenshot: 07-chat-rapido
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- waitForAnimationToEnd
+- takeScreenshot: 08-chat-tras-inicio
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 09-chat-atras
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 10-atras-en-midia

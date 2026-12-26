@@ -1,0 +1,90 @@
+# Texto larguísimo y «atrás» con algo escrito sin guardar.
+# alto-web: 1600
+appId: app.copiloto.emprendedor.e2e
+name: rec-texto-largo
+tags: [espera]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- evalScript: ${output.tarea = 'Llamar al proveedor de insumos para pedir el presupuesto actualizado de todos los materiales del mes que viene y confirmar la entrega ' + Date.now()}
+- runFlow:
+    file: _entrar.yaml
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: midia-ver-tablero
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    id: midia-ver-tablero
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: midia-alta-abrir
+    timeout: 60000
+    optional: true
+- tapOn:
+    id: midia-alta-abrir
+    optional: true
+- tapOn:
+    id: midia-alta-texto-input
+    optional: true
+- inputText: ${output.tarea}
+- hideKeyboard
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 01-atras-con-texto
+- scrollUntilVisible:
+    element:
+      id: midia-ver-tablero
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    id: midia-ver-tablero
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: midia-alta-abrir
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-volvio-al-tablero
+- tapOn:
+    id: midia-alta-abrir
+    optional: true
+- tapOn:
+    id: midia-alta-texto-input
+    optional: true
+- inputText: ${output.tarea}
+- hideKeyboard
+- tapOn:
+    id: midia-alta-enviar
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: midia-chip-tuyas
+    direction: UP
+    optional: true
+- tapOn:
+    id: midia-chip-tuyas
+    optional: true
+- tapOn:
+    text: ${output.tarea}, expandir|${output.tarea}
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-larga-abierta
+- tapOn:
+    id: midia-tarjeta-[0-9]+-borrar-manual
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-borrada

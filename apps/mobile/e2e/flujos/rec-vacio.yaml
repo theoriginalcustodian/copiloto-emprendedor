@@ -1,0 +1,126 @@
+# Cuenta sin datos: Mi día, tablero, agenda, actividad y Recientes vacíos.
+# alto-web: 1600
+appId: app.copiloto.emprendedor.e2e
+name: rec-vacio
+tags: [espera]
+env:
+  CORREO: vacio@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: reveal-entrada-primario
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    id: reveal-entrada-primario
+    optional: true
+- tapOn:
+    id: metodo-mail
+    optional: true
+- tapOn:
+    id: registro-ir-ingreso
+    optional: true
+- tapOn:
+    id: login-email
+    optional: true
+- inputText: ${CORREO}
+- tapOn:
+    id: login-password
+    optional: true
+- inputText: ${CLAVE}
+- hideKeyboard
+- tapOn:
+    id: login-submit
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: onboarding-despues
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-primeros-pasos
+- tapOn:
+    id: onboarding-despues
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-siguiente
+- runFlow:
+    when:
+      visible:
+        id: onboarding-perfil
+    commands:
+      - tapOn:
+          id: onboarding-perfil-nombre-comercial-input
+      - inputText: Prueba de recorrido
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: onboarding-perfil-que-vende-input
+          direction: UP
+      - tapOn:
+          id: onboarding-perfil-que-vende-input
+      - inputText: Cosas de prueba
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: onboarding-perfil-guardar
+      - waitForAnimationToEnd
+      - tapOn:
+          id: onboarding-perfil-guardar
+      - extendedWaitUntil:
+          visible:
+            id: tutorial-saltar
+          timeout: 30000
+      - tapOn:
+          id: tutorial-saltar
+- waitForAnimationToEnd
+- takeScreenshot: 03-midia-vacio
+- scrollUntilVisible:
+    element:
+      id: midia-ver-tablero
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    id: midia-ver-tablero
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: midia-alta-abrir
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-tablero-vacio
+- tapOn:
+    id: midia-solapa-haciendo
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-haciendo-vacio
+- tapOn:
+    id: glass-volver
+    optional: true
+- tapOn:
+    id: midia-ver-agenda
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-agenda
+- tapOn:
+    id: glass-volver
+    optional: true
+- tapOn:
+    id: panel-funciones-pestana
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 07-actividad-vacia
+- tapOn:
+    id: escritorio-encabezado-recientes
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 08-recientes-vacio

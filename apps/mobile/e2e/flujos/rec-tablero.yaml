@@ -1,0 +1,98 @@
+# El tablero: solapas, filtros y una tarjeta que lleva a otra pantalla.
+# alto-web: 1600
+appId: app.copiloto.emprendedor.e2e
+name: rec-tablero
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: midia-ver-tablero
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    id: midia-ver-tablero
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: midia-alta-abrir
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-tablero
+- tapOn:
+    id: midia-solapa-haciendo
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-haciendo
+- tapOn:
+    id: midia-solapa-hecha
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-hechas
+- tapOn:
+    id: midia-solapa-para_hoy
+    optional: true
+- tapOn:
+    id: midia-chip-arca
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-chip-arca
+- tapOn:
+    id: midia-chip-cobros
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-chip-cobros
+- tapOn:
+    id: midia-chip-tuyas
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-chip-tuyas
+- tapOn:
+    id: midia-chip-todo
+    optional: true
+- tapOn:
+    id: midia-alerta-[0-9]+-accion
+    index: 0
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 07-destino-urgente
+- tapOn:
+    id: glass-volver
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 08-vuelta
+- tapOn:
+    id: midia-tarjeta-[0-9]+
+    index: 0
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 09-tarjeta-abierta
+- tapOn:
+    id: midia-tarjeta-[0-9]+-accion
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 10-destino-tarjeta
+- tapOn:
+    id: glass-volver
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 11-vuelta
+- tapOn:
+    id: glass-volver
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 12-midia
