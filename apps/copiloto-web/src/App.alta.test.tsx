@@ -42,8 +42,6 @@ const sinRed = async (): Promise<never> => {
   throw new TypeError('Failed to fetch');
 };
 const alta = (cuenta_nueva: boolean) => ({
-  cliente_id: 'c-nueva',
-  auth_user_id: 'u-nueva',
   email: NUEVA,
   cuenta_nueva,
 });

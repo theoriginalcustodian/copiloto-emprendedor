@@ -65,8 +65,6 @@ describe('SignupScreen', () => {
 
   it('signup + login exitosos -> llama onSignupExitoso, sin error visible', async () => {
     vi.mocked(api.signup).mockResolvedValueOnce({
-      cliente_id: 'c-nuevo',
-      auth_user_id: 'u-nuevo',
       email: 'nueva@a.com',
       cuenta_nueva: true,
     });
@@ -107,8 +105,6 @@ describe('SignupScreen', () => {
 
   it('signup OK pero login falla (email ya existía con otra password) -> aviso específico', async () => {
     vi.mocked(api.signup).mockResolvedValueOnce({
-      cliente_id: 'c-viejo',
-      auth_user_id: 'u-viejo',
       email: 'ya@existe.com',
       cuenta_nueva: false,
     });
@@ -144,8 +140,6 @@ describe('SignupScreen', () => {
     legal_version_aceptada: null,
   };
   const alta = (cuenta_nueva?: boolean) => ({
-    cliente_id: 'c-viejo',
-    auth_user_id: 'u-viejo',
     email: 'ya@existe.com',
     ...(cuenta_nueva === undefined ? {} : { cuenta_nueva }),
   });

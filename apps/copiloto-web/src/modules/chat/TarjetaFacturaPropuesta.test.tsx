@@ -183,6 +183,42 @@ describe('TarjetaFacturaPropuesta', () => {
     expect(screen.getByTestId('factura-propuesta-emitida')).toBeInTheDocument();
   });
 
+  it('un 404 de la lectura de apertura que llega tarde no pisa el comprobante', async () => {
+    let fallar!: (e: unknown) => void;
+    mockEstado.mockReturnValueOnce(new Promise((_, mal) => (fallar = mal)));
+    mockConfirmar.mockResolvedValue({ emitida: true, estado: estadoEmitido({ terminado: true }) });
+    render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
+    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    await screen.findByTestId('factura-propuesta-emitida');
+
+    await act(async () => fallar(new ApiError(404, 'no encontrada')));
+    expect(screen.getByTestId('factura-propuesta-emitida')).toBeInTheDocument();
+  });
+
+  it('si cambia la factura de la tarjeta, la lectura de la anterior no la marca emitida', async () => {
+    let contestar!: (e: EstadoFacturaResp) => void;
+    mockEstado.mockReturnValueOnce(new Promise((ok) => (contestar = ok)));
+    const vista = render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
+    vista.rerender(
+      <TarjetaFacturaPropuesta propuesta={propuesta({ factura_id: 'presu-13' })} mensajeId={MENSAJE_ID} />,
+    );
+
+    await act(async () => contestar(estadoEmitido()));
+    expect(screen.getByTestId('factura-propuesta-emitir')).toBeInTheDocument();
+  });
+
+  it('si cambia la factura de la tarjeta, el 404 de la anterior no le saca Emitir', async () => {
+    let fallar!: (e: unknown) => void;
+    mockEstado.mockReturnValueOnce(new Promise((_, mal) => (fallar = mal)));
+    const vista = render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
+    vista.rerender(
+      <TarjetaFacturaPropuesta propuesta={propuesta({ factura_id: 'presu-13' })} mensajeId={MENSAJE_ID} />,
+    );
+
+    await act(async () => fallar(new ApiError(404, 'no encontrada')));
+    expect(screen.getByTestId('factura-propuesta-emitir')).toBeInTheDocument();
+  });
+
   it('si al abrirse no se puede consultar, queda como estaba', async () => {
     mockEstado.mockRejectedValue(new ApiError(503, 'red'));
     render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);

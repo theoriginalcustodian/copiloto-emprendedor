@@ -1476,4 +1476,103 @@ describe('SessionProvider — vuelta de MercadoPago (E1.7c)', () => {
     expect(completarMercadoPago).not.toHaveBeenCalled();
     expect(aviso).toHaveBeenCalledExactlyOnceWith('El enlace venció. Tocá Conectar otra vez');
   });
+
+  describe('volver sin sesión y entrar con Google', () => {
+    const AVISO = 'El enlace venció. Tocá Conectar otra vez';
+    /** Vuelve de MercadoPago sin sesión y sale de la página hacia Google. */
+    async function volverSinSesionYSalir() {
+      const vista = montar();
+      await act(async () => {});
+      expect(screen.getByTestId('puerta-status')).toHaveTextContent('anon');
+      vista.unmount(); // la navegación a Google se lleva todo lo que estaba en memoria
+    }
+    async function regresarDeGoogle() {
+      window.history.replaceState(null, '', '/#access_token=tok-google&refresh_token=r-google');
+      const vista = montar();
+      await waitFor(() => expect(screen.getByTestId('puerta-status')).toHaveTextContent('authed'));
+      return vista;
+    }
+    // Pestaña sin cuenta anotada, como la de quien vuelve sin sesión.
+    beforeEach(() => window.sessionStorage.clear());
+    afterEach(() => void vi.useRealTimers());
+
+    it('pide conectar de nuevo, una sola vez', async () => {
+      await volverSinSesionYSalir();
+      const vista = await regresarDeGoogle();
+      expect(aviso).toHaveBeenCalledExactlyOnceWith(AVISO);
+      expect(completarMercadoPago).not.toHaveBeenCalled();
+
+      vista.unmount();
+      clearToken();
+      await regresarDeGoogle(); // vuelve a entrar en la misma pestaña
+      expect(aviso).toHaveBeenCalledTimes(1);
+    });
+
+    const entrarDesdeOtraPestana = async (mpConectado: boolean) => {
+      vi.mocked(api.me).mockResolvedValue({
+        cliente_id: 'c1',
+        mp_connected: mpConectado,
+        composio_connected: [],
+        es_admin: false,
+        legal_aceptado: true,
+        legal_version_aceptada: LEGAL_VERSION,
+      });
+      window.localStorage.setItem('copiloto-token', 'tok-otra');
+      window.localStorage.setItem('copiloto-sesion-aviso', String(Math.random()));
+      await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: 'copiloto-sesion-aviso' })));
+    };
+
+    it('si la sesión se abre en otra pestaña, avisa una vez', async () => {
+      montar();
+      await act(async () => {});
+      await entrarDesdeOtraPestana(false);
+      await entrarDesdeOtraPestana(false);
+      expect(aviso).toHaveBeenCalledTimes(1);
+    });
+
+    it('si ya la conectó en otra pestaña, no pide conectar', async () => {
+      montar();
+      await act(async () => {});
+      await entrarDesdeOtraPestana(true);
+      expect(aviso).not.toHaveBeenCalled();
+    });
+
+    it('volver con sesión descarta la marca de una vuelta anterior', async () => {
+      window.sessionStorage.setItem('copiloto-mp-sin-sesion', String(Date.now()));
+      setToken('tok');
+      vi.mocked(completarMercadoPago).mockResolvedValue({ status: 'ok' });
+      montar();
+      await waitFor(() => expect(screen.getByTestId('puerta-status')).toHaveTextContent('authed'));
+      expect(aviso).not.toHaveBeenCalled();
+    });
+
+    it('pasados los 10 minutos ya no avisa', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      await volverSinSesionYSalir();
+      vi.setSystemTime(Date.now() + 10 * 60_000 + 1);
+      await regresarDeGoogle();
+      expect(aviso).not.toHaveBeenCalled();
+    });
+
+    it('si esa cuenta no está habilitada, el aviso no queda para la siguiente', async () => {
+      await volverSinSesionYSalir();
+      vi.mocked(api.me).mockRejectedValue(new ForbiddenError('sin tenant'));
+      vi.mocked(api.ensureOauthTenant).mockReset().mockRejectedValue(new Error('no'));
+      window.history.replaceState(null, '', '/#access_token=tok-google&refresh_token=r-google');
+      const vista = montar();
+      await waitFor(() => expect(screen.getByTestId('puerta-status')).toHaveTextContent('no-habilitada'));
+      vista.unmount();
+      clearToken();
+      vi.mocked(api.me).mockResolvedValue({
+        cliente_id: 'c2',
+        mp_connected: false,
+        composio_connected: [],
+        es_admin: false,
+        legal_aceptado: true,
+        legal_version_aceptada: LEGAL_VERSION,
+      });
+      await regresarDeGoogle();
+      expect(aviso).not.toHaveBeenCalled();
+    });
+  });
 });
