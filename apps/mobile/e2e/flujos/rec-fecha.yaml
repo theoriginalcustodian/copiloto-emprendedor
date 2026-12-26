@@ -1,0 +1,46 @@
+# Rama de una sola vez, no se mergea: la fecha de «Datos de venta» vacía, cargada e imposible.
+appId: app.copiloto.emprendedor.e2e
+name: rec-fecha
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: facturacion
+- extendedWaitUntil:
+    visible:
+      id: facturacion-nueva-factura-pill
+    timeout: 60000
+- tapOn:
+    id: facturacion-nueva-factura-pill
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-datos-venta-fecha-dia
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 01-fecha-vacia
+- tapOn:
+    id: facturacion-paso-datos-venta-fecha-dia
+- inputText: "28"
+- tapOn:
+    id: facturacion-paso-datos-venta-fecha-mes
+- inputText: "12"
+- tapOn:
+    id: facturacion-paso-datos-venta-fecha-anio
+- inputText: "2026"
+- hideKeyboard
+- takeScreenshot: 02-fecha-cargada
+- tapOn:
+    id: facturacion-paso-datos-venta-fecha-dia
+- eraseText: 2
+- inputText: "31"
+- tapOn:
+    id: facturacion-paso-datos-venta-fecha-mes
+- eraseText: 2
+- inputText: "02"
+- hideKeyboard
+- takeScreenshot: 03-fecha-imposible
