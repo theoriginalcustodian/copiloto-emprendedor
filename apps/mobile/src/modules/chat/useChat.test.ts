@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { StrictMode } from 'react';
+import { AppState } from 'react-native';
 
 // Jest (jest-expo) -- describe/it/expect/jest son globales, no se importan de vitest.
 
@@ -1398,5 +1399,32 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     llega('segunda');
     await pasa(3_000);
     expect(estado(v).sendStatus).toBe('idle');
+  });
+});
+
+describe('useChat — al volver a primer plano', () => {
+  it('con un envío fallido y otra respuesta en espera, consulta enseguida', async () => {
+    jest.useFakeTimers();
+    let alCambiar: (estado: string) => void = () => {};
+    const espia = jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, fn: (s: string) => void) => {
+      alCambiar = fn;
+      return { remove: jest.fn() };
+    }) as never);
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+    jest.mocked(api.sendChat).mockReset().mockResolvedValueOnce({ wf_id: 'wf', accepted: true }).mockRejectedValueOnce(new Error('red'));
+
+    const { result, unmount } = await renderHook(() => useChat('cli-test'));
+    await waitFor(() => expect(result.current.estado).not.toBeNull());
+    await act(async () => void (await result.current.send('uno')));
+    await act(async () => void (await result.current.send('dos')));
+    expect(result.current.estado?.sendStatus).toBe('error');
+    jest.mocked(api.getReply).mockClear();
+
+    await act(async () => alCambiar('active')); // sin avanzar el reloj: no es el intervalo
+
+    expect(api.getReply).toHaveBeenCalledTimes(1);
+    unmount();
+    espia.mockRestore();
+    jest.useRealTimers();
   });
 });

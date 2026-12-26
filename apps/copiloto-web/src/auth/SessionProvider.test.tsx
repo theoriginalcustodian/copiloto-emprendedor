@@ -1258,6 +1258,72 @@ describe('SessionProvider — las otras pestañas siguen a la cuenta que entró 
     await entraEnOtra('B');
     expect(texto('email')).toBe('B@x.com');
   });
+
+  it('(m) con el aviso de sesión vencida a la vista, entra otra pestaña: el aviso se va', async () => {
+    await adentroConA();
+    await enOtra(() => notificarSesionExpirada());
+    expect(texto('aviso')).toBe(MENSAJE_SESION_EXPIRADA);
+
+    await entraEnOtra('B');
+
+    expect(texto('email')).toBe('B@x.com');
+    expect(texto('aviso')).toBe('');
+  });
+
+  it('(n) recién autenticada y otra pestaña cambia de cuenta: el origen vuelve a «restaurada»', async () => {
+    function Origen() {
+      const { status, origenSesion } = useSession();
+      return <span data-testid="origen">{`${status} ${origenSesion}`}</span>;
+    }
+    window.location.hash = '#access_token=tok-B&refresh_token=rt-B';
+    render(
+      <SessionProvider>
+        <Origen />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(texto('origen')).toBe('authed recien-autenticada'));
+
+    await entraEnOtra('A');
+
+    await waitFor(() => expect(texto('origen')).toBe('authed restaurada'));
+  });
+
+  it('(o) el alta con Google termina cuando ya se entró con otra cuenta: no se avisa a las demás', async () => {
+    let terminarAlta!: () => void;
+    vi.mocked(api.me).mockImplementation(async () => {
+      if (getToken() === 'tok-G') throw new ForbiddenError('sin tenant');
+      return cuenta('B');
+    });
+    vi.mocked(api.ensureOauthTenant).mockResolvedValue({} as never);
+    vi.mocked(api.aceptarLegal).mockImplementation(
+      () => new Promise((ok) => (terminarAlta = () => ok({} as never))),
+    );
+    window.location.hash = '#access_token=tok-G&refresh_token=rt-G';
+    await montar();
+    await waitFor(() => expect(api.aceptarLegal).toHaveBeenCalled());
+    await entraEnOtra('B');
+    const aviso = window.localStorage.getItem(AVISO);
+
+    await enOtra(() => terminarAlta());
+
+    expect(window.localStorage.getItem(AVISO)).toBe(aviso);
+    expect(texto('email')).toBe('B@x.com');
+  });
+
+  it('(p) la pestaña oculta no vuelve a preguntar por la sesión; al mostrarse, sí', async () => {
+    await adentroConA();
+    const visibilidad = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const cambiaVisibilidad = () => enOtra(() => void document.dispatchEvent(new Event('visibilitychange')));
+    guardar('B');
+    cambiarAviso();
+
+    await cambiaVisibilidad();
+    expect(api.me).not.toHaveBeenCalled();
+
+    visibilidad.mockReturnValue('visible');
+    await cambiaVisibilidad();
+    expect(texto('email')).toBe('B@x.com');
+  });
 });
 
 describe('SessionProvider — `alAbrirSesion` de `login` (E1.35b)', () => {

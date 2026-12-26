@@ -3,14 +3,21 @@
  */
 jest.mock('@copiloto/core', () => {
   const actual = jest.requireActual('@copiloto/core');
-  return { ...actual, pedirLinkDeVinculacion: jest.fn(), conexionEstablecida: jest.fn() };
+  return {
+    ...actual,
+    pedirLinkDeVinculacion: jest.fn(),
+    conexionEstablecida: jest.fn(),
+    completarMercadoPago: jest.fn(async () => ({ status: 'ok' })),
+  };
 });
 
 import { act, renderHook, waitFor } from '@testing-library/react-native';
+import * as ExpoLinking from 'expo-linking';
 import { AppState, Linking } from 'react-native';
 
 import { conexionEstablecida, pedirLinkDeVinculacion, type ChatMessage } from '@copiloto/core';
 
+import { useVueltaMercadoPago } from '../apps/vueltaMercadoPago';
 import { useConexionRequerida } from './useConexionRequerida';
 
 const pedirLink = pedirLinkDeVinculacion as jest.MockedFunction<typeof pedirLinkDeVinculacion>;
@@ -141,5 +148,54 @@ describe('useConexionRequerida (mobile)', () => {
       expect(result.current.pendiente?.mensajeId).toBe('a2');
       expect(result.current.pendiente?.textoOriginal).toBe('ahora mandale un mail a María');
     });
+  });
+});
+
+describe('useConexionRequerida — vuelta de MercadoPago (mobile)', () => {
+  const CARD_MP = { ...CARD, service: 'mercadopago', connect_path: '/mp/connect' };
+  const HILO_MP: ChatMessage[] = [HILO[0]!, { ...HILO[1]!, card: CARD_MP }];
+
+  /** El chat montado junto con quien atiende el enlace de regreso, y «Conectar» ya tocado. */
+  async function conectarMercadoPago(vuelta: string) {
+    let abrir: (e: { url: string }) => void = () => {};
+    jest.spyOn(ExpoLinking, 'getInitialURL').mockResolvedValue(null);
+    jest.spyOn(ExpoLinking, 'addEventListener').mockImplementation(((_: string, fn: (e: { url: string }) => void) => {
+      abrir = fn;
+      return { remove: jest.fn() };
+    }) as never);
+    pedirLink.mockResolvedValue({ status: 'ok', url: 'https://mp.test' });
+    const send = jest.fn();
+    const { result } = await renderHook(() => {
+      useVueltaMercadoPago('autenticado');
+      return useConexionRequerida(HILO_MP, send, jest.fn());
+    });
+    await act(async () => result.current.conectar());
+    await waitFor(() => expect(Linking.openURL).toHaveBeenCalled());
+    return { send, volver: () => abrir({ url: `copiloto://apps?mp_vuelta=${vuelta}` }) };
+  }
+
+  it('pide el enlace para la app y, al terminar, reenvía el pedido', async () => {
+    const { send, volver } = await conectarMercadoPago('v-1');
+    expect(pedirLink).toHaveBeenCalledWith('/mp/connect', { origen: 'app' });
+    establecida.mockResolvedValue(true);
+
+    await act(async () => volver());
+
+    await waitFor(() => expect(send).toHaveBeenCalledWith('mandale un mail a Juan'));
+  });
+
+  it('si coinciden la vuelta y el regreso a la app, reenvía una sola vez', async () => {
+    const { send, volver } = await conectarMercadoPago('v-2');
+    const respuestas: ((si: boolean) => void)[] = [];
+    establecida.mockImplementation(() => new Promise((ok) => respuestas.push(ok)));
+
+    await act(async () => {
+      alCambiarAppState('active');
+      volver();
+    });
+    expect(respuestas).toHaveLength(2); // las dos consultas en el aire a la vez
+    await act(async () => respuestas.forEach((ok) => ok(true)));
+
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

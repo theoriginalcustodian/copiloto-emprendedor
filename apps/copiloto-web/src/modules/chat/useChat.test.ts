@@ -1026,4 +1026,41 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     await pasa(3_000);
     expect(v.result.current.sendStatus).toBe('idle');
   });
+
+  /** La consulta de respuestas queda en el aire hasta que el test la contesta. */
+  const consultaEnElAire = () => {
+    let contestar!: (r: unknown) => void;
+    vi.mocked(api.getReply).mockImplementationOnce(() => new Promise((ok) => (contestar = ok)) as never);
+    return (r: unknown) => act(async () => contestar(r));
+  };
+
+  it('(s1) la respuesta pedida en una conversación no aparece en la siguiente', async () => {
+    const contestar = consultaEnElAire();
+    const v = await abrir();
+    await act(async () => v.result.current.startNewSession());
+
+    await contestar({ replies: [{ id: 1, text: 'de la anterior' }], next_id: 1 });
+    await pasa(0);
+
+    expect(textos(v)).toEqual([]);
+    expect(guardados()).toEqual([]);
+  });
+
+  it('(s2) con la pantalla cerrada, la respuesta que llega se descarta sin leerla', async () => {
+    const contestar = consultaEnElAire();
+    const v = await abrir();
+    v.unmount();
+    // Sin pantalla no hay nada visible que mirar: se comprueba que la respuesta no se usa.
+    const leer = vi.fn(() => [{ id: 1, text: 'tarde' }]);
+
+    await contestar({
+      get replies() {
+        return leer();
+      },
+      next_id: 1,
+    });
+
+    expect(leer).not.toHaveBeenCalled();
+    expect(guardados()).toEqual([]);
+  });
 });
