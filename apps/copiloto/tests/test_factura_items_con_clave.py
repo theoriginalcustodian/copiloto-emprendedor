@@ -10,6 +10,7 @@ import uuid
 import pytest
 from fastapi import HTTPException
 from temporalio import activity
+from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
@@ -135,6 +136,19 @@ def test_sin_clave_el_servidor_pone_una_distinta_y_sirve_para_corregir_y_quitar(
         items = await _items(h, _alta(primera, precio_unitario="7.00"))
         assert _resumen(items) == [(primera, "7.00"), (segunda, "100.00")]
         assert _resumen(await _items(h, _baja(primera))) == [(segunda, "100.00")]
+
+    _con_factura(caso)
+
+
+@pytest.mark.parametrize("antes", [
+    [_alta("srv-1")],
+    [_alta("srv-1"), _baja("srv-1")],
+], ids=["en_uso", "quitada"])
+def test_la_clave_del_servidor_no_pisa_una_que_mando_quien_llama(antes):
+    async def caso(h):
+        claves = [i["clave"] for i in await _items(h, *antes, _alta())]
+        assert claves[-1] == "srv-2"
+        assert claves.count("srv-1") == len(antes) % 2
 
     _con_factura(caso)
 
@@ -278,3 +292,33 @@ def test_ADVERSARIAL_otra_cuenta_o_factura_terminada_contestan_404():
                 assert error.value.status_code == 404
 
     asyncio.run(correr())
+
+
+def _signal_que_falla(error: Exception):
+    """`make_signal_factura` sobre un cliente cuya señal termina en `error`."""
+    class _Handle:
+        async def signal(self, *args):
+            raise error
+
+    class _Cliente:
+        def get_workflow_handle(self, workflow_id):
+            return _Handle()
+
+    return make_signal_factura(_Cliente())
+
+
+@pytest.mark.parametrize("error", [
+    RPCError("temporal caído", RPCStatusCode.UNAVAILABLE, b""),
+    RuntimeError("falló otra cosa"),
+], ids=["sin_servicio", "otro_error"])
+def test_un_error_que_no_es_no_existe_pasa_como_esta(error):
+    with pytest.raises(type(error)) as visto:
+        asyncio.run(_signal_que_falla(error)("t1", "f1", "cancelar", None))
+    assert visto.value is error
+
+
+def test_no_existe_contesta_404():
+    error = RPCError("no está", RPCStatusCode.NOT_FOUND, b"")
+    with pytest.raises(HTTPException) as visto:
+        asyncio.run(_signal_que_falla(error)("t1", "f1", "cancelar", None))
+    assert visto.value.status_code == 404

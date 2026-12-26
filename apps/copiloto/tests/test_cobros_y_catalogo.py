@@ -195,6 +195,19 @@ def test_impagos_trae_el_saldo_y_el_total__y_la_anulada_queda_afuera(conn_de_ten
 
 
 @necesita_pg
+def test_ADVERSARIAL_impagos_filtra_por_cuenta_aunque_la_base_deje_ver_la_fila(conn_de_tenant, tenants):
+    """RLS taparía un `WHERE` olvidado. Acá la conexión ve las filas de A y el store es de B: lo único
+    que puede dejar afuera la deuda de A es el filtro del propio `impagos`."""
+    a, b = tenants
+    de_a = _comprobante(conn_de_tenant, a, "1000.00", nro=15)
+    assert [c["id"] for c in CobroStore(conn_de_tenant(a), a).impagos()["comprobantes"]] == [de_a]
+
+    salida = CobroStore(conn_de_tenant(a), b).impagos()
+
+    assert salida == {"comprobantes": [], "total_adeudado": "0.00"}
+
+
+@necesita_pg
 def test_ADVERSARIAL_A_no_puede_cobrar_ni_ver_lo_de_B(conn_de_tenant, tenants):
     """Regla dura del repo: un control de acceso **sin test adversarial es un control no verificado**.
 

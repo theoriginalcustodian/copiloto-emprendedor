@@ -7,11 +7,13 @@ forma esperada (`_serve` coroutine, `main` sync) y los defaults de host/puerto d
 (Caddy `copiloto.*` -> 127.0.0.1:8099, `deploy/copiloto/Caddyfile.snippet`)."""
 from __future__ import annotations
 
+import asyncio
 import importlib
 import inspect
 import sys
 from pathlib import Path
 
+import pytest
 
 import serve  # noqa: E402
 
@@ -33,6 +35,36 @@ def test_serve_exposes_async_entrypoint_and_sync_main():
     assert inspect.iscoroutinefunction(serve._serve)
     assert not inspect.iscoroutinefunction(serve.main)
     assert callable(serve._conn_factory_from_env)
+
+
+def test_el_arranque_le_pasa_a_la_app_el_refresco_de_mercadopago(monkeypatch):
+    """Sin `mp_start_refresh` la app levanta igual y nadie nota que los tokens de MP no se renuevan."""
+    class _Cortar(Exception):
+        """Frena `_serve()` en la llamada que se quiere mirar, antes de abrir el puerto."""
+
+    recibido: dict = {}
+
+    def _anotar(**kwargs):
+        recibido.update(kwargs)
+        raise _Cortar
+
+    async def _conectar(*args, **kwargs):
+        return object()
+
+    for var in _REQUIRED_AT_RUNTIME_ONLY:
+        monkeypatch.setenv(var, "valor-de-prueba")
+    monkeypatch.setenv("COPILOTO_FERNET_KEY", serve.FernetCrypto.generate_key())
+    monkeypatch.delenv("COPILOTO_DEDICATED_GOTRUE", raising=False)
+    monkeypatch.setattr(serve.Client, "connect", _conectar)
+    monkeypatch.setattr(serve, "_conn_factory_from_env", lambda: None)
+    monkeypatch.setattr(serve.GoTrueAdmin, "from_env", lambda: None)
+    monkeypatch.setattr(serve, "build_memory_provider", lambda env: None)
+    monkeypatch.setattr(serve, "create_web_app", _anotar)
+
+    with pytest.raises(_Cortar):
+        asyncio.run(serve._serve())
+
+    assert recibido["mp_start_refresh"] is not None
 
 
 def test_web_host_port_defaults_match_vps_caddy_route(monkeypatch):
