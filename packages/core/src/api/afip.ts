@@ -1469,6 +1469,17 @@ export function mismosDatos(mandado: object, cargado: object | null | undefined)
   return Object.entries(mandado).every(([clave, valor]) => (valor ?? '') === (previo[clave] ?? ''));
 }
 
+/** El servidor guarda así lo que llega vacío (`receptor_desde_payload`): se compara con el mismo relleno. */
+export function mismoReceptor(mandado: ReceptorInput, cargado: ReceptorInput | null | undefined): boolean {
+  const relleno = (r: ReceptorInput): ReceptorInput => ({
+    ...r,
+    nroDoc: r.nroDoc || '0',
+    nombre: r.nombre || 'Consumidor Final',
+    domicilio: r.domicilio || '-',
+  });
+  return mismosDatos(relleno(mandado), cargado && relleno(cargado));
+}
+
 /** ¿Está este ítem, con estos valores? Los números se comparan por valor: el servidor puede reescribirlos. */
 export function itemEnLaLista(estado: EstadoFacturaResp, item: NuevoItem): boolean {
   return estado.items.some(

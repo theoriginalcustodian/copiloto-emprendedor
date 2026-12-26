@@ -10,6 +10,7 @@ import {
   TEXTO_FACTURACION_MOTIVO_DESCONOCIDO,
   type MotivoNoPuedeFacturar,
   esperarEcoDelSignal,
+  mismoReceptor,
   mismosDatos,
   guardarItem,
   esperarEstadoEstable,
@@ -437,7 +438,9 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     async (previo: EstadoFacturaResp | null, sinCambios: boolean) => {
       const eco = await actualizarEstadoTrasSignal(previo);
       const visto = sinCambios || eco?.cambio !== false;
-      if (vivo.current && visto && eco?.estado.estado === 'esperando_confirmacion') setPasoEdicion(null);
+      // Un `motivo` nuevo es que el servidor no tomó el dato: el paso queda abierto y lo dice.
+      const rechazado = eco?.estado.motivo != null && eco.estado.motivo !== previo?.motivo;
+      if (vivo.current && visto && !rechazado && eco?.estado.estado === 'esperando_confirmacion') setPasoEdicion(null);
       return visto;
     },
     [actualizarEstadoTrasSignal],
@@ -480,7 +483,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       const previo = estadoFacturaActual;
       await setCliente(facturaId, receptor);
       if (vivo.current) setClienteLocal(receptor);
-      return verPasoGuardado(previo, mismosDatos(receptor, previo?.receptor));
+      return verPasoGuardado(previo, mismoReceptor(receptor, previo?.receptor));
     },
     [facturaId, verPasoGuardado, estadoFacturaActual],
   );
@@ -516,7 +519,9 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       if (esSesionCambiada(error)) throw error;
       // Lo que manda es cómo quedó: un 409 puede ser que ya se emitió.
       const nuevo = await actualizarEstado().catch(() => null);
-      if (!nuevo || (nuevo.estado !== 'cancelada' && !confirmacionTomada(nuevo))) throw error;
+      // Sin relectura no se sabe cómo quedó: un error que no es `ApiError` se dice como «sin confirmar».
+      if (!nuevo) throw new Error('cancelacion_sin_confirmar');
+      if (nuevo.estado !== 'cancelada' && !confirmacionTomada(nuevo)) throw error;
     }
   }, [facturaId, actualizarEstado]);
 

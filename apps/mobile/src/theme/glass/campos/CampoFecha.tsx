@@ -27,6 +27,7 @@ import {
 } from 'react-native';
 
 import { useTema } from '../../ThemeProvider';
+import { useRevelarCampo } from './ScrollFormulario';
 import { EnvolturaCampo } from './EnvolturaCampo';
 
 export interface CampoFechaProps {
@@ -84,6 +85,8 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
   const [dia, setDia] = useState(iniciales.dia);
   const [mes, setMes] = useState(iniciales.mes);
   const [anio, setAnio] = useState(iniciales.anio);
+  const revelar = useRevelarCampo();
+  const refCaja = useRef<View>(null);
   const refDia = useRef<TextInput>(null);
   const refMes = useRef<TextInput>(null);
   const refAnio = useRef<TextInput>(null);
@@ -91,6 +94,9 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
   const hayError = aviso !== '';
   // La caja crece con la letra del sistema; con números fijos el texto se corta.
   const { fontScale } = useWindowDimensions();
+
+  // Como `CampoTexto`: el campo tocado pide su lugar; si no, el teclado vuelve a lo último revelado.
+  const alFocar = () => revelar(refCaja.current);
 
   function actualizar(nuevoDia: string, nuevoMes: string, nuevoAnio: string) {
     setDia(nuevoDia);
@@ -109,7 +115,7 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
   }
 
   return (
-    <View style={styles.contenedor} testID={testID}>
+    <View ref={refCaja} collapsable={false} style={styles.contenedor} testID={testID}>
       <Text style={[styles.etiqueta, { color: tema.color.textoTenue, fontFamily: tema.fuente.mono }]}>
         {etiqueta}
       </Text>
@@ -117,6 +123,7 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
         <TextInput
           ref={refDia}
           testID={`${testID}-dia`}
+          onFocus={alFocar}
           style={[styles.segmento, { width: 32 * fontScale, color: tema.color.texto, fontFamily: tema.fuente.ui, fontSize: tema.tipo.base }]}
           value={dia}
           placeholder="DD"
@@ -133,6 +140,7 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
         <TextInput
           ref={refMes}
           testID={`${testID}-mes`}
+          onFocus={alFocar}
           style={[styles.segmento, { width: 32 * fontScale, color: tema.color.texto, fontFamily: tema.fuente.ui, fontSize: tema.tipo.base }]}
           value={mes}
           placeholder="MM"
@@ -150,6 +158,7 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
         <TextInput
           ref={refAnio}
           testID={`${testID}-anio`}
+          onFocus={alFocar}
           style={[styles.segmentoAnio, { width: 52 * fontScale, color: tema.color.texto, fontFamily: tema.fuente.ui, fontSize: tema.tipo.base }]}
           value={anio}
           placeholder="AAAA"

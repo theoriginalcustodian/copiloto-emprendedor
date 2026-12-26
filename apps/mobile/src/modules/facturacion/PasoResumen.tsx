@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import {
+  esResultadoIncierto,
   esSesionCambiada,
   formatearFechaLarga,
   formatearImporte,
@@ -104,7 +105,8 @@ export function PasoResumen({
     try {
       await onCancelar();
     } catch (err) {
-      if (!esSesionCambiada(err)) setAvisoNoOp('No pudimos cancelarla. Probá de nuevo.');
+      if (esSesionCambiada(err)) return;
+      setAvisoNoOp(esResultadoIncierto(err) ? 'No pudimos confirmar si se canceló. Probá de nuevo.' : 'No pudimos cancelarla. Probá de nuevo.');
     } finally {
       setEnviando(false);
     }

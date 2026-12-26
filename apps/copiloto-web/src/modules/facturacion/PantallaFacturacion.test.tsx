@@ -34,6 +34,7 @@ import {
   crearFactura,
   esperarEcoDelSignal,
   setCliente,
+  setDatosVenta,
   estadoAfip,
   estadoFactura,
   esperarEstadoEstable,
@@ -977,6 +978,7 @@ describe('PantallaFacturacion (web) — dice por qué no avanza (E1.90)', () => 
     vi.clearAllMocks();
     mockEstadoAfip.mockResolvedValue(estadoAfipMock());
     vi.mocked(setCliente).mockReset().mockResolvedValue({ ok: true });
+    vi.mocked(setDatosVenta).mockReset().mockResolvedValue({ ok: true });
     vi.mocked(cancelarFactura).mockReset().mockResolvedValue({ ok: true });
     vi.mocked(esperarEcoDelSignal).mockReset();
     vi.mocked(estadoFactura).mockReset();
@@ -1057,14 +1059,14 @@ describe('PantallaFacturacion (web) — dice por qué no avanza (E1.90)', () => 
   });
 
   it.each([
-    ['sigue abierta', () => Promise.resolve(enResumen())],
-    ['no se pudo leer', () => Promise.reject(new TypeError('sin red'))],
-  ])('cancelar con 409 y la factura que %s: avisa', async (_caso, lectura) => {
+    ['sigue abierta', () => Promise.resolve(enResumen()), 'No pudimos cancelarla. Probá de nuevo.'],
+    ['no se pudo leer', () => Promise.reject(new TypeError('sin red')), 'No pudimos confirmar si se canceló. Probá de nuevo.'],
+  ])('cancelar con 409 y la factura que %s: avisa', async (_caso, lectura, texto) => {
     await abrir(enResumen(), 'resumen');
     vi.mocked(cancelarFactura).mockRejectedValue(new ApiError(409, 'no se puede'));
     vi.mocked(estadoFactura).mockImplementation(lectura);
     tocar('resumen-cancelar');
-    expect(await screen.findByText('No pudimos cancelarla. Probá de nuevo.')).toBeInTheDocument();
+    expect(await screen.findByText(texto)).toBeInTheDocument();
   });
 
   it('cancelar con 409 y la factura ya cancelada: muestra cómo quedó', async () => {
@@ -1073,6 +1075,81 @@ describe('PantallaFacturacion (web) — dice por qué no avanza (E1.90)', () => 
     vi.mocked(estadoFactura).mockResolvedValue(estadoMock({ estado: 'cancelada', terminado: true }));
     tocar('resumen-cancelar');
     expect(await screen.findByTestId('facturacion-cancelada')).toBeInTheDocument();
+    expect(screen.queryByText('No pudimos cancelarla. Probá de nuevo.')).not.toBeInTheDocument();
+  });
+
+  const venta = { fecha: '2026-12-09', concepto: 1 as const, condicionVenta: 'contado' };
+  const conVenta = (over: Partial<EstadoFacturaResp> = {}) => estadoMock({ estado: 'borrador', datosVenta: venta, ...over });
+  async function editarDesdeElResumen(estado: EstadoFacturaResp, que: 'cliente' | 'datos-venta') {
+    await abrir(estado, 'resumen');
+    tocar('resumen-editar');
+    tocar(`resumen-editar-${que}`);
+  }
+
+  it('datos de venta: guardar sin red lo dice', async () => {
+    await abrir(conVenta(), 'datos-venta');
+    vi.mocked(setDatosVenta).mockRejectedValue(new TypeError('sin red'));
+    tocar('datos-venta-continuar');
+    expect(await screen.findByText('No pudimos confirmar si se guardó. Probá de nuevo.')).toBeInTheDocument();
+  });
+
+  it('datos de venta: eco agotado sobre datos distintos avisa', async () => {
+    await abrir(conVenta({ datosVenta: null }), 'datos-venta');
+    eco(conVenta({ datosVenta: null }), false);
+    fireEvent.change(screen.getByTestId('facturacion-paso-datos-venta-fecha'), { target: { value: '2026-12-09' } });
+    
+    
+    fireEvent.change(screen.getByTestId('facturacion-paso-datos-venta-condicion-venta'), { target: { value: 'contado' } });
+    tocar('datos-venta-continuar');
+    expect(await screen.findByText('Todavía no vemos el cambio. Probá de nuevo.')).toBeInTheDocument();
+  });
+
+  it('datos de venta sin cambiar nada desde el Resumen vuelve al Resumen', async () => {
+    await editarDesdeElResumen({ ...enResumen(), datosVenta: venta }, 'datos-venta');
+    eco({ ...enResumen(), datosVenta: venta }, false);
+    tocar('datos-venta-continuar');
+    expect(await screen.findByTestId('facturacion-paso-resumen')).toBeInTheDocument();
+  });
+
+  it('si el cambio no se ve, la edición no vuelve al Resumen', async () => {
+    await editarDesdeElResumen(enResumen(), 'cliente');
+    eco(enResumen(), false);
+    nombrar('Ana');
+    tocar('cliente-continuar');
+    expect(await screen.findByText('Todavía no vemos el cambio. Probá de nuevo.')).toBeInTheDocument();
+    expect(screen.queryByTestId('facturacion-paso-resumen')).not.toBeInTheDocument();
+  });
+
+  it('si el servidor no tomó el dato, la edición queda abierta y dice por qué', async () => {
+    await editarDesdeElResumen({ ...enResumen(), datosVenta: venta }, 'datos-venta');
+    eco({ ...enResumen(), datosVenta: venta, motivo: 'datos de venta inválidos: fecha', motivoCodigo: 'datos_venta_invalidos' });
+    tocar('datos-venta-continuar');
+    expect(await screen.findByText('datos de venta inválidos: fecha')).toBeInTheDocument();
+    expect(screen.queryByTestId('facturacion-paso-resumen')).not.toBeInTheDocument();
+  });
+
+  it('consumidor final: lo que el servidor rellena no cuenta como cambio', async () => {
+    const relleno = { condicionIva: 5, tipoDoc: 99, nroDoc: '0', nombre: 'Consumidor Final', domicilio: '-' };
+    await editarDesdeElResumen({ ...enResumen(), receptor: relleno }, 'cliente');
+    eco({ ...enResumen(), receptor: relleno }, false);
+    nombrar('');
+    tocar('cliente-continuar');
+    expect(await screen.findByTestId('facturacion-paso-resumen')).toBeInTheDocument();
+  });
+
+  it('cancelar aceptado y sin poder releer: no afirma que no se canceló', async () => {
+    await abrir(enResumen(), 'resumen');
+    vi.mocked(estadoFactura).mockRejectedValue(new ApiError(404, 'no está'));
+    tocar('resumen-cancelar');
+    expect(await screen.findByText('No pudimos confirmar si se canceló. Probá de nuevo.')).toBeInTheDocument();
+  });
+
+  it('cancelar con 409 y la factura ya emitida: muestra el comprobante', async () => {
+    await abrir(enResumen(), 'resumen');
+    vi.mocked(cancelarFactura).mockRejectedValue(new ApiError(409, 'ya se emitió'));
+    vi.mocked(estadoFactura).mockResolvedValue(estadoMock({ estado: 'emitida', resultado: { ok: true, duplicado: false, cae: '86294776469171', caeVto: '2026-12-31', nro: 8, tipoCbte: 11, puntoVenta: 6, id: null, alertaDobleEmision: false } }));
+    tocar('resumen-cancelar');
+    expect(await screen.findByTestId('facturacion-comprobante-cae')).toBeInTheDocument();
     expect(screen.queryByText('No pudimos cancelarla. Probá de nuevo.')).not.toBeInTheDocument();
   });
 });
