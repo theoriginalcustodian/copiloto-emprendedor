@@ -105,7 +105,7 @@ onFlowComplete:
 - inputText: peluqueria nandu
 - waitForAnimationToEnd
 - takeScreenshot: 03-buscar-sin-acentos
-- hideKeyboard
+- pressKey: Enter
 - tapOn:
     text: "Peluquer.*and.*"
     index: 0

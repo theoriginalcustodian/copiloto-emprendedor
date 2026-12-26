@@ -135,14 +135,16 @@ onFlowComplete:
 - waitForAnimationToEnd
 - takeScreenshot: 06-abrir-sin-red
 - setAirplaneMode: disabled
-- tapOn:
-    id: aviso-reintentar
-    optional: true
 - waitForAnimationToEnd
 - tapOn:
-    text: "Reintentar|Probar de nuevo"
+    id: clientes-error-reintentar
     optional: true
 - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: clientes-buscar
+    timeout: 30000
+    optional: true
 - waitForAnimationToEnd
 - takeScreenshot: 07-reintentar
 - setAirplaneMode: disabled

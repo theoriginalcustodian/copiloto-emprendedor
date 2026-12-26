@@ -1,4 +1,4 @@
-# Desliza hasta un campo, escribe y cierra el teclado. ID y TEXTO.
+# Desliza hasta un campo, escribe y cierra el teclado con Enter (hideKeyboard a veces sale de la app). ID y TEXTO.
 appId: app.copiloto.emprendedor.e2e
 ---
 - scrollUntilVisible:
@@ -10,5 +10,5 @@ appId: app.copiloto.emprendedor.e2e
     id: ${ID}
     optional: true
 - inputText: ${TEXTO}
-- hideKeyboard
+- pressKey: Enter
 - waitForAnimationToEnd
