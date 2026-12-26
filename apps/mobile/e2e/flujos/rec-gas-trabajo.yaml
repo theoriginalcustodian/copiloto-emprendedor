@@ -1,6 +1,6 @@
 appId: app.copiloto.emprendedor.e2e
 name: rec-gas-trabajo
-tags: [recorrida]
+tags: [fuera]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:

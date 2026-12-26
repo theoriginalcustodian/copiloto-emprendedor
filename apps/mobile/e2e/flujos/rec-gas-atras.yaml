@@ -69,6 +69,12 @@ onFlowComplete:
 - waitForAnimationToEnd:
     timeout: 8000
 - takeScreenshot: 06-cerrar-y-abrir
+- extendedWaitUntil:
+    visible:
+      id: nunca-existe
+    timeout: 25000
+    optional: true
+- takeScreenshot: 06b-ya-cargada
 - runScript:
     file: ../scripts/rec-contar.js
     env:

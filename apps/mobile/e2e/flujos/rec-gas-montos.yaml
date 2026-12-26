@@ -39,6 +39,12 @@ onFlowComplete:
 - takeScreenshot: 04-negativo-teclado
 - hideKeyboard
 - takeScreenshot: 05-negativo
+- scrollUntilVisible:
+    element:
+      id: gasto-guardar
+    optional: true
+    timeout: 15000
+- takeScreenshot: 05b-negativo-boton
 - runFlow:
     file: _rec-tocar-arriba.yaml
     env:

@@ -1,6 +1,6 @@
 appId: app.copiloto.emprendedor.e2e
 name: rec-bi-completo
-tags: [recorrida]
+tags: [fuera]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:

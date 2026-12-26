@@ -85,26 +85,37 @@ onFlowComplete:
 - extendedWaitUntil:
     visible:
       id: nunca-existe
-    timeout: 20000
-    optional: true
-- tapOn:
-    text: "Probar de nuevo"
-    optional: true
-- extendedWaitUntil:
-    visible:
-      id: ingresos-resumen|ingresos-nuevo
-    timeout: 15000
-    optional: true
-- takeScreenshot: 04b-primer-reintento
-- tapOn:
-    text: "Probar de nuevo"
-    optional: true
-- extendedWaitUntil:
-    visible:
-      id: ingresos-resumen|ingresos-nuevo
     timeout: 30000
     optional: true
+- tapOn:
+    id: ingresos-no-disponible-reintentar
+- takeScreenshot: 04b-primer-reintento
+- extendedWaitUntil:
+    visible:
+      id: nunca-existe
+    timeout: 20000
+    optional: true
 - takeScreenshot: 05-probar-de-nuevo
+- tapOn:
+    id: ingresos-no-disponible-reintentar
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: nunca-existe
+    timeout: 20000
+    optional: true
+- takeScreenshot: 05b-segundo-reintento
+- tapOn:
+    id: glass-volver
+    optional: true
+- tapOn:
+    id: tile-ingresos
+- extendedWaitUntil:
+    visible:
+      id: nunca-existe
+    timeout: 10000
+    optional: true
+- takeScreenshot: 06-salir-y-entrar
 - runScript:
     file: ../scripts/rec-contar.js
     env:
