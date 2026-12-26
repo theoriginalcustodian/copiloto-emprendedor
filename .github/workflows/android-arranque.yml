@@ -1,0 +1,73 @@
+# Mide si un Android virtual arranca siempre en GitHub (E1.26d). No instala la app.
+# A mano:   gh workflow run android-arranque.yml --ref main -f veces=10
+# Solo:     en un PR que toque este archivo o el guión, siempre 10 veces.
+# Deja por repetición captura, video, registro y tiempos (artefacto `android-arranque-N`, 7 días).
+# No se reintenta una repetición en rojo: se mira el registro y se cuenta de cero.
+name: android-arranque
+on:
+  workflow_dispatch:
+    inputs:
+      veces:
+        description: Cuántas veces seguidas
+        type: choice
+        options: ['1', '10']
+        default: '1'
+  pull_request:
+    paths:
+      - .github/workflows/android-arranque.yml
+      - apps/mobile/e2e/comprobar-arranque.sh
+permissions:
+  contents: read
+concurrency:
+  group: android-arranque-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  ANDROID_API: '34'
+jobs:
+  arranque:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        repeticion: ${{ fromJSON((github.event_name == 'pull_request' || inputs.veces == '10') && '[1,2,3,4,5,6,7,8,9,10]' || '[1]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -w /dev/kvm || { echo "::error::no hay KVM"; exit 1; }
+      - name: Preparar la salida
+        run: |
+          mkdir -p salida
+          df -h / | tee salida/disco.txt
+          echo "INICIO_PASO=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Prender el Android y comprobarlo
+        timeout-minutes: 15
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          ANDROID_API_ESPERADA: ${{ env.ANDROID_API }}
+          REPETICION: ${{ matrix.repeticion }}
+        with:
+          api-level: ${{ env.ANDROID_API }}
+          target: default
+          arch: x86_64
+          cores: 2
+          ram-size: 2048M
+          disable-animations: true
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none > salida/emulador.txt 2>&1
+          pre-emulator-launch-script: nohup adb -s emulator-5554 wait-for-device logcat > salida/logcat-arranque.txt 2>&1 &
+          script: bash apps/mobile/e2e/comprobar-arranque.sh salida
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-arranque-${{ matrix.repeticion }}
+          path: salida
+          retention-days: 7
