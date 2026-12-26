@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import {
+  ApiError,
   AVISO_FACTURA_ANULACION,
   confirmacionTomada,
   confirmarConTokenFresco,
@@ -46,12 +47,10 @@ import './chat.css';
  * prop (caller no lo pasa) el botón no se muestra — mismo criterio que el resto de los callbacks
  * opcionales de este módulo (`onAbrirCliente` en `TarjetaClientePropuesto`).
  *
- * Sin guard cross-reload propio: a diferencia de gasto/cliente/ingreso/presupuesto (editables, un
- * reload podía re-mostrar un formulario ya resuelto y duplicar), acá el único estado local es
- * `emitida` — un reload simplemente vuelve a mostrar el gate contra el borrador real (`faltantes`
- * fresco del backend), nunca duplica nada.
+ * Al abrirse consulta UNA vez cómo está la factura, igual que la tarjeta de la app: el mensaje guarda lo
+ * que se propuso, no lo que pasó después. Si esa consulta falla queda como estaba: emitir no repite.
  */
-type Estado = 'mostrando' | 'emitida';
+type Estado = 'mostrando' | 'emitida' | 'cancelada' | 'no_disponible';
 
 /** Sondeo del PDF tras emitir (BL-C2): el CAE llega antes que el PDF, así que se relee el estado hasta
  *  `terminado` — el flag EXPLÍCITO del workflow (`EstadoFacturaResp.terminado`), no una lista de
@@ -94,6 +93,31 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   const [enDuda, setEnDuda] = useState(false);
   /** La factura ya no es la de esta tarjeta, que no se actualiza: se revisa en Facturación. */
   const [cambio, setCambio] = useState(false);
+  /** Por qué se canceló, sólo si venció: cualquier otro motivo que haya quedado es de la carga. */
+  const [vencio, setVencio] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelado = false;
+    void estadoFactura(propuesta.facturaId)
+      .then((leida) => {
+        if (cancelado) return;
+        if (confirmacionTomada(leida)) {
+          setComprobante((previo) => previo ?? leida);
+          setEstado('emitida');
+        } else if (leida.estado === 'cancelada') {
+          setVencio(leida.motivoCodigo === 'dictado_vencido' ? leida.motivo : null);
+          setEstado('cancelada');
+        }
+      })
+      .catch((error: unknown) => {
+        // 404: terminó hace rato y ya no se puede consultar. Cualquier otra falla deja la tarjeta como estaba.
+        if (cancelado || !(error instanceof ApiError) || error.status !== 404) return;
+        setEstado((previo) => (previo === 'mostrando' ? 'no_disponible' : previo));
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [propuesta.facturaId]);
 
   useEffect(() => {
     if (!enDuda) return;
@@ -145,6 +169,26 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   }, [estado, comprobante, propuesta.facturaId]);
 
   const lista = propuesta.faltantes.length === 0;
+
+  if (estado === 'no_disponible') {
+    return (
+      <Recibo
+        testId="factura-propuesta-no-disponible"
+        titulo="Esta factura ya no se consulta desde el chat."
+        nota={{ texto: 'Si salió, está en Facturación. Fijate ahí antes de hacerla de nuevo.' }}
+      />
+    );
+  }
+
+  if (estado === 'cancelada') {
+    return (
+      <Recibo
+        testId="factura-propuesta-cancelada"
+        titulo="Factura cancelada."
+        nota={{ texto: vencio ?? 'No se mandó nada a ARCA.' }}
+      />
+    );
+  }
 
   if (estado === 'emitida') {
     // `emitida:true` llega apenas el workflow toma la confirmación: ARCA todavía puede rechazarla.
