@@ -1097,5 +1097,8 @@ def motivo_de_no_emision(activity_type: str, tipo: str | None, detalle: str, *,
     if activity_type == "reservar_numero_comprobante":
         return "emision_no_iniciada", ("No pudimos conectarnos con ARCA y no se emitió nada. "
                                        "Probá de nuevo en unos minutos.")
+    if activity_type == "buscar_emision_registrada":
+        return "emision_sin_confirmar", (f"No pudimos confirmar si {comprobante} salió. Antes de cargarla de "
+                                         "nuevo, fijate si está en tus comprobantes.")
     return "emision_sin_confirmar", (f"ARCA no nos confirmó {comprobante}. {repetir}: si ya salió, la "
                                      "recuperamos y no se emite otra.")
