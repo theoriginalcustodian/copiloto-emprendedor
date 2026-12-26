@@ -44,7 +44,8 @@ async def facturar(cid="t", *, fecha=HOY, sin_documento=False, emision=act.emiti
 
     async with await WorkflowEnvironment.start_time_skipping() as env:
         async with Worker(env.client, task_queue="e143", workflows=[FacturaWorkflow],
-                          activities=[contexto, pdf, emision, act.reservar_numero_comprobante]):
+                          activities=[contexto, pdf, emision, act.reservar_numero_comprobante,
+                                      act.buscar_emision_registrada]):
             i = uuid.uuid4().hex
             h = await env.client.start_workflow(FacturaWorkflow.run, args=[cid, CUIT, i], id=i, task_queue="e143")
             await h.signal("cargar_cliente", {"nombre": "", "tipo_doc": 99, "nro_doc": "0"} if sin_documento

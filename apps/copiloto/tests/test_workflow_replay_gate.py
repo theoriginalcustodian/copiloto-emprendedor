@@ -49,6 +49,9 @@ FIXTURES: dict[str, tuple[str, str]] = {
     # distingue un timer nuevo sin `patched` (el StartTimer cae después del último evento).
     "apps/copiloto/tests/fixtures/history_factura_confirmada_sin_ventana.json": (
         "afip_factura_workflow", "FacturaWorkflow"),
+    # E1.58: cerrada en `rechazada` porque la emisión falló en sus tres intentos, sin la búsqueda en el libro.
+    "apps/copiloto/tests/fixtures/history_factura_emision_fallida.json": (
+        "afip_factura_workflow", "FacturaWorkflow"),
     "motor/backend/agent/fixtures/history_conv_en_vuelo_con_narra_guardrail.json": (
         "backend.agent.conversation_workflow", "ConversationWorkflow"),
     # H-A3-4 (Ola 3): history que atraviesa la rama del CONFIRM-REENTRY cuando la conexión se cae
