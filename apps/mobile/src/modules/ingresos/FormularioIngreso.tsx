@@ -96,7 +96,7 @@ export interface FormularioIngresoProps {
    * mecanismo que `mensajeId` de `FormularioGasto`). Si viene, la `idemKey` se DERIVA de él en vez de
    * nacer con el montaje: sobrevive a un remount de la card (scroll, recarga del hilo, reabrir la app)
    * mientras el POST sigue en vuelo — ventana en la que el guard de `TarjetaIngresoPropuesto` todavía
-   * no se escribió (se escribe en `onListo`, después del POST). Sin `mensajeId` (alta manual desde
+   * no se escribió (se escribe en `onGuardado`, después del POST). Sin `mensajeId` (alta manual desde
    * `PantallaIngresos`) se mantiene una clave por gesto, como antes.
    */
   mensajeId?: string;
