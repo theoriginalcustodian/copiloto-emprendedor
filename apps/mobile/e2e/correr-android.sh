@@ -196,6 +196,12 @@ contar_falla() { # contar_falla <carpeta>
   echo "::endgroup::"
 }
 
+# TEMPORAL (E1.71): la medición reemplaza a los recorridos.
+if [ -n "${MEDIR_APERTURAS:-}" ]; then
+  source "$AQUI/medir/medir-aperturas.sh"
+  exit
+fi
+
 corridos=0
 fallados=()
 repetidos=()
