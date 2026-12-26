@@ -355,7 +355,7 @@ const FilaMensaje = memo(function FilaMensaje({
         role="user"
         text={mensaje.text}
         porVoz={mensaje.porVoz}
-        recibido={!sinConfirmar}
+        recibido={!sinConfirmar && !mensaje.noEnviado && !mensaje.sinAcuse}
         hora={formatearHoraDeMensaje(mensaje.creadoEn)}
       />
     );

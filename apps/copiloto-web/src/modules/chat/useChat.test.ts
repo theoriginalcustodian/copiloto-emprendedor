@@ -755,6 +755,58 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     );
   });
 
+  it('(w1) se cierra la pestaña con el mensaje saliendo: queda sin acuse', async () => {
+    enMano = true;
+    const p = await abrir();
+    await manda(p, 'uno');
+    expect(guardados()).toEqual([expect.objectContaining({ text: 'uno', sinAcuse: true })]);
+    p.unmount();
+    const v = await abrir();
+    expect(v.result.current.messages).toEqual([expect.objectContaining({ text: 'uno', sinAcuse: true })]);
+    v.unmount();
+  });
+  it('(w2) aceptado, con el mismo chat y con uno reabierto: se va la marca', async () => {
+    const a = await abrir();
+    await manda(a, 'cero');
+    expect((guardados()[0] as { sinAcuse?: true }).sinAcuse).toBeUndefined();
+    enMano = true;
+    await manda(a, 'uno');
+    a.unmount();
+    const v = await abrir();
+    await resolver(1, 'ok');
+    await pasa(3000);
+    expect(guardados().map((m) => (m as { sinAcuse?: true }).sinAcuse)).toEqual([undefined, undefined]);
+    expect(v.result.current.messages.map((m) => (m as { sinAcuse?: true }).sinAcuse)).toEqual([undefined, undefined]);
+    v.unmount();
+  });
+  it('(w3) falla: no enviado y sin la otra marca', async () => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    await resolver(0, 'falla');
+    expect(guardados()).toEqual([expect.objectContaining({ noEnviado: true })]);
+    v.unmount();
+  });
+  it('(w4) marca vieja y llega la respuesta: se va', async () => {
+    window.localStorage.setItem('copiloto-chat-session-id', 's1');
+    window.localStorage.setItem('copiloto-chat-msgs:s1', JSON.stringify([{ id: 'user-v', role: 'user', text: 'uno', creadoEn: Date.now(), sinAcuse: true }]));
+    const v = await abrir();
+    llega('anotado');
+    await pasa(3000);
+    expect(guardados().map((m) => (m as { sinAcuse?: true }).sinAcuse)).toEqual([undefined, undefined]);
+    v.unmount();
+  });
+  it('(w5) marca vieja con la respuesta ya guardada: se va al abrir', async () => {
+    window.localStorage.setItem('copiloto-chat-session-id', 's1');
+    window.localStorage.setItem('copiloto-chat-msgs:s1', JSON.stringify([
+      { id: 'user-v', role: 'user', text: 'uno', creadoEn: Date.now(), sinAcuse: true },
+      { id: 'assistant-1', role: 'assistant', text: 'anotado' },
+    ]));
+    const v = await abrir();
+    expect((v.result.current.messages[0] as { sinAcuse?: true }).sinAcuse).toBeUndefined();
+    v.unmount();
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -1025,5 +1077,42 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     llega('segunda');
     await pasa(3_000);
     expect(v.result.current.sendStatus).toBe('idle');
+  });
+
+  /** La consulta de respuestas queda en el aire hasta que el test la contesta. */
+  const consultaEnElAire = () => {
+    let contestar!: (r: unknown) => void;
+    vi.mocked(api.getReply).mockImplementationOnce(() => new Promise((ok) => (contestar = ok)) as never);
+    return (r: unknown) => act(async () => contestar(r));
+  };
+
+  it('(s1) la respuesta pedida en una conversación no aparece en la siguiente', async () => {
+    const contestar = consultaEnElAire();
+    const v = await abrir();
+    await act(async () => v.result.current.startNewSession());
+
+    await contestar({ replies: [{ id: 1, text: 'de la anterior' }], next_id: 1 });
+    await pasa(0);
+
+    expect(textos(v)).toEqual([]);
+    expect(guardados()).toEqual([]);
+  });
+
+  it('(s2) con la pantalla cerrada, la respuesta que llega se descarta sin leerla', async () => {
+    const contestar = consultaEnElAire();
+    const v = await abrir();
+    v.unmount();
+    // Sin pantalla no hay nada visible que mirar: se comprueba que la respuesta no se usa.
+    const leer = vi.fn(() => [{ id: 1, text: 'tarde' }]);
+
+    await contestar({
+      get replies() {
+        return leer();
+      },
+      next_id: 1,
+    });
+
+    expect(leer).not.toHaveBeenCalled();
+    expect(guardados()).toEqual([]);
   });
 });

@@ -9,6 +9,8 @@ import {
   estadoTrasConsulta,
   marcarNoEnviado,
   quedaRespuestaPendiente,
+  quitarAcuse,
+  quitarAcuseContestado,
 } from '@copiloto/core';
 import { api, type ChatMessageKind, type ReplyCard, type ReplyChoice } from '../../lib/api';
 import { generarId as generateId } from '../../util/id';
@@ -135,7 +137,7 @@ function loadPersistedMessages(sessionId: string): ChatMessage[] {
     const messages = Array.isArray(parsed) ? (parsed as ChatMessage[]) : [];
     // H-A4-9 — sanitizar ANTES de derivar `nextIdRef`/`seenIdsRef` (más abajo en `useChat`): la
     // migración sólo agrega el campo `hitlRespondido`, nunca cambia ids ni cantidad de mensajes.
-    return sanitizeLegacyHitlTokens(messages);
+    return quitarAcuseContestado(sanitizeLegacyHitlTokens(messages));
   } catch {
     return [];
   }
@@ -152,6 +154,10 @@ function persistMessages(sessionId: string, messages: ChatMessage[]): void {
 
 /** Envíos que fallaron, a nivel de módulo: los ve también el chat reabierto. */
 const enviosFallidos = new Set<string>();
+/** Envíos aceptados, por lo mismo: un chat reabierto deja de mostrarlos sin acuse. */
+const enviosAceptados = new Set<string>();
+const conAcuses = (messages: ChatMessage[]): ChatMessage[] =>
+  messages.map((m) => (m.sinAcuse && enviosAceptados.has(m.id) ? quitarAcuse(m) : m));
 
 /** IDs de `reply` (numéricos) ya vistos, derivados del formato `assistant-<id>` con el que `poll()`
  * arma el `id` del `ChatMessage` de abajo — es el único lugar que conoce ese formato. */
@@ -222,6 +228,8 @@ export interface ChatMessage {
   conexionDescartada?: true;
   /** E1.51 — este mensaje de la persona no llegó a salir: no se le espera respuesta. */
   noEnviado?: true;
+  /** Guardado mientras salía y sin saber cómo terminó: no se da por recibido. */
+  sinAcuse?: true;
 }
 
 export type SendStatus = 'idle' | 'sending' | 'waiting' | 'timeout' | 'error';
@@ -329,6 +337,7 @@ export function useChat(): UseChatResult {
         return;
       }
     }
+    if (mensajesRef.current.some((m) => m.sinAcuse && enviosAceptados.has(m.id))) actualizarMensajes(conAcuses);
     if (pollingRef.current) return;
     pollingRef.current = true;
     const sesion = sessionIdRef.current;
@@ -347,7 +356,7 @@ export function useChat(): UseChatResult {
       }
       if (additions.length > 0) {
         seenIdsRef.current = acotarSeenIds(seenIdsRef.current);
-        actualizarMensajes((prev) => acotarMensajes([...prev, ...additions]));
+        actualizarMensajes((prev) => quitarAcuseContestado(acotarMensajes([...prev, ...additions])));
       }
       const pendiente = quedaRespuestaPendiente(mensajesRef.current, Date.now());
       if (!pendiente) stopPolling();
@@ -423,6 +432,7 @@ export function useChat(): UseChatResult {
         role: 'user',
         text: opts?.displayText ?? trimmed,
         creadoEn: Date.now(),
+        sinAcuse: true,
       };
       // H-A4-9 — si `opts.hitlMessageId` está presente, marcar ESA card `hitlRespondido` en la
       // MISMA actualización que agrega la burbuja nueva: atómico, nunca hay un render intermedio
@@ -456,6 +466,10 @@ export function useChat(): UseChatResult {
         return;
       }
 
+      enviosAceptados.add(userMessage.id);
+      const guardados = loadPersistedMessages(sesion);
+      if (guardados.length > 0) persistMessages(sesion, conAcuses(guardados));
+      actualizarMensajes(conAcuses);
       startWaitingForReply();
     },
     [startWaitingForReply, retomarEspera, stopPolling, actualizarMensajes],

@@ -103,3 +103,37 @@ describe('PasoResumen — el ambiente, que es la defensa contra emitir en produc
     expect(screen.getByTestId('facturacion-paso-resumen-editar-cliente')).toBeTruthy();
   });
 });
+
+describe('PasoResumen — lo que se compara al confirmar se ve (F98)', () => {
+  const venta = { fecha: '2026-11-05', concepto: 2 as const, condicionVenta: 'contado', fechaServicioDesde: '2026-11-01', fechaServicioHasta: '2026-11-04', fechaVtoPago: '2026-11-20' };
+  const receptor = { condicionIva: 5, tipoDoc: 96, nroDoc: '30111222', nombre: '', domicilio: '' };
+  const con = (datosVenta: React.ComponentProps<typeof PasoResumen>['datosVenta'], cliente: typeof receptor) =>
+    render(
+      <ThemeProvider>
+        <PasoResumen estado={ESTADO_LISTO} ambiente="dev" datosVenta={datosVenta} cliente={cliente}
+          onConfirmar={async () => ({ emitida: true })} onCancelar={async () => {}} onEditar={() => {}} />
+      </ThemeProvider>,
+    );
+
+  it('muestra el documento, las fechas de servicio, el vencimiento y la condición de IVA', async () => {
+    await con(venta, receptor);
+    expect(screen.getByText('DNI 30111222')).toBeTruthy();
+    expect(screen.queryByText(/sin identificar/)).toBeNull();
+    expect(screen.getByText('Servicio: del 2026-11-01 al 2026-11-04')).toBeTruthy();
+    expect(screen.getByText('Vence el pago: 2026-11-20')).toBeTruthy();
+    expect(screen.getByText('IVA: Consumidor Final')).toBeTruthy();
+  });
+
+  it('sin documento ni fechas de servicio no inventa renglones', async () => {
+    // Lo que manda el servidor cuando no hay datos del cliente (`afip_rules.Receptor`).
+    await con({ fecha: '2026-11-05', concepto: 1, condicionVenta: 'contado' }, { condicionIva: 5, tipoDoc: 99, nroDoc: '0', nombre: 'Consumidor Final', domicilio: '-' });
+    expect(screen.getByText('Consumidor Final')).toBeTruthy();
+    expect(screen.queryByText(/Servicio: |Vence el pago|DNI| · -|Consumidor Final 0/)).toBeNull();
+  });
+
+  it('con tipo de documento 99 el IVA dice «Consumidor Final», y un número cargado no se oculta', async () => {
+    await con(venta, { ...receptor, condicionIva: 1, tipoDoc: 99 });
+    expect(screen.getByText('IVA: Consumidor Final')).toBeTruthy();
+    expect(screen.getByText(/30111222/)).toBeTruthy();
+  });
+});

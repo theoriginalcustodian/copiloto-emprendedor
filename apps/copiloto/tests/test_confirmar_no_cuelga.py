@@ -63,6 +63,14 @@ async def _factura(env, *, dias: int = 0, cliente: dict = CONSUMIDOR):
     raise AssertionError(f"el contexto no se cargó: {estado}")
 
 
+async def al_mediodia(env) -> None:
+    """Hasta el próximo mediodía de Argentina, antes de arrancar el borrador: así las 00:01 siguientes quedan
+    a 12 horas. Arrancando cerca de la medianoche quedaban a 24 o más, el borrador vencía y el `update`
+    contestaba `not found`."""
+    ahora = (await env.get_current_time()).astimezone(ZONA_DEL_NEGOCIO)
+    await env.sleep((ahora + timedelta(days=1)).replace(hour=12, minute=0) - ahora)
+
+
 async def _al_dia_siguiente(env) -> None:
     """Hasta las 00:01 de Argentina (03:01 UTC): dentro de las 24 horas del borrador."""
     ahora = (await env.get_current_time()).astimezone(ZONA_DEL_NEGOCIO)
@@ -75,6 +83,7 @@ async def test_la_fecha_vencida_se_dice_y_se_puede_corregir():
     async with await WorkflowEnvironment.start_time_skipping() as env:
         async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
                           activities=_contexto_lento(emisiones)):
+            await al_mediodia(env)
             h, estado = await _factura(env, dias=10)
             assert estado["estado"] == "esperando_confirmacion"
             await _al_dia_siguiente(env)
@@ -98,6 +107,7 @@ async def test_la_fecha_vencida_por_signal_no_emite_y_estado_responde():
     async with await WorkflowEnvironment.start_time_skipping() as env:
         async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
                           activities=_contexto_lento(emisiones)):
+            await al_mediodia(env)
             h, estado = await _factura(env, dias=10)
             await _al_dia_siguiente(env)
             await h.signal("confirmar", estado["token_confirmacion"])
@@ -111,6 +121,7 @@ async def test_una_fecha_todavia_valida_al_dia_siguiente_se_emite():
     async with await WorkflowEnvironment.start_time_skipping() as env:
         async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
                           activities=_actividades(emisiones)):
+            await al_mediodia(env)
             h, estado = await _factura(env, dias=9)
             await _al_dia_siguiente(env)
             r = await asyncio.wait_for(h.execute_update("confirmar", estado["token_confirmacion"]), 10)

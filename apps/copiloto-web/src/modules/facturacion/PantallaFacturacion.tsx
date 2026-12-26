@@ -325,10 +325,10 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       }
       // FACTID §2(6): la clave se borra en cuanto llega el `facturaId`, no al emitir -- desde acá la
       // próxima "Nueva factura" tiene que generar una clave distinta.
-      claveIdem.current = null;
-      borrarClaveIdem();
       const { estado } = await esperarEstadoEstable(res.facturaId);
       if (cancelado || !vivo.current) return;
+      claveIdem.current = null;
+      borrarClaveIdem();
       setFacturaId(res.facturaId);
       setEstadoFacturaActual(estado);
       if (estado.receptor) setClienteLocal(estado.receptor);
@@ -344,6 +344,12 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       cancelado = true;
     };
   }, [vista, gate, facturaId, reintentoBorrador]);
+
+  /** Si lo que falló fue leer una factura que ya existe, se vuelve a leer; si fue crearla, a crearla. */
+  const reintentarBorrador = () => {
+    setReintentoBorrador((t) => t + 1);
+    setBorradorAdoptar((b) => (b !== null && b.id === facturaId ? { ...b } : b));
+  };
 
   const pasoBackend = estadoFacturaActual ? derivarPasoVisible(estadoFacturaActual) : null;
 
@@ -542,8 +548,8 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
         </p>
       ) : errorBorrador ? (
         <div className="facturacion-screen__error-borrador" data-testid="facturacion-error-borrador">
-          <p>No pudimos iniciar una factura nueva.</p>
-          <Button onClick={() => setReintentoBorrador((t) => t + 1)} data-testid="facturacion-error-borrador-reintentar">
+          <p>{facturaId !== null && borradorAdoptar?.id === facturaId ? 'No pudimos abrir esta factura.' : 'No pudimos iniciar una factura nueva.'}</p>
+          <Button onClick={reintentarBorrador} data-testid="facturacion-error-borrador-reintentar">
             Reintentar
           </Button>
         </div>

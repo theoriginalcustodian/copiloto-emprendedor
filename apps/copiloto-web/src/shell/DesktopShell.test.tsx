@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: sólo la red de Actividad/Clientes/Gastos — ver el mismo arnés en `AppShell.test.tsx`. */
@@ -307,6 +307,18 @@ describe('DesktopShell — ESCRACT (preview de Actividad reciente del Escritorio
 
     fireEvent.click(screen.getByRole('button', { name: 'Funciones' }));
 
+    expect(await screen.findByTestId('escritorio-actividad-vacia')).toBeInTheDocument();
+  });
+
+  it('si no se pudo preguntar lo dice, y «Reintentar» vuelve a pedir', async () => {
+    mockListarActividad.mockResolvedValueOnce({ status: 'no_disponible' }).mockResolvedValue({ status: 'ok', items: [], cursor: null });
+    renderDesktopShell();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Funciones' }));
+
+    const aviso = await screen.findByTestId('escritorio-actividad-fallo');
+    expect(screen.queryByTestId('escritorio-actividad-vacia')).not.toBeInTheDocument();
+    fireEvent.click(within(aviso).getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByTestId('escritorio-actividad-vacia')).toBeInTheDocument();
   });
 

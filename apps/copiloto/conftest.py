@@ -126,6 +126,7 @@ def _una_por_operacion():
         hilo = threading.get_ident()
         with cerrojo:
             prestamos[:] = [p for p in prestamos if (c := p[0]()) is not None and not c._devuelta]
+            c = None  # la comprensión la deja acá: retendría la de otro hilo mientras este espera la suya
             tomada = next((q for _, h, q in prestamos if h == hilo), None)
         if tomada is not None:
             aviso = f"{quien} pide una segunda conexión con la de {tomada} sin devolver"

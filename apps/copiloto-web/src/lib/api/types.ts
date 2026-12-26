@@ -50,12 +50,10 @@ export interface SignupRequest {
   password: string;
 }
 
-/** `apps/copiloto/web.py:767-773` -> `onboarding.signup_and_provision` — SIN tokens: el signup
+/** `apps/copiloto/web.py` (`POST /auth/signup`) -> `onboarding.signup_and_provision` — SIN tokens: el signup
  * sólo crea el user+tenant, no loguea. El caller encadena `POST /auth/login` con las mismas
  * credenciales para obtener sesión (ver `SignupScreen.tsx`). */
 export interface SignupResponse {
-  cliente_id: string;
-  auth_user_id: string;
   email: string;
   /** `true` sólo si esta llamada creó la cuenta. Un servidor anterior no lo manda. */
   cuenta_nueva?: boolean;

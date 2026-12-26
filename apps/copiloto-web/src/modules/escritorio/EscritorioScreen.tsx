@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ActividadItem } from '@copiloto/core';
 
-import { Surface } from '../../design-system';
+import { Button, Surface } from '../../design-system';
 import { FilaActividad } from '../actividad/FilaActividad';
 import './escritorio.css';
 
@@ -68,6 +68,9 @@ export interface EscritorioScreenProps {
   actividad?: readonly ActividadItem[];
   /** `true` mientras el shell trae la primera página — para no pintar el vacío antes de tiempo. */
   cargandoActividad?: boolean;
+  /** No se pudo preguntar: lista vacía no quiere decir «no hay movimientos». */
+  falloActividad?: boolean;
+  onReintentarActividad?: () => void;
   onAbrirGasto?: (id: number) => void;
   onAbrirCliente?: (id: number) => void;
   /** Tocar el encabezado "Actividad reciente" → entra a la lista completa. Si no se pasa, el
@@ -81,6 +84,8 @@ export function EscritorioScreen({
   onFuncion,
   actividad = [],
   cargandoActividad = false,
+  falloActividad = false,
+  onReintentarActividad,
   onAbrirGasto,
   onAbrirCliente,
   onVerRecientes,
@@ -129,7 +134,15 @@ export function EscritorioScreen({
       </button>
 
       <div className="escritorio-screen__actividad" data-testid="escritorio-actividad">
-        {!cargandoActividad && actividad.length === 0 && (
+        {falloActividad && (
+          <div className="escritorio-screen__vacio" data-testid="escritorio-actividad-fallo">
+            <p>No pudimos cargar tu actividad.</p>
+            <Button variant="cancel" onClick={onReintentarActividad}>
+              Reintentar
+            </Button>
+          </div>
+        )}
+        {!cargandoActividad && !falloActividad && actividad.length === 0 && (
           <p className="escritorio-screen__vacio" data-testid="escritorio-actividad-vacia">
             Todavía no hay movimientos. Lo que hagas va a aparecer acá.
           </p>

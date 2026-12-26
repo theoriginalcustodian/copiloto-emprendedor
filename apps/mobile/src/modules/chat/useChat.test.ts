@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { StrictMode } from 'react';
+import { AppState } from 'react-native';
 
 // Jest (jest-expo) -- describe/it/expect/jest son globales, no se importan de vitest.
 
@@ -1107,6 +1108,121 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     await sinMasConsultas();
   });
 
+  const marcasDeAcuse = () =>
+    (guardados() as { text: string; sinAcuse?: true }[]).map((m) => [m.text, m.sinAcuse === true]);
+
+  it('(a2) la app se cierra con el mensaje saliendo: al volver sigue sin acuse', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount(); // el envío no vuelve nunca, como con la app muerta
+    const v = await abrir();
+    expect(estado(v).messages).toEqual([expect.objectContaining({ text: 'uno', sinAcuse: true })]);
+  });
+
+  it('(a3) aceptado: lo guardado queda sin la marca', async () => {
+    const v = await abrir();
+    await manda(v, 'uno');
+    expect(marcasDeAcuse()).toEqual([['uno', false]]);
+    await v.unmount();
+  });
+
+  it('(a4) aceptado con el chat reabierto: se quita la marca y lo que guarda después no la repone', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount();
+    const v = await abrir(); // hidrata «uno» todavía sin acuse
+    await resolver(0, 'ok');
+    expect(marcasDeAcuse()).toEqual([['uno', false]]);
+    await manda(v, 'dos');
+    expect(marcasDeAcuse()).toEqual([['uno', false], ['dos', true]]);
+    await resolver(1, 'ok');
+    expect(marcasDeAcuse()).toEqual([['uno', false], ['dos', false]]);
+    await v.unmount();
+  });
+
+  it('(a5) falla: queda como no enviado, sin la otra marca', async () => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    await resolver(0, 'falla');
+    expect(guardados()).toEqual([expect.objectContaining({ text: 'uno', noEnviado: true })]);
+    expect(marcasDeAcuse()).toEqual([['uno', false]]);
+    await v.unmount();
+  });
+
+  it('(a6) proceso nuevo: marca en disco y llega la respuesta', async () => {
+    const p = await abrir();
+    await p.unmount();
+    const s = disco.get([...disco.keys()].find((k) => k.includes('session'))!);
+    disco.set(`copiloto-chat-msgs:cli-a:${s}`, JSON.stringify([{ id: 'user-old', role: 'user', text: 'uno', creadoEn: Date.now(), sinAcuse: true }]));
+    const v = await abrir();
+    llega('anotado');
+    await pasa(5000);
+    expect(textos(v)).toEqual(['uno', 'anotado']);
+    expect(marcasDeAcuse()).toEqual([['uno', false], ['anotado', false]]);
+    await v.unmount();
+  });
+  it('(a7) proceso nuevo: la respuesta ya estaba guardada', async () => {
+    const p = await abrir();
+    await p.unmount();
+    const s = disco.get([...disco.keys()].find((k) => k.includes('session'))!);
+    disco.set(`copiloto-chat-msgs:cli-a:${s}`, JSON.stringify([{ id: 'user-old', role: 'user', text: 'uno', creadoEn: Date.now(), sinAcuse: true }, { id: 'assistant-1', role: 'assistant', text: 'anotado' }]));
+    const v = await abrir();
+    await pasa(5000);
+    expect((estado(v).messages[0] as { sinAcuse?: true }).sinAcuse).toBeUndefined();
+    await v.unmount();
+  });
+  it('(a8) el perdido no se da por recibido con la respuesta de otro', async () => {
+    const p = await abrir();
+    await p.unmount();
+    const s = disco.get([...disco.keys()].find((k) => k.includes('session'))!);
+    disco.set(`copiloto-chat-msgs:cli-a:${s}`, JSON.stringify([{ id: 'user-old', role: 'user', text: 'uno', creadoEn: Date.now(), sinAcuse: true }]));
+    const v = await abrir();
+    await manda(v, 'dos');
+    llega('de dos');
+    await pasa(5000);
+    expect(marcasDeAcuse()).toEqual([['uno', true], ['dos', false], ['de dos', false]]);
+    llega('guardado', { card: { kind: 'actividad_registrada' } }); await pasa(5000);
+    expect(marcasDeAcuse()[0]).toEqual(['uno', true]);
+    await v.unmount();
+  });
+  it('(a9) chat reabierto mientras salía: aceptado, la PANTALLA pierde la marca', async () => {
+    enMano = true;
+    const p = await abrir();
+    await manda(p, 'uno');
+    await p.unmount();
+    const v = await abrir();
+    await resolver(0, 'ok');
+    await pasa(30_000);
+    expect(marcasDeAcuse()).toEqual([['uno', false]]);
+    expect((estado(v).messages[0] as { sinAcuse?: true }).sinAcuse).toBeUndefined();
+    await v.unmount();
+  });
+  it('(a10) una lectura que falla al aceptar no borra el historial', async () => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    jest.mocked(almacenClave.leer).mockResolvedValueOnce(null);
+    await resolver(0, 'ok');
+    expect(guardados().map((m) => m.text)).toEqual(['uno']);
+    await v.unmount();
+  });
+  it('(a11) respuesta a tarjeta en vuelo y algo guarda en el medio: al volver no dice recibido', async () => {
+    llega('¿confirmás?', { choices: [{ value: 'confirm:1:1', label: 'Confirmar' }, { value: 'cancel:1:1', label: 'Cancelar' }] });
+    const v = await abrir();
+    await pasa(3000);
+    enMano = true;
+    await act(async () => void v.result.current.send('confirm:1:1', { kind: 'callback', displayText: 'Confirmar', hitlMessageId: 'assistant-1' } as never));
+    llega('guardado', { card: { kind: 'actividad_registrada' } });
+    await act(async () => { v.result.current.descartarConexion('assistant-1'); });
+    await pasa(0);
+    await v.unmount();
+    const b = guardados().find((m) => m.text === 'Confirmar') as { sinAcuse?: true } | undefined;
+    expect(b === undefined || b.sinAcuse === true).toBe(true);
+  });
+
   it('(d) sin nada pendiente: idle y una sola consulta', async () => {
     const primero = await abrir();
     await manda(primero, 'hola');
@@ -1398,5 +1514,187 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     llega('segunda');
     await pasa(3_000);
     expect(estado(v).sendStatus).toBe('idle');
+  });
+});
+
+describe('useChat -- guardado de lo que no salió (F84)', () => {
+  it('con el almacén demorado, marcar el que falló no borra el mensaje siguiente', async () => {
+    const store = new Map<string, string>();
+    let soltar: () => void = () => {};
+    let demorar = false;
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave) => {
+      const valor = store.get(clave) ?? null; // lo que había al pedirlo
+      if (demorar && clave.startsWith('copiloto-chat-msgs')) await new Promise<void>((r) => (soltar = r));
+      return valor;
+    });
+    jest.mocked(almacenClave.guardar).mockImplementation(async (clave, valor) => void store.set(clave, valor));
+    jest.mocked(api.sendChat).mockReset().mockRejectedValueOnce(new Error('sin red')).mockResolvedValue({ wf_id: 'w', accepted: true });
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+
+    const { result, unmount } = await renderHook(() => useChat('cli-f84'));
+    await waitFor(() => expect(result.current.estado).not.toBeNull());
+
+    demorar = true;
+    await act(async () => void result.current.send('primero'));
+    demorar = false;
+    await act(async () => void result.current.send('segundo'));
+    await act(async () => soltar());
+
+    const guardado = () =>
+      [...store.entries()]
+        .filter(([k]) => k.startsWith('copiloto-chat-msgs'))
+        .flatMap(([, v]) => JSON.parse(v) as { text: string; noEnviado?: boolean }[])
+        .map((m) => [m.text, m.noEnviado === true]);
+    await waitFor(() => expect(guardado()).toEqual([['primero', true], ['segundo', false]]));
+    unmount();
+  });
+
+  it('el chat reabierto mientras se marca el que falló ve también lo mandado después', async () => {
+    const store = new Map<string, string>();
+    let soltar: () => void = () => {};
+    let demorar = false;
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave) => {
+      const valor = store.get(clave) ?? null;
+      if (demorar && clave.startsWith('copiloto-chat-msgs')) await new Promise<void>((r) => (soltar = r));
+      return valor;
+    });
+    jest.mocked(almacenClave.guardar).mockImplementation(async (clave, valor) => void store.set(clave, valor));
+    jest.mocked(api.sendChat).mockReset().mockRejectedValueOnce(new Error('sin red')).mockResolvedValue({ wf_id: 'w', accepted: true });
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+
+    const viejo = await renderHook(() => useChat('cli-f84-reabre'));
+    await waitFor(() => expect(viejo.result.current.estado).not.toBeNull());
+    demorar = true;
+    await act(async () => void viejo.result.current.send('primero'));
+    demorar = false;
+    await act(async () => void viejo.result.current.send('segundo'));
+    await act(async () => viejo.unmount());
+
+    const nuevo = await renderHook(() => useChat('cli-f84-reabre'));
+    await act(async () => soltar());
+    await waitFor(() => expect(nuevo.result.current.estado?.messages.map((m) => m.text)).toEqual(['primero', 'segundo']));
+    nuevo.unmount();
+  });
+});
+
+describe('useChat -- una lista armada antes de saber la falla (F84)', () => {
+  it('el chat reabierto que guarda después no le quita la marca al que falló', async () => {
+    const store = new Map<string, string>();
+    let fallar: (e: Error) => void = () => {};
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave) => store.get(clave) ?? null);
+    jest.mocked(almacenClave.guardar).mockImplementation(async (clave, valor) => void store.set(clave, valor));
+    jest
+      .mocked(api.sendChat)
+      .mockReset()
+      .mockImplementationOnce(() => new Promise((_, reject) => (fallar = reject)))
+      .mockResolvedValue({ wf_id: 'w', accepted: true });
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+
+    const viejo = await renderHook(() => useChat('cli-f84-lista-vieja'));
+    await waitFor(() => expect(viejo.result.current.estado).not.toBeNull());
+    await act(async () => void viejo.result.current.send('primero'));
+    await act(async () => viejo.unmount());
+
+    const nuevo = await renderHook(() => useChat('cli-f84-lista-vieja'));
+    await waitFor(() => expect(nuevo.result.current.estado?.messages).toHaveLength(1));
+    await act(async () => fallar(new Error('sin red'))); // el reabierto sigue con «primero» sin marca
+    await act(async () => void nuevo.result.current.send('segundo'));
+
+    const guardado = () =>
+      [...store.entries()]
+        .filter(([k]) => k.startsWith('copiloto-chat-msgs:cli-f84-lista-vieja'))
+        .flatMap(([, v]) => JSON.parse(v) as { text: string; noEnviado?: boolean }[])
+        .map((m) => [m.text, m.noEnviado === true]);
+    await waitFor(() => expect(guardado()).toEqual([['primero', true], ['segundo', false]]));
+    nuevo.unmount();
+  });
+});
+
+describe('useChat -- una escritura que falla no traba las que siguen', () => {
+  it('el mensaje mandado después de la falla del almacén queda guardado', async () => {
+    const store = new Map<string, string>();
+    let romper = false;
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave) => store.get(clave) ?? null);
+    jest.mocked(almacenClave.guardar).mockImplementation(async (clave, valor) => {
+      if (romper && clave.startsWith('copiloto-chat-msgs')) throw new Error('almacén lleno');
+      store.set(clave, valor);
+    });
+    jest.mocked(api.sendChat).mockReset().mockResolvedValue({ wf_id: 'w', accepted: true });
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+
+    const { result, unmount } = await renderHook(() => useChat('cli-cola-rota'));
+    await waitFor(() => expect(result.current.estado).not.toBeNull());
+    romper = true;
+    await act(async () => void result.current.send('primero'));
+    romper = false;
+    await act(async () => void result.current.send('segundo'));
+
+    const guardado = () =>
+      [...store.entries()]
+        .filter(([k]) => k.startsWith('copiloto-chat-msgs:cli-cola-rota'))
+        .flatMap(([, v]) => JSON.parse(v) as { text: string }[])
+        .map((m) => m.text);
+    await waitFor(() => expect(guardado()).toEqual(['primero', 'segundo']));
+    unmount();
+  });
+});
+
+describe('useChat -- la carga de una cuenta que ya no está en pantalla', () => {
+  it('con una escritura de A demorada, reabrir A y pasar a B sin desmontar no deja nada de A en B', async () => {
+    const store = new Map<string, string>();
+    let soltar: () => void = () => {};
+    let demorar = false;
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave) => store.get(clave) ?? null);
+    jest.mocked(almacenClave.guardar).mockImplementation(async (clave, valor) => {
+      if (demorar && clave.startsWith('copiloto-chat-msgs:cli-A-demora')) await new Promise<void>((r) => (soltar = r));
+      store.set(clave, valor);
+    });
+    jest.mocked(api.sendChat).mockReset().mockResolvedValue({ wf_id: 'w', accepted: true });
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+
+    const primero = await renderHook(() => useChat('cli-A-demora'));
+    await waitFor(() => expect(primero.result.current.estado).not.toBeNull());
+    demorar = true;
+    await act(async () => void primero.result.current.send('secreto de A'));
+    demorar = false;
+    await act(async () => primero.unmount());
+
+    const hook = await renderHook(({ cliente }: { cliente: string }) => useChat(cliente), {
+      initialProps: { cliente: 'cli-A-demora' },
+    });
+    await act(async () => hook.rerender({ cliente: 'cli-B-demora' }));
+    await waitFor(() => expect(hook.result.current.estado).not.toBeNull());
+    await act(async () => soltar());
+
+    expect([...store.keys()].some((k) => k.startsWith('copiloto-chat-msgs:cli-A-demora'))).toBe(true);
+    expect(hook.result.current.estado?.messages).toEqual([]);
+    await act(async () => hook.unmount());
+  });
+});
+
+describe('useChat — al volver a primer plano', () => {
+  it('con un envío fallido y otra respuesta en espera, consulta enseguida', async () => {
+    jest.useFakeTimers();
+    let alCambiar: (estado: string) => void = () => {};
+    const espia = jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, fn: (s: string) => void) => {
+      alCambiar = fn;
+      return { remove: jest.fn() };
+    }) as never);
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+    jest.mocked(api.sendChat).mockReset().mockResolvedValueOnce({ wf_id: 'wf', accepted: true }).mockRejectedValueOnce(new Error('red'));
+
+    const { result, unmount } = await renderHook(() => useChat('cli-test'));
+    await waitFor(() => expect(result.current.estado).not.toBeNull());
+    await act(async () => void (await result.current.send('uno')));
+    await act(async () => void (await result.current.send('dos')));
+    expect(result.current.estado?.sendStatus).toBe('error');
+    jest.mocked(api.getReply).mockClear();
+
+    await act(async () => alCambiar('active')); // sin avanzar el reloj: no es el intervalo
+
+    expect(api.getReply).toHaveBeenCalledTimes(1);
+    unmount();
+    espia.mockRestore();
+    jest.useRealTimers();
   });
 });

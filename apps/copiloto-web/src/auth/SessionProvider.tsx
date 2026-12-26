@@ -12,7 +12,9 @@ import { api, ForbiddenError, UnauthorizedError, type MeResponse } from '../lib/
 import {
   avisarVueltaMercadoPago,
   consumirVueltaMercadoPago,
+  recordarVueltaSinSesion,
   terminarVueltaMercadoPago,
+  tomarVueltaSinSesion,
 } from '../modules/connections/vueltaMercadoPago';
 import { consumeOauthCallback, type OauthTokens } from './oauth';
 import { registrarAceptacionSinFrenar } from './registrarAceptacion';
@@ -110,7 +112,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const regresoOauthRef = useRef<OauthTokens | null>(null);
   // Lo mismo para el regreso de MercadoPago: se termina una sola vez y el arranque lo espera.
   const vueltaMpRef = useRef<Promise<void> | null>(null);
-  const vueltaMpSinSesionRef = useRef(false);
 
   const cancelarEsperas = useCallback(() => {
     clearTimeout(plazoRef.current);
@@ -135,6 +136,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const meResponse = await api.me();
       if (generacion !== generacionRef.current) return 'vieja';
       cancelarEsperas();
+      // Volvió de MercadoPago sin sesión: no se guardó nada, hay que conectar de nuevo. Se toma antes de
+      // `adoptarCuenta`, que borra lo que no sea de esta cuenta.
+      const vueltaSinSesion = tomarVueltaSinSesion();
       adoptarCuenta(meResponse.cliente_id); // antes de `setMe`: el chat lee lo guardado al montarse
       setIdentidad(meResponse);
       quitarAvisoSinConexion();
@@ -151,6 +155,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // no en `login` porque los tres caminos de entrada —email, el callback OAuth y el probe del
       // arranque— pasan por esta función: un solo punto, en vez de tres que se desincronizan.
       marcarSesionViva();
+      if (vueltaSinSesion && !meResponse.mp_connected) avisarVueltaMercadoPago('vencido');
       return 'ok';
     } catch (err) {
       if (generacion !== generacionRef.current) return 'vieja';
@@ -160,6 +165,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       quitarAvisoSinConexion();
       setMe(undefined);
       if (err instanceof ForbiddenError) {
+        tomarVueltaSinSesion(); // el aviso no queda para la cuenta que entre después
         clearIdentidad();
         setStatus('no-habilitada');
         return 'forbidden';
@@ -271,8 +277,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     const vuelta = consumirVueltaMercadoPago();
     if (vuelta !== null) {
-      if (haySesion) vueltaMpRef.current = terminarVueltaMercadoPago(vuelta);
-      else vueltaMpSinSesionRef.current = true;
+      if (haySesion) {
+        tomarVueltaSinSesion(); // esta vuelta reemplaza a una anterior sin sesión
+        vueltaMpRef.current = terminarVueltaMercadoPago(vuelta);
+      } else {
+        recordarVueltaSinSesion();
+      }
     }
     if (vueltaMpRef.current) {
       // La app se abre después, así cada pantalla lee el catálogo con la conexión ya resuelta.
@@ -355,14 +365,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
 
       const outcome = await fetchMe(); // rearma el aviso al confirmar sesión viva (ver `fetchMe`)
-      if (outcome === 'ok') {
-        // Volvió de MercadoPago sin sesión: no se guardó nada, hay que conectar de nuevo.
-        if (vueltaMpSinSesionRef.current) {
-          vueltaMpSinSesionRef.current = false;
-          avisarVueltaMercadoPago('vencido');
-        }
-        return { ok: true };
-      }
+      if (outcome === 'ok') return { ok: true };
       if (outcome === 'forbidden') return { ok: false, error: 'no-habilitada' };
       if (outcome === 'red') setStatus('anon');
       return { ok: false, error: 'red' };

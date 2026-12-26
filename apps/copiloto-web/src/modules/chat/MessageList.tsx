@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from '
 import { useVirtualizer } from '@tanstack/react-virtual';
 
 import {
+  idMensajeSinConfirmar,
   leerClientePropuesto,
   leerFacturaPropuesta,
   leerGastoPropuesto,
@@ -25,7 +26,7 @@ import { TarjetaFacturaPropuesta } from './TarjetaFacturaPropuesta';
 import { TarjetaGastoPropuesto } from './TarjetaGastoPropuesto';
 import { TarjetaIngresoPropuesto } from './TarjetaIngresoPropuesto';
 import { TarjetaPresupuestoPropuesto } from './TarjetaPresupuestoPropuesto';
-import type { ChatMessage } from './useChat';
+import type { ChatMessage, SendStatus } from './useChat';
 import './chat.css';
 
 /** Altura estimada de una fila (`chat.css`, burbuja de una línea + paddings) antes de que
@@ -38,6 +39,8 @@ const OVERSCAN_FILAS = 6;
 
 export interface MessageListProps {
   messages: ChatMessage[];
+  /** Estado del último envío: mientras no lo aceptó el servidor, ese mensaje no dice «recibido». */
+  sendStatus?: SendStatus;
   /** H-A4-9 — `messageId` (3er arg, opcional) viaja SÓLO desde `HitlCard` (vía
    * `hitlMapping.buildHitlCardProps`) — `DisambiguationChips` sigue llamando con 2 args, la
    * marcación de "respondida" es específica de la card HITL, no de la desambiguación. */
@@ -83,6 +86,7 @@ export interface MessageListProps {
  */
 export function MessageList({
   messages,
+  sendStatus,
   onChoice,
   emptyHint,
   onHideChange,
@@ -115,6 +119,8 @@ export function MessageList({
   // BL-C3: un divisor por cambio de día (hora de Buenos Aires), dentro de la fila del primer mensaje
   // del día — así los índices del virtualizer no cambian.
   const separadores = useMemo(() => separadoresDeDia(messages, Date.now()), [messages]);
+
+  const idSinConfirmar = idMensajeSinConfirmar(messages, sendStatus);
 
   useEffect(() => {
     // Con la lista virtualizada ya no hay un sentinela al fondo que `scrollIntoView` — el propio
@@ -218,6 +224,7 @@ export function MessageList({
               )}
               <FilaMensaje
                 message={message}
+                sinConfirmar={message.id === idSinConfirmar}
                 onChoice={onChoice}
                 onAbrirCliente={onAbrirCliente}
                 onFacturar={onFacturar}
@@ -232,6 +239,7 @@ export function MessageList({
 
 interface FilaMensajeProps {
   message: ChatMessage;
+  sinConfirmar: boolean;
   onChoice: (value: string, label: string, messageId?: string) => void;
   onAbrirCliente?: (id: number) => void;
   onFacturar?: (facturaId: string) => void;
@@ -239,9 +247,9 @@ interface FilaMensajeProps {
 
 /** Una fila de la lista — mismo árbol de decisión que antes, ahora aislado para que `measureElement`
  * mida exactamente el contenido de ESTA fila (no el scroller entero). */
-function FilaMensaje({ message, onChoice, onAbrirCliente, onFacturar }: FilaMensajeProps) {
+function FilaMensaje({ message, sinConfirmar, onChoice, onAbrirCliente, onFacturar }: FilaMensajeProps) {
   if (message.role === 'user') {
-    return <Bubble role="user" text={message.text} porVoz={message.porVoz} />;
+    return <Bubble role="user" text={message.text} porVoz={message.porVoz} recibido={!sinConfirmar && !message.noEnviado && !message.sinAcuse} />;
   }
 
   // Ninguna card `*_propuesto` lleva `choices` (mismo motivo en las 4: `classifyChoices` las

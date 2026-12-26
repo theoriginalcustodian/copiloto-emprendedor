@@ -10,6 +10,7 @@ import {
   fijarSessionIdActividad,
   hidratarEstado,
   marcarNoEnviado,
+  quitarAcuse,
   motivoDeError,
   quedaRespuestaPendiente,
   reducirChat,
@@ -125,7 +126,9 @@ async function leerMensajesPersistidos(clienteId: string, sessionId: string): Pr
 
 function persistirMensajes(clienteId: string, sessionId: string, messages: ChatMessage[]): void {
   if (clienteId === '') return; // sin identidad resuelta todavía -- nunca a una clave compartida.
-  void almacenClave.guardar(claveMensajes(clienteId, sessionId), JSON.stringify(messages));
+  const clave = claveMensajes(clienteId, sessionId);
+  const lista = conEstadoDeEnvio(messages);
+  void escribirEnCola(clave, () => lista);
 }
 
 /**
@@ -133,10 +136,56 @@ function persistirMensajes(clienteId: string, sessionId: string, messages: ChatM
  * pantalla nueva, que no comparte memoria con la que mandó.
  */
 const enviosFallidos = new Set<string>();
+/** Envíos de este proceso: `false` mientras salen, `true` cuando ya se sabe cómo terminaron. */
+const enviosResueltos = new Map<string, boolean>();
+
+/**
+ * Lo que se guarda lleva lo que se sabe de cada envío, aunque la lista se haya armado antes de saberlo. Lo que
+ * sale queda `sinAcuse` en disco: si la app se cierra ahí, al volver no se lo da por recibido.
+ */
+function conEstadoDeEnvio(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((m) => {
+    const marcado = enviosFallidos.has(m.id) ? { ...m, noEnviado: true as const } : m;
+    const resuelto = enviosResueltos.get(m.id);
+    if (resuelto === undefined) return marcado;
+    return resuelto ? quitarAcuse(marcado) : { ...marcado, sinAcuse: true as const };
+  });
+}
+
+/** Lo guardado se toca de a uno por clave: nadie escribe entre una lectura y su escritura. */
+const colas = new Map<string, Promise<void>>();
+function enCola(clave: string, tarea: () => Promise<void>): Promise<void> {
+  const siguiente = (colas.get(clave) ?? Promise.resolve()).then(tarea).catch(() => {});
+  colas.set(clave, siguiente);
+  return siguiente;
+}
+
+/** Única escritura de mensajes: lo que decida `lista` se guarda sin nadie en el medio. Con `null` no se escribe. */
+function escribirEnCola(clave: string, lista: () => ChatMessage[] | null | Promise<ChatMessage[] | null>): Promise<void> {
+  return enCola(clave, async () => {
+    const mensajes = await lista();
+    if (mensajes) await almacenClave.guardar(clave, JSON.stringify(mensajes));
+  });
+}
 
 /** Marca en lo guardado, sin escribir la lista de memoria: pisaría lo que mandó un chat reabierto. */
 async function guardarNoEnviado(clienteId: string, sessionId: string, mensajeId: string): Promise<void> {
-  persistirMensajes(clienteId, sessionId, marcarNoEnviado(await leerMensajesPersistidos(clienteId, sessionId), mensajeId));
+  if (clienteId === '') return;
+  const clave = claveMensajes(clienteId, sessionId);
+  await escribirEnCola(clave, async () =>
+    conEstadoDeEnvio(marcarNoEnviado(await leerMensajesPersistidos(clienteId, sessionId), mensajeId)),
+  );
+}
+
+/** El servidor aceptó: se quita `sinAcuse` de lo guardado, esté o no el chat que lo mandó. */
+async function guardarAcuse(clienteId: string, sessionId: string): Promise<void> {
+  if (clienteId === '') return;
+  const clave = claveMensajes(clienteId, sessionId);
+  await escribirEnCola(clave, async () => {
+    const guardados = await leerMensajesPersistidos(clienteId, sessionId);
+    // una lectura que falló no puede vaciar el historial
+    return guardados.length === 0 ? null : conEstadoDeEnvio(guardados);
+  });
 }
 
 export interface SendOptions {
@@ -269,6 +318,11 @@ export function useChat(clienteId: string): UseChatResult {
         return;
       }
     }
+    // Lo aceptado después de reabrir el chat: la marca también se va de la pantalla.
+    const conMarca = estadoRef.current ?? actual;
+    if (conMarca.messages.some((m) => m.sinAcuse && enviosResueltos.get(m.id))) {
+      actualizarEstado({ ...conMarca, messages: conEstadoDeEnvio(conMarca.messages) });
+    }
     if (pollingRef.current) return;
     pollingRef.current = true;
     try {
@@ -340,10 +394,12 @@ export function useChat(clienteId: string): UseChatResult {
   // montado) — vuelve a hidratar contra las claves del tenant nuevo, nunca deja las del anterior.
   useEffect(() => {
     detenerPolling(); // una espera de la cuenta anterior no sigue con la nueva.
+    let vigente = true; // la carga de una cuenta que ya no es la de la pantalla no la pisa.
     void (async () => {
       const sessionId = await leerOCrearSessionId(clienteId);
+      await colas.get(claveMensajes(clienteId, sessionId)); // lo que un chat anterior dejó a medio guardar
       const persistidos = await leerMensajesPersistidos(clienteId, sessionId);
-      if (!montadoRef.current) return;
+      if (!montadoRef.current || !vigente) return;
       // H-A4-9 — migra historial viejo (sin `hitlRespondido`, o con el token legacy pre-#624) ANTES
       // de sembrar el reducer: ver el docstring de `sanitizarHitlRespondido`.
       const hidratado = hidratarEstado(sessionId, sanitizarHitlRespondido(persistidos));
@@ -356,6 +412,9 @@ export function useChat(clienteId: string): UseChatResult {
         void poll();
       }
     })();
+    return () => {
+      vigente = false;
+    };
     // render de `clienteId` reiniciaría el timer de espera en curso, y no cambia entre renders de la
     // MISMA sesión (sólo cuando cambia `clienteId`, que sí está en las deps).
   }, [clienteId]);
@@ -433,6 +492,7 @@ export function useChat(clienteId: string): UseChatResult {
       siguiente = reducirChat(siguiente, { tipo: 'envio_iniciado' });
       // SM-H7 — la respuesta a una card se persiste recién cuando el servidor la acepta: si la app muere
       // antes, al volver la card sigue activa en vez de decir «Confirmado» sin que haya salido nada.
+      enviosResueltos.set(mensajeUsuario.id, false);
       if (!opts?.hitlMessageId) persistirMensajes(clienteId, siguiente.sessionId, siguiente.messages);
       actualizarEstado(siguiente);
 
@@ -445,8 +505,9 @@ export function useChat(clienteId: string): UseChatResult {
         });
       } catch (e) {
         if (!opts?.hitlMessageId) {
+          enviosResueltos.set(mensajeUsuario.id, true);
           enviosFallidos.add(mensajeUsuario.id);
-          await guardarNoEnviado(clienteId, siguiente.sessionId, mensajeUsuario.id);
+          void guardarNoEnviado(clienteId, siguiente.sessionId, mensajeUsuario.id);
         }
         const conError = estadoRef.current ?? siguiente;
         // `motivoDeError` distingue sesión vencida (401) de un fallo genérico de servidor/red — un
@@ -466,7 +527,9 @@ export function useChat(clienteId: string): UseChatResult {
       }
 
       const enviado = estadoRef.current ?? siguiente;
+      enviosResueltos.set(mensajeUsuario.id, true);
       if (opts?.hitlMessageId) persistirMensajes(clienteId, enviado.sessionId, enviado.messages);
+      else void guardarAcuse(clienteId, siguiente.sessionId);
       actualizarEstado(reducirChat(enviado, { tipo: 'envio_ok' }));
       iniciarEsperaDeRespuesta();
     },

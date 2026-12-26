@@ -60,7 +60,7 @@ export const mockApi: CopilotApi = {
 
   async signup(email: string): Promise<SignupResponse> {
     await delay(undefined);
-    return { cliente_id: 'mock-cliente-nuevo', auth_user_id: 'mock-auth-user-nuevo', email, cuenta_nueva: true };
+    return { email, cuenta_nueva: true };
   },
 
   async ensureOauthTenant(): Promise<OauthEnsureResponse> {
