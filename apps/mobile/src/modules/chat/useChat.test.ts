@@ -1402,6 +1402,132 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
   });
 });
 
+describe('useChat -- guardado de lo que no salió (F84)', () => {
+  it('con el almacén demorado, marcar el que falló no borra el mensaje siguiente', async () => {
+    const store = new Map<string, string>();
+    let soltar: () => void = () => {};
+    let demorar = false;
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave) => {
+      const valor = store.get(clave) ?? null; // lo que había al pedirlo
+      if (demorar && clave.startsWith('copiloto-chat-msgs')) await new Promise<void>((r) => (soltar = r));
+      return valor;
+    });
+    jest.mocked(almacenClave.guardar).mockImplementation(async (clave, valor) => void store.set(clave, valor));
+    jest.mocked(api.sendChat).mockReset().mockRejectedValueOnce(new Error('sin red')).mockResolvedValue({ wf_id: 'w', accepted: true });
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+
+    const { result, unmount } = await renderHook(() => useChat('cli-f84'));
+    await waitFor(() => expect(result.current.estado).not.toBeNull());
+
+    demorar = true;
+    await act(async () => void result.current.send('primero'));
+    demorar = false;
+    await act(async () => void result.current.send('segundo'));
+    await act(async () => soltar());
+
+    const guardado = () =>
+      [...store.entries()]
+        .filter(([k]) => k.startsWith('copiloto-chat-msgs'))
+        .flatMap(([, v]) => JSON.parse(v) as { text: string; noEnviado?: boolean }[])
+        .map((m) => [m.text, m.noEnviado === true]);
+    await waitFor(() => expect(guardado()).toEqual([['primero', true], ['segundo', false]]));
+    unmount();
+  });
+
+  it('el chat reabierto mientras se marca el que falló ve también lo mandado después', async () => {
+    const store = new Map<string, string>();
+    let soltar: () => void = () => {};
+    let demorar = false;
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave) => {
+      const valor = store.get(clave) ?? null;
+      if (demorar && clave.startsWith('copiloto-chat-msgs')) await new Promise<void>((r) => (soltar = r));
+      return valor;
+    });
+    jest.mocked(almacenClave.guardar).mockImplementation(async (clave, valor) => void store.set(clave, valor));
+    jest.mocked(api.sendChat).mockReset().mockRejectedValueOnce(new Error('sin red')).mockResolvedValue({ wf_id: 'w', accepted: true });
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+
+    const viejo = await renderHook(() => useChat('cli-f84-reabre'));
+    await waitFor(() => expect(viejo.result.current.estado).not.toBeNull());
+    demorar = true;
+    await act(async () => void viejo.result.current.send('primero'));
+    demorar = false;
+    await act(async () => void viejo.result.current.send('segundo'));
+    await act(async () => viejo.unmount());
+
+    const nuevo = await renderHook(() => useChat('cli-f84-reabre'));
+    await act(async () => soltar());
+    await waitFor(() => expect(nuevo.result.current.estado?.messages.map((m) => m.text)).toEqual(['primero', 'segundo']));
+    nuevo.unmount();
+  });
+});
+
+describe('useChat -- una lista armada antes de saber la falla (F84)', () => {
+  it('el chat reabierto que guarda después no le quita la marca al que falló', async () => {
+    const store = new Map<string, string>();
+    let fallar: (e: Error) => void = () => {};
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave) => store.get(clave) ?? null);
+    jest.mocked(almacenClave.guardar).mockImplementation(async (clave, valor) => void store.set(clave, valor));
+    jest
+      .mocked(api.sendChat)
+      .mockReset()
+      .mockImplementationOnce(() => new Promise((_, reject) => (fallar = reject)))
+      .mockResolvedValue({ wf_id: 'w', accepted: true });
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+
+    const viejo = await renderHook(() => useChat('cli-f84-lista-vieja'));
+    await waitFor(() => expect(viejo.result.current.estado).not.toBeNull());
+    await act(async () => void viejo.result.current.send('primero'));
+    await act(async () => viejo.unmount());
+
+    const nuevo = await renderHook(() => useChat('cli-f84-lista-vieja'));
+    await waitFor(() => expect(nuevo.result.current.estado?.messages).toHaveLength(1));
+    await act(async () => fallar(new Error('sin red'))); // el reabierto sigue con «primero» sin marca
+    await act(async () => void nuevo.result.current.send('segundo'));
+
+    const guardado = () =>
+      [...store.entries()]
+        .filter(([k]) => k.startsWith('copiloto-chat-msgs:cli-f84-lista-vieja'))
+        .flatMap(([, v]) => JSON.parse(v) as { text: string; noEnviado?: boolean }[])
+        .map((m) => [m.text, m.noEnviado === true]);
+    await waitFor(() => expect(guardado()).toEqual([['primero', true], ['segundo', false]]));
+    nuevo.unmount();
+  });
+});
+
+describe('useChat -- la carga de una cuenta que ya no está en pantalla', () => {
+  it('con una escritura de A demorada, reabrir A y pasar a B sin desmontar no deja nada de A en B', async () => {
+    const store = new Map<string, string>();
+    let soltar: () => void = () => {};
+    let demorar = false;
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave) => store.get(clave) ?? null);
+    jest.mocked(almacenClave.guardar).mockImplementation(async (clave, valor) => {
+      if (demorar && clave.startsWith('copiloto-chat-msgs:cli-A-demora')) await new Promise<void>((r) => (soltar = r));
+      store.set(clave, valor);
+    });
+    jest.mocked(api.sendChat).mockReset().mockResolvedValue({ wf_id: 'w', accepted: true });
+    jest.mocked(api.getReply).mockReset().mockResolvedValue({ replies: [], next_id: 0 });
+
+    const primero = await renderHook(() => useChat('cli-A-demora'));
+    await waitFor(() => expect(primero.result.current.estado).not.toBeNull());
+    demorar = true;
+    await act(async () => void primero.result.current.send('secreto de A'));
+    demorar = false;
+    await act(async () => primero.unmount());
+
+    const hook = await renderHook(({ cliente }: { cliente: string }) => useChat(cliente), {
+      initialProps: { cliente: 'cli-A-demora' },
+    });
+    await act(async () => hook.rerender({ cliente: 'cli-B-demora' }));
+    await waitFor(() => expect(hook.result.current.estado).not.toBeNull());
+    await act(async () => soltar());
+
+    expect([...store.keys()].some((k) => k.startsWith('copiloto-chat-msgs:cli-A-demora'))).toBe(true);
+    expect(hook.result.current.estado?.messages).toEqual([]);
+    await act(async () => hook.unmount());
+  });
+});
+
 describe('useChat — al volver a primer plano', () => {
   it('con un envío fallido y otra respuesta en espera, consulta enseguida', async () => {
     jest.useFakeTimers();

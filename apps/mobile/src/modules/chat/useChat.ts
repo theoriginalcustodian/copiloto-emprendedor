@@ -125,7 +125,9 @@ async function leerMensajesPersistidos(clienteId: string, sessionId: string): Pr
 
 function persistirMensajes(clienteId: string, sessionId: string, messages: ChatMessage[]): void {
   if (clienteId === '') return; // sin identidad resuelta todavía -- nunca a una clave compartida.
-  void almacenClave.guardar(claveMensajes(clienteId, sessionId), JSON.stringify(messages));
+  const clave = claveMensajes(clienteId, sessionId);
+  const lista = conFallidos(messages);
+  void escribirEnCola(clave, () => lista);
 }
 
 /**
@@ -134,9 +136,29 @@ function persistirMensajes(clienteId: string, sessionId: string, messages: ChatM
  */
 const enviosFallidos = new Set<string>();
 
+/** Una lista escrita después de la falla, pero armada antes de saberlo, conserva la marca. */
+function conFallidos(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((m) => (enviosFallidos.has(m.id) ? { ...m, noEnviado: true as const } : m));
+}
+
+/** Lo guardado se toca de a uno por clave: nadie escribe entre una lectura y su escritura. */
+const colas = new Map<string, Promise<void>>();
+function enCola(clave: string, tarea: () => Promise<void>): Promise<void> {
+  const siguiente = (colas.get(clave) ?? Promise.resolve()).then(tarea).catch(() => {});
+  colas.set(clave, siguiente);
+  return siguiente;
+}
+
+/** Única escritura de mensajes: lo que decida `lista` se guarda sin nadie en el medio. */
+function escribirEnCola(clave: string, lista: () => ChatMessage[] | Promise<ChatMessage[]>): Promise<void> {
+  return enCola(clave, async () => almacenClave.guardar(clave, JSON.stringify(await lista())));
+}
+
 /** Marca en lo guardado, sin escribir la lista de memoria: pisaría lo que mandó un chat reabierto. */
 async function guardarNoEnviado(clienteId: string, sessionId: string, mensajeId: string): Promise<void> {
-  persistirMensajes(clienteId, sessionId, marcarNoEnviado(await leerMensajesPersistidos(clienteId, sessionId), mensajeId));
+  if (clienteId === '') return;
+  const clave = claveMensajes(clienteId, sessionId);
+  await escribirEnCola(clave, async () => marcarNoEnviado(await leerMensajesPersistidos(clienteId, sessionId), mensajeId));
 }
 
 export interface SendOptions {
@@ -340,10 +362,12 @@ export function useChat(clienteId: string): UseChatResult {
   // montado) — vuelve a hidratar contra las claves del tenant nuevo, nunca deja las del anterior.
   useEffect(() => {
     detenerPolling(); // una espera de la cuenta anterior no sigue con la nueva.
+    let vigente = true; // la carga de una cuenta que ya no es la de la pantalla no la pisa.
     void (async () => {
       const sessionId = await leerOCrearSessionId(clienteId);
+      await colas.get(claveMensajes(clienteId, sessionId)); // lo que un chat anterior dejó a medio guardar
       const persistidos = await leerMensajesPersistidos(clienteId, sessionId);
-      if (!montadoRef.current) return;
+      if (!montadoRef.current || !vigente) return;
       // H-A4-9 — migra historial viejo (sin `hitlRespondido`, o con el token legacy pre-#624) ANTES
       // de sembrar el reducer: ver el docstring de `sanitizarHitlRespondido`.
       const hidratado = hidratarEstado(sessionId, sanitizarHitlRespondido(persistidos));
@@ -356,6 +380,9 @@ export function useChat(clienteId: string): UseChatResult {
         void poll();
       }
     })();
+    return () => {
+      vigente = false;
+    };
     // render de `clienteId` reiniciaría el timer de espera en curso, y no cambia entre renders de la
     // MISMA sesión (sólo cuando cambia `clienteId`, que sí está en las deps).
   }, [clienteId]);
@@ -446,7 +473,7 @@ export function useChat(clienteId: string): UseChatResult {
       } catch (e) {
         if (!opts?.hitlMessageId) {
           enviosFallidos.add(mensajeUsuario.id);
-          await guardarNoEnviado(clienteId, siguiente.sessionId, mensajeUsuario.id);
+          void guardarNoEnviado(clienteId, siguiente.sessionId, mensajeUsuario.id);
         }
         const conError = estadoRef.current ?? siguiente;
         // `motivoDeError` distingue sesión vencida (401) de un fallo genérico de servidor/red — un

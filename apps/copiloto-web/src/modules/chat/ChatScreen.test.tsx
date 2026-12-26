@@ -65,6 +65,15 @@ describe('ChatScreen', () => {
     expect(screen.getByTestId('chat-screen')).toBeInTheDocument();
   });
 
+  it('un mensaje en vuelo no dice «recibido»', async () => {
+    const red = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {}));
+    dejarPendiente('hola en camino');
+    renderChatScreen();
+    expect(await screen.findByText('hola en camino')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-bubble-recibido')).toBeNull();
+    red.mockRestore();
+  });
+
   it('BL-W9: manda al montar la pregunta que dejó una pantalla de ayuda, y vacía el buzón', async () => {
     dejarPendiente('¿Cómo emito mi primera factura?');
     renderChatScreen();
