@@ -449,6 +449,7 @@ async def _rechazo_por_workflow_cerrado(handle, que: str, accion: str) -> dict |
     las dos. La query SÍ responde sobre un workflow cerrado, así que se pregunta el estado real:
 
     · `cancelada` → `factura_cancelada` · `emitida`/`entregada` → `factura_ya_emitida` (rechazos, 409).
+    · cualquier otro final → no se afirma que salió: una rechazada va con su motivo y su código.
     · la query también dice NOT_FOUND → de verdad no existe: devuelve `None` y el llamador da el 404.
 
     El cliente_id va dentro del id del workflow (`_wf_id_factura`), así que una factura de otro tenant
@@ -462,6 +463,12 @@ async def _rechazo_por_workflow_cerrado(handle, que: str, accion: str) -> dict |
             return {"aceptado": False, "motivo": f"{que} ya fue cancelada",
                     "motivo_codigo": MOTIVO_CODIGO_CANCELADA}
         return {"aceptado": True, "motivo": None, "motivo_codigo": None}  # cancelar de nuevo: idempotente
+    if estado.get("estado") not in ("emitida", "entregada"):
+        # Sólo una rechazada escribe su motivo al terminar: en las demás, el que haya quedado es de la carga.
+        propio = estado if estado.get("estado") == "rechazada" else {}
+        return {"aceptado": False,
+                "motivo": propio.get("motivo") or f"{que} se cerró sin terminar: fijate si salió antes de repetirla",
+                "motivo_codigo": propio.get("motivo_codigo") or "emision_sin_confirmar"}
     return {"aceptado": False,
             "motivo": f"{que} ya se emitió: no se puede " + ("confirmar de nuevo" if accion == "confirmar"
                                                              else "cancelar"),
