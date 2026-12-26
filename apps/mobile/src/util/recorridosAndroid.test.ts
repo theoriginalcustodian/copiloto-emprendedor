@@ -6,8 +6,10 @@ import { join } from 'node:path';
 const E2E = join(__dirname, '..', '..', 'e2e');
 const GUION = join(E2E, 'correr-android.sh');
 const WORKFLOWS = join(__dirname, '..', '..', '..', '..', '.github', 'workflows');
-// Un guion por archivo sin `_` adelante, contados acá: un guion nuevo no obliga a tocar esta prueba.
-const GUIONES = readdirSync(join(E2E, 'flujos')).filter((f) => /^[^_].*\.yaml$/.test(f)).length;
+// Un guion por archivo sin `_` adelante, listados acá aparte del comando: se compara cuáles corren, no sólo cuántos.
+const GUIONES = readdirSync(join(E2E, 'flujos'))
+  .filter((f) => /^[^_].*\.yaml$/.test(f))
+  .sort();
 
 // Un Android sano con el APK de prueba puesto. Cada variable rompe una sola cosa.
 const ADB_DE_MENTIRA = `#!/bin/sh
@@ -103,10 +105,10 @@ describe('correr-android.sh', () => {
     ).status;
 
   it('(a) todo bien: 0, corren todos, con video por guion y los registros', () => {
-    expect(GUIONES).toBeGreaterThan(0);
+    expect(GUIONES).toEqual(expect.arrayContaining(['cliente.yaml', 'corte-de-red.yaml', 'listas.yaml']));
     expect(correr()).toBe(0);
-    expect(resumen()).toContain(`pasaron ${GUIONES} de ${GUIONES}`);
-    expect(corridos()).toContain('corte-de-red.yaml');
+    expect(resumen()).toContain(`pasaron ${GUIONES.length} de ${GUIONES.length}`);
+    expect(corridos().sort()).toEqual(GUIONES);
     // Sin esto, un cartel de Android tapa la app y fallan todos.
     expect(readFileSync(join(estado, 'ajustes'), 'utf8')).toContain('immersive_mode_confirmations=confirmed');
     expect(existsSync(salida('gasto-1', 'video-1.mp4'))).toBe(true);
@@ -117,9 +119,9 @@ describe('correr-android.sh', () => {
 
   it('(b) un guion que falla: 1, y los demás corren igual', () => {
     expect(correr({ FALLA_EN: 'alta.yaml' })).toBe(1);
-    expect(corridos()).toHaveLength(GUIONES);
+    expect(corridos().sort()).toEqual(GUIONES);
     expect(resumen()).toContain('FALLA  alta');
-    expect(resumen()).toContain(`pasaron ${GUIONES - 1} de ${GUIONES}`);
+    expect(resumen()).toContain(`pasaron ${GUIONES.length - 1} de ${GUIONES.length}`);
   }, 30000);
 
   it('(c) una etiqueta que no existe: 1, «0 corridos»', () => {
