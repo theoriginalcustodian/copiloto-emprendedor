@@ -193,6 +193,10 @@ gh run watch <id> --exit-status                 # 0 = verde; cualquier otra cosa
 Si `main` avanza antes de desplegar, se corre de nuevo: vale para un sha, no para la rama. Si ese sha ya tiene una corrida en
 verde, no hace falta repetirla. `deploy.sh` todavía **no** controla esto solo: es un paso de quien despliega.
 
+Justo antes de `deploy.sh`, `bash deploy/copiloto/previas.sh publicar` (antes de volver atrás, `previas.sh volver`): sale
+0 si todas dan SI, 1 si alguna da NO, 2 si está mal usado y 3 si alguna quedó sin medir. Sólo lee, vale para ese momento y
+no reemplaza lo que la propia corrida lista como «Sigue a mano».
+
 ```bash
 bash deploy/copiloto/deploy.sh        # sync worktree→VPS + build PWA + provision + units + Caddy + smoke [7/7]
 bash deploy/copiloto/sync-web.sh      # SOLO frontend (sync+build del PWA; correr DESPUÉS de deploy.sh)
