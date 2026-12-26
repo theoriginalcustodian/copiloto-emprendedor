@@ -269,3 +269,61 @@ describe('PresupuestosScreen — «Cargar más» (E1.21a)', () => {
     expect(screen.queryByTestId('presupuestos-cargando')).toBeNull();
   });
 });
+
+describe('E1.83 · una recarga que falla no borra lo que se está cargando', () => {
+  type Listado = Awaited<ReturnType<typeof listarPresupuestos>>;
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.click(screen.getByTestId(testID)); });
+  };
+  const escribir = (value: string) => fireEvent.change(screen.getByTestId('presupuesto-concepto'), { target: { value } });
+  const dictarPresupuesto = async () => {
+    vi.mocked(dictarPorChat).mockResolvedValue({ status: 'ok', resultado: { destino: 'presupuesto', propuesta: { concepto: 'reforma', receptor: { nombre: 'Juan', docTipo: 99, docNro: '0', contacto: '' }, items: [] } } } as never);
+    const campo = screen.getByPlaceholderText('Pedile un presupuesto al copiloto…');
+    fireEvent.change(campo, { target: { value: 'reforma' } });
+    await act(async () => { fireEvent.keyDown(campo, { key: 'Enter' }); });
+  };
+  const FALLAS = [
+    ['rechazo', (_ok: (v: Listado) => void, mal: (e: unknown) => void) => mal(new ApiError(500, 'x')), 'presupuestos-error'],
+    ['no disponible', (ok: (v: Listado) => void) => ok({ status: 'no_disponible' }), 'presupuestos-no-disponible'],
+  ] as const;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    tomarPendiente();
+    vi.mocked(listarConceptos).mockResolvedValue({ status: 'ok', conceptos: [] });
+    mockListar.mockResolvedValue({ status: 'ok', presupuestos: [] });
+  });
+
+  // «Actualizar» no se ve con el formulario abierto: la recarga sale antes y contesta después.
+  it.each(FALLAS)('%s con una carga en vuelo: el formulario sigue con lo escrito y al volver se ve el error', async (_caso, contestar, testID) => {
+    render(<PresupuestosScreen onFacturar={vi.fn()} />, { wrapper: StrictMode });
+    await screen.findByTestId('presupuestos-nuevo');
+    let responder: () => void = () => {};
+    mockListar.mockReturnValueOnce(new Promise<Listado>((ok, mal) => { responder = () => contestar(ok, mal); }));
+    await tocar('presupuestos-actualizar');
+    await tocar('presupuestos-nuevo');
+    escribir('Obra');
+    await act(async () => { responder(); });
+    expect(screen.getByTestId('presupuesto-concepto')).toHaveValue('Obra');
+    expect(screen.queryByTestId(testID)).toBeNull();
+    await tocar('presupuesto-cancelar');
+    expect(screen.getByTestId(testID)).toBeInTheDocument();
+    if (testID === 'presupuestos-error') expect(screen.getByText('Reintentar')).toBeInTheDocument();
+  });
+
+  it('dictar con la lista en error muestra el formulario', async () => {
+    mockListar.mockRejectedValue(new ApiError(500, 'x'));
+    render(<PresupuestosScreen onFacturar={vi.fn()} />);
+    await screen.findByTestId('presupuestos-error');
+    await dictarPresupuesto();
+    expect(await screen.findByTestId('presupuesto-concepto')).toHaveValue('reforma');
+  });
+
+  it('dictar con la primera carga en vuelo muestra el formulario', async () => {
+    mockListar.mockReturnValue(new Promise<Listado>(() => {}));
+    render(<PresupuestosScreen onFacturar={vi.fn()} />);
+    await dictarPresupuesto();
+    expect(await screen.findByTestId('presupuesto-concepto')).toHaveValue('reforma');
+    expect(screen.queryByTestId('presupuestos-cargando')).toBeNull();
+  });
+});

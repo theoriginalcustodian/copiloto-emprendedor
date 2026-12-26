@@ -672,3 +672,54 @@ describe('PantallaIngresos — al cambiar de vista la pantalla vuelve arriba (E1
     expect(new Set(mockContenidos.slice(antes - 1))).toEqual(new Set(['formulario']));
   });
 });
+
+describe('E1.83 · una recarga que falla no borra lo que se está cargando', () => {
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  const monto = () => screen.getByTestId('ingreso-form-monto-input').props.value;
+  const tiron = () => screen.getByTestId('ingresos-lista').props.refreshControl.props.onRefresh as () => void;
+  const FALLAS = [
+    ['rechazo', () => listarMock.mockRejectedValue(new ApiError(500, 'x'))],
+    ['no disponible', () => listarMock.mockResolvedValue({ status: 'no_disponible' })],
+  ] as const;
+
+  async function empezar() {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('ingresos-nuevo')).toBeTruthy());
+  }
+
+  it.each(FALLAS)('%s: el formulario sigue con lo escrito y al volver se ve el error', async (_caso, fallar) => {
+    await empezar();
+    const refrescar = tiron();
+    await tocar('ingresos-nuevo');
+    await tipear('ingreso-form-monto-input', '20');
+    fallar();
+    await act(async () => { refrescar(); });
+    expect(monto()).toBe('20');
+    expect(screen.queryByTestId('ingresos-no-disponible')).toBeNull();
+    await tocar('ingreso-form-cancelar');
+    expect(screen.getByTestId('ingresos-no-disponible-reintentar')).toBeTruthy();
+  });
+
+  it('una carga en vuelo al abrir el formulario que falla no lo saca', async () => {
+    await empezar();
+    let fallar!: () => void;
+    listarMock.mockImplementationOnce(() => new Promise((_ok, mal) => { fallar = () => mal(new ApiError(500, 'x')); }));
+    await act(async () => { tiron()(); });
+    await tocar('ingresos-nuevo');
+    await tipear('ingreso-form-monto-input', '20');
+    await act(async () => { fallar(); });
+    expect(monto()).toBe('20');
+  });
+
+  it('guardado y relectura que falla: la confirmación sigue', async () => {
+    await empezar();
+    await tocar('ingresos-nuevo');
+    await tipear('ingreso-form-monto-input', '20');
+    listarMock.mockRejectedValue(new ApiError(500, 'x'));
+    await tocar('ingreso-form-guardar');
+    await waitFor(() => expect(listarMock).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('ingreso-form-completo')).toBeTruthy();
+  });
+});

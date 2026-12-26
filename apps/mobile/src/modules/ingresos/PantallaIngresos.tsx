@@ -167,6 +167,10 @@ export function PantallaIngresos() {
     setVista('formulario');
   }
 
+  // El formulario se muestra aunque la lista esté cargando o en error: una relectura que falla no
+  // puede sacar de la pantalla un formulario con datos.
+  const estadoVisible: EstadoLista = vista === 'formulario' ? 'ok' : estado;
+
   return (
     // `etiqueta` = el período del resumen («Agosto»), como `.per` del prototipo. Sin resumen no hay
     // período que decir, y no se inventa uno con la fecha del teléfono.
@@ -177,19 +181,19 @@ export function PantallaIngresos() {
       etiqueta={resumen != null ? formatearMesDePeriodo(resumen.periodo) : undefined}
       testID="pantalla-ingresos"
     >
-      {estado === 'cargando' && (
+      {estadoVisible === 'cargando' && (
         <View style={styles.centro}>
           <ActivityIndicator testID="ingresos-cargando" color={tema.color.acento} />
         </View>
       )}
 
-      {estado === 'no_disponible' && (
+      {estadoVisible === 'no_disponible' && (
         <View style={styles.centro}>
           <AvisoReintentar testID="ingresos-no-disponible" texto="No pudimos cargar tus ingresos." onReintentar={() => cargar()} />
         </View>
       )}
 
-      {estado === 'ok' && (
+      {estadoVisible === 'ok' && (
         <ScrollFormulario
           testID="ingresos-lista"
           contenidoVisible={vista}

@@ -873,3 +873,64 @@ describe('PantallaPresupuestos — al cambiar de vista la pantalla vuelve arriba
     expect(new Set(mockContenidos.slice(antes - 1))).toEqual(new Set(['formulario']));
   });
 });
+
+describe('E1.83 · una recarga que falla no borra lo que se está cargando', () => {
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  const concepto = () => screen.getByTestId('formulario-presupuesto-concepto-input').props.value;
+  const tiron = () => screen.getByTestId('presupuestos-lista').props.refreshControl.props.onRefresh as () => void;
+  const FALLAS = [
+    ['rechazo', () => mockListar.mockRejectedValue(new ApiError(500, 'x')), 'presupuestos-error'],
+    ['no disponible', () => mockListar.mockResolvedValue({ status: 'no_disponible' }), 'presupuestos-no-disponible'],
+  ] as const;
+
+  beforeEach(() => {
+    mockListar.mockReset();
+    mockObtener.mockReset();
+    mockListar.mockResolvedValue({ status: 'ok', presupuestos: [presupuesto()] });
+  });
+
+  async function empezar() {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('presupuestos-nuevo')).toBeTruthy());
+  }
+
+  it.each(FALLAS)('%s: el formulario sigue con lo escrito y al volver se ve el error', async (_caso, fallar, testID) => {
+    await empezar();
+    const refrescar = tiron();
+    await tocar('presupuestos-nuevo');
+    await escribir('concepto', 'Obra');
+    fallar();
+    await act(async () => { refrescar(); });
+    expect(concepto()).toBe('Obra');
+    expect(screen.queryByTestId(testID)).toBeNull();
+    await tocar('formulario-presupuesto-cancelar');
+    expect(screen.getByTestId(`${testID}-reintentar`)).toBeTruthy();
+  });
+
+  it('una carga en vuelo al abrir el formulario que falla no lo saca', async () => {
+    await empezar();
+    let fallar!: () => void;
+    mockListar.mockImplementationOnce(() => new Promise((_ok, mal) => { fallar = () => mal(new ApiError(500, 'x')); }));
+    await act(async () => { tiron()(); });
+    await tocar('presupuestos-nuevo');
+    await escribir('concepto', 'Obra');
+    await act(async () => { fallar(); });
+    expect(concepto()).toBe('Obra');
+  });
+
+  it('corregir desde el detalle con la primera carga en vuelo muestra el formulario', async () => {
+    mockListar.mockReturnValue(new Promise(() => {}));
+    mockObtener.mockResolvedValue({ status: 'ok', presupuesto: presupuesto({ items: [] }) });
+    await render(
+      <ThemeProvider>
+        <PantallaPresupuestos onFacturar={onFacturar} presupuestoIdInicial={12} />
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-corregir')).toBeTruthy());
+    await tocar('detalle-presupuesto-corregir');
+    expect(screen.getByTestId('formulario-presupuesto')).toBeTruthy();
+    expect(screen.queryByTestId('presupuestos-cargando')).toBeNull();
+  });
+});
