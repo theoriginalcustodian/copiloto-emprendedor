@@ -534,7 +534,7 @@ export function FormularioGasto({
           { etiqueta: 'Cancelar', onPress: cancelar, testID: 'gasto-cancelar' },
           {
             etiqueta: guardando ? 'Guardando…' : corrige != null ? 'Guardar los cambios' : 'Guardar el gasto',
-            onPress: () => void guardar(),
+            onPress: () => {}, // TEMP (i): botón sin efecto para ver fallar el recorrido; se revierte
             variante: 'primario',
             deshabilitado: !puedeGuardar,
             testID: 'gasto-guardar',
