@@ -196,7 +196,8 @@ export function PasoItems({
       if (enDuda === null) setAviso(null);
       else if (itemEnLaLista(leido, enDuda)) limpiar();
       else {
-        claveSuelta.current = enDuda.clave;
+        // Una clave que ya figura es de otro cambio (una corrección): no pisa la suelta.
+        if (!leido.items.some((i) => i.clave === enDuda.clave)) claveSuelta.current = enDuda.clave;
         setEnDuda(null);
         setAviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
       }

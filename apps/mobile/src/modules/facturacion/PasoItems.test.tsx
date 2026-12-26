@@ -507,4 +507,20 @@ describe('PasoItems — repetir no duplica y cada falla tiene su aviso (E1.47b)'
     await guardarDeNuevo(onAgregar, 2);
     expect(claveDe(onAgregar, 1)).not.toBe('c-1');
   });
+
+  it('(s) una corrección en duda no pisa la clave suelta del alta', async () => {
+    const onAgregar = jest.fn().mockRejectedValueOnce(CORTE).mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    await montarConLista({ onAgregar, permiteEditar: true });
+    await corteYSinVerlo();
+    await waitFor(() => prendido('editar-0'));
+    await tocar('editar-0');
+    await escribir('precio-unitario', '300');
+    await tocar('agregar');
+    await aviso(DUDA);
+    await tocar('actualizar');
+    await aviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
+    await tocar('editar-cancelar');
+    await guardarDeNuevo(onAgregar, 3);
+    expect(claveDe(onAgregar, 2)).toBe(claveDe(onAgregar, 0));
+  });
 });
