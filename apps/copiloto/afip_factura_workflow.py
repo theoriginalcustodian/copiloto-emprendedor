@@ -74,10 +74,18 @@ TIMEOUT_ARCHIVADO = timedelta(minutes=2)
 REINTENTO_EMISION = RetryPolicy(maximum_attempts=3,
                                 non_retryable_error_types=["RechazoAfip", "SinCertificado"])
 REINTENTO_LECTURA = RetryPolicy(maximum_attempts=3)
+# Buscar en el libro si la factura salió. Insiste más que la emisión: lo que la hizo fallar después de
+# registrar suele ser la misma base que ahora hay que leer.
+REINTENTO_LIBRO = RetryPolicy(maximum_interval=timedelta(seconds=10))
+TOPE_LIBRO = timedelta(minutes=5)
 # El archivado NO se reintenta desde acá: la activity ya absorbe sus propios errores y devuelve el
 # motivo. Un reintento sólo puede ocurrir si la activity murió DESPUÉS de subir el archivo, y volvería
 # a subirlo — dejándole al emprendedor dos copias de la misma factura en su Drive.
 SIN_REINTENTO_ARCHIVADO = RetryPolicy(maximum_attempts=1)
+
+# Con éstas la activity ya miró el libro: no hay nada más que buscar. `SinCertificado` no está, porque
+# sale antes de mirarlo y puede tocarle al reintento de una que ya salió.
+FALLAS_QUE_YA_DICEN = ("RechazoAfip", "FacturaRecuperada", "ComprobantePorRevisar")
 
 TEMPLATE_POR_TIPO = {11: "invoice-c", 6: "invoice-b", 1: "invoice-a"}
 
@@ -352,6 +360,7 @@ class FacturaWorkflow:
         # factura vieja no puede decir a quién se le facturó.
         receptor = self._borrador.receptor.nombre if self._borrador.receptor else ""
 
+        nro_reservado = None
         try:
             # El número lo reserva el WORKFLOW, no la activity. Temporal lo guarda en el event
             # history, así que un reintento de la emisión reusa el MISMO número en vez de recalcular
@@ -382,13 +391,26 @@ class FacturaWorkflow:
                     start_to_close_timeout=TIMEOUT_EMISION, retry_policy=REINTENTO_EMISION,
                     heartbeat_timeout=HEARTBEAT_TIMEOUT)
         except ActivityError as exc:  # que no se haya emitido es un final, no un error a propagar
-            causa = exc.cause if isinstance(exc.cause, ApplicationError) else None
-            self._estado = EstadoFactura.RECHAZADA
-            self._motivo_codigo, self._motivo = motivo_de_no_emision(
-                exc.activity_type, causa.type if causa else None, causa.message if causa else "",
-                comprobante="la factura", repetir="Cargala de nuevo con el mismo cliente e importe")
-            self._fin = True
-            return self.estado()
+            emision, falla = None, exc
+            # `patched`: consultar una factura cerrada repite su historia, y las viejas no tienen este paso.
+            if (isinstance(nro_reservado, dict) and self._tipo_de(exc) not in FALLAS_QUE_YA_DICEN
+                    and workflow.patched("buscar-en-el-libro-si-fallo-la-emision")):
+                try:
+                    emision = await workflow.execute_activity(
+                        "buscar_emision_registrada",
+                        args=[cliente_id, cuit, payload, idem_key, nro_reservado],
+                        start_to_close_timeout=TIMEOUT_CORTO, schedule_to_close_timeout=TOPE_LIBRO,
+                        retry_policy=REINTENTO_LIBRO)
+                except ActivityError as exc_libro:  # se informa abajo, en vez de la falla de la emisión
+                    falla = exc_libro
+            if emision is None:
+                causa = falla.cause if isinstance(falla.cause, ApplicationError) else None
+                self._estado = EstadoFactura.RECHAZADA
+                self._motivo_codigo, self._motivo = motivo_de_no_emision(
+                    falla.activity_type, self._tipo_de(falla), causa.message if causa else "",
+                    comprobante="la factura", repetir="Cargala de nuevo con el mismo cliente e importe")
+                self._fin = True
+                return self.estado()
 
         self._resultado = emision
         self._estado = EstadoFactura.EMITIDA
@@ -444,6 +466,10 @@ class FacturaWorkflow:
         return self.estado()
 
     # -- internos -----------------------------------------------------------
+
+    @staticmethod
+    def _tipo_de(exc: ActivityError) -> str | None:
+        return exc.cause.type if isinstance(exc.cause, ApplicationError) else None
 
     def _hoy(self) -> date:
         """El día de Argentina según el reloj de Temporal (en UTC, de noche ya es mañana).

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from latido import con_latido
 import asyncio
+import time
 from datetime import date, datetime, timedelta
 
 import psycopg2
@@ -136,6 +137,8 @@ MARGEN_FECHA = timedelta(days=10)
 # La que quedó en duda y la que se carga de nuevo pueden llevar cada una 10 días, para lados opuestos.
 MARGEN_FACTURA = timedelta(days=20)
 SIN_DOCUMENTO = 99
+# Parte del tiempo de un intento en la que todavía se emite y se registra: 171 s de los 180.
+PARTE_UTIL_DEL_INTENTO = 0.95
 
 
 def _cae(info: dict) -> str:
@@ -272,9 +275,14 @@ def _ya_registrado(gateway, store, cuit: str, idem_key: str, ambiente: str) -> d
     return ya if _cae(info) == ya["cae"] else None
 
 
+def _exigir_vigente(vence: float | None) -> None:
+    if vence is not None and time.monotonic() >= vence:
+        raise RuntimeError("se terminó el tiempo de este intento")
+
+
 def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                  workflow_id: str, receptor_nombre: str = "",
-                 nro_reservado: dict | int | None = None) -> dict:
+                 nro_reservado: dict | int | None = None, vence: float | None = None) -> dict:
     """Emite en AFIP y registra el comprobante. Idempotente en dos capas.
 
     Capa 1 — la base: si `idem_key` ya tiene un comprobante registrado, se devuelve ese sin volver a
@@ -289,6 +297,10 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
     reintento. Trae el ambiente donde se reservó, que es donde se emite. Un número suelto es de una
     historia anterior a E1.56. Default `None` para no romper el replay de las ejecuciones que
     arrancaron con 6 argumentos (mismo criterio que `receptor_nombre`).
+
+    `vence` (`time.monotonic`) es cuándo se termina el tiempo de este intento. El hilo sigue vivo
+    después, pero ya no emite ni registra: el workflow pudo haber contestado que no se confirmó, y una
+    factura que entra al libro más tarde parecería de otra venta al cargarla de nuevo.
     """
     store = _comprobante_store_factory(cliente_id)
     # Se emite donde se reservó: si el usuario cambia de ambiente, el reintento sigue siendo el mismo.
@@ -333,6 +345,7 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
         ya = _ya_registrado(gateway, store, cuit, idem_key, ambiente)
         if ya:
             return _devolver_registrado(ya, payload, nro_reservado)
+        _exigir_vigente(vence)
         try:
             # El número va fijo: si otro pedido lo ocupó, ARCA rechaza éste en vez de dar el siguiente.
             res = gateway.emitir({**payload, "CbteDesde": ultimo + 1, "CbteHasta": ultimo + 1})
@@ -342,6 +355,7 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
         nro, cae, cae_vto, resultado = res.numero, res.cae, res.cae_vto, res.resultado
         fecha = _fecha(payload.get("CbteFch"))
 
+    _exigir_vigente(vence)
     comprobante_id, hubo_alerta = _registrar_con_defensa_idem(
         store, idem_key=idem_key, workflow_id=workflow_id,
         adoptada=previo is not None and not _asoc,
@@ -391,9 +405,33 @@ async def emitir_comprobante(cliente_id: str, cuit: str, payload: dict, idem_key
     # que Temporal distinga "lento" de "muerto" en segundos en vez de esperar el start_to_close entero.
     # ⚠️ Latir NO cambia la semántica de reintento: el guard anti-doble-emisión sigue siendo mirar en
     # ARCA antes de emitir, con el número fijo. Esto sólo acelera la DETECCIÓN de un worker caído.
+    tope = activity.info().start_to_close_timeout
+    vence = time.monotonic() + tope.total_seconds() * PARTE_UTIL_DEL_INTENTO if tope else None
     return await con_latido(
         asyncio.to_thread(_emitir_sync, cliente_id, cuit, payload, idem_key, workflow_id,
-                          receptor_nombre, nro_reservado))
+                          receptor_nombre, nro_reservado, vence))
+
+
+def _buscar_emision_registrada_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
+                                    nro_reservado: dict) -> dict | None:
+    ambiente = nro_reservado["ambiente"]
+    ya = _comprobante_store_factory(cliente_id).por_idem_key(idem_key, ambiente=ambiente)
+    if not ya:
+        return None
+    if (ya["cuit"], ya.get("ambiente")) != (cuit, ambiente):
+        raise _por_revisar(f"este pedido ya figura con la {ya['punto_venta']}-{ya['nro']}")
+    return _devolver_registrado(ya, payload, nro_reservado["nro"])
+
+
+@activity.defn
+async def buscar_emision_registrada(cliente_id: str, cuit: str, payload: dict, idem_key: str,
+                                    nro_reservado: dict) -> dict | None:
+    """La factura de este pedido si quedó en el libro, o `None`. Sólo lee la base: ni ARCA ni certificado.
+
+    La usa el workflow cuando `emitir_comprobante` falló en todos sus intentos: uno pudo registrar y
+    cortarse antes de contestar. Darla por no emitida haría que al cargarla de nuevo salga otra."""
+    return await asyncio.to_thread(_buscar_emision_registrada_sync, cliente_id, cuit, payload, idem_key,
+                                   nro_reservado)
 
 
 def _generar_pdf_sync(cliente_id: str, cuit: str, template: str, params: dict,

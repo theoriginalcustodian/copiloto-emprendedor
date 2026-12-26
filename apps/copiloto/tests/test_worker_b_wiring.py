@@ -3,6 +3,7 @@
 NO arranca un worker/Temporal real: ejercita `build_worker_config` (función pura factorizada) y assertea
 contra el registry de agent_runtime + el estado global de mp_refresh_activities. `conn_factory` nunca se
 invoca durante el wiring (se guarda para cuando una query lo necesite) -> este test corre sin DB real."""
+import re
 import sys
 from pathlib import Path
 
@@ -166,3 +167,11 @@ def test_sin_OPENAI_API_KEY_el_worker_igual_ARRANCA():
     assert cfg["activities"] and cfg["workflows"]
     import autosanacion_activities as A
     assert A._llm_client is None, "sin key el cliente queda None, no a medias"
+
+
+@pytest.mark.parametrize("modulo", ["afip_factura_workflow", "afip_anulacion_workflow"])
+def test_el_worker_atiende_todo_lo_que_piden_los_flujos_de_factura(modulo):
+    """Una activity pedida y sin registrar no falla: deja la factura esperando."""
+    pedidas = set(re.findall(r'execute_activity\(\s*"(\w+)"', (Path(worker_b.__file__).parent / f"{modulo}.py").read_text(encoding="utf-8")))
+    atendidas = {a.__name__ for a in worker_b.build_worker_config({}, _fake_conn_factory())["activities"]}
+    assert pedidas and pedidas <= atendidas

@@ -89,7 +89,9 @@ class Libro:
         self.filas: dict[tuple[int, int, int], dict] = {}
 
     def por_idem_key(self, clave, *, ambiente=None):
-        return next((dict(f) for f in self.filas.values() if f["idem_key"] == clave), None)
+        # Las fechas salen como texto, igual que del libro real: la fila viaja por Temporal.
+        return next(({k: v.isoformat() if isinstance(v, date) else v for k, v in f.items()}
+                     for f in self.filas.values() if f["idem_key"] == clave), None)
 
     def get(self, *, cuit, tipo_cbte, punto_venta, nro, ambiente=None):
         return self.filas.get((tipo_cbte, punto_venta, nro))
