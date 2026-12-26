@@ -22,7 +22,7 @@
  * peleándose el mismo dedo (regla de "las dos mitades" de Software Mansion — `swmansion-rn-gestures`).
  */
 import type { PropsWithChildren, ReactElement } from 'react';
-import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef } from 'react';
 import { Keyboard, StyleSheet, View, type RefreshControlProps, type StyleProp, type ViewStyle } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 
@@ -78,6 +78,12 @@ export interface ScrollFormularioProps extends PropsWithChildren {
   refreshControl?: ReactElement<RefreshControlProps>;
   /** Offset vertical en cada scroll (negativo = arrastre más allá del tope, en iOS). Lo usa el indicador del refresco. */
   onOffsetY?: (y: number) => void;
+  /**
+   * Qué se está mostrando («listado», «resumen», «comprobante»…). Cuando cambia, el área vuelve arriba: el contenido
+   * es otro y la posición del anterior no dice nada. Sin esto, tocar «Confirmar» al pie de un resumen dejaba el
+   * comprobante con el CAE arriba, fuera de la vista.
+   */
+  contenidoVisible?: string;
   testID?: string;
 }
 
@@ -87,6 +93,7 @@ export function ScrollFormulario({
   contentContainerStyle,
   refreshControl,
   onOffsetY,
+  contenidoVisible,
   testID,
 }: ScrollFormularioProps) {
   const refScroll = useRef<ScrollView>(null);
@@ -96,12 +103,25 @@ export function ScrollFormulario({
   // El último nodo que pidió revelarse, para repetir la medida cuando el teclado termina de abrir.
   const nodoPendiente = useRef<NodoMedible | null>(null);
 
-  const medirYScrollear = useCallback((nodo: NodoMedible) => {
+  const contenidoActual = useRef(contenidoVisible);
+  useLayoutEffect(() => {
+    if (contenidoActual.current === contenidoVisible) return;
+    contenidoActual.current = contenidoVisible;
+    // Un teclado que abra después no vuelve a un campo del contenido anterior.
+    nodoPendiente.current = null;
+    offsetActual.current = 0;
+    refScroll.current?.scrollTo({ y: 0, animated: false });
+  }, [contenidoVisible]);
+
+  /** `contenido`: el que estaba a la vista cuando el campo pidió mostrarse. Si ya cambió, el campo no mueve nada. */
+  const medirYScrollear = useCallback((nodo: NodoMedible, contenido: string | undefined) => {
+    if (contenido !== contenidoActual.current) return;
     const area = refArea.current;
     // `measureInWindow` es asíncrono y no se resuelve fuera de un device (en jsdom nunca llama al
     // callback). No hay nada que compensar acá: sin medidas, no se scrollea.
     area?.measureInWindow((_ax, areaY, _aAncho, areaAlto) => {
       nodo.measureInWindow((_x, campoY, _ancho, campoAlto) => {
+        if (contenido !== contenidoActual.current) return;
         const destino = calcularDesplazamiento({
           areaY,
           areaAlto,
@@ -118,7 +138,8 @@ export function ScrollFormulario({
     (nodo) => {
       if (nodo == null) return;
       nodoPendiente.current = nodo;
-      setTimeout(() => medirYScrollear(nodo), DEMORA_TECLADO_MS);
+      const contenido = contenidoActual.current;
+      setTimeout(() => medirYScrollear(nodo, contenido), DEMORA_TECLADO_MS);
     },
     [medirYScrollear]
   );
@@ -132,7 +153,8 @@ export function ScrollFormulario({
     const sub = Keyboard.addListener('keyboardDidShow', () => {
       const nodo = nodoPendiente.current;
       if (nodo == null) return;
-      setTimeout(() => medirYScrollear(nodo), DEMORA_POST_TECLADO_MS);
+      const contenido = contenidoActual.current;
+      setTimeout(() => medirYScrollear(nodo, contenido), DEMORA_POST_TECLADO_MS);
     });
     // Al cerrarse el teclado el nodo deja de ser «el que se estaba revelando»: si no, un teclado abierto
     // después por OTRO input (fuera de este scroll) volvería a scrollear hacia un campo viejo.

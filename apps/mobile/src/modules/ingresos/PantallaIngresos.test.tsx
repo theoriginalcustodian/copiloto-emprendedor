@@ -112,6 +112,19 @@ const DE_FACTURA: Ingreso = {
   presupuestoRef: null, falta: null, borrable: false,
 };
 
+/** Qué contenido declara la pantalla en cada dibujo: `ScrollFormulario` vuelve arriba cuando cambia. */
+const mockContenidos: Array<string | undefined> = [];
+jest.mock('../../theme/glass/campos/ScrollFormulario', () => {
+  const real = jest.requireActual('../../theme/glass/campos/ScrollFormulario');
+  return {
+    ...real,
+    ScrollFormulario: (props: { contenidoVisible?: string }) => {
+      mockContenidos.push(props.contenidoVisible);
+      return real.ScrollFormulario(props);
+    },
+  };
+});
+
 async function montar() {
   return render(
     <ThemeProvider>
@@ -643,5 +656,19 @@ describe('E1.33b · «Probar de nuevo»', () => {
 
     expect(await screen.findByTestId('ingresos-lista')).toBeTruthy();
     expect(listarMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('PantallaIngresos — al cambiar de vista la pantalla vuelve arriba (E1.70)', () => {
+  it('🔴 de la lista al formulario cambia el contenido declarado; al escribir, no', async () => {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('ingresos-nuevo')).toBeTruthy());
+    expect(mockContenidos.at(-1)).toBe('listado');
+    await act(async () => { fireEvent.press(screen.getByTestId('ingresos-nuevo')); });
+    expect(mockContenidos.at(-1)).toBe('formulario');
+    const antes = mockContenidos.length;
+    await act(async () => { fireEvent.changeText(screen.getByTestId('ingreso-form-monto-input'), '12'); });
+    expect(screen.getByTestId('ingreso-form-monto-input').props.value).toBe('12');
+    expect(new Set(mockContenidos.slice(antes - 1))).toEqual(new Set(['formulario']));
   });
 });

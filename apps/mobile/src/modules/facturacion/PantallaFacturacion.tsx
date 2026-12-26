@@ -660,6 +660,9 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     [dictado.dictar],
   );
 
+  // Un borrador en preparación es otro contenido: al llegar sus datos, el paso se ve desde el principio.
+  const contenidoVisible = vista === 'listado' ? 'listado' : ((pasoBackend === 'resumen' ? pasoEdicion : null) ?? pasoBackend ?? 'preparando');
+
   const cuitConocido = gate.tipo === 'listo' || gate.tipo === 'bloqueado' ? gate.cuit : null;
 
   return (
@@ -667,6 +670,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       <ScrollFormulario
         style={styles.scroll}
         testID="facturacion-lista"
+        contenidoVisible={contenidoVisible}
         contentContainerStyle={[styles.contenido, { padding: tema.espacio.md, gap: 24, paddingBottom: 120 }]}
         refreshControl={
           <RefreshControl

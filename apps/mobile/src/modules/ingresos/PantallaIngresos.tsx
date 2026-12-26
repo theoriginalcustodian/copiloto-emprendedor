@@ -192,6 +192,7 @@ export function PantallaIngresos() {
       {estado === 'ok' && (
         <ScrollFormulario
           testID="ingresos-lista"
+          contenidoVisible={vista}
           contentContainerStyle={{ padding: tema.espacio.md, gap: 20, paddingBottom: 120 }}
           refreshControl={
             <RefreshControl

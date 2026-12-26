@@ -369,6 +369,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
       {estadoVisible === 'ok' && (
         <ScrollFormulario
           testID="gastos-lista"
+          contenidoVisible={vista}
           // 20 entre bloques: la cifra, las vías de alta, el desglose y la lista se leen cada uno por separado.
           contentContainerStyle={{ padding: tema.espacio.md, gap: 20, paddingBottom: 120 }}
           refreshControl={
