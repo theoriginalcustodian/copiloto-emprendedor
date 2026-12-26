@@ -98,7 +98,7 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           APK: ${{ runner.temp }}/app-prueba.apk
-          ETIQUETA: midia # TEMP
+          ETIQUETA: ${{ inputs.etiqueta }}
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
         with:

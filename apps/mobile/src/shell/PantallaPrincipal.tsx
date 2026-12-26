@@ -314,7 +314,7 @@ export function PantallaPrincipal() {
             ocultarVacio={tutorial}
             onConexionCaida={setConexionCaida}
             onAgenda={() => empujarUnaVez('/agenda')}
-            onVerTablero={() => { console.log('DIAG onVerTablero'); empujarUnaVez('/midia'); }}
+            onVerTablero={() => empujarUnaVez('/midia')}
             // H5b: la acción de la tarjeta abre la pantalla de su `destino` (conexión, comprobante, AFIP).
             onDestino={(ruta) => empujarUnaVez(hrefDeRuta(ruta))}
             // hitl (a): el verbo de una tarjeta detectada lleva su aviso al chat, sembrado en el composer.
