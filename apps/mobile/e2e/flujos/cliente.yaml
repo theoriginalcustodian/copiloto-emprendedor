@@ -22,9 +22,24 @@ tags: [cliente]
     visible:
       id: clientes-buscar
     timeout: 60000
+# Buscar no tiene que cerrar el teclado ni perder letras (E1.81): el nombre va en dos partes, con la búsqueda
+# de la primera ya hecha en el medio y sin volver a tocar el campo. «Cliente Prueba 001» es el sembrado que sale
+# primero en la cartera y no coincide: que deje de verse prueba que la búsqueda corrió.
+- extendedWaitUntil:
+    visible:
+      text: "Cliente Prueba 001.*"
+    timeout: 60000
 - tapOn:
     id: clientes-buscar
-- inputText: ${output.clienteNombre}
+- inputText: ${output.clienteNombre.slice(0, 10)}
+- extendedWaitUntil:
+    notVisible:
+      text: "Cliente Prueba 001.*"
+    timeout: 60000
+- inputText: ${output.clienteNombre.slice(10)}
+- assertVisible:
+    id: clientes-buscar-input
+    text: ${output.clienteNombre}
 - hideKeyboard
 - extendedWaitUntil:
     visible:
