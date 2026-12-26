@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -276,5 +277,108 @@ describe('PasoItems — repetir no duplica y cada falla tiene su aviso (E1.47b)'
     await waitFor(() => prendido('agregar'));
     expect(onAgregar).toHaveBeenCalledTimes(1);
     expect(boton('error')).toBeNull();
+  });
+
+  it('(l) lo que «Actualizar» no encontró se guarda con la misma clave; el siguiente, con otra', async () => {
+    const onAgregar = vi.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    await montarPaso({ onAgregar });
+    await completarYMandar();
+    await aviso(DUDA);
+    await tocar('actualizar');
+    await aviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
+    await escribir('precio-unitario', '300');
+    await tocar('agregar');
+    await waitFor(() => expect(escrito()).toBe(''));
+    await completarYMandar();
+    await waitFor(() => expect(onAgregar).toHaveBeenCalledTimes(3));
+    const [a, b, c] = onAgregar.mock.calls.map((l) => l[0]);
+    expect(b).toEqual({ ...a, precioUnitario: '300' });
+    expect(c.clave).not.toBe(a.clave);
+  });
+
+  it('(m) mientras se manda, los campos quedan fijos', async () => {
+    let soltar = (_: EstadoFacturaResp | null) => {};
+    const onAgregar = vi.fn(() => new Promise<EstadoFacturaResp | null>((r) => (soltar = r)));
+    await montarPaso({ onAgregar });
+    await completarYMandar();
+    await waitFor(fijo);
+    await act(async () => soltar(conItems(CABLE)));
+    await waitFor(suelto);
+    });
+
+  /** Como la pantalla real: la lista se actualiza con cada lectura. */
+  async function montarConLista(over: Partial<PasoItemsProps> = {}) {
+    const props = {
+      estado: conItems(CABLE),
+      onAgregar: vi.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE)),
+      onQuitar: vi.fn().mockResolvedValue(conItems()),
+      onActualizar: vi.fn().mockResolvedValue(conItems(CABLE)),
+      ...over,
+    };
+    function Padre() {
+      const [estado, setEstado] = useState(props.estado);
+      const ver =
+        <A extends unknown[], R extends EstadoFacturaResp | null>(pedir: (...a: A) => Promise<R>) =>
+        async (...a: A) => {
+          const leido = await pedir(...a);
+          if (leido) setEstado(leido);
+          return leido;
+        };
+      return <PasoItems {...props} estado={estado} onAgregar={ver(props.onAgregar)} onQuitar={ver(props.onQuitar)} onActualizar={ver(props.onActualizar)} />;
+    }
+    render(<Padre />);
+    return props;
+  }
+
+  const claveDe = (onAgregar: PasoItemsProps['onAgregar'], n: number) =>
+    (onAgregar as ReturnType<typeof vi.fn>).mock.calls[n]![0].clave as string;
+  /** El primer pedido, llegado tarde: está en la lista con su clave. */
+  const conElPrimero = (onAgregar: PasoItemsProps['onAgregar']) =>
+    conItems({ ...CABLE, clave: claveDe(onAgregar, 0), descripcion: 'Mano de obra' });
+
+  async function corteYSinVerlo() {
+    await completarYMandar();
+    await aviso(DUDA);
+    await tocar('actualizar');
+    await aviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
+    await waitFor(() => prendido('eliminar-0'));
+  }
+
+  async function guardarDeNuevo(onAgregar: PasoItemsProps['onAgregar'], veces: number) {
+    await completarYMandar();
+    await waitFor(() => expect(onAgregar).toHaveBeenCalledTimes(veces));
+  }
+
+  it('(o) eliminar otro en el medio no pierde la clave', async () => {
+    const { onAgregar } = await montarConLista();
+    await corteYSinVerlo();
+    await tocar('eliminar-0');
+    await waitFor(() => expect(boton('eliminar-0')).toBeNull());
+    await guardarDeNuevo(onAgregar, 2);
+    expect(claveDe(onAgregar, 1)).toBe(claveDe(onAgregar, 0));
+  });
+
+  it('(p) si la lista ya trae el primero, el alta que sigue lleva otra clave', async () => {
+    const onAgregar = vi.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    await montarConLista({ onAgregar, onQuitar: vi.fn(async () => conElPrimero(onAgregar)) });
+    await corteYSinVerlo();
+    await tocar('eliminar-0');
+    await waitFor(() => expect(screen.getByTestId(`${ID}-fila-0`)).toHaveTextContent(/Mano de obra/));
+    await guardarDeNuevo(onAgregar, 2);
+    expect(claveDe(onAgregar, 1)).not.toBe(claveDe(onAgregar, 0));
+  });
+
+  it('(q) si además se elimina el primero, su clave no se vuelve a usar', async () => {
+    const onAgregar = vi.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    const onQuitar = vi.fn().mockImplementationOnce(async () => conElPrimero(onAgregar)).mockResolvedValue(conItems());
+    await montarConLista({ onAgregar, onQuitar });
+    await corteYSinVerlo();
+    await tocar('eliminar-0');
+    await waitFor(() => expect(screen.getByTestId(`${ID}-fila-0`)).toHaveTextContent(/Mano de obra/));
+    await waitFor(() => prendido('eliminar-0'));
+    await tocar('eliminar-0');
+    await waitFor(() => expect(boton('fila-0')).toBeNull());
+    await guardarDeNuevo(onAgregar, 2);
+    expect(claveDe(onAgregar, 1)).not.toBe(claveDe(onAgregar, 0));
   });
 });

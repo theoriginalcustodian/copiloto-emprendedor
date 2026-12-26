@@ -57,6 +57,9 @@ export function PasoItems({
   const [sinVer, setSinVer] = useState(false);
   const [ofreceActualizar, setOfreceActualizar] = useState(false);
   const enCurso = useRef(false);
+  /** Clave del pedido que «Actualizar» no encontró: puede llegar después, y con la misma clave no duplica.
+   * Se suelta recién al guardar o quitar un ítem con esa clave. */
+  const claveSuelta = useRef<string | null>(null);
 
   const listoLocal = descripcion.trim() !== '' && cantidad !== '' && precioUnitario !== '';
   const enviando = ocupado && quitando === null;
@@ -68,6 +71,16 @@ export function PasoItems({
     setDescripcion('');
     setCantidad('');
     setPrecioUnitario('');
+  }
+
+  /** La suelta sirve sólo si no figura en la lista: si ya llegó, usarla pisaría ese ítem. */
+  function sueltaLibre() {
+    const clave = claveSuelta.current;
+    return estado.items.some((i) => i.clave === clave) ? null : clave;
+  }
+
+  function soltar(clave: string | null) {
+    if (clave === claveSuelta.current) claveSuelta.current = null;
   }
 
   /** Un pedido por vez: el `ref` corta el segundo toque del mismo instante, antes de deshabilitar. */
@@ -106,7 +119,7 @@ export function PasoItems({
         if (!esDecimal(cantidad)) return (setAviso('Revisá la cantidad: escribila como 1.500,50.'), false);
         if (!esDecimal(precioUnitario)) return (setAviso('Revisá el precio: escribilo como 1.500,50.'), false);
         item = {
-          clave: generarId(),
+          clave: sueltaLibre() ?? generarId(),
           descripcion,
           cantidad: normalizarDecimal(cantidad),
           precioUnitario: normalizarDecimal(precioUnitario),
@@ -116,6 +129,7 @@ export function PasoItems({
       setOfreceActualizar(false);
       try {
         const leido = await onAgregar(item);
+        soltar(item.clave);
         limpiar();
         anotarLectura(leido);
         return true;
@@ -131,6 +145,8 @@ export function PasoItems({
   function quitar(item: ItemFactura, indice: number) {
     void deAUno(async () => {
       setQuitando(indice);
+      // El servidor descarta en silencio lo que llegue con una clave quitada.
+      soltar(item.clave);
       limpiar();
       try {
         anotarLectura(await onQuitar(item, indice));
@@ -158,6 +174,7 @@ export function PasoItems({
       if (enDuda === null) setAviso(null);
       else if (itemEnLaLista(leido, enDuda)) limpiar();
       else {
+        claveSuelta.current = enDuda.clave;
         setEnDuda(null);
         setAviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
       }
@@ -210,7 +227,7 @@ export function PasoItems({
           <input
             data-testid={`${testID}-descripcion`}
             type="text"
-            disabled={enDuda !== null}
+            disabled={enDuda !== null || enviando}
             value={descripcion}
             onChange={(e) => setDescripcion(e.target.value)}
           />
@@ -220,7 +237,7 @@ export function PasoItems({
           <input
             data-testid={`${testID}-cantidad`}
             type="text"
-            disabled={enDuda !== null}
+            disabled={enDuda !== null || enviando}
             inputMode="decimal"
             value={cantidad}
             onChange={(e) => setCantidad(e.target.value)}
@@ -231,7 +248,7 @@ export function PasoItems({
           <input
             data-testid={`${testID}-precio-unitario`}
             type="text"
-            disabled={enDuda !== null}
+            disabled={enDuda !== null || enviando}
             inputMode="decimal"
             value={precioUnitario}
             onChange={(e) => setPrecioUnitario(e.target.value)}

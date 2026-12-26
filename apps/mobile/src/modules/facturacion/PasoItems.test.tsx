@@ -1,4 +1,5 @@
 /** `PasoItems` solo: qué manda cuando se tipea un importe y qué dice cuando no puede (E1.45). */
+import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { ApiError, type EstadoFacturaResp } from '@copiloto/core';
@@ -369,5 +370,141 @@ describe('PasoItems — repetir no duplica y cada falla tiene su aviso (E1.47b)'
     await montarPaso({ estado: conItems({ ...CABLE, clave: null }), permiteEditar: true });
     expect(boton('editar-0')).toBeNull();
     expect(boton('eliminar-0')).not.toBeNull();
+  });
+
+  it('(l) lo que «Actualizar» no encontró se guarda con la misma clave; el siguiente, con otra', async () => {
+    const onAgregar = jest.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    await montarPaso({ onAgregar });
+    await completarYMandar();
+    await aviso(DUDA);
+    await tocar('actualizar');
+    await aviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
+    await escribir('precio-unitario', '300');
+    await tocar('agregar');
+    await waitFor(() => expect(escrito()).toBe(''));
+    await completarYMandar();
+    await waitFor(() => expect(onAgregar).toHaveBeenCalledTimes(3));
+    const [a, b, c] = onAgregar.mock.calls.map((l) => l[0]);
+    expect(b).toEqual({ ...a, precioUnitario: '300' });
+    expect(c.clave).not.toBe(a.clave);
+  });
+
+  it('(m) mientras se manda, los campos quedan fijos', async () => {
+    let soltar = (_: EstadoFacturaResp | null) => {};
+    const onAgregar = jest.fn(() => new Promise<EstadoFacturaResp | null>((r) => (soltar = r)));
+    await montarPaso({ onAgregar });
+    await completarYMandar();
+    await waitFor(fijo);
+    await act(async () => soltar(conItems(CABLE)));
+    await waitFor(suelto);
+  });
+
+  it('(n) si en cambio se corrige otro, va la clave de ése y la suelta se olvida', async () => {
+    const onAgregar = jest.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    await montarPaso({ onAgregar, permiteEditar: true });
+    await completarYMandar();
+    await aviso(DUDA);
+    await tocar('actualizar');
+    await waitFor(() => prendido('editar-0'));
+    await tocar('editar-0');
+    await tocar('agregar');
+    await waitFor(() => expect(escrito()).toBe(''));
+    expect(onAgregar.mock.calls[1]![0].clave).toBe('c-1');
+    await completarYMandar();
+    await waitFor(() => expect(onAgregar).toHaveBeenCalledTimes(3));
+    expect(onAgregar.mock.calls[2]![0].clave).toBe(onAgregar.mock.calls[0]![0].clave);
+    });
+
+  /** Como la pantalla real: la lista se actualiza con cada lectura. */
+  async function montarConLista(over: Partial<PasoItemsProps> = {}) {
+    const props = {
+      estado: conItems(CABLE),
+      onAgregar: jest.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE)),
+      onQuitar: jest.fn().mockResolvedValue(conItems()),
+      onActualizar: jest.fn().mockResolvedValue(conItems(CABLE)),
+      ...over,
+    };
+    function Padre() {
+      const [estado, setEstado] = useState(props.estado);
+      const ver =
+        <A extends unknown[], R extends EstadoFacturaResp | null>(pedir: (...a: A) => Promise<R>) =>
+        async (...a: A) => {
+          const leido = await pedir(...a);
+          if (leido) setEstado(leido);
+          return leido;
+        };
+      return <PasoItems {...props} estado={estado} onAgregar={ver(props.onAgregar)} onQuitar={ver(props.onQuitar)} onActualizar={ver(props.onActualizar)} />;
+    }
+    await render(
+      <ThemeProvider>
+        <Padre />
+      </ThemeProvider>,
+    );
+    return props;
+  }
+
+  const claveDe = (onAgregar: PasoItemsProps['onAgregar'], n: number) =>
+    (onAgregar as jest.Mock).mock.calls[n]![0].clave as string;
+  /** El primer pedido, llegado tarde: está en la lista con su clave. */
+  const conElPrimero = (onAgregar: PasoItemsProps['onAgregar']) =>
+    conItems({ ...CABLE, clave: claveDe(onAgregar, 0), descripcion: 'Mano de obra' });
+
+  async function corteYSinVerlo() {
+    await completarYMandar();
+    await aviso(DUDA);
+    await tocar('actualizar');
+    await aviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
+    await waitFor(() => prendido('eliminar-0'));
+  }
+
+  async function guardarDeNuevo(onAgregar: PasoItemsProps['onAgregar'], veces: number) {
+    await completarYMandar();
+    await waitFor(() => expect(onAgregar).toHaveBeenCalledTimes(veces));
+  }
+
+  it('(o) eliminar otro en el medio no pierde la clave', async () => {
+    const { onAgregar } = await montarConLista();
+    await corteYSinVerlo();
+    await tocar('eliminar-0');
+    await waitFor(() => expect(boton('eliminar-0')).toBeNull());
+    await guardarDeNuevo(onAgregar, 2);
+    expect(claveDe(onAgregar, 1)).toBe(claveDe(onAgregar, 0));
+  });
+
+  it('(p) si la lista ya trae el primero, el alta que sigue lleva otra clave', async () => {
+    const onAgregar = jest.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    await montarConLista({ onAgregar, onQuitar: jest.fn(async () => conElPrimero(onAgregar)) });
+    await corteYSinVerlo();
+    await tocar('eliminar-0');
+    await waitFor(() => expect(screen.getByTestId(`${ID}-fila-0`)).toHaveTextContent(/Mano de obra/));
+    await guardarDeNuevo(onAgregar, 2);
+    expect(claveDe(onAgregar, 1)).not.toBe(claveDe(onAgregar, 0));
+  });
+
+  it('(q) si además se elimina el primero, su clave no se vuelve a usar', async () => {
+    const onAgregar = jest.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    const onQuitar = jest.fn().mockImplementationOnce(async () => conElPrimero(onAgregar)).mockResolvedValue(conItems());
+    await montarConLista({ onAgregar, onQuitar });
+    await corteYSinVerlo();
+    await tocar('eliminar-0');
+    await waitFor(() => expect(screen.getByTestId(`${ID}-fila-0`)).toHaveTextContent(/Mano de obra/));
+    await waitFor(() => prendido('eliminar-0'));
+    await tocar('eliminar-0');
+    await waitFor(() => expect(boton('fila-0')).toBeNull());
+    await guardarDeNuevo(onAgregar, 2);
+    expect(claveDe(onAgregar, 1)).not.toBe(claveDe(onAgregar, 0));
+  });
+
+  it('(r) una corrección dejada como está no presta su clave al alta que sigue', async () => {
+    const { onAgregar } = await montarConLista({ permiteEditar: true });
+    await tocar('editar-0');
+    await escribir('precio-unitario', '300');
+    await tocar('agregar');
+    await aviso(DUDA);
+    await tocar('actualizar');
+    await aviso('Fijate en la lista: si el cambio no está, volvé a guardarlo.');
+    await tocar('editar-cancelar');
+    await guardarDeNuevo(onAgregar, 2);
+    expect(claveDe(onAgregar, 1)).not.toBe('c-1');
   });
 });
