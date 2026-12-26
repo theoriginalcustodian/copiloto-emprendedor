@@ -1,0 +1,70 @@
+appId: app.copiloto.emprendedor.e2e
+name: rec-bi-completo
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _rec-abrir.yaml
+    env:
+      FUNCION: inteligencia
+- extendedWaitUntil:
+    visible:
+      id: inteligencia-caja
+    timeout: 60000
+- takeScreenshot: 01-bi
+- tapOn:
+    id: inteligencia-ganancia-mes-.*
+    index: 1
+    optional: true
+- takeScreenshot: 01b-otro-mes
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 02-bi
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 03-bi
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 04-bi
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 05-bi
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 06-bi
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 07-bi
+- scrollUntilVisible:
+    element:
+      id: inteligencia-grafico-margen-trabajo-ver-todos
+    direction: UP
+    optional: true
+    timeout: 15000
+- tapOn:
+    id: inteligencia-grafico-margen-trabajo-ver-todos
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 08-trabajos
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 09-trabajos-abajo
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 10-atras-de-trabajos
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- waitForAnimationToEnd
+- takeScreenshot: 11-volver-del-inicio
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 12-atras-de-bi

@@ -1,0 +1,116 @@
+appId: app.copiloto.emprendedor.e2e
+name: rec-gas-montos
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _alta.yaml
+- runFlow:
+    file: _rec-abrir.yaml
+    env:
+      FUNCION: gastos
+- takeScreenshot: 01-vacio
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gastos-nuevo
+- takeScreenshot: 02-form
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-monto-input
+- inputText: "0"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-guardar
+- takeScreenshot: 03-cero
+- runFlow:
+    file: _rec-tocar-arriba.yaml
+    env:
+      ID: gasto-monto-input
+- eraseText: 12
+- inputText: "-50"
+- takeScreenshot: 04-negativo-teclado
+- hideKeyboard
+- takeScreenshot: 05-negativo
+- runFlow:
+    file: _rec-tocar-arriba.yaml
+    env:
+      ID: gasto-monto-input
+- eraseText: 12
+- inputText: "1.500"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: gastos-resumen|gasto-error
+    timeout: 60000
+- takeScreenshot: 06-mil-quinientos
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: gastos
+      CUANTOS: "1"
+      MONTOS: "1500"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gastos-nuevo
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-monto-input
+- inputText: "1500,50"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: gastos-resumen|gasto-error
+    timeout: 60000
+- takeScreenshot: 07-con-coma
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gastos-nuevo
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-monto-input
+- inputText: "987654321"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-proveedor-input
+- inputText: "Distribuidora Mayorista del Litoral Sociedad Anonima Sucursal Norte numero 3"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: gastos-resumen|gasto-error
+    timeout: 60000
+- takeScreenshot: 08-nueve-cifras
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 09-lista-nueve-cifras
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: gastos
+      CUANTOS: "3"
+      MONTOS: "1500,1500.5,987654321"

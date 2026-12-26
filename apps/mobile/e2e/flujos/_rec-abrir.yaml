@@ -1,0 +1,14 @@
+# Abre una función desplazando si hace falta (letra grande). FUNCION = gastos | ingresos | inteligencia.
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: panel-funciones-pestana
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: tile-${FUNCION}
+    optional: true
+    timeout: 10000
+- tapOn:
+    id: tile-${FUNCION}
+- waitForAnimationToEnd

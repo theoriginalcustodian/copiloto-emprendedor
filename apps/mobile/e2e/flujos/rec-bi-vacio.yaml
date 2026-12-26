@@ -1,0 +1,60 @@
+appId: app.copiloto.emprendedor.e2e
+name: rec-bi-vacio
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _alta.yaml
+- runFlow:
+    file: _rec-abrir.yaml
+    env:
+      FUNCION: inteligencia
+- extendedWaitUntil:
+    visible:
+      id: inteligencia-caja
+    timeout: 60000
+    optional: true
+- takeScreenshot: 01-vacio
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 02-vacio
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 03-vacio
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 04-vacio
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 05-vacio
+- tapOn:
+    id: glass-volver
+    optional: true
+- setAirplaneMode: enabled
+- tapOn:
+    id: tile-inteligencia
+- extendedWaitUntil:
+    visible:
+      id: inteligencia-no-disponible
+    timeout: 45000
+    optional: true
+- takeScreenshot: 06-sin-red
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: nunca-existe
+    timeout: 6000
+    optional: true
+- tapOn:
+    text: ".*[Rr]eintentar.*|.*de nuevo.*"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: inteligencia-caja
+    timeout: 30000
+    optional: true
+- takeScreenshot: 07-probar-de-nuevo

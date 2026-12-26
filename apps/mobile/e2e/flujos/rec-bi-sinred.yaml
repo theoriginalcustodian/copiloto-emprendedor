@@ -1,0 +1,54 @@
+appId: app.copiloto.emprendedor.e2e
+name: rec-bi-sinred
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _rec-abrir.yaml
+    env:
+      FUNCION: inteligencia
+- extendedWaitUntil:
+    visible:
+      id: inteligencia-caja
+    timeout: 60000
+- setAirplaneMode: enabled
+- swipe:
+    start: "50%,35%"
+    end: "50%,85%"
+    duration: 800
+- extendedWaitUntil:
+    visible:
+      id: nunca-existe
+    timeout: 8000
+    optional: true
+- takeScreenshot: 01-refrescar-sin-red
+- scrollUntilVisible:
+    element:
+      id: inteligencia-grafico-margen-trabajo-ver-todos
+    optional: true
+    timeout: 20000
+- takeScreenshot: 02-abajo
+- tapOn:
+    id: inteligencia-grafico-margen-trabajo-ver-todos
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: trabajos-error
+    timeout: 45000
+    optional: true
+- takeScreenshot: 03-trabajos-sin-red
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: nunca-existe
+    timeout: 8000
+    optional: true
+- takeScreenshot: 04-vuelve-la-red

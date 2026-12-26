@@ -1,0 +1,64 @@
+appId: app.copiloto.emprendedor.e2e
+name: rec-gas-doble
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _alta.yaml
+- runFlow:
+    file: _rec-abrir.yaml
+    env:
+      FUNCION: gastos
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gastos-nuevo
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-monto-input
+- inputText: "2222"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: gasto-guardar
+    optional: true
+- tapOn:
+    id: gasto-guardar
+    repeat: 3
+    delay: 60
+- extendedWaitUntil:
+    visible:
+      id: gastos-resumen
+    timeout: 60000
+- takeScreenshot: 01-guardado
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: gastos
+      CUANTOS: "1"
+      MONTOS: "2222"
+- tapOn:
+    id: gasto-[0-9]+
+- extendedWaitUntil:
+    visible:
+      id: detalle-gasto-corregir
+    timeout: 60000
+- takeScreenshot: 02-detalle
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: detalle-gasto-borrar
+- takeScreenshot: 03-confirmar
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 04-atras-en-detalle
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: gastos
+      CUANTOS: "1"

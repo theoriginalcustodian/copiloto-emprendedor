@@ -1,0 +1,115 @@
+appId: app.copiloto.emprendedor.e2e
+name: rec-gas-corregir
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _alta.yaml
+- runFlow:
+    file: _rec-abrir.yaml
+    env:
+      FUNCION: gastos
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gastos-nuevo
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-monto-input
+- inputText: "3000"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: gastos-resumen
+    timeout: 60000
+- tapOn:
+    id: gasto-[0-9]+
+- extendedWaitUntil:
+    visible:
+      id: detalle-gasto-corregir
+    timeout: 60000
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: detalle-gasto-corregir
+- takeScreenshot: 01-corregir
+- scrollUntilVisible:
+    element:
+      id: gasto-fecha-mes
+    optional: true
+- tapOn:
+    id: gasto-fecha-mes
+    point: "95%,50%"
+- eraseText: 2
+- inputText: "10"
+- takeScreenshot: 02-fecha-teclado
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: detalle-gasto-monto|gasto-error
+    timeout: 60000
+    optional: true
+- takeScreenshot: 03-otro-mes
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: fechas
+- tapOn:
+    id: detalle-gasto-cerrar
+    optional: true
+- takeScreenshot: 04-lista-otro-mes
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 05-lista-otro-mes-abajo
+- tapOn:
+    id: gasto-[0-9]+
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: detalle-gasto-corregir
+    timeout: 30000
+    optional: true
+- tapOn:
+    id: detalle-gasto-corregir
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: gasto-fecha-anio
+    optional: true
+- tapOn:
+    id: gasto-fecha-anio
+    point: "95%,50%"
+- eraseText: 4
+- inputText: "2030"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: detalle-gasto-monto|gasto-error
+    timeout: 60000
+    optional: true
+- takeScreenshot: 06-fecha-futura
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: fechas
+- tapOn:
+    id: detalle-gasto-cerrar
+    optional: true
+- takeScreenshot: 07-lista-futura

@@ -1,0 +1,31 @@
+appId: app.copiloto.emprendedor.e2e
+name: rec-gas-dock
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _alta.yaml
+- runFlow:
+    file: _rec-abrir.yaml
+    env:
+      FUNCION: gastos
+- tapOn:
+    text: ".*Anot. un gasto.*"
+- inputText: "gaste 2500 en nafta"
+- takeScreenshot: 01-dock-teclado
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: formulario-gasto
+    timeout: 45000
+    optional: true
+- takeScreenshot: 02-propuesta
+- scroll
+- takeScreenshot: 03-propuesta-abajo
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 04-atras

@@ -1,0 +1,60 @@
+appId: app.copiloto.emprendedor.e2e
+name: rec-gas-trabajo
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _rec-abrir.yaml
+    env:
+      FUNCION: gastos
+- takeScreenshot: 01-resumen
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 02-lista
+- tapOn:
+    id: gasto-[0-9]+
+- extendedWaitUntil:
+    visible:
+      id: detalle-gasto-corregir
+    timeout: 60000
+- takeScreenshot: 03-detalle
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: detalle-gasto-imputar
+- extendedWaitUntil:
+    visible:
+      id: detalle-gasto-trabajos|detalle-gasto-trabajos-vacio|detalle-gasto-trabajos-no-disponible
+    timeout: 45000
+    optional: true
+- takeScreenshot: 04-trabajos
+- tapOn:
+    id: detalle-gasto-trabajos-opcion-.*
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: detalle-gasto-trabajo-imputado
+    timeout: 45000
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: detalle-gasto-desimputar
+    optional: true
+- takeScreenshot: 05-imputado
+- tapOn:
+    id: detalle-gasto-desimputar
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: detalle-gasto-sin-imputar
+    timeout: 45000
+    optional: true
+- takeScreenshot: 06-quitado

@@ -1,0 +1,13 @@
+# Desplaza hasta ID hacia abajo y lo toca.
+appId: app.copiloto.emprendedor.e2e
+---
+- scrollUntilVisible:
+    element:
+      id: ${ID}
+    direction: DOWN
+    optional: true
+    timeout: 12000
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn:
+    id: ${ID}

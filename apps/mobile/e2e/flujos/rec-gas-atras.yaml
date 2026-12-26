@@ -1,0 +1,76 @@
+appId: app.copiloto.emprendedor.e2e
+name: rec-gas-atras
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _alta.yaml
+- runFlow:
+    file: _rec-abrir.yaml
+    env:
+      FUNCION: gastos
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gastos-nuevo
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-monto-input
+- inputText: "4321"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-proveedor-input
+- inputText: "Kiosco"
+- hideKeyboard
+- takeScreenshot: 01-cargado
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- waitForAnimationToEnd
+- takeScreenshot: 02-volver-del-inicio
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 03-atras-con-datos
+- tapOn:
+    id: gastos-nuevo
+    optional: true
+- takeScreenshot: 04-reabrir-form
+- tapOn:
+    id: gasto-monto-input
+    optional: true
+- inputText: "777"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: gasto-cancelar
+    optional: true
+- tapOn:
+    id: gasto-cancelar
+    optional: true
+- takeScreenshot: 05-cancelar
+- tapOn:
+    id: gastos-nuevo
+    optional: true
+- tapOn:
+    id: gasto-monto-input
+    optional: true
+- inputText: "888"
+- hideKeyboard
+- stopApp
+- launchApp:
+    stopApp: false
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: 06-cerrar-y-abrir
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: gastos
+      CUANTOS: "0"

@@ -1,0 +1,92 @@
+appId: app.copiloto.emprendedor.e2e
+name: rec-gas-sinred
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _alta.yaml
+- runFlow:
+    file: _rec-abrir.yaml
+    env:
+      FUNCION: gastos
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gastos-nuevo
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-monto-input
+- inputText: "5555"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-proveedor-input
+- inputText: "Sin red"
+- hideKeyboard
+- setAirplaneMode: enabled
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: gasto-error
+    timeout: 45000
+    optional: true
+- takeScreenshot: 01-guardar-sin-red
+- setAirplaneMode: disabled
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: nunca-existe
+    timeout: 6000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: gastos-resumen|gasto-error
+    timeout: 60000
+    optional: true
+- takeScreenshot: 02-reintento
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: gastos
+      CUANTOS: "1"
+      MONTOS: "5555"
+- tapOn:
+    id: glass-volver
+    optional: true
+- setAirplaneMode: enabled
+- tapOn:
+    id: tile-gastos
+- extendedWaitUntil:
+    visible:
+      id: gastos-error|gastos-no-disponible
+    timeout: 45000
+    optional: true
+- takeScreenshot: 03-cargar-sin-red
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: nunca-existe
+    timeout: 6000
+    optional: true
+- tapOn:
+    text: ".*[Rr]eintentar.*|.*de nuevo.*"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: gastos-resumen
+    timeout: 30000
+    optional: true
+- takeScreenshot: 04-probar-de-nuevo
