@@ -165,6 +165,8 @@ contar_falla() { # contar_falla <carpeta>
   echo "::group::falla en $(basename "$1")"
   tail -n 40 "$1/consola.log" || true
   grep -rhsE --include=maestro.log "CommandFailed|Exception:" "$1" | tail -n 15 || true
+  echo "Últimos pasos:"
+  grep -rhsE --include=maestro.log "(RUNNING|COMPLETED|FAILED)$" "$1" | tail -n 15 || true
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
   echo "En pantalla:"
   adb shell cat /data/local/tmp/ui.xml 2>/dev/null |
