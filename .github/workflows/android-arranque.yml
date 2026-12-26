@@ -3,6 +3,8 @@
 # Solo:     en un PR que toque este archivo o el guión, siempre 10 veces.
 # Deja por repetición captura, video, registro y tiempos (artefacto `android-arranque-N`, 7 días).
 # No se reintenta una repetición en rojo: se mira el registro y se cuenta de cero.
+# Primera tanda (26/12/2026, sha cb25cec0): 10 de 10, emulador 16970787, 91 a 108 s por trabajo.
+# https://github.com/theoriginalcustodian/copiloto-emprendedor/actions/runs/51888537909
 name: android-arranque
 on:
   workflow_dispatch:
