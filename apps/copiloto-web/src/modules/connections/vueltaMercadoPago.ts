@@ -13,6 +13,30 @@ export function avisarVueltaMercadoPago(status: EstadoVueltaMercadoPago): void {
   if (texto !== null) window.alert(texto);
 }
 
+// Volver sin sesión se recuerda para avisar al entrar. En `sessionStorage`, porque entrar con Google sale
+// de la página; vale lo mismo que el enlace de vuelta y se usa una sola vez.
+const CLAVE_SIN_SESION = 'copiloto-mp-sin-sesion';
+const VIGENCIA_SIN_SESION_MS = 10 * 60 * 1000;
+
+export function recordarVueltaSinSesion(): void {
+  try {
+    window.sessionStorage.setItem(CLAVE_SIN_SESION, String(Date.now()));
+  } catch {
+    // Sin almacenamiento tampoco queda la sesión: no hay ingreso al que avisarle.
+  }
+}
+
+/** ¿Hay un aviso pendiente y vigente? Lo borra. */
+export function tomarVueltaSinSesion(): boolean {
+  try {
+    const desde = window.sessionStorage.getItem(CLAVE_SIN_SESION);
+    window.sessionStorage.removeItem(CLAVE_SIN_SESION);
+    return desde !== null && Date.now() - Number(desde) <= VIGENCIA_SIN_SESION_MS;
+  } catch {
+    return false;
+  }
+}
+
 /** Termina la conexión con la sesión guardada. Nunca rechaza. */
 export async function terminarVueltaMercadoPago(vuelta: string): Promise<void> {
   const { status } = await completarMercadoPago(vuelta);

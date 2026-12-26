@@ -86,8 +86,6 @@ describe('App — cada sesión empieza de cero (E1.10f)', () => {
 
   it('(f) la cuenta recién creada abre en Conexiones; sale y entra otra: abre en el chat', async () => {
     vi.mocked(api.signup).mockResolvedValueOnce({
-      cliente_id: 'c-nuevo',
-      auth_user_id: 'u-nuevo',
       email: 'nueva@a.com',
       cuenta_nueva: true,
     });

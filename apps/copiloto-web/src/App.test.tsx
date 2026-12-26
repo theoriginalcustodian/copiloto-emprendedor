@@ -128,8 +128,6 @@ describe('App (router raíz)', () => {
     // sobrevive la transición de `status` es la MISMA instancia de componente cambiando de props
     // (rerender), no un render nuevo: un render nuevo perdería el estado igual que un remount real.
     vi.mocked(api.signup).mockResolvedValueOnce({
-      cliente_id: 'c-nuevo',
-      auth_user_id: 'u-nuevo',
       email: 'nueva@a.com',
       cuenta_nueva: true,
     });
@@ -167,8 +165,6 @@ describe('App (router raíz)', () => {
     // sobrevive la transición de `status` es la MISMA instancia de componente cambiando de props
     // (rerender), no un render nuevo: un render nuevo perdería el estado igual que un remount real.
     vi.mocked(api.signup).mockResolvedValueOnce({
-      cliente_id: 'c-nuevo',
-      auth_user_id: 'u-nuevo',
       email: 'nueva@a.com',
       cuenta_nueva: false,
     });
