@@ -25,7 +25,7 @@ tags: [cliente]
 - tapOn:
     id: clientes-buscar
 - inputText: ${output.clienteNombre}
-- hideKeyboard
+# Sin cerrar el teclado: el resultado queda arriba, y en Android cerrarlo acá sacaba de la app.
 - extendedWaitUntil:
     visible:
       id: cliente-${output.clienteId}

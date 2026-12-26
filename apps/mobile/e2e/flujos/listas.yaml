@@ -49,12 +49,11 @@ tags: [listas]
 - takeScreenshot: fin-gastos
 
 # ---- ingresos
-# Volver a abrir la app (sin borrar la sesión) deja el panel a mano.
-- launchApp
-- extendedWaitUntil:
-    visible:
-      id: panel-funciones-pestana
-    timeout: 60000
+# Cada lista arranca con la app limpia, como la primera.
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
 - runFlow:
     file: _abrir_funcion.yaml
     env:
@@ -88,12 +87,11 @@ tags: [listas]
 - takeScreenshot: fin-ingresos
 
 # ---- presupuestos
-# Volver a abrir la app (sin borrar la sesión) deja el panel a mano.
-- launchApp
-- extendedWaitUntil:
-    visible:
-      id: panel-funciones-pestana
-    timeout: 60000
+# Cada lista arranca con la app limpia, como la primera.
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
 - runFlow:
     file: _abrir_funcion.yaml
     env:
@@ -127,12 +125,11 @@ tags: [listas]
 - takeScreenshot: fin-presupuestos
 
 # ---- comprobantes
-# Volver a abrir la app (sin borrar la sesión) deja el panel a mano.
-- launchApp
-- extendedWaitUntil:
-    visible:
-      id: panel-funciones-pestana
-    timeout: 60000
+# Cada lista arranca con la app limpia, como la primera.
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
 - runFlow:
     file: _abrir_funcion.yaml
     env:
@@ -166,12 +163,11 @@ tags: [listas]
 - takeScreenshot: fin-comprobantes
 
 # ---- clientes
-# Volver a abrir la app (sin borrar la sesión) deja el panel a mano.
-- launchApp
-- extendedWaitUntil:
-    visible:
-      id: panel-funciones-pestana
-    timeout: 60000
+# Cada lista arranca con la app limpia, como la primera.
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
 - runFlow:
     file: _abrir_funcion.yaml
     env:

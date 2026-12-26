@@ -170,6 +170,9 @@ contar_falla() { # contar_falla <carpeta>
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
   echo "Caídas y cierres de la app:"
   adb logcat -d -t 4000 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|ANR in|lowmemorykiller|Process .*$PAQUETE.*has died|Force stopping $PAQUETE" | tail -n 25 || true
+  find "$1" -name '*.png' -printf '%T@ %p\n' | sort -n | tail -n 2 | while read -r _ png; do # DIAG-TEMPORAL
+    echo "DIAGPNG ${png##*/} $(base64 -w0 "$png")"
+  done
   echo "En pantalla:"
   adb shell cat /data/local/tmp/ui.xml 2>/dev/null |
     grep -oE '(resource-id|text|content-desc)="[^"]+"' | head -n 60 || true
