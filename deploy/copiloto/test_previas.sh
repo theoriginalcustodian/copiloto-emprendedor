@@ -42,7 +42,8 @@ cat > "$RAIZ/bin/ssh" <<'STUB'
 #!/usr/bin/env bash
 [ -z "${UC_TEST_SSH_CAIDO:-}" ] || exit 255
 shift
-TMPDIR="$UC_TEST_TMP" exec bash -c "$*"
+[ -n "${UC_TEST_SSH_CORTADO:-}" ] || TMPDIR="$UC_TEST_TMP" exec bash -c "$*"
+cat > /dev/null; printf "VEREDICTO %s: SI" "$UC_TEST_SSH_CORTADO"; exit 255
 STUB
 cat > "$RAIZ/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -106,6 +107,13 @@ rm "$L/suelto"
 UC_TEST_SSH_CAIDO=1 correr publicar
 verificar "sin servidor: sale en 3, nunca en 0 ni en 1" test "$RC" = 3
 verificar "sin servidor: lo dice" contiene "VEREDICTO publicar: NO SE PUDO"
+
+for modo in publicar volver; do
+  UC_TEST_SSH_CORTADO=$modo correr "$modo"
+  verificar "$modo, cortado después del veredicto: sale en 3" test "$RC" = 3
+  verificar "$modo, cortado después del veredicto: la última línea no dice SI" \
+    test "${SALIDA##*$'\n'}" = "VEREDICTO $modo: NO SE PUDO · terminó mal después del veredicto (código 255)"
+done
 
 UC_VENV="$RAIZ/no-esta" correr publicar
 verificar "sin Python en el servidor sale en 3" test "$RC" = 3

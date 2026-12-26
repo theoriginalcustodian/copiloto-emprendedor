@@ -64,9 +64,15 @@ tar -C "$LOCAL" -czf - deploy/copiloto/previas_remoto.py deploy/copiloto/depende
   | tee "$salida"
 codigo=("${PIPESTATUS[@]}")
 
+# Cortado a mitad de línea: lo que se agregue va en una línea propia.
+[ -z "$(tail -c1 "$salida")" ] || echo
 # Sin la línea de veredicto, el código no dice nada de las condiciones: no se midió.
 if ! grep -q "^VEREDICTO $MODO:" "$salida"; then
   echo "VEREDICTO $MODO: NO SE PUDO · el servidor no contestó (código ${codigo[1]})"
   exit 3
 fi
-exit "${codigo[1]}"
+# Otro código: la conexión o el proceso del servidor terminaron mal después del veredicto. No se da por medido.
+case "${codigo[1]}" in
+  0|1|3) exit "${codigo[1]}" ;;
+  *) echo "VEREDICTO $MODO: NO SE PUDO · terminó mal después del veredicto (código ${codigo[1]})"; exit 3 ;;
+esac
