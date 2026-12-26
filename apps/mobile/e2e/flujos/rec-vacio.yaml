@@ -56,6 +56,9 @@ onFlowComplete:
       visible:
         id: onboarding-perfil
     commands:
+      - scrollUntilVisible:
+          element:
+            id: onboarding-perfil-nombre-comercial-input
       - tapOn:
           id: onboarding-perfil-nombre-comercial-input
       - inputText: Prueba de recorrido
