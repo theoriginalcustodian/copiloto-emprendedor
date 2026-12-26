@@ -92,6 +92,8 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   const [sondeoAgotado, setSondeoAgotado] = useState(false);
   /** No se sabe si la confirmación entró: se sigue mirando hasta saberlo. */
   const [enDuda, setEnDuda] = useState(false);
+  /** La factura ya no es la de esta tarjeta, que no se actualiza: se revisa en Facturación. */
+  const [cambio, setCambio] = useState(false);
 
   useEffect(() => {
     if (!enDuda) return;
@@ -213,12 +215,15 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
     setEnviando(true);
     setMotivo(null);
     try {
-      const res = await confirmarConTokenFresco(propuesta.facturaId);
+      const res = await confirmarConTokenFresco(propuesta.facturaId, propuesta);
       if (res.enDuda) setEnDuda(true);
       if (res.emitida) {
         setEnDuda(false);
         setComprobante(res.estado ?? null);
         setEstado('emitida');
+      } else if (res.cambio) {
+        setCambio(true);
+        setMotivo('Esta factura cambió después de este mensaje. Revisala en Facturación antes de emitirla.');
       } else {
         setMotivo(res.motivo ?? 'No pudimos emitirla. Revisá el resumen antes de reintentar.');
       }
@@ -298,7 +303,7 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
           </p>
         )}
 
-        {lista ? (
+        {lista && !cambio ? (
           <Button
             variant="primary"
             onClick={() => void emitir()}
@@ -314,7 +319,7 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
               onClick={() => onCompletarAMano(propuesta.facturaId)}
               data-testid="factura-propuesta-completar"
             >
-              Completar a mano
+              {cambio ? 'Revisar la factura' : 'Completar a mano'}
             </Button>
           )
         )}

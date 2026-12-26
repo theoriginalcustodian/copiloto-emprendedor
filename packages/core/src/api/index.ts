@@ -285,6 +285,7 @@ export {
   confirmarAnulacion,
   confirmarConTokenFresco,
   MOTIVO_CANCELADA,
+  MOTIVO_CAMBIO,
   MOTIVO_EN_DUDA,
   confirmarFactura,
   crearFactura,

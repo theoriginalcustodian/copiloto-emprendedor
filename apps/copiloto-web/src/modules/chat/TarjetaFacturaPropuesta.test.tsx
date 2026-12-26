@@ -130,6 +130,18 @@ describe('TarjetaFacturaPropuesta', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
+  it('si la factura cambió, no ofrece Emitir otra vez: manda a revisarla', async () => {
+    mockConfirmar.mockResolvedValue({ emitida: false, cambio: true, motivo: 'cambió', estado: estadoEmitido() });
+    const abrir = vi.fn();
+    render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} onCompletarAMano={abrir} />);
+    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+
+    await waitFor(() => expect(screen.getByTestId('factura-propuesta-error')).toHaveTextContent('Revisala en Facturación'));
+    expect(screen.queryByTestId('factura-propuesta-emitir')).toBeNull();
+    fireEvent.click(screen.getByText('Revisar la factura'));
+    expect(abrir).toHaveBeenCalledWith('presu-12');
+  });
+
   it('faltantes vacío → botón Emitir; al tocarlo, confía en `confirmarConTokenFresco`', async () => {
     mockConfirmar.mockResolvedValue({ emitida: true, estado: estadoEmitido({ terminado: true }) });
     render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
@@ -138,7 +150,7 @@ describe('TarjetaFacturaPropuesta', () => {
     expect(screen.getByTestId('factura-propuesta-emitir')).toHaveTextContent(/^Emitir la factura$/);
     fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
 
-    expect(mockConfirmar).toHaveBeenCalledWith('presu-12');
+    expect(mockConfirmar).toHaveBeenCalledWith('presu-12', propuesta());
     await waitFor(() => expect(screen.getByTestId('factura-propuesta-emitida')).toBeInTheDocument());
     expect(screen.getByTestId('factura-propuesta-emitida')).toHaveTextContent('Factura emitida.');
   });
