@@ -30,7 +30,7 @@ case "$*" in
   "shell [ -e "*) f="\${2% ]}"; [ -e "$ESTADO/\${f##*/}" ];;
   pull*) cat "$ESTADO/\${2##*/}" > "$3";;
   "shell rm -f "*) rm -f "$ESTADO/\${4##*/}";;
-  "shell settings put secure "*) echo "\$5=\$6" >> "$ESTADO/ajustes";;
+  "shell settings put secure "*) echo "$5=$6" >> "$ESTADO/ajustes";;
   "logcat -d") echo registro;;
   *) :;;
 esac
