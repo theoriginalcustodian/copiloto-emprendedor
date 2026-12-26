@@ -29,7 +29,9 @@ fallar() { motivo=$1; echo "comprobar-arranque: $1" >&2; exit 1; }
 igual() { local v; v=$(leer getprop "$1"); [ "$v" = "$2" ] || fallar "$1 es «$v» y se esperaba «$2»"; }
 
 uptime=$(leer cat /proc/uptime | cut -d' ' -f1)
-version=$(timeout 20 "${ANDROID_HOME:-/no-hay}/emulator/emulator" -version 2>/dev/null | grep -m1 -i version || true)
+# La del emulador que está corriendo sale en su propia salida; si no está, se le pregunta al programa.
+version=$(grep -ahm1 -i 'emulator version' "$salida/emulador.txt" 2>/dev/null \
+  || timeout 20 "${ANDROID_HOME:-/no-hay}/emulator/emulator" -version 2>&1 | grep -m1 -i 'emulator version' || true)
 echo "comprobar-arranque: ${version:-emulador sin versión}"
 igual sys.boot_completed 1
 igual ro.build.version.sdk "$esperada"
