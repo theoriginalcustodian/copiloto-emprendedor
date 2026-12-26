@@ -4,6 +4,7 @@ appId: app.copiloto.emprendedor.e2e
 name: listas
 tags: [listas]
 ---
+# En Android las listas de 100 y 200 filas tardan minutos en recorrerse: se desliza rápido y con margen.
 # Antes de abrir la app: completa lo que falte para que cada lista tenga otra página y anota qué buscar.
 - runScript:
     file: ../scripts/api.js
@@ -27,7 +28,8 @@ tags: [listas]
           element:
             id: gastos-cargar-mas
           centerElement: true
-          timeout: 180000
+          speed: 90
+          timeout: 600000
       - waitForAnimationToEnd
       - tapOn:
           id: gastos-cargar-mas
@@ -39,7 +41,8 @@ tags: [listas]
     element:
       id: gasto-${output.gastos.ultima}
     centerElement: true
-    timeout: 180000
+    speed: 90
+    timeout: 600000
 # Una sola vez cada fila: repetir una página la dibuja de nuevo.
 - assertNotVisible:
     id: gasto-${output.gastos.segunda}
@@ -65,7 +68,8 @@ tags: [listas]
           element:
             id: ingresos-cargar-mas
           centerElement: true
-          timeout: 180000
+          speed: 90
+          timeout: 600000
       - waitForAnimationToEnd
       - tapOn:
           id: ingresos-cargar-mas
@@ -77,7 +81,8 @@ tags: [listas]
     element:
       id: ingresos-fila-${output.ingresos.ultima}
     centerElement: true
-    timeout: 180000
+    speed: 90
+    timeout: 600000
 # Una sola vez cada fila: repetir una página la dibuja de nuevo.
 - assertNotVisible:
     id: ingresos-fila-${output.ingresos.segunda}
@@ -103,7 +108,8 @@ tags: [listas]
           element:
             id: presupuestos-cargar-mas
           centerElement: true
-          timeout: 180000
+          speed: 90
+          timeout: 600000
       - waitForAnimationToEnd
       - tapOn:
           id: presupuestos-cargar-mas
@@ -115,7 +121,8 @@ tags: [listas]
     element:
       id: presupuesto-card-${output.presupuestos.ultima}
     centerElement: true
-    timeout: 180000
+    speed: 90
+    timeout: 600000
 # Una sola vez cada fila: repetir una página la dibuja de nuevo.
 - assertNotVisible:
     id: presupuesto-card-${output.presupuestos.segunda}
@@ -141,7 +148,8 @@ tags: [listas]
           element:
             id: comprobantes-cargar-mas
           centerElement: true
-          timeout: 180000
+          speed: 90
+          timeout: 600000
       - waitForAnimationToEnd
       - tapOn:
           id: comprobantes-cargar-mas
@@ -153,7 +161,8 @@ tags: [listas]
     element:
       id: facturacion-mis-comprobantes-fila-${output.comprobantes.ultima}
     centerElement: true
-    timeout: 180000
+    speed: 90
+    timeout: 600000
 # Una sola vez cada fila: repetir una página la dibuja de nuevo.
 - assertNotVisible:
     id: facturacion-mis-comprobantes-fila-${output.comprobantes.segunda}
@@ -179,7 +188,8 @@ tags: [listas]
           element:
             id: clientes-cargar-mas
           centerElement: true
-          timeout: 180000
+          speed: 90
+          timeout: 600000
       - waitForAnimationToEnd
       - tapOn:
           id: clientes-cargar-mas
@@ -191,7 +201,8 @@ tags: [listas]
     element:
       id: cliente-${output.clientes.ultima}
     centerElement: true
-    timeout: 180000
+    speed: 90
+    timeout: 600000
 # Una sola vez cada fila: repetir una página la dibuja de nuevo.
 - assertNotVisible:
     id: cliente-${output.clientes.segunda}
