@@ -1,4 +1,5 @@
 /** `PasoItems` solo: qué manda cuando se tipea un importe y qué dice cuando no puede (E1.45). */
+import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { ApiError, type EstadoFacturaResp } from '@copiloto/core';
@@ -369,5 +370,155 @@ describe('PasoItems — repetir no duplica y cada falla tiene su aviso (E1.47b)'
     await montarPaso({ estado: conItems({ ...CABLE, clave: null }), permiteEditar: true });
     expect(boton('editar-0')).toBeNull();
     expect(boton('eliminar-0')).not.toBeNull();
+  });
+
+  it('(l) mientras se manda, los campos quedan fijos', async () => {
+    let soltar = (_: EstadoFacturaResp | null) => {};
+    const onAgregar = jest.fn(() => new Promise<EstadoFacturaResp | null>((r) => (soltar = r)));
+    await montarPaso({ onAgregar });
+    await completarYMandar();
+    await waitFor(fijo);
+    await act(async () => soltar(conItems(CABLE)));
+    await waitFor(suelto);
+  });
+
+  const FIJATE = 'Fijate en la lista: si el cambio no está, volvé a guardarlo.';
+  type Alta = Parameters<PasoItemsProps['onAgregar']>[0];
+
+  /** La pantalla real contra un servidor de mentira: una clave quitada no vuelve. El primer alta se corta. */
+  async function conAltaCortada(over: Partial<PasoItemsProps> = {}) {
+    const servidor = { items: [CABLE] as Alta[], quitadas: new Set<string | null>() };
+    const llega = (i: Alta) => {
+      if (servidor.quitadas.has(i.clave)) return;
+      servidor.items = [...servidor.items.filter((x) => x.clave !== i.clave), i];
+    };
+    const quita = (clave: string | null) => {
+      servidor.quitadas.add(clave);
+      servidor.items = servidor.items.filter((x) => x.clave !== clave);
+    };
+    const leer = () => conItems(...servidor.items);
+    const onAgregar = jest.fn(async (i: Alta) => (llega(i), leer())).mockRejectedValueOnce(CORTE);
+    const onQuitar = jest.fn(async (i: { clave: string | null }) => (quita(i.clave), leer()) as EstadoFacturaResp | null);
+    function Padre() {
+      const [estado, setEstado] = useState(leer);
+      const ver =
+        <A extends unknown[], R extends EstadoFacturaResp | null>(pedir: (...a: A) => Promise<R>) =>
+        async (...a: A) => {
+          const leido = await pedir(...a);
+          if (leido) setEstado(leido);
+          return leido;
+        };
+      return (
+        <PasoItems
+          onActualizar={ver(async () => leer())}
+          {...over}
+          estado={estado}
+          onAgregar={ver(onAgregar)}
+          onQuitar={ver(onQuitar)}
+        />
+      );
+    }
+    await render(
+      <ThemeProvider>
+        <Padre />
+      </ThemeProvider>,
+    );
+    await completarYMandar();
+    await aviso(DUDA);
+    const pedido = onAgregar.mock.calls[0]![0];
+    return { servidor, llega, quita, onAgregar, onQuitar, pedido };
+  }
+  const anotado = (i: Alta) => [i.descripcion, i.precioUnitario];
+
+  it('(m) si el alta no figura, se anula su clave; lo escrito queda y va con otra', async () => {
+    const { servidor, llega, onAgregar, onQuitar, pedido } = await conAltaCortada();
+    await tocar('actualizar');
+    await aviso(FIJATE);
+    expect(onQuitar.mock.calls.map(([i]) => i.clave)).toEqual([pedido.clave]);
+    suelto();
+    expect(escrito()).toBe('Mano de obra');
+    await tocar('agregar');
+    await waitFor(() => expect(escrito()).toBe(''));
+    expect(onAgregar.mock.calls[1]![0].clave).not.toBe(pedido.clave);
+    llega(pedido); // el primero, tarde
+    expect(servidor.items.map(anotado)).toEqual([['Cable', '2500'], ['Mano de obra', '100']]);
+  });
+
+  it('(n) llega entre la lectura y la anulación: tampoco queda repetido', async () => {
+    const { servidor, llega, onQuitar, pedido, quita } = await conAltaCortada();
+    onQuitar.mockImplementationOnce(async (i) => (llega(pedido), quita(i.clave), conItems(...servidor.items)));
+    await tocar('actualizar');
+    await aviso(FIJATE);
+    await tocar('agregar');
+    await waitFor(() => expect(escrito()).toBe(''));
+    expect(servidor.items.map(anotado)).toEqual([['Cable', '2500'], ['Mano de obra', '100']]);
+  });
+
+  it.each([
+    ['se corta', () => Promise.reject(CORTE)],
+    ['no se pudo ver', () => Promise.resolve(null)],
+  ])('(o) la anulación %s: sigue en duda y esa clave no se vuelve a guardar', async (_caso, falla) => {
+    const { llega, servidor, onAgregar, onQuitar, pedido, quita } = await conAltaCortada();
+    onQuitar.mockImplementationOnce(falla);
+    await tocar('actualizar');
+    await waitFor(() => prendido('actualizar'));
+    await aviso(DUDA);
+    fijo();
+    expect(screen.getByText('Probar de nuevo')).toBeTruthy();
+
+    llega(pedido); // aunque ahora figure: la anulación que se cortó lo puede borrar después
+    await tocar('agregar');
+    await aviso(FIJATE);
+    expect(onAgregar).toHaveBeenCalledTimes(1);
+    expect(onQuitar).toHaveBeenCalledTimes(2);
+    await tocar('agregar');
+    await waitFor(() => expect(escrito()).toBe(''));
+    quita(pedido.clave);
+    expect(servidor.items.map(anotado)).toEqual([['Cable', '2500'], ['Mano de obra', '100']]);
+  });
+
+  it('(p) la factura ya se cerró: anular da 404 y no queda trabada', async () => {
+    const { onQuitar } = await conAltaCortada();
+    onQuitar.mockRejectedValueOnce(new ApiError(404, 'x', 'Esa factura no está abierta.'));
+    await tocar('actualizar');
+    await aviso(FIJATE);
+    suelto();
+    expect(boton('actualizar')).toBeNull();
+  });
+
+  it('(q) llegó y otra pantalla lo corrigió: figura con otro precio y no se anula', async () => {
+    const { llega, onQuitar, pedido } = await conAltaCortada();
+    llega({ ...pedido, precioUnitario: '300' });
+    await tocar('actualizar');
+    await waitFor(() => expect(escrito()).toBe(''));
+    expect(onQuitar).not.toHaveBeenCalled();
+  });
+
+  it('(r) «Volver al resumen» con un alta en duda que no figura: avisa y se queda; después vuelve', async () => {
+    const onVolverResumen = jest.fn();
+    const { onQuitar } = await conAltaCortada({ onVolverResumen, modoEdicion: true });
+    await tocar('volver');
+    await aviso(FIJATE);
+    expect(onQuitar).toHaveBeenCalledTimes(1);
+    expect(onVolverResumen).not.toHaveBeenCalled();
+    expect(escrito()).toBe('Mano de obra');
+    await waitFor(() => prendido('volver'));
+    await tocar('volver');
+    await waitFor(() => expect(onVolverResumen).toHaveBeenCalledTimes(1));
+  });
+
+  it('(s) una corrección en duda que no figura no se anula', async () => {
+    const onAgregar = jest.fn().mockRejectedValueOnce(CORTE).mockResolvedValue(conItems(CABLE));
+    const { onQuitar } = await montarPaso({ onAgregar, permiteEditar: true });
+    await tocar('editar-0');
+    await escribir('precio-unitario', '300');
+    await tocar('agregar');
+    await aviso(DUDA);
+    await tocar('actualizar');
+    await aviso(FIJATE);
+    expect(onQuitar).not.toHaveBeenCalled();
+    await tocar('agregar');
+    await waitFor(() => expect(onAgregar).toHaveBeenCalledTimes(2));
+    expect(onAgregar.mock.calls[1]![0].clave).toBe('c-1');
   });
 });
