@@ -37,7 +37,10 @@ igual sys.boot_completed 1
 igual ro.build.version.sdk "$esperada"
 igual ro.product.cpu.abi x86_64
 
-timeout 40 adb shell screenrecord --time-limit 15 /sdcard/arranque.mp4 & grabacion=$!
+# En /data/local/tmp y no en /sdcard: recién prendido, /sdcard todavía puede no estar montado aunque
+# boot_completed ya sea 1, y la grabación falla con «Operation not permitted».
+video=/data/local/tmp/arranque.mp4
+timeout 40 adb shell screenrecord --time-limit 15 "$video" & grabacion=$!
 timeout 60 adb shell am start -W -a android.settings.SETTINGS || fallar "no se pudieron abrir los Ajustes"
 # mCurrentFocus y no mFocusedApp: con un cartel del sistema encima, mFocusedApp sigue diciendo Ajustes.
 limite=$(( $(date +%s) + espera_ventana ))
@@ -49,7 +52,7 @@ while :; do
 done
 timeout 30 adb exec-out screencap -p > "$salida/captura.png" || fallar "no se pudo sacar la captura"
 wait "$grabacion" || fallar "la grabación terminó con error"
-timeout 60 adb pull /sdcard/arranque.mp4 "$salida/arranque.mp4" >/dev/null || fallar "no se pudo traer el video"
+timeout 60 adb pull "$video" "$salida/arranque.mp4" >/dev/null || fallar "no se pudo traer el video"
 [ -s "$salida/captura.png" ] || fallar "la captura está vacía"
 [ -s "$salida/arranque.mp4" ] || fallar "el video está vacío"
 # Sin «moov» el video se cortó a la mitad y no se puede ver, aunque pese.

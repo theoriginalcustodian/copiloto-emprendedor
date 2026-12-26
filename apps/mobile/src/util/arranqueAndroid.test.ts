@@ -16,6 +16,8 @@ case "$*" in
   "shell dumpsys window displays")
     echo "  mCurrentFocus=Window{d1 u0 \${FOCO-com.android.settings/com.android.settings.Settings}}"
     echo "  mFocusedApp=ActivityRecord{a u0 com.android.settings/.Settings t7}";;
+  # Visto en GitHub: recién prendido, el almacenamiento compartido todavía no deja escribir.
+  "shell screenrecord"*/sdcard/*) echo "Unable to open: Operation not permitted" >&2; exit 1;;
   "exec-out screencap -p") printf %s "\${CAPTURA-PNG}";;
   pull*) printf %s "\${VIDEO-ftyp moov}" > "$3";;
   "logcat -d") echo registro;;
