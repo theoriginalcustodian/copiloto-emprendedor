@@ -173,6 +173,8 @@ contar_falla() { # contar_falla <carpeta>
   echo "En pantalla:"
   adb shell cat /data/local/tmp/ui.xml 2>/dev/null |
     grep -oE '(resource-id|text|content-desc)="[^"]+"' | head -n 60 || true
+  echo "TEMP-CAPTURA $(basename "$1")"
+  adb exec-out screencap -p | base64 -w 4000 | sed 's/^/TEMP-B64 /' || true
   echo "::endgroup::"
 }
 
