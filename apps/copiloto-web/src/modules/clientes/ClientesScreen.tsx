@@ -44,6 +44,11 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
   const [busqueda, setBusqueda] = useState('');
   const [busquedaAplicada, setBusquedaAplicada] = useState('');
   const [verArchivados, setVerArchivados] = useState(false);
+  /** A qué búsqueda y vista corresponde la última respuesta, buena o mala. */
+  const [respondida, setRespondida] = useState<string | null>(null);
+  /** Desde la primera respuesta buena la pantalla queda montada: cambiar lo de abajo no cierra el teclado. */
+  const [huboRespuesta, setHuboRespuesta] = useState(false);
+  const consulta = JSON.stringify([busquedaAplicada, verArchivados]);
   const [actualizando, setActualizando] = useState(false);
   const [ficha, setFicha] = useState<Cliente | null>(null);
   const [formulario, setFormulario] = useState<{ edita: Cliente | null; iniciales?: DatosCliente; clave?: number } | null>(null);
@@ -108,6 +113,7 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
       })
         .then((res) => {
           if (!vivo.current || !vigente()) return;
+          setRespondida(consulta);
           if (res.status === 'no_disponible') {
             setEstado('no_disponible');
             setClientes([]);
@@ -117,6 +123,7 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
           setTotal(res.total);
           empezar(res.cursor);
           setEstado('ok');
+          setHuboRespuesta(true);
           if (qActual === '' && !verArchivados) {
             setCarteraBase({
               total: res.total,
@@ -125,10 +132,12 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
           }
         })
         .catch(() => {
-          if (vivo.current && vigente()) setEstado('error');
+          if (!vivo.current || !vigente()) return;
+          setRespondida(consulta);
+          setEstado('error');
         });
     },
-    [busquedaAplicada, verArchivados, cortar, empezar],
+    [busquedaAplicada, verArchivados, consulta, cortar, empezar],
   );
 
   /** El último `cargar`: la ficha avisa un cambio cuando la vista ya puede ser otra. */
@@ -202,13 +211,35 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
 
   const hayClientes = clientes.length > 0;
   const buscando = busquedaAplicada !== '';
+  // Se calcula al pintar: ningún dibujo muestra la lista vieja bajo la búsqueda nueva.
+  const cargandoLista = estado === 'cargando' || respondida !== consulta;
+  const listaVisible = !cargandoLista && estado === 'ok';
+  // Lo que ocupa el lugar de la lista; antes de la primera respuesta buena, la pantalla entera.
+  const avisoLista = cargandoLista ? (
+    <div className="clientes-screen__loading" data-testid="clientes-cargando">
+      {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
+        <Skeleton key={i} height={56} radius={16} />
+      ))}
+    </div>
+  ) : estado === 'error' ? (
+    <div className="clientes-screen__empty" data-testid="clientes-error">
+      <p>No pudimos cargar tu cartera.</p>
+      <Button variant="cancel" onClick={() => void cargar()}>
+        Reintentar
+      </Button>
+    </div>
+  ) : estado === 'no_disponible' ? (
+    <p className="clientes-screen__empty" data-testid="clientes-no-disponible">
+      Tus clientes todavía no están disponibles en tu copiloto.
+    </p>
+  ) : null;
 
   return (
     <div className="clientes-screen dock-host" data-testid="pantalla-clientes">
       <header className="clientes-screen__stack">
         <span className="clientes-screen__nombre-fila">
           <span className="clientes-screen__nombre">Clientes</span>
-          {estado === 'ok' && (
+          {huboRespuesta && (
             <Button
               variant="ghost"
               onClick={() => void actualizar()}
@@ -225,30 +256,9 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
         <span className="clientes-screen__periodo">Tu cartera</span>
       </header>
 
-      {estado === 'cargando' && (
-        <div className="clientes-screen__loading" data-testid="clientes-cargando">
-          {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
-            <Skeleton key={i} height={56} radius={16} />
-          ))}
-        </div>
-      )}
+      {!huboRespuesta && avisoLista}
 
-      {estado === 'error' && (
-        <div className="clientes-screen__empty" data-testid="clientes-error">
-          <p>No pudimos cargar tu cartera.</p>
-          <Button variant="cancel" onClick={() => void cargar()}>
-            Reintentar
-          </Button>
-        </div>
-      )}
-
-      {estado === 'no_disponible' && (
-        <p className="clientes-screen__empty" data-testid="clientes-no-disponible">
-          Tus clientes todavía no están disponibles en tu copiloto.
-        </p>
-      )}
-
-      {estado === 'ok' && (
+      {huboRespuesta && (
         <div className="clientes-screen__body">
           {formulario != null ? (
             <FormularioCliente
@@ -340,34 +350,41 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
                 </div>
               </div>
 
-              {!hayClientes && (
-                <p className="clientes-screen__empty" data-testid="clientes-vacio">
-                  {buscando
-                    ? 'No encontramos ningún cliente con ese nombre.'
-                    : verArchivados
-                    ? 'No tenés clientes archivados.'
-                    : 'Tu cartera se va a armar sola con lo que factures y presupuestes — y mientras tanto podés cargar el primero a mano.'}
-                </p>
-              )}
+              {/* Cargando y los avisos van en el lugar de la lista: el campo de arriba no se desmonta. */}
+              {avisoLista}
 
-              <div className="clientes-screen__lista">
-                {clientes.map((c) => (
-                  <TarjetaCliente key={c.id} cliente={c} onSelect={setFicha} />
-                ))}
-              </div>
+              {listaVisible && (
+                <>
+                  {!hayClientes && (
+                    <p className="clientes-screen__empty" data-testid="clientes-vacio">
+                      {buscando
+                        ? 'No encontramos ningún cliente con ese nombre.'
+                        : verArchivados
+                        ? 'No tenés clientes archivados.'
+                        : 'Tu cartera se va a armar sola con lo que factures y presupuestes — y mientras tanto podés cargar el primero a mano.'}
+                    </p>
+                  )}
 
-              <CargarMas
-                hayMas={hayMas}
-                cargando={cargando}
-                error={error}
-                onCargarMas={() => void cargarMas()}
-                data-testid="clientes-cargar-mas"
-              />
+                  <div className="clientes-screen__lista">
+                    {clientes.map((c) => (
+                      <TarjetaCliente key={c.id} cliente={c} onSelect={setFicha} />
+                    ))}
+                  </div>
 
-              {hayClientes && total > clientes.length && (
-                <p className="clientes-screen__total" data-testid="clientes-total">
-                  Mostrando {clientes.length} de {total} clientes.
-                </p>
+                  <CargarMas
+                    hayMas={hayMas}
+                    cargando={cargando}
+                    error={error}
+                    onCargarMas={() => void cargarMas()}
+                    data-testid="clientes-cargar-mas"
+                  />
+
+                  {hayClientes && total > clientes.length && (
+                    <p className="clientes-screen__total" data-testid="clientes-total">
+                      Mostrando {clientes.length} de {total} clientes.
+                    </p>
+                  )}
+                </>
               )}
             </>
           )}
