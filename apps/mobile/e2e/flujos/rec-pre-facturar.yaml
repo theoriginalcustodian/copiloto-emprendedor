@@ -1,0 +1,115 @@
+# alto-web: 2600
+appId: app.copiloto.emprendedor.e2e
+name: rec-pre-facturar
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: presupuesto
+      CORREO: ${CORREO}
+      CONCEPTO: "Recorrida facturar"
+- runFlow:
+    when:
+      notVisible:
+        id: tile-presupuestos
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+          optional: true
+      - waitForAnimationToEnd
+- tapOn:
+    id: tile-presupuestos
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: presupuestos-nuevo
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    text: "Recorrida facturar|Cliente de recorrida"
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto
+    timeout: 30000
+    optional: true
+- tapOn:
+    id: detalle-presupuesto-facturar
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: pantalla-facturacion
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 01-factura
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 02-factura-pie
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Recorrida facturar"
+- back
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 03-atras
+- back
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 04-atras-2
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: tile-presupuestos
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+          optional: true
+      - waitForAnimationToEnd
+- tapOn:
+    id: tile-presupuestos
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: presupuestos-nuevo
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 05-lista
+- tapOn:
+    text: "Recorrida facturar|Cliente de recorrida"
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-detalle-despues

@@ -1,0 +1,134 @@
+# alto-web: 2600
+appId: app.copiloto.emprendedor.e2e
+name: rec-pre-corregir
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: presupuesto
+      CORREO: ${CORREO}
+      CONCEPTO: "Recorrida corregir"
+- runFlow:
+    when:
+      notVisible:
+        id: tile-presupuestos
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+          optional: true
+      - waitForAnimationToEnd
+- tapOn:
+    id: tile-presupuestos
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: presupuestos-nuevo
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    text: "Recorrida corregir|Cliente de recorrida"
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-detalle
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: detalle-presupuesto-corregir
+- extendedWaitUntil:
+    visible:
+      id: formulario-presupuesto
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-corregir
+- scrollUntilVisible:
+    element:
+      id: formulario-presupuesto-item-0-precio
+    timeout: 15000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-presupuesto-item-0-precio
+- eraseText: 20
+- inputText: "2000"
+- hideKeyboard
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: formulario-presupuesto-guardar
+    timeout: 15000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-presupuesto-guardar
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-detalle-nuevo
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Recorrida corregir"
+- scrollUntilVisible:
+    element:
+      id: detalle-presupuesto-reemplaza-a
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-reemplaza-a
+- tapOn:
+    id: detalle-presupuesto-cerrar
+    optional: true
+- waitForAnimationToEnd
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: presupuestos-toggle-historial
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: presupuestos-nuevo
+    direction: UP
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-historial
+- tapOn:
+    text: "Recorrida corregir|Cliente de recorrida"
+    index: 1
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto
+    timeout: 30000
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: detalle-presupuesto-reemplazado-por
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-el-viejo

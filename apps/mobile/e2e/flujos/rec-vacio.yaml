@@ -1,0 +1,115 @@
+# alto-web: 2600
+appId: app.copiloto.emprendedor.e2e
+name: rec-vacio
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _alta.yaml
+- runFlow:
+    when:
+      notVisible:
+        id: tile-clientes
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+          optional: true
+      - waitForAnimationToEnd
+- tapOn:
+    id: tile-clientes
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: clientes-buscar
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 01-clientes-vacio
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: clientes-nuevo
+- extendedWaitUntil:
+    visible:
+      id: formulario-cliente
+    timeout: 30000
+    optional: true
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-cliente-nombre
+      TEXTO: "Primer Cliente"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-cliente-guardar
+- extendedWaitUntil:
+    visible:
+      id: ficha-cliente
+    timeout: 30000
+    optional: true
+- tapOn:
+    id: ficha-cliente-cerrar
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 01b-un-cliente
+- tapOn:
+    id: clientes-buscar
+    optional: true
+- waitForAnimationToEnd
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: clientes-ver-archivados
+- waitForAnimationToEnd
+- takeScreenshot: 02-archivados-vacio
+- tapOn:
+    id: glass-volver
+    optional: true
+- waitForAnimationToEnd
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: tile-presupuestos
+- extendedWaitUntil:
+    visible:
+      id: pantalla-presupuestos
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-presupuestos-vacio
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: presupuestos-toggle-historial
+- waitForAnimationToEnd
+- takeScreenshot: 04-historial-vacio
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: presupuestos-nuevo
+- extendedWaitUntil:
+    visible:
+      id: formulario-presupuesto
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-form-vacio
+- scrollUntilVisible:
+    element:
+      id: formulario-presupuesto-guardar
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-form-vacio-pie
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-presupuesto-guardar
+- waitForAnimationToEnd
+- takeScreenshot: 07-guardar-vacio
