@@ -12,6 +12,11 @@ tags: [midia]
     visible:
       id: midia-ver-tablero
     timeout: 60000
+# Al pie está la pestaña del panel: sin centrar, el toque puede caer ahí y abrir las funciones.
+- scrollUntilVisible:
+    element:
+      id: midia-ver-tablero
+    centerElement: true
 - waitForAnimationToEnd
 - tapOn:
     id: midia-ver-tablero
