@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -414,5 +415,203 @@ describe('ClientesScreen — «Cargar más» (E1.21b)', () => {
     await tocar('clientes-cargar-mas');
 
     expect(screen.getByTestId('clientes-total')).toHaveTextContent('Mostrando 100 de 120 clientes.');
+  });
+});
+
+describe('E1.81 · buscar no saca el foco del campo', () => {
+  type Resp = Awaited<ReturnType<typeof listarClientes>>;
+  const resp = (clientes: Cliente[], total = clientes.length, cursor?: string): Resp => ({
+    status: 'ok',
+    clientes,
+    total,
+    agregadosEsteMes: null,
+    ...(cursor ? { cursor } : {}),
+  });
+  const conCartera = () => resp([cliente()], 5, 's');
+
+  /** Una respuesta que se contesta o se rompe a mano. */
+  function retenida() {
+    let soltar!: (v: Resp) => void;
+    let romper!: (e: Error) => void;
+    const promesa = new Promise<Resp>((res, rej) => { soltar = res; romper = rej; });
+    return {
+      promesa,
+      contestar: (v: Resp) => act(async () => { soltar(v); }),
+      fallar: () => act(async () => { romper(new Error('500')); }),
+    };
+  }
+
+  const campo = () => screen.getByTestId('clientes-buscar') as HTMLInputElement;
+  const escribir = (value: string) => fireEvent.change(campo(), { target: { value } });
+  const pedido = (p: object) => waitFor(() => expect(mockListar).toHaveBeenLastCalledWith(p));
+
+  function sinLista() {
+    expect(screen.queryByTestId('cliente-42')).toBeNull();
+    expect(screen.queryByTestId('clientes-total')).toBeNull();
+    expect(screen.queryByTestId('clientes-vacio')).toBeNull();
+    expect(screen.queryByTestId('clientes-cargar-mas')).toBeNull();
+  }
+
+  async function montar() {
+    render(<ClientesScreen />);
+    await screen.findByTestId('clientes-total');
+    campo().focus();
+    return campo();
+  }
+
+  beforeEach(() => {
+    mockListar.mockReset();
+    mockListar.mockResolvedValue(conCartera());
+  });
+
+  it('(a) con la respuesta pendiente, el campo es el mismo, con foco y lo escrito', async () => {
+    const antes = await montar();
+    const r = retenida();
+    mockListar.mockReturnValueOnce(r.promesa);
+
+    escribir('pan');
+    await pedido({ q: 'pan' });
+
+    expect(screen.getByTestId('clientes-cargando')).toBeInTheDocument();
+    expect(campo()).toBe(antes);
+    expect(document.activeElement).toBe(antes);
+    expect(antes).toHaveValue('pan');
+    await r.contestar(conCartera());
+    expect(campo()).toBe(antes);
+    expect(document.activeElement).toBe(antes);
+    expect(antes).toHaveValue('pan');
+  });
+
+  it('(b) error durante una búsqueda: el campo sigue y reintentar la repite', async () => {
+    const antes = await montar();
+    mockListar.mockRejectedValueOnce(new Error('500'));
+
+    escribir('pan');
+    await screen.findByTestId('clientes-error');
+
+    expect(campo()).toBe(antes);
+    expect(document.activeElement).toBe(antes);
+    expect(antes).toHaveValue('pan');
+    sinLista();
+    mockListar.mockClear();
+    fireEvent.click(screen.getByText('Reintentar'));
+    expect(mockListar).toHaveBeenCalledWith({ q: 'pan' });
+    expect(await screen.findByTestId('clientes-total')).toBeInTheDocument();
+    expect(campo()).toBe(antes);
+  });
+
+  it('(c) «no disponible» durante una búsqueda: el campo sigue', async () => {
+    const antes = await montar();
+    mockListar.mockResolvedValueOnce({ status: 'no_disponible' });
+
+    escribir('pan');
+    await screen.findByTestId('clientes-no-disponible');
+
+    expect(campo()).toBe(antes);
+    expect(document.activeElement).toBe(antes);
+    expect(antes).toHaveValue('pan');
+    sinLista();
+  });
+
+  it('(d) buscar «zzz» y borrar: ni un dibujo sin campo ni con el vacío falso', async () => {
+    const dibujos: Array<{ campo: boolean; vacioFalso: boolean }> = [];
+    let grabando = false;
+    render(
+      <Profiler
+        id="clientes"
+        onRender={() => {
+          if (!grabando) return;
+          dibujos.push({
+            campo: screen.queryByTestId('clientes-buscar') !== null,
+            vacioFalso: screen.queryByText(/Tu cartera se va a armar sola/) !== null,
+          });
+        }}
+      >
+        <ClientesScreen />
+      </Profiler>,
+    );
+    await screen.findByTestId('clientes-total');
+    mockListar.mockResolvedValueOnce(resp([]));
+    escribir('zzz');
+    await screen.findByText('No encontramos ningún cliente con ese nombre.');
+    const r = retenida();
+    mockListar.mockReturnValueOnce(r.promesa);
+
+    grabando = true;
+    escribir('');
+    await pedido({});
+    await r.contestar(conCartera());
+
+    await screen.findByTestId('clientes-total');
+    expect(dibujos.length).toBeGreaterThan(0);
+    expect(dibujos.filter((d) => !d.campo || d.vacioFalso)).toEqual([]);
+  });
+
+  it('(e) mientras carga no hay lista vieja, total, vacío ni «cargar más», tampoco en archivados', async () => {
+    await montar();
+    expect(screen.getByTestId('clientes-cargar-mas')).toBeInTheDocument();
+    const r = retenida();
+    mockListar.mockReturnValueOnce(r.promesa);
+    escribir('pan');
+    await pedido({ q: 'pan' });
+    expect(screen.getByTestId('clientes-cargando')).toBeInTheDocument();
+    sinLista();
+    await r.contestar(conCartera());
+
+    mockListar.mockReturnValueOnce(retenida().promesa);
+    fireEvent.click(screen.getByTestId('clientes-ver-archivados'));
+
+    expect(screen.getByTestId('clientes-cargando')).toBeInTheDocument();
+    expect(campo()).toBeInTheDocument();
+    sinLista();
+  });
+
+  it('(f) una respuesta vieja que llega tarde no se ve', async () => {
+    await montar();
+    const vieja = retenida();
+    mockListar.mockReturnValueOnce(vieja.promesa);
+    escribir('a');
+    await pedido({ q: 'a' });
+    mockListar.mockResolvedValueOnce(resp([cliente({ id: 9, nombre: 'Nueva' })]));
+    escribir('an');
+    await screen.findByText('Nueva');
+
+    await vieja.contestar(resp([cliente({ id: 3, nombre: 'Vieja' })]));
+
+    expect(screen.getByText('Nueva')).toBeInTheDocument();
+    expect(screen.queryByText('Vieja')).toBeNull();
+  });
+
+  it('(g) la primera carga lenta, con error y después buena: como hoy', async () => {
+    const r = retenida();
+    mockListar.mockReturnValueOnce(r.promesa);
+    render(<ClientesScreen />);
+    expect(screen.getByTestId('clientes-cargando')).toBeInTheDocument();
+    expect(screen.queryByTestId('clientes-buscar')).toBeNull();
+    expect(screen.queryByTestId('clientes-actualizar')).toBeNull();
+
+    await r.fallar();
+    expect(screen.getByTestId('clientes-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('clientes-buscar')).toBeNull();
+
+    fireEvent.click(screen.getByText('Reintentar'));
+    expect(await screen.findByTestId('clientes-total')).toBeInTheDocument();
+    expect(campo()).toBeInTheDocument();
+  });
+
+  it('(h) una recarga en silencio que falla no destruye el formulario abierto', async () => {
+    await montar();
+    const r = retenida();
+    mockListar.mockReturnValueOnce(r.promesa);
+    fireEvent.click(screen.getByTestId('clientes-actualizar'));
+    fireEvent.click(screen.getByTestId('clientes-nuevo'));
+    const nombre = screen.getByTestId('cliente-nombre');
+    fireEvent.change(nombre, { target: { value: 'Kiosco' } });
+
+    await r.fallar();
+
+    expect(screen.getByTestId('cliente-nombre')).toBe(nombre);
+    expect(nombre).toHaveValue('Kiosco');
+    expect(screen.queryByTestId('clientes-error')).toBeNull();
   });
 });
