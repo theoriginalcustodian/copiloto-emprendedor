@@ -3,6 +3,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSh
 
 import type { LegalKind } from '@copiloto/core';
 
+import { useAtras } from '../../navegacion/useAtras';
 import { COLOR_PALABRA_MARCA } from '../../theme/identidadPalette';
 import { pressableStyle } from '../../theme/glass/presion';
 import { useTema } from '../../theme/ThemeProvider';
@@ -22,8 +23,8 @@ export interface PantallaRegistroProps {
   emailInicial?: string;
   /** «Ya tengo cuenta» o «Entrá con tu contraseña»: al formulario de ingreso con el mail escrito. */
   onIrAIngreso: (email: string) => void;
-  /** Volver a «Elegí cómo seguir». */
-  onVolver: () => void;
+  /** Volver a «Elegí cómo seguir», con el mail escrito. */
+  onVolver: (email: string) => void;
   /** Abrir Términos o Privacidad sin perder lo escrito. */
   onVerLegal: (kind: LegalKind) => void;
 }
@@ -50,6 +51,8 @@ export function PantallaRegistro({ emailInicial = '', onIrAIngreso, onVolver, on
   const mailOk = /\S+@\S+\.\S+/.test(email.trim());
   const enviando = estado === 'enviando';
   const deshabilitado = enviando || !largoOk || !mailOk;
+  const volver = () => onVolver(email.trim());
+  useAtras(volver, enviando);
 
   async function crearCuenta() {
     if (deshabilitado) return;
@@ -141,7 +144,7 @@ export function PantallaRegistro({ emailInicial = '', onIrAIngreso, onVolver, on
                 <Text style={[styles.centro, link]}>Entrá con tu contraseña</Text>
               </Pressable>
               {/* Martin 12/11: si no se acuerda la contraseña, la salida tiene que estar acá mismo. */}
-              <AyudaContrasena testID="registro-ayuda-contrasena" onOtrasFormas={onVolver} />
+              <AyudaContrasena testID="registro-ayuda-contrasena" onOtrasFormas={volver} />
             </View>
           )}
           {estado === 'rechazada' && (
@@ -186,7 +189,7 @@ export function PantallaRegistro({ emailInicial = '', onIrAIngreso, onVolver, on
             <Text style={link}>Ya tengo cuenta</Text>
           </Pressable>
           <Text style={{ color: tema.color.textoTenue }}>·</Text>
-          <Pressable testID="registro-volver" onPress={onVolver} hitSlop={10}>
+          <Pressable testID="registro-volver" onPress={volver} hitSlop={10}>
             <Text style={{ color: tema.color.textoTenue, fontSize: 15, fontFamily: tema.fuente.uiMedium }}>Otras formas de entrar</Text>
           </Pressable>
         </View>

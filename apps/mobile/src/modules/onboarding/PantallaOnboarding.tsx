@@ -11,12 +11,13 @@ import {
   type CampoPerfilMinimo,
   type PermisoDelHilo,
 } from '@copiloto/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { AppState, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
 
 import { LOGOS_MARCA, LOGOS_PROVEEDOR, type LogoMarca } from '../apps/logosMarca';
+import { useAtras } from '../../navegacion/useAtras';
 import { ALTO_BOTON_ENTRADA } from '../auth/BotonProveedor';
 import { CampoTexto, ScrollFormulario } from '../../theme/glass/campos';
 import { pressableStyle } from '../../theme/glass/presion';
@@ -106,6 +107,8 @@ export function PantallaOnboarding({ onTerminar }: PantallaOnboardingProps) {
   const [paso, setPaso] = useState<Paso>('conectar');
   /** Lo que el backend dijo que falta al intentar entrar (409): se le muestra al perfil al volver. */
   const [rechazo, setRechazo] = useState<readonly CampoPerfilMinimo[] | null>(null);
+  /** Lo escrito en el perfil vive acá: «atrás» desmonta el paso y no tiene que perderse. */
+  const [campos, setCampos] = useState<CamposPerfil>({ queVende: '', nombreComercial: '' });
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
 
@@ -137,7 +140,23 @@ export function PantallaOnboarding({ onTerminar }: PantallaOnboardingProps) {
     else setPaso('perfil');
   }, [entrar]);
 
-  if (paso === 'perfil') return <PasoPerfil key={rechazo == null ? 'limpio' : rechazo.join()} rechazo={rechazo} onListo={entrar} />;
+  const volverAConectar = () => {
+    setRechazo(null); // el aviso del 409 es de ese intento: al volver no se repite
+    setPaso('conectar');
+  };
+
+  if (paso === 'perfil') {
+    return (
+      <PasoPerfil
+        key={rechazo == null ? 'limpio' : rechazo.join()}
+        campos={campos}
+        setCampos={setCampos}
+        rechazo={rechazo}
+        onListo={entrar}
+        onAtras={volverAConectar}
+      />
+    );
+  }
   return <PasoConectar onSeguir={() => void salirDeConectar()} />;
 }
 
@@ -388,16 +407,30 @@ const RUBROS = [
  * como vacío igual que el backend). Guarda el perfil y, si salió bien, `onListo` cierra la configuración.
  * Si el backend rechazó al intentar entrar, llega `rechazo` y se nombra lo que falta.
  */
-function PasoPerfil({ rechazo, onListo }: { rechazo: readonly CampoPerfilMinimo[] | null; onListo: () => Promise<void> }) {
+type CamposPerfil = Record<CampoPerfilMinimo, string>;
+
+function PasoPerfil({
+  campos,
+  setCampos,
+  rechazo,
+  onListo,
+  onAtras,
+}: {
+  campos: CamposPerfil;
+  setCampos: Dispatch<SetStateAction<CamposPerfil>>;
+  rechazo: readonly CampoPerfilMinimo[] | null;
+  onListo: () => Promise<void>;
+  onAtras: () => void;
+}) {
   const tema = useTema();
   const insets = useSafeAreaInsets();
-  const [campos, setCampos] = useState({ queVende: '', nombreComercial: '' });
   // vacío al abrir: el error aparece al intentar avanzar (SM-K8) — salvo que el backend ya haya rechazado
   const [rechazados, setRechazados] = useState<readonly CampoPerfilMinimo[]>(rechazo ?? []);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(rechazo != null && rechazo.length > 0 ? `Todavía falta ${nombrarFaltantes(rechazo)}.` : null);
   const vivo = useRef(true);
   useEffect(() => () => { vivo.current = false; }, []);
+  useAtras(onAtras, enviando);
 
   // Pre-llena con lo que ya hay (alguien que cargó uno de los dos antes). Fail-soft: sin perfil, vacío.
   // Nunca pisa lo que la persona ya empezó a escribir.
@@ -412,7 +445,7 @@ function PasoPerfil({ rechazo, onListo }: { rechazo: readonly CampoPerfilMinimo[
         }));
       })
       .catch(() => {});
-  }, []);
+  }, [setCampos]);
 
   const vacios = faltantesDelPerfilMinimo(campos);
   /** El rubro queda marcado mientras el texto empiece con él: sumarle detalle no lo desmarca. */
@@ -449,82 +482,85 @@ function PasoPerfil({ rechazo, onListo }: { rechazo: readonly CampoPerfilMinimo[
   }
 
   return (
-    <ScrollFormulario
-      testID="onboarding-perfil"
-      style={{ backgroundColor: tema.color.fondo }}
-      contentContainerStyle={{
-        flexGrow: 1,
-        paddingTop: insets.top + ESPACIO.bloque,
-        paddingHorizontal: tema.espacio.lg,
-        paddingBottom: insets.bottom + tema.espacio.md,
-      }}
-    >
-      <Encabezado titulo={'Contame\nde tu negocio.'} bajada="Son dos datos. Los cambiás cuando quieras, desde Ajustes." lineasTitulo={2} />
+    // El teclado, como en `PantallaRegistro`: `ScrollFormulario` solo no lo esquiva.
+    <KeyboardAvoidingView style={[styles.raiz, { backgroundColor: tema.color.fondo }]} behavior="padding">
+      <ScrollFormulario
+        testID="onboarding-perfil"
+        style={{ backgroundColor: tema.color.fondo }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingTop: insets.top + ESPACIO.bloque,
+          paddingHorizontal: tema.espacio.lg,
+          paddingBottom: insets.bottom + tema.espacio.md,
+        }}
+      >
+        <Encabezado titulo={'Contame\nde tu negocio.'} bajada="Son dos datos. Los cambiás cuando quieras, desde Ajustes." lineasTitulo={2} />
 
-      <View style={{ marginTop: ESPACIO.bloque, gap: ESPACIO.etiquetaALista }}>
-        <Text style={estiloEtiqueta}>Qué vendés</Text>
-        {/* Rubros sugeridos + texto libre (Martin 13/11). El dato viaja como texto al system prompt
-            («A qué se dedica: …»): un desplegable cerrado le quitaría detalle a Odobi y siempre le
-            faltaría un oficio. Tocar un rubro COMPLETA el campo; el campo sigue siendo editable. */}
-        <View testID="onboarding-perfil-rubros" style={styles.solapas}>
-          {RUBROS.map((r) => {
-            const activo = r === rubroElegido;
-            return (
-              <Pressable
-                key={r}
-                testID={`onboarding-perfil-rubro-${r}`}
-                accessibilityRole="button"
-                accessibilityState={{ selected: activo }}
-                onPress={() => setCampos((c) => ({ ...c, queVende: r }))}
-                style={pressableStyle([styles.rubro, { borderRadius: tema.radio.completo, backgroundColor: activo ? tema.color.bloque : tema.color.superficie }])}
-              >
-                <Text style={{ color: activo ? tema.color.bloqueTexto : tema.color.texto, fontFamily: tema.fuente.uiMedium, fontSize: 15 }}>{r}</Text>
-              </Pressable>
-            );
-          })}
+        <View style={{ marginTop: ESPACIO.bloque, gap: ESPACIO.etiquetaALista }}>
+          <Text style={estiloEtiqueta}>Qué vendés</Text>
+          {/* Rubros sugeridos + texto libre (Martin 13/11). El dato viaja como texto al system prompt
+              («A qué se dedica: …»): un desplegable cerrado le quitaría detalle a Odobi y siempre le
+              faltaría un oficio. Tocar un rubro COMPLETA el campo; el campo sigue siendo editable. */}
+          <View testID="onboarding-perfil-rubros" style={styles.solapas}>
+            {RUBROS.map((r) => {
+              const activo = r === rubroElegido;
+              return (
+                <Pressable
+                  key={r}
+                  testID={`onboarding-perfil-rubro-${r}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: activo }}
+                  onPress={() => setCampos((c) => ({ ...c, queVende: r }))}
+                  style={pressableStyle([styles.rubro, { borderRadius: tema.radio.completo, backgroundColor: activo ? tema.color.bloque : tema.color.superficie }])}
+                >
+                  <Text style={{ color: activo ? tema.color.bloqueTexto : tema.color.texto, fontFamily: tema.fuente.uiMedium, fontSize: 15 }}>{r}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <CampoTexto
+            testID="onboarding-perfil-que-vende"
+            etiqueta="Qué vendés"
+            etiquetaOculta
+            valor={campos.queVende}
+            onChange={(v) => setCampos((c) => ({ ...c, queVende: v }))}
+            placeholder="O contalo con tus palabras"
+            multiline
+            maxLength={LIMITE_QUE_VENDE}
+            error={errorDe('queVende')}
+          />
+          {rubroElegido != null && (
+            <Text testID="onboarding-perfil-rubro-ayuda" style={{ color: tema.color.textoTenue, fontFamily: tema.fuente.ui, fontSize: tema.tipo.chico, lineHeight: 19 }}>
+              Si querés, sumale detalle: qué hacés y para quién. Me ayuda a entenderte mejor.
+            </Text>
+          )}
         </View>
-        <CampoTexto
-          testID="onboarding-perfil-que-vende"
-          etiqueta="Qué vendés"
-          etiquetaOculta
-          valor={campos.queVende}
-          onChange={(v) => setCampos((c) => ({ ...c, queVende: v }))}
-          placeholder="O contalo con tus palabras"
-          multiline
-          maxLength={LIMITE_QUE_VENDE}
-          error={errorDe('queVende')}
-        />
-        {rubroElegido != null && (
-          <Text testID="onboarding-perfil-rubro-ayuda" style={{ color: tema.color.textoTenue, fontFamily: tema.fuente.ui, fontSize: tema.tipo.chico, lineHeight: 19 }}>
-            Si querés, sumale detalle: qué hacés y para quién. Me ayuda a entenderte mejor.
-          </Text>
-        )}
-      </View>
 
-      <View style={{ marginTop: tema.espacio.xl, gap: ESPACIO.etiquetaALista }}>
-        <Text style={estiloEtiqueta}>Nombre comercial</Text>
-        <CampoTexto
-          testID="onboarding-perfil-nombre-comercial"
-          etiqueta="Nombre comercial"
-          etiquetaOculta
-          valor={campos.nombreComercial}
-          onChange={(v) => setCampos((c) => ({ ...c, nombreComercial: v }))}
-          placeholder="Con el que te conocen"
-          maxLength={LIMITE_CAMPO_CORTO}
-          error={errorDe('nombreComercial')}
-        />
-        {error != null && (
-          <Text accessibilityRole="alert" testID="onboarding-perfil-error" style={{ color: tema.color.peligro, fontSize: 15, lineHeight: 21 }}>
-            {error}
-          </Text>
-        )}
-      </View>
+        <View style={{ marginTop: tema.espacio.xl, gap: ESPACIO.etiquetaALista }}>
+          <Text style={estiloEtiqueta}>Nombre comercial</Text>
+          <CampoTexto
+            testID="onboarding-perfil-nombre-comercial"
+            etiqueta="Nombre comercial"
+            etiquetaOculta
+            valor={campos.nombreComercial}
+            onChange={(v) => setCampos((c) => ({ ...c, nombreComercial: v }))}
+            placeholder="Con el que te conocen"
+            maxLength={LIMITE_CAMPO_CORTO}
+            error={errorDe('nombreComercial')}
+          />
+          {error != null && (
+            <Text accessibilityRole="alert" testID="onboarding-perfil-error" style={{ color: tema.color.peligro, fontSize: 15, lineHeight: 21 }}>
+              {error}
+            </Text>
+          )}
+        </View>
 
-      <View style={styles.empujaAbajo} />
-      <View style={{ marginTop: ESPACIO.bloque }}>
-        <BotonPie testID="onboarding-perfil-guardar" etiqueta={enviando ? 'Guardando…' : 'Guardar y entrar'} fuerte deshabilitado={enviando} onPress={() => void guardar()} />
-      </View>
-    </ScrollFormulario>
+        <View style={styles.empujaAbajo} />
+        <View style={{ marginTop: ESPACIO.bloque }}>
+          <BotonPie testID="onboarding-perfil-guardar" etiqueta={enviando ? 'Guardando…' : 'Guardar y entrar'} fuerte deshabilitado={enviando} onPress={() => void guardar()} />
+        </View>
+      </ScrollFormulario>
+    </KeyboardAvoidingView>
   );
 }
 
