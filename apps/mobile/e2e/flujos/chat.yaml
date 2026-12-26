@@ -19,8 +19,20 @@ env:
       id: chat-burbuja-odobi
     timeout: 60000
 # Después un gasto: propone la tarjeta, se guarda y se comprueba en el servidor.
-- tapOn:
-    id: chat-composer-tocar
+# En Android la charla ya quedó al frente, y su campo no es el de Mi día. En web los dos siguen a mano.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: chat-composer
+- runFlow:
+    when:
+      platform: Web
+    commands:
+      - tapOn:
+          id: chat-composer-tocar
+- waitForAnimationToEnd
 - inputText: gasté ${MONTO} en nafta
 - tapOn:
     id: chat-enviar

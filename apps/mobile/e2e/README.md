@@ -6,7 +6,7 @@ servidor de prueba. No usa cuentas reales, ni ARCA, ni el modelo real.
 ## Correrlos en web
 
 ```bash
-bash apps/mobile/e2e/correr-web.sh          # los siete
+bash apps/mobile/e2e/correr-web.sh          # los siete (todos menos `solo-android`)
 bash apps/mobile/e2e/correr-web.sh gasto    # uno solo, por etiqueta
 ```
 
@@ -15,6 +15,20 @@ Maestro 2.14.0 y comprueba su suma. Si el servidor de prueba ya estaba levantado
 al terminar. La última línea dice cuántos pasaron y dónde quedaron las capturas y los registros.
 
 Variables: `UC_E2E_PUENTE_PORT`, `UC_E2E_HERRAMIENTAS`, `UC_E2E_SALIDA` y las `UC_ENTORNO_*` del servidor.
+
+## Correrlos en un Android virtual
+
+Lo hace solo el workflow `android-virtual.yml` en un PR que toque los guiones o estos comandos, y se puede lanzar a mano
+con una etiqueta. Compila el APK de prueba (`compilar-apk.sh`), levanta el servidor de prueba, prende un Android 34 con
+pantalla de Pixel 5 y corre los ocho con `correr-android.sh <apk> [etiqueta]` (mismas salidas que `correr-web.sh`). Ese
+comando también sirve en una máquina con un Android virtual ya prendido, sin la app de producción instalada, y con el
+servidor levantado con `UC_ENTORNO_HOST_PUBLICO=10.0.2.2`. Antes de correr comprueba que el modo avión corta la red.
+
+Queda por guion el resultado, las capturas y el video en partes de hasta 3 minutos, más los registros del Android y del
+servidor (artefacto `android-recorridos`, 7 días). Cuando uno falla, el final de su consola y lo que había en pantalla
+salen también en el registro del trabajo.
+
+Sin probar: iPhone, un teléfono real, los arrastres con el dedo y el botón de lanzarlo a mano.
 
 ## Qué cubre cada uno
 
@@ -27,7 +41,7 @@ Variables: `UC_E2E_PUENTE_PORT`, `UC_E2E_HERRAMIENTAS`, `UC_E2E_SALIDA` y las `U
 | `chat` | Conversar y guardar el gasto que propone Odobi | El gasto existe |
 | `midia` | Anotar una tarea en Mi día | La tarea existe |
 | `cuenta` | Descargar los datos y borrar la cuenta | La cuenta ya no entra |
-| `corte-de-red` | Perder y recuperar la red con la sesión abierta | Sólo Android: todavía no se corrió |
+| `corte-de-red` | Perder y recuperar la red con la sesión abierta | Sólo Android |
 
 ## Qué no se puede ver en web
 
@@ -44,7 +58,7 @@ El puente (`web/puente.mjs`) copia `data-testid` a `id`, que es lo que Maestro l
 ## Agregar uno
 
 1. Archivo nuevo en `flujos/` (los que empiezan con `_` son partes reutilizables), con `appId: app.copiloto.emprendedor.e2e`,
-   `name`, `tags: [<nombre>]` y en la primera línea qué recorre. `correr-web.sh` lo toma solo.
+   `name`, `tags: [<nombre>]` y en la primera línea qué recorre. Los dos comandos lo toman solos.
 2. Si no entra en 1.600 de alto, agregar `# alto-web: <n>`.
 3. Comprobar el resultado con una acción en `scripts/api.js`.
 4. Que cree su propia cuenta con `_alta.yaml`, o que mire sólo lo que él creó.

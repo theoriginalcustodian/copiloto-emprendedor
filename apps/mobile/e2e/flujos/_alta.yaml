@@ -34,10 +34,21 @@ appId: app.copiloto.emprendedor.e2e
 - tapOn:
     id: onboarding-perfil-nombre-comercial-input
 - inputText: Prueba de recorrido
+# En Android el teclado achica la pantalla y «qué vendés», que está arriba, queda afuera.
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: onboarding-perfil-que-vende-input
+    direction: UP
 - tapOn:
     id: onboarding-perfil-que-vende-input
 - inputText: Cosas de prueba
 - hideKeyboard
+# Y en un teléfono el botón queda debajo de los dos campos.
+- scrollUntilVisible:
+    element:
+      id: onboarding-perfil-guardar
+- waitForAnimationToEnd
 - tapOn:
     id: onboarding-perfil-guardar
 - extendedWaitUntil:
