@@ -41,6 +41,8 @@ onFlowComplete:
       ID: facturacion-paso-datos-venta-fecha-anio
 - inputText: "${ANIO}"
 - hideKeyboard
+- waitForAnimationToEnd
+- takeScreenshot: 01b-fecha-inexistente
 - runFlow:
     file: _rec-tocar.yaml
     env:
