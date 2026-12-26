@@ -1124,4 +1124,13 @@ describe('ListaMensajes — lo que no salió no se rotula «recibido» (F79)', (
     );
     expect(screen.getAllByText(/recibido/)).toHaveLength(1);
   });
+
+  it('el que quedó sin acuse (la app se cerró mientras salía) no dice «recibido»', async () => {
+    await render(
+      <ThemeProvider>
+        <ListaMensajes messages={[{ id: 'u3', role: 'user', text: 'quedó saliendo', sinAcuse: true }]} onChoice={() => {}} sendStatus="waiting" />
+      </ThemeProvider>,
+    );
+    expect(screen.queryByText(/recibido/)).toBeNull();
+  });
 });

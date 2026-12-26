@@ -1108,6 +1108,121 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     await sinMasConsultas();
   });
 
+  const marcasDeAcuse = () =>
+    (guardados() as { text: string; sinAcuse?: true }[]).map((m) => [m.text, m.sinAcuse === true]);
+
+  it('(a2) la app se cierra con el mensaje saliendo: al volver sigue sin acuse', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount(); // el envío no vuelve nunca, como con la app muerta
+    const v = await abrir();
+    expect(estado(v).messages).toEqual([expect.objectContaining({ text: 'uno', sinAcuse: true })]);
+  });
+
+  it('(a3) aceptado: lo guardado queda sin la marca', async () => {
+    const v = await abrir();
+    await manda(v, 'uno');
+    expect(marcasDeAcuse()).toEqual([['uno', false]]);
+    await v.unmount();
+  });
+
+  it('(a4) aceptado con el chat reabierto: se quita la marca y lo que guarda después no la repone', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount();
+    const v = await abrir(); // hidrata «uno» todavía sin acuse
+    await resolver(0, 'ok');
+    expect(marcasDeAcuse()).toEqual([['uno', false]]);
+    await manda(v, 'dos');
+    expect(marcasDeAcuse()).toEqual([['uno', false], ['dos', true]]);
+    await resolver(1, 'ok');
+    expect(marcasDeAcuse()).toEqual([['uno', false], ['dos', false]]);
+    await v.unmount();
+  });
+
+  it('(a5) falla: queda como no enviado, sin la otra marca', async () => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    await resolver(0, 'falla');
+    expect(guardados()).toEqual([expect.objectContaining({ text: 'uno', noEnviado: true })]);
+    expect(marcasDeAcuse()).toEqual([['uno', false]]);
+    await v.unmount();
+  });
+
+  it('(a6) proceso nuevo: marca en disco y llega la respuesta', async () => {
+    const p = await abrir();
+    await p.unmount();
+    const s = disco.get([...disco.keys()].find((k) => k.includes('session'))!);
+    disco.set(`copiloto-chat-msgs:cli-a:${s}`, JSON.stringify([{ id: 'user-old', role: 'user', text: 'uno', creadoEn: Date.now(), sinAcuse: true }]));
+    const v = await abrir();
+    llega('anotado');
+    await pasa(5000);
+    expect(textos(v)).toEqual(['uno', 'anotado']);
+    expect(marcasDeAcuse()).toEqual([['uno', false], ['anotado', false]]);
+    await v.unmount();
+  });
+  it('(a7) proceso nuevo: la respuesta ya estaba guardada', async () => {
+    const p = await abrir();
+    await p.unmount();
+    const s = disco.get([...disco.keys()].find((k) => k.includes('session'))!);
+    disco.set(`copiloto-chat-msgs:cli-a:${s}`, JSON.stringify([{ id: 'user-old', role: 'user', text: 'uno', creadoEn: Date.now(), sinAcuse: true }, { id: 'assistant-1', role: 'assistant', text: 'anotado' }]));
+    const v = await abrir();
+    await pasa(5000);
+    expect((estado(v).messages[0] as { sinAcuse?: true }).sinAcuse).toBeUndefined();
+    await v.unmount();
+  });
+  it('(a8) el perdido no se da por recibido con la respuesta de otro', async () => {
+    const p = await abrir();
+    await p.unmount();
+    const s = disco.get([...disco.keys()].find((k) => k.includes('session'))!);
+    disco.set(`copiloto-chat-msgs:cli-a:${s}`, JSON.stringify([{ id: 'user-old', role: 'user', text: 'uno', creadoEn: Date.now(), sinAcuse: true }]));
+    const v = await abrir();
+    await manda(v, 'dos');
+    llega('de dos');
+    await pasa(5000);
+    expect(marcasDeAcuse()).toEqual([['uno', true], ['dos', false], ['de dos', false]]);
+    llega('guardado', { card: { kind: 'actividad_registrada' } }); await pasa(5000);
+    expect(marcasDeAcuse()[0]).toEqual(['uno', true]);
+    await v.unmount();
+  });
+  it('(a9) chat reabierto mientras salía: aceptado, la PANTALLA pierde la marca', async () => {
+    enMano = true;
+    const p = await abrir();
+    await manda(p, 'uno');
+    await p.unmount();
+    const v = await abrir();
+    await resolver(0, 'ok');
+    await pasa(30_000);
+    expect(marcasDeAcuse()).toEqual([['uno', false]]);
+    expect((estado(v).messages[0] as { sinAcuse?: true }).sinAcuse).toBeUndefined();
+    await v.unmount();
+  });
+  it('(a10) una lectura que falla al aceptar no borra el historial', async () => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    jest.mocked(almacenClave.leer).mockResolvedValueOnce(null);
+    await resolver(0, 'ok');
+    expect(guardados().map((m) => m.text)).toEqual(['uno']);
+    await v.unmount();
+  });
+  it('(a11) respuesta a tarjeta en vuelo y algo guarda en el medio: al volver no dice recibido', async () => {
+    llega('¿confirmás?', { choices: [{ value: 'confirm:1:1', label: 'Confirmar' }, { value: 'cancel:1:1', label: 'Cancelar' }] });
+    const v = await abrir();
+    await pasa(3000);
+    enMano = true;
+    await act(async () => void v.result.current.send('confirm:1:1', { kind: 'callback', displayText: 'Confirmar', hitlMessageId: 'assistant-1' } as never));
+    llega('guardado', { card: { kind: 'actividad_registrada' } });
+    await act(async () => { v.result.current.descartarConexion('assistant-1'); });
+    await pasa(0);
+    await v.unmount();
+    const b = guardados().find((m) => m.text === 'Confirmar') as { sinAcuse?: true } | undefined;
+    expect(b === undefined || b.sinAcuse === true).toBe(true);
+  });
+
   it('(d) sin nada pendiente: idle y una sola consulta', async () => {
     const primero = await abrir();
     await manda(primero, 'hola');

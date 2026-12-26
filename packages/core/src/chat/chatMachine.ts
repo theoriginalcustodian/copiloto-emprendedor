@@ -102,6 +102,8 @@ export interface ChatMessage {
   presupuestoResuelto?: { estado: 'guardado'; numero: number | null; id?: number } | { estado: 'descartado' };
   /** E1.51 — este mensaje de la persona no llegó a salir: no se le espera respuesta. */
   noEnviado?: true;
+  /** Guardado mientras salía y sin saber cómo terminó (la app se cerró): no se da por recibido. */
+  sinAcuse?: true;
 }
 
 export type SendStatus = 'idle' | 'sending' | 'waiting' | 'timeout' | 'error';
@@ -279,7 +281,7 @@ export function hidratarEstado(
   const { messages, seenIds } = acotarHistorial(mensajesPersistidos, seenIdsCompleto);
   return {
     sessionId,
-    messages,
+    messages: quitarAcuseContestado(messages),
     sendStatus: 'idle',
     nextId,
     seenIds,
@@ -333,6 +335,30 @@ export function quedaRespuestaPendiente(
     }
   }
   return pendientes > 0;
+}
+
+/**
+ * E1.66 — saca `sinAcuse` de lo que ya tiene respuesta: si contestó, lo recibió. El servidor atiende en orden, así
+ * que vale recién cuando no queda ninguna pregunta anterior sin contestar. Ante la duda, la marca queda.
+ */
+export function quitarAcuseContestado<M extends { role: string; card?: { kind?: string }; sinAcuse?: true }>(
+  mensajes: M[],
+): M[] {
+  let pendientes = 0;
+  let contestadoHasta = -1;
+  mensajes.forEach((m, i) => {
+    if (m.role === 'user') pendientes += 1;
+    else if (m.card?.kind !== 'actividad_registrada' && pendientes > 0) {
+      pendientes -= 1;
+      if (pendientes === 0) contestadoHasta = i;
+    }
+  });
+  return mensajes.map((m, i) => (m.sinAcuse && i < contestadoHasta ? quitarAcuse(m) : m));
+}
+
+export function quitarAcuse<M extends { sinAcuse?: true }>(mensaje: M): M {
+  const { sinAcuse: _anterior, ...limpio } = mensaje;
+  return limpio as M;
 }
 
 /** E1.51 — sin nada pendiente la espera termina; `sending` y `error` no se tocan. */
@@ -463,7 +489,7 @@ export function reducirChat(estado: EstadoChat, evento: EventoChat): EstadoChat 
       const { messages, seenIds } = acotarHistorial([...estado.messages, ...additions], [...seen]);
       return {
         ...estado,
-        messages,
+        messages: quitarAcuseContestado(messages),
         nextId: evento.nextId,
         seenIds,
         sendStatus: estadoCon(messages, 'idle'),
