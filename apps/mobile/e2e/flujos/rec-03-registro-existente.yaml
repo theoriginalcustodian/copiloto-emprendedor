@@ -1,0 +1,36 @@
+# Registrarse con un correo que ya existe y pedir ayuda con la clave
+appId: app.copiloto.emprendedor.e2e
+name: rec-03-registro-existente
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil: {visible: {id: reveal-entrada-primario}, timeout: 60000}
+- waitForAnimationToEnd
+- tapOn: {id: reveal-entrada-primario}
+- waitForAnimationToEnd
+- tapOn: {id: metodo-mail}
+- tapOn: {id: registro-email}
+- inputText: completo@copiloto.test
+- tapOn: {id: registro-password}
+- inputText: otraclave999
+- hideKeyboard
+- tapOn: {id: registro-submit}
+- extendedWaitUntil: {visible: {id: registro-alerta}, timeout: 30000, optional: true}
+- takeScreenshot: 01-ya-existe
+- scrollUntilVisible: {element: {id: registro-ayuda-contrasena-abrir}, optional: true}
+- tapOn: {id: registro-ayuda-contrasena-abrir, optional: true}
+- scrollUntilVisible: {element: {id: registro-ayuda-contrasena-google}, optional: true}
+- takeScreenshot: 02-ayuda
+- tapOn: {id: registro-ayuda-contrasena-google, optional: true}
+- waitForAnimationToEnd
+- takeScreenshot: 03-entrar-con-google
+- runFlow:
+    when: {visible: {id: metodo-mail}}
+    commands:
+      - tapOn: {id: metodo-mail}
+      - takeScreenshot: 04-mail-otra-vez

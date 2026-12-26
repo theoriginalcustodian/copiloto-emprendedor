@@ -1,0 +1,45 @@
+# Ingresar con clave equivocada, sin red y ayuda
+appId: app.copiloto.emprendedor.e2e
+name: rec-04-ingreso-errores
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil: {visible: {id: reveal-entrada-primario}, timeout: 60000}
+- waitForAnimationToEnd
+- tapOn: {id: reveal-entrada-primario}
+- waitForAnimationToEnd
+- tapOn: {id: metodo-mail}
+- tapOn: {id: registro-ir-ingreso}
+- tapOn: {id: login-email}
+- inputText: completo@copiloto.test
+- tapOn: {id: login-password}
+- inputText: clave-mala-1
+- takeScreenshot: 01-con-teclado
+- hideKeyboard
+- tapOn: {id: login-submit}
+- extendedWaitUntil: {visible: {id: login-alert}, timeout: 30000, optional: true}
+- takeScreenshot: 02-clave-mala
+- tapOn: {id: login-ayuda-contrasena-abrir, optional: true}
+- scrollUntilVisible: {element: {id: login-ayuda-contrasena-google}, optional: true}
+- takeScreenshot: 03-ayuda
+- runFlow:
+    when: {platform: Android}
+    commands:
+      - setAirplaneMode: enabled
+      - scrollUntilVisible: {element: {id: login-submit}, direction: UP, optional: true}
+      - tapOn: {id: login-submit, optional: true}
+      - extendedWaitUntil: {visible: {text: ".*conectarnos.*"}, timeout: 45000, optional: true}
+      - takeScreenshot: 04-sin-red
+      - setAirplaneMode: disabled
+- tapOn: {id: login-password}
+- eraseText: 30
+- inputText: prueba1234
+- hideKeyboard
+- tapOn: {id: login-submit}
+- extendedWaitUntil: {visible: {id: "panel-funciones-pestana|tutorial-saltar"}, timeout: 60000, optional: true}
+- takeScreenshot: 05-entro

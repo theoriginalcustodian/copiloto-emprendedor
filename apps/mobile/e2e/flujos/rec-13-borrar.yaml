@@ -1,0 +1,59 @@
+# Borrar la cuenta: arrepentirse, confirmación a medias, sin red y entrar después
+appId: app.copiloto.emprendedor.e2e
+name: rec-13-borrar
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: {file: _alta.yaml}
+- tapOn: {id: panel-funciones-pestana}
+- waitForAnimationToEnd
+- tapOn: {id: escritorio-avatar}
+- waitForAnimationToEnd
+- tapOn: {id: ajuste-tile-cuenta}
+- extendedWaitUntil: {visible: {id: pantalla-cuenta}, timeout: 60000}
+- waitForAnimationToEnd
+- scrollUntilVisible: {element: {id: misdatos-borrar}, centerElement: true}
+- tapOn: {id: misdatos-borrar}
+- waitForAnimationToEnd
+- takeScreenshot: 01-panel
+- scrollUntilVisible: {element: {id: misdatos-confirmacion-input}, centerElement: true}
+- tapOn: {id: misdatos-confirmacion-input}
+- inputText: borrar mi cuenta
+- takeScreenshot: 02-minusculas-con-teclado
+- hideKeyboard
+- scrollUntilVisible: {element: {id: misdatos-borrar-no}, centerElement: true, optional: true}
+- takeScreenshot: 03-botones
+- tapOn: {id: misdatos-borrar-no}
+- waitForAnimationToEnd
+- takeScreenshot: 04-arrepentido
+- tapOn: {id: misdatos-borrar}
+- scrollUntilVisible: {element: {id: misdatos-confirmacion-input}, centerElement: true}
+- takeScreenshot: 05-reabierto
+- tapOn: {id: misdatos-confirmacion-input}
+- inputText: BORRAR MI CUENTA
+- hideKeyboard
+- scrollUntilVisible: {element: {id: misdatos-borrar-si}, centerElement: true}
+- runFlow:
+    when: {platform: Android}
+    commands:
+      - setAirplaneMode: enabled
+      - tapOn: {id: misdatos-borrar-si}
+      - extendedWaitUntil: {visible: {id: misdatos-error}, timeout: 45000, optional: true}
+      - scrollUntilVisible: {element: {id: misdatos-error}, optional: true}
+      - takeScreenshot: 06-sin-red
+      - setAirplaneMode: disabled
+      - waitForAnimationToEnd: {timeout: 8000}
+      - scrollUntilVisible: {element: {id: misdatos-borrar-si}, centerElement: true, optional: true}
+- tapOn: {id: misdatos-borrar-si, repeat: 2, delay: 100}
+- extendedWaitUntil: {visible: {id: misdatos-borrada}, timeout: 60000, optional: true}
+- takeScreenshot: 07-borrada
+- tapOn: {id: misdatos-salir, optional: true}
+- extendedWaitUntil: {visible: {id: "reveal-entrada-primario|login-submit"}, timeout: 30000, optional: true}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 08-despues-de-salir
+- tapOn: {id: reveal-entrada-primario, optional: true}
+- waitForAnimationToEnd
+- takeScreenshot: 09-volver-a-entrar

@@ -1,0 +1,48 @@
+# Tutorial entero, con capturas de cada paso
+appId: app.copiloto.emprendedor.e2e
+name: rec-08-tutorial
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil: {visible: {id: reveal-entrada-primario}, timeout: 60000}
+- waitForAnimationToEnd
+- tapOn: {id: reveal-entrada-primario}
+- waitForAnimationToEnd
+- tapOn: {id: metodo-mail}
+- tapOn: {id: registro-email}
+- inputText: ${CORREO}
+- tapOn: {id: registro-password}
+- inputText: ${CLAVE}
+- hideKeyboard
+- tapOn: {id: registro-submit}
+- extendedWaitUntil: {visible: {id: onboarding-despues}, timeout: 60000}
+- waitForAnimationToEnd: {timeout: 8000}
+- tapOn: {id: onboarding-despues}
+- extendedWaitUntil: {visible: {id: onboarding-perfil}, timeout: 30000}
+- tapOn: {id: onboarding-perfil-nombre-comercial-input}
+- inputText: Prueba de recorrida
+- hideKeyboard
+- scrollUntilVisible: {element: {id: onboarding-perfil-rubro-Electricidad}, direction: UP}
+- tapOn: {id: onboarding-perfil-rubro-Electricidad}
+- scrollUntilVisible: {element: {id: onboarding-perfil-guardar}}
+- waitForAnimationToEnd
+- tapOn: {id: onboarding-perfil-guardar}
+- extendedWaitUntil: {visible: {id: tutorial-saltar}, timeout: 30000}
+- waitForAnimationToEnd: {timeout: 3000}
+- takeScreenshot: 01-midia
+- tapOn: {id: tutorial-siguiente}
+- takeScreenshot: 02-hablar
+- tapOn: {id: tutorial-siguiente}
+- waitForAnimationToEnd: {timeout: 4000}
+- takeScreenshot: 03-chat
+- tapOn: {id: tutorial-siguiente}
+- waitForAnimationToEnd: {timeout: 4000}
+- takeScreenshot: 04-funciones
+- tapOn: {id: tutorial-siguiente}
+- waitForAnimationToEnd
+- takeScreenshot: 05-fin

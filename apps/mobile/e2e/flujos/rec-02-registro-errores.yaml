@@ -1,0 +1,37 @@
+# Correo mal escrito, clave corta, teclado, atrás e inicio con lo escrito
+appId: app.copiloto.emprendedor.e2e
+name: rec-02-registro-errores
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil: {visible: {id: reveal-entrada-primario}, timeout: 60000}
+- waitForAnimationToEnd
+- tapOn: {id: reveal-entrada-primario}
+- waitForAnimationToEnd
+- tapOn: {id: metodo-mail}
+- tapOn: {id: registro-email}
+- inputText: correo-sin-arroba
+- tapOn: {id: registro-password}
+- inputText: abc
+- takeScreenshot: 01-mal-con-teclado
+- tapOn: {id: registro-submit, optional: true}
+- takeScreenshot: 02-tocar-crear-deshabilitado
+- tapOn: {id: registro-email}
+- inputText: "@x"
+- hideKeyboard
+- takeScreenshot: 03-sigue-mal
+- runFlow:
+    when: {platform: Android}
+    commands:
+      - pressKey: Home
+      - launchApp: {stopApp: false}
+      - waitForAnimationToEnd
+      - takeScreenshot: 04-vuelta-del-inicio
+      - back
+      - waitForAnimationToEnd
+      - takeScreenshot: 05-atras-con-texto

@@ -1,0 +1,34 @@
+# Crear la cuenta sin red, reintentar con red y tocar dos veces
+appId: app.copiloto.emprendedor.e2e
+name: rec-05-registro-sin-red
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil: {visible: {id: reveal-entrada-primario}, timeout: 60000}
+- waitForAnimationToEnd
+- tapOn: {id: reveal-entrada-primario}
+- waitForAnimationToEnd
+- tapOn: {id: metodo-mail}
+- tapOn: {id: registro-email}
+- inputText: ${CORREO}
+- tapOn: {id: registro-password}
+- inputText: ${CLAVE}
+- hideKeyboard
+- runFlow:
+    when: {platform: Android}
+    commands:
+      - setAirplaneMode: enabled
+      - tapOn: {id: registro-submit}
+      - extendedWaitUntil: {visible: {id: registro-alerta}, timeout: 60000, optional: true}
+      - takeScreenshot: 01-sin-red
+      - setAirplaneMode: disabled
+      - waitForAnimationToEnd: {timeout: 8000}
+- tapOn: {id: registro-submit, repeat: 2, delay: 100}
+- takeScreenshot: 02-doble-toque
+- extendedWaitUntil: {visible: {id: onboarding-despues}, timeout: 60000, optional: true}
+- takeScreenshot: 03-resultado

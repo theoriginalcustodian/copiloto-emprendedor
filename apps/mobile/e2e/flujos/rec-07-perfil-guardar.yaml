@@ -1,0 +1,61 @@
+# Primeros pasos: texto largo, sin red al guardar y doble toque
+appId: app.copiloto.emprendedor.e2e
+name: rec-07-perfil-guardar
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil: {visible: {id: reveal-entrada-primario}, timeout: 60000}
+- waitForAnimationToEnd
+- tapOn: {id: reveal-entrada-primario}
+- waitForAnimationToEnd
+- tapOn: {id: metodo-mail}
+- tapOn: {id: registro-email}
+- inputText: ${CORREO}
+- tapOn: {id: registro-password}
+- inputText: ${CLAVE}
+- hideKeyboard
+- tapOn: {id: registro-submit}
+- extendedWaitUntil: {visible: {id: onboarding-despues}, timeout: 60000}
+- waitForAnimationToEnd: {timeout: 8000}
+- runFlow:
+    when: {platform: Android}
+    commands:
+      - setAirplaneMode: enabled
+      - tapOn: {id: onboarding-despues}
+      - extendedWaitUntil: {visible: {id: onboarding-perfil}, timeout: 45000, optional: true}
+      - takeScreenshot: 01-despues-sin-red
+      - setAirplaneMode: disabled
+      - waitForAnimationToEnd: {timeout: 8000}
+- tapOn: {id: onboarding-despues, optional: true}
+- extendedWaitUntil: {visible: {id: onboarding-perfil}, timeout: 30000, optional: true}
+- tapOn: {id: onboarding-perfil-nombre-comercial-input}
+- inputText: Comercio de prueba con un nombre larguisimo para ver como se corta en la pantalla
+- takeScreenshot: 02-largo-con-teclado
+- hideKeyboard
+- scrollUntilVisible: {element: {id: onboarding-perfil-que-vende-input}, direction: UP}
+- tapOn: {id: onboarding-perfil-que-vende-input}
+- inputText: Vendo muchas cosas distintas y las explico con muchas palabras para ver como queda el campo cuando el texto ocupa varios renglones
+- takeScreenshot: 03-vende-con-teclado
+- hideKeyboard
+- scrollUntilVisible: {element: {id: onboarding-perfil-guardar}}
+- waitForAnimationToEnd
+- takeScreenshot: 04-completo
+- runFlow:
+    when: {platform: Android}
+    commands:
+      - setAirplaneMode: enabled
+      - tapOn: {id: onboarding-perfil-guardar}
+      - waitForAnimationToEnd: {timeout: 20000}
+      - scrollUntilVisible: {element: {id: onboarding-perfil-error}, optional: true}
+      - takeScreenshot: 05-guardar-sin-red
+      - setAirplaneMode: disabled
+      - waitForAnimationToEnd: {timeout: 8000}
+      - scrollUntilVisible: {element: {id: onboarding-perfil-guardar}, optional: true}
+- tapOn: {id: onboarding-perfil-guardar, repeat: 2, delay: 100, optional: true}
+- extendedWaitUntil: {visible: {id: tutorial-saltar}, timeout: 30000, optional: true}
+- takeScreenshot: 06-resultado

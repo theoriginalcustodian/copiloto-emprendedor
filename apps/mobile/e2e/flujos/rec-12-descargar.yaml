@@ -1,0 +1,38 @@
+# Descargar mis datos: hoja de compartir, cancelar, repetir y sin red
+appId: app.copiloto.emprendedor.e2e
+name: rec-12-descargar
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: {file: _alta.yaml}
+- tapOn: {id: panel-funciones-pestana}
+- waitForAnimationToEnd
+- tapOn: {id: escritorio-avatar}
+- waitForAnimationToEnd
+- tapOn: {id: ajuste-tile-cuenta}
+- extendedWaitUntil: {visible: {id: pantalla-cuenta}, timeout: 60000}
+- waitForAnimationToEnd
+- scrollUntilVisible: {element: {id: misdatos-exportar}, centerElement: true}
+- takeScreenshot: 01-mis-datos
+- tapOn: {id: misdatos-exportar, repeat: 2, delay: 100}
+- waitForAnimationToEnd: {timeout: 10000}
+- takeScreenshot: 02-hoja-compartir
+- runFlow:
+    when: {platform: Android}
+    commands:
+      - back
+      - waitForAnimationToEnd: {timeout: 8000}
+      - takeScreenshot: 03-cancelada
+      - tapOn: {id: misdatos-exportar, optional: true}
+      - waitForAnimationToEnd: {timeout: 10000}
+      - takeScreenshot: 04-otra-vez
+      - back
+      - waitForAnimationToEnd: {timeout: 8000}
+      - setAirplaneMode: enabled
+      - tapOn: {id: misdatos-exportar, optional: true}
+      - extendedWaitUntil: {visible: {id: misdatos-error}, timeout: 45000, optional: true}
+      - takeScreenshot: 05-sin-red
+      - setAirplaneMode: disabled

@@ -1,0 +1,54 @@
+# Salir y entrar con otra cuenta sin ver datos de la anterior
+appId: app.copiloto.emprendedor.e2e
+name: rec-11-otra-cuenta
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: {file: _entrar.yaml, env: {CORREO: completo@copiloto.test}}
+- waitForAnimationToEnd: {timeout: 10000}
+- takeScreenshot: 01-midia-completo
+- tapOn: {id: panel-funciones-pestana}
+- waitForAnimationToEnd
+- tapOn: {id: escritorio-avatar}
+- waitForAnimationToEnd
+- tapOn: {id: ajuste-tile-cuenta}
+- extendedWaitUntil: {visible: {id: pantalla-cuenta}, timeout: 60000}
+- waitForAnimationToEnd
+- scrollUntilVisible: {element: {id: cuenta-cerrar-sesion}, centerElement: true}
+- tapOn: {id: cuenta-cerrar-sesion}
+- tapOn: {id: cuenta-cerrar-sesion-si}
+- extendedWaitUntil: {visible: {id: reveal-entrada-primario}, timeout: 30000}
+- waitForAnimationToEnd
+- takeScreenshot: 02-reveal-volver
+- tapOn: {id: reveal-entrada-secundario, optional: true}
+- waitForAnimationToEnd
+- tapOn: {id: metodo-mail}
+- tapOn: {id: login-crear-cuenta}
+- tapOn: {id: registro-email}
+- inputText: ${CORREO}
+- tapOn: {id: registro-password}
+- inputText: ${CLAVE}
+- hideKeyboard
+- tapOn: {id: registro-submit}
+- extendedWaitUntil: {visible: {id: onboarding-despues}, timeout: 60000, optional: true}
+- takeScreenshot: 03-cuenta-nueva
+- tapOn: {id: onboarding-despues, optional: true}
+- extendedWaitUntil: {visible: {id: onboarding-perfil}, timeout: 30000, optional: true}
+- takeScreenshot: 04-perfil-nueva
+- tapOn: {id: onboarding-perfil-nombre-comercial-input, optional: true}
+- inputText: Otra cuenta
+- hideKeyboard
+- scrollUntilVisible: {element: {id: onboarding-perfil-rubro-Electricidad}, direction: UP, optional: true}
+- tapOn: {id: onboarding-perfil-rubro-Electricidad, optional: true}
+- scrollUntilVisible: {element: {id: onboarding-perfil-guardar}, optional: true}
+- tapOn: {id: onboarding-perfil-guardar, optional: true}
+- extendedWaitUntil: {visible: {id: tutorial-saltar}, timeout: 30000, optional: true}
+- tapOn: {id: tutorial-saltar, optional: true}
+- waitForAnimationToEnd: {timeout: 10000}
+- takeScreenshot: 05-midia-nueva
+- tapOn: {id: panel-funciones-pestana, optional: true}
+- waitForAnimationToEnd
+- takeScreenshot: 06-escritorio-nueva

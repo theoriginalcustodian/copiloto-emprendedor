@@ -1,0 +1,81 @@
+# Cambiar la contraseña mal y bien, y entrar con la nueva
+appId: app.copiloto.emprendedor.e2e
+name: rec-10-cambiar-clave
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: {file: _alta.yaml}
+- tapOn: {id: panel-funciones-pestana}
+- waitForAnimationToEnd
+- tapOn: {id: escritorio-avatar}
+- waitForAnimationToEnd
+- tapOn: {id: ajuste-tile-cuenta}
+- extendedWaitUntil: {visible: {id: pantalla-cuenta}, timeout: 60000}
+- waitForAnimationToEnd
+- takeScreenshot: 01-cuenta
+- tapOn: {id: cuenta-cambiar-contrasena}
+- waitForAnimationToEnd
+- scrollUntilVisible: {element: {id: cuenta-contrasena-actual}, centerElement: true, optional: true}
+- tapOn: {id: cuenta-contrasena-actual-campo-input}
+- inputText: "equivocada99"
+- hideKeyboard
+- scrollUntilVisible: {element: {id: cuenta-contrasena-nueva}, centerElement: true, optional: true}
+- tapOn: {id: cuenta-contrasena-nueva-campo-input}
+- inputText: "nueva-clave-1"
+- hideKeyboard
+- scrollUntilVisible: {element: {id: cuenta-contrasena-repetida}, centerElement: true, optional: true}
+- tapOn: {id: cuenta-contrasena-repetida-campo-input}
+- inputText: "otra-distinta-1"
+- hideKeyboard
+- scrollUntilVisible: {element: {id: cuenta-contrasena-guardar}, centerElement: true, optional: true}
+- tapOn: {id: cuenta-contrasena-guardar}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 02-no-coinciden
+- scrollUntilVisible: {element: {id: cuenta-contrasena-repetida}, centerElement: true, optional: true}
+- tapOn: {id: cuenta-contrasena-repetida-campo-input}
+- tapOn: {id: cuenta-contrasena-repetida-campo-input}
+- eraseText: 30
+- inputText: nueva-clave-1
+- hideKeyboard
+- scrollUntilVisible: {element: {id: cuenta-contrasena-guardar}, centerElement: true, optional: true}
+- tapOn: {id: cuenta-contrasena-guardar}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 03-actual-mal
+- scrollUntilVisible: {element: {id: cuenta-contrasena-actual}, direction: UP, optional: true}
+- tapOn: {id: cuenta-contrasena-actual-campo-input}
+- eraseText: 30
+- inputText: prueba1234
+- hideKeyboard
+- tapOn: {id: cuenta-contrasena-nueva-campo-input}
+- eraseText: 30
+- inputText: "123456"
+- hideKeyboard
+- scrollUntilVisible: {element: {id: cuenta-contrasena-repetida}, centerElement: true, optional: true}
+- tapOn: {id: cuenta-contrasena-repetida-campo-input}
+- eraseText: 30
+- inputText: "123456"
+- takeScreenshot: 04-teclado
+- hideKeyboard
+- scrollUntilVisible: {element: {id: cuenta-contrasena-guardar}, centerElement: true, optional: true}
+- tapOn: {id: cuenta-contrasena-guardar}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 05-seis-digitos
+- tapOn: {id: cuenta-contrasena-cerrar, optional: true}
+- scrollUntilVisible: {element: {id: cuenta-cerrar-sesion}, centerElement: true}
+- tapOn: {id: cuenta-cerrar-sesion}
+- waitForAnimationToEnd
+- takeScreenshot: 06-confirmar-salida
+- tapOn: {id: cuenta-cerrar-sesion-si}
+- extendedWaitUntil: {visible: {id: reveal-entrada-primario}, timeout: 30000, optional: true}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 07-al-salir
+- tapOn: {id: reveal-entrada-primario, optional: true}
+- tapOn: {id: login-password}
+- inputText: "123456"
+- hideKeyboard
+- tapOn: {id: login-submit}
+- extendedWaitUntil: {visible: {id: "panel-funciones-pestana|tutorial-saltar|login-alert"}, timeout: 60000, optional: true}
+- takeScreenshot: 08-entra-con-la-nueva

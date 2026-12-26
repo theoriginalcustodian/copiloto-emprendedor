@@ -1,0 +1,58 @@
+# Primeros pasos a medias: conectar, campos vacíos, atrás, cerrar y abrir
+appId: app.copiloto.emprendedor.e2e
+name: rec-06-primeros-pasos
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil: {visible: {id: reveal-entrada-primario}, timeout: 60000}
+- waitForAnimationToEnd
+- tapOn: {id: reveal-entrada-primario}
+- waitForAnimationToEnd
+- tapOn: {id: metodo-mail}
+- tapOn: {id: registro-email}
+- inputText: ${CORREO}
+- tapOn: {id: registro-password}
+- inputText: ${CLAVE}
+- hideKeyboard
+- tapOn: {id: registro-submit}
+- extendedWaitUntil: {visible: {id: onboarding-despues}, timeout: 60000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 01-conectar
+- tapOn: {id: onboarding-conectar-mercadopago, optional: true}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 02-conectar-mp
+- runFlow:
+    when: {platform: Android}
+    commands:
+      - back
+      - waitForAnimationToEnd
+      - takeScreenshot: 03-vuelta-de-mp
+- tapOn: {id: onboarding-despues, optional: true}
+- extendedWaitUntil: {visible: {id: onboarding-perfil}, timeout: 30000, optional: true}
+- takeScreenshot: 04-perfil
+- scrollUntilVisible: {element: {id: onboarding-perfil-guardar}, optional: true}
+- tapOn: {id: onboarding-perfil-guardar, optional: true}
+- waitForAnimationToEnd
+- takeScreenshot: 05-vacio-guardar
+- scrollUntilVisible: {element: {id: onboarding-perfil-rubro-Electricidad}, direction: UP, optional: true}
+- takeScreenshot: 06-vacio-errores-arriba
+- tapOn: {id: onboarding-perfil-rubro-Electricidad, optional: true}
+- takeScreenshot: 07-rubro
+- runFlow:
+    when: {platform: Android}
+    commands:
+      - back
+      - waitForAnimationToEnd
+      - takeScreenshot: 08-atras
+      - launchApp: {stopApp: false}
+      - waitForAnimationToEnd: {timeout: 10000}
+      - takeScreenshot: 09-volver-tras-atras
+      - stopApp
+      - launchApp: {stopApp: false}
+      - waitForAnimationToEnd: {timeout: 15000}
+      - takeScreenshot: 10-cerrar-y-abrir
