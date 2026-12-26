@@ -14,8 +14,18 @@ tags: [alta]
     id: reveal-entrada-primario
 - tapOn:
     id: metodo-mail
-- tapOn:
-    id: registro-ver-tos
+# En Android un enlace dentro de un texto no tiene `id`: se toca por lo que dice. En web sí lo tiene.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: Términos
+- runFlow:
+    when:
+      platform: Web
+    commands:
+      - tapOn:
+          id: registro-ver-tos
 - assertVisible:
     id: legal-screen-tos-contenido
 - tapOn:
