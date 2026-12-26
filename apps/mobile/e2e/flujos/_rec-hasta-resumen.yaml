@@ -1,0 +1,13 @@
+# De Facturación al resumen con un ítem. MONTO.
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    file: _rec-paso1.yaml
+- runFlow:
+    file: _rec-item.yaml
+    env:
+      DESC: Servicio de recorrida
+      CANT: "1"
+      PRECIO: ${MONTO}
+- runFlow:
+    file: _rec-cf.yaml

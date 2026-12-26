@@ -1,0 +1,117 @@
+# ARCA rechaza, y después se emite.
+# alto-web: 4000
+appId: app.copiloto.emprendedor.e2e
+name: rec-06-rechazo
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-fact.yaml
+- evalScript: ${output.monto = String(100000 + (Math.floor(Date.now() / 1000) % 800000))}
+- runFlow:
+    file: _rec-hasta-resumen.yaml
+    env:
+      MONTO: ${output.monto}
+- runScript:
+    file: ../scripts/ayuda.js
+    env:
+      QUE: arca
+      TEXTO: "rechazo"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-confirmar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 7500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-rechazo
+- swipe:
+    direction: DOWN
+- waitForAnimationToEnd
+- takeScreenshot: 02-rechazo-arriba
+- runScript:
+    file: ../scripts/ayuda.js
+    env:
+      QUE: arca
+      TEXTO: ""
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-rechazada-nueva
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-nueva
+- evalScript: ${output.monto = String(Number(output.monto) + 1)}
+- runFlow:
+    when:
+      visible:
+        id: facturacion-paso-datos-venta
+    commands:
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-datos-venta-fecha-dia
+      - inputText: "${DIA}"
+      - hideKeyboard
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-datos-venta-fecha-mes
+      - inputText: "${MES}"
+      - hideKeyboard
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-datos-venta-fecha-anio
+      - inputText: "${ANIO}"
+      - hideKeyboard
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-datos-venta-condicion-venta-opcion-contado
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-datos-venta-continuar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-items-descripcion-input
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-item.yaml
+    env:
+      DESC: Luego
+      CANT: "1"
+      PRECIO: ${output.monto}
+- runFlow:
+    file: _rec-cf.yaml
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-confirmar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-comprobante
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-emitida-despues
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: una
+      MONTO: ${output.monto}
+      CORREO: completo@copiloto.test

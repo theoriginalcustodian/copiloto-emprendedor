@@ -1,0 +1,134 @@
+# Paso 1: servicios con sus fechas, fecha inválida, atrás, inicio y vuelta.
+# alto-web: 4000
+appId: app.copiloto.emprendedor.e2e
+name: rec-02-datos
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-fact.yaml
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-nueva-factura-pill
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-datos-venta-fecha-dia
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-paso1
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-dia
+- inputText: "31"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-mes
+- inputText: "02"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-anio
+- inputText: "${ANIO}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-concepto-opcion-2
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-condicion-venta-opcion-cuenta_corriente
+- waitForAnimationToEnd
+- takeScreenshot: 02-fecha-31-02
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-datos-venta-continuar
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 03-servicios-sin-fechas
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-servicio-desde-dia
+- inputText: "${DIA}"
+- tapOn:
+    id: facturacion-paso-datos-venta-servicio-desde-mes
+    optional: true
+- inputText: "${MES}"
+- tapOn:
+    id: facturacion-paso-datos-venta-servicio-desde-anio
+    optional: true
+- inputText: "${ANIO}"
+- takeScreenshot: 04-teclado
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-servicio-hasta-dia
+- inputText: "${DIA}"
+- tapOn:
+    id: facturacion-paso-datos-venta-servicio-hasta-mes
+    optional: true
+- inputText: "${MES}"
+- tapOn:
+    id: facturacion-paso-datos-venta-servicio-hasta-anio
+    optional: true
+- inputText: "${ANIO}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-vto-pago-dia
+- inputText: "${DIA}"
+- tapOn:
+    id: facturacion-paso-datos-venta-vto-pago-mes
+    optional: true
+- inputText: "${MES}"
+- tapOn:
+    id: facturacion-paso-datos-venta-vto-pago-anio
+    optional: true
+- inputText: "${ANIO}"
+- hideKeyboard
+- waitForAnimationToEnd
+- takeScreenshot: 05-fechas
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-continuar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 4000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-tras-continuar
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - pressKey: Home
+      - launchApp:
+          stopApp: false
+- waitForAnimationToEnd
+- takeScreenshot: 07-inicio-y-vuelta
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 08-atras
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 09-atras-2

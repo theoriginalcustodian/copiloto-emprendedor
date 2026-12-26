@@ -1,0 +1,80 @@
+# Escribirle y dictarle a la app en Facturación.
+# alto-web: 4000
+appId: app.copiloto.emprendedor.e2e
+name: rec-15-hablarle
+tags: [espera]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-fact.yaml
+- tapOn:
+    id: chat-composer-tocar
+    optional: true
+- waitForAnimationToEnd
+- inputText: "facturale 1234 a Juan Perez"
+- waitForAnimationToEnd
+- takeScreenshot: 01-escrito
+- tapOn:
+    id: chat-enviar
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 6000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-propuesta
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-resumen-botones
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 03-propuesta-pie
+- back
+- runFlow:
+    file: _abrir_funcion.yaml
+    when:
+      visible:
+        id: panel-funciones-pestana
+    env:
+      FUNCION: facturacion
+- tapOn:
+    id: chat-composer-tocar
+    optional: true
+- waitForAnimationToEnd
+- inputText: "hola"
+- tapOn:
+    id: chat-enviar
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 5000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-no-es-factura
+- hideKeyboard
+- runScript:
+    file: ../scripts/ayuda.js
+    env:
+      QUE: voz
+      TEXTO: "facturale 5 mil a Maria Gomez"
+- longPressOn:
+    id: boton-voz
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 6000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-dictado

@@ -1,0 +1,150 @@
+# Varios ítems: número mal escrito, texto largo, monto grande, segundo ítem, editar y quitar.
+# alto-web: 6000
+appId: app.copiloto.emprendedor.e2e
+name: rec-03-items
+tags: [espera]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-fact.yaml
+- runFlow:
+    file: _rec-paso1.yaml
+- waitForAnimationToEnd
+- takeScreenshot: 01-items-vacio
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-descripcion-input
+- inputText: "Instalacion completa del tablero electrico con materiales y mano de obra incluida"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-cantidad-input
+- inputText: "abc"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-precio-unitario-input
+- inputText: "10"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-agregar
+- waitForAnimationToEnd
+- takeScreenshot: 02-cantidad-mal
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-cantidad-input
+- inputText: "2"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-precio-unitario-input
+- eraseText: 20
+- inputText: "999999999,99"
+- waitForAnimationToEnd
+- takeScreenshot: 03-teclado
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-agregar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 3000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-tras-primer-item
+- runFlow:
+    file: _rec-cf.yaml
+- waitForAnimationToEnd
+- takeScreenshot: 05-resumen-monto-grande
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-resumen-total
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-resumen-total
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-editar
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-editar-items
+- waitForAnimationToEnd
+- takeScreenshot: 07-volver-a-items
+- runFlow:
+    file: _rec-item.yaml
+    env:
+      DESC: Segundo
+      CANT: "3"
+      PRECIO: "1.500,50"
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 08-dos-items
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-editar-1
+- waitForAnimationToEnd
+- takeScreenshot: 09-editando
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-cantidad-input
+- inputText: "4"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-agregar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 10-editado
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-eliminar-0
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 11-quitado
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-volver
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 12-resumen

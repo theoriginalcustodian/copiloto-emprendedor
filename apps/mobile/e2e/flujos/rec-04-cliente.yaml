@@ -1,0 +1,167 @@
+# Cliente con DNI y CUIT, mal escritos y bien; volver a cada paso y corregir.
+# alto-web: 6000
+appId: app.copiloto.emprendedor.e2e
+name: rec-04-cliente
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-fact.yaml
+- evalScript: ${output.monto = String(100000 + (Math.floor(Date.now() / 1000) % 800000))}
+- runFlow:
+    file: _rec-paso1.yaml
+- runFlow:
+    file: _rec-item.yaml
+    env:
+      DESC: Uno
+      CANT: "1"
+      PRECIO: ${output.monto}
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-cliente-continuar
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-cliente
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-condicion-iva-opcion-6
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-tipo-doc-opcion-80
+- waitForAnimationToEnd
+- takeScreenshot: 02-cuit-vacio
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-nro-doc-input
+- inputText: "20123"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-continuar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 3500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-cuit-mal
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-nro-doc-input
+- eraseText: 20
+- inputText: "20111111112"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-nombre-input
+- inputText: "Cooperativa de Trabajo y Servicios Electricos del Sur de la Provincia Limitada"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-domicilio-input
+- waitForAnimationToEnd
+- takeScreenshot: 04-teclado-domicilio
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-continuar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 3500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-resumen-cuit
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-resumen-botones
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-resumen-pie
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-editar
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-editar-cliente
+- waitForAnimationToEnd
+- takeScreenshot: 07-editar-cliente
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-condicion-iva-opcion-5
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-tipo-doc-opcion-96
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-nro-doc-input
+- eraseText: 20
+- inputText: "12"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-continuar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 3500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 08-dni-corto
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-resumen-botones
+    direction: UP
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-editar
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-editar-datos-venta
+- waitForAnimationToEnd
+- takeScreenshot: 09-editar-datos
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-volver
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-cancelar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 10-cancelada

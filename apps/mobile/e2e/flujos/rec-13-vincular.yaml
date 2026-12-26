@@ -1,0 +1,181 @@
+# Cuenta nueva: perfil bien cargado y vincular ARCA con datos mal y bien; atrás.
+# alto-web: 4000
+appId: app.copiloto.emprendedor.e2e
+name: rec-13-vincular
+tags: [espera]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _alta.yaml
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: facturacion
+- tapOn:
+    id: facturacion-cta-configurar-boton
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: pantalla-afip-setup
+    timeout: 30000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-cuit-input
+- inputText: "20222222223"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-razon-social-input
+- inputText: "Persona Inventada"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-domicilio-input
+- inputText: "Calle Falsa 123"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-condicion-iva-opcion-monotributo
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-ingresos-brutos-input
+- inputText: "Exento"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-inicio-actividades-dia
+- inputText: "01"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-inicio-actividades-mes
+- inputText: "02"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-inicio-actividades-anio
+- inputText: "2020"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-punto-venta-input
+- inputText: "1"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-guardar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 3000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-guardado
+- scrollUntilVisible:
+    element:
+      id: afip-bloque-arca
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 02-conectar
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-arca-cuit-input
+- inputText: "12"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-arca-paso-1-continuar
+- waitForAnimationToEnd
+- takeScreenshot: 03-cuit-corto
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-arca-cuit-input
+- eraseText: 15
+- inputText: "20222222223"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-arca-paso-1-continuar
+- waitForAnimationToEnd
+- takeScreenshot: 04-paso2
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-arca-paso-2-confirmar
+- waitForAnimationToEnd
+- takeScreenshot: 05-paso3
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-arca-usuario-input
+- inputText: "20222222223"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-arca-clave-input
+- inputText: "inventada"
+- waitForAnimationToEnd
+- takeScreenshot: 06-teclado-clave
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-arca-vincular
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 6000
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: afip-bloque-arca
+    direction: UP
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 07-vinculando
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 10000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 08-resultado
+- scrollUntilVisible:
+    element:
+      id: afip-bloque-ambiente
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 09-ambiente
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 10-atras

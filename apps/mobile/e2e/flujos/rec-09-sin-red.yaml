@@ -1,0 +1,253 @@
+# Sin red al cargar y en cada paso.
+# alto-web: 4000
+appId: app.copiloto.emprendedor.e2e
+name: rec-09-sin-red
+tags: [espera, solo-android]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-fact.yaml
+- evalScript: ${output.monto = String(100000 + (Math.floor(Date.now() / 1000) % 800000))}
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-nueva-factura-pill
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-datos-venta-fecha-dia
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-dia
+- inputText: "${DIA}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-mes
+- inputText: "${MES}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-anio
+- inputText: "${ANIO}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-condicion-venta-opcion-contado
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-continuar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 10000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-paso1
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-continuar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-items-descripcion-input
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-descripcion-input
+- inputText: "Sin red"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-cantidad-input
+- inputText: "1"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-precio-unitario-input
+- inputText: "${output.monto}"
+- hideKeyboard
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-agregar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 10000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-item
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-agregar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-cliente-continuar
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-condicion-iva-opcion-5
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-tipo-doc-opcion-99
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-continuar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 10000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-cliente
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-continuar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-resumen-confirmar
+    timeout: 60000
+    optional: true
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-cancelar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 10000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-cancelar
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-confirmar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-confirmar
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 5000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-vuelve
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: contar
+      MONTO: ${output.monto}
+      CORREO: completo@copiloto.test
+- back
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: facturacion
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 12500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 07-abrir-sin-red
+- swipe:
+    direction: UP
+- waitForAnimationToEnd
+- takeScreenshot: 08-abrir-sin-red-abajo
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- tapOn:
+    id: facturacion-error-estado-reintentar
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 4000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 09-red-vuelve

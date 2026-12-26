@@ -1,0 +1,90 @@
+# Dos toques en Confirmar; el CAE, el cobro desde la tarjeta y deshacer.
+# alto-web: 4000
+appId: app.copiloto.emprendedor.e2e
+name: rec-08-doble
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-fact.yaml
+- evalScript: ${output.monto = String(100000 + (Math.floor(Date.now() / 1000) % 800000))}
+- runFlow:
+    file: _rec-hasta-resumen.yaml
+    env:
+      MONTO: ${output.monto}
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-resumen-confirmar
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    id: facturacion-paso-resumen-confirmar
+    repeat: 2
+    delay: 80
+- extendedWaitUntil:
+    visible:
+      id: facturacion-comprobante
+    timeout: 90000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 3000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-emitida
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: una
+      MONTO: ${output.monto}
+      CORREO: completo@copiloto.test
+- scrollUntilVisible:
+    element:
+      id: facturacion-comprobante-cobro-marcar
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 02-cobro
+- tapOn:
+    id: facturacion-comprobante-cobro-marcar
+    repeat: 2
+    delay: 80
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 3000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-cobrada
+- runScript:
+    file: ../scripts/rec-contar.js
+    env:
+      ACCION: cobros
+      MONTO: ${output.monto}
+      CORREO: completo@copiloto.test
+- scrollUntilVisible:
+    element:
+      id: facturacion-comprobante-pdf|facturacion-comprobante-nueva-factura
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 04-pie
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 05-atras

@@ -1,0 +1,132 @@
+# Cuenta sin ARCA: Facturación vacía y configurar.
+# alto-web: 4000
+appId: app.copiloto.emprendedor.e2e
+name: rec-12-sin-arca
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _alta.yaml
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: facturacion
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 3000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-sin-configurar
+- tapOn:
+    id: facturacion-cta-configurar-boton
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: pantalla-afip-setup
+    timeout: 30000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-ajustes-arca
+- scrollUntilVisible:
+    element:
+      id: afip-perfil-guardar
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    id: afip-perfil-guardar
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 2500
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-guardar-vacio
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-cuit-input
+- inputText: "123"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-razon-social-input
+- inputText: "Persona Inventada"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-domicilio-input
+- inputText: "Calle Falsa 123"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-condicion-iva-opcion-monotributo
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-ingresos-brutos-input
+- inputText: "Exento"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-inicio-actividades-dia
+- inputText: "31"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-inicio-actividades-mes
+- inputText: "02"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-inicio-actividades-anio
+- inputText: "2020"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-punto-venta-input
+- waitForAnimationToEnd
+- takeScreenshot: 04-teclado
+- eraseText: 10
+- inputText: "1"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: afip-perfil-guardar
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: 3000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-cuit-mal
+- scrollUntilVisible:
+    element:
+      id: afip-perfil-cuit-input
+    direction: UP
+    timeout: 10000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-cuit-mal-arriba
