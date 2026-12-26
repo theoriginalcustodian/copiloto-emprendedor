@@ -28,6 +28,10 @@ if [ "$MODO" = publicar ]; then
   SHA="$(git -C "$LOCAL" rev-parse HEAD 2>/dev/null)" || SHA="?"
   # `ls-remote`: la punta de main sin escribir nada en el repo local.
   MAIN="$(git -C "$LOCAL" ls-remote origin refs/heads/main 2>/dev/null | cut -f1)"
+  # bajar-version.sh instala en el servidor un commit de main que puede no ser la punta: ahí vale ser ancestro.
+  if [ -n "${UC_PREVIAS_ANCESTRO_DE_MAIN:-}" ] && git -C "$LOCAL" merge-base --is-ancestor "$SHA" origin/main 2>/dev/null; then
+    MAIN="$SHA"
+  fi
   if estado="$(git --no-optional-locks -C "$LOCAL" status --porcelain 2>/dev/null)"; then
     SUCIOS="$(printf '%s\n' "$estado" | grep -v '^?? \.ci-recibos/' | grep -c . || true)"
   fi

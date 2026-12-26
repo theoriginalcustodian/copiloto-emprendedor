@@ -45,8 +45,9 @@ export default defineConfig(({ mode }) => ({
         // deja esas navegaciones ir a la red (Caddy → GoTrue). Los paths de API del front-door
         // (/chat,/me,/reply…) son fetch/XHR, no navegaciones, así que la NavigationRoute no los toca.
         // Lo mismo vale para /mp/* (vuelta de MercadoPago) y /_prueba/* (sólo el servidor de prueba,
-        // donde todo comparte dirección): son navegaciones que tiene que contestar el servidor.
-        navigateFallbackDenylist: [/^\/auth\//, /^\/mp\//, /^\/_prueba\//],
+        // donde todo comparte dirección): son navegaciones que tiene que contestar el servidor. Igual que
+        // /publicacion.json (qué versión instaló el servidor, deploy/copiloto/bajar-version.sh).
+        navigateFallbackDenylist: [/^\/auth\//, /^\/mp\//, /^\/_prueba\//, /^\/publicacion\.json$/],
       },
       includeAssets: ['favicon.png', 'apple-touch-icon.png'],
       manifest: {
