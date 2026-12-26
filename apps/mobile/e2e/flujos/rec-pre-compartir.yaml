@@ -1,0 +1,108 @@
+# alto-web: 2600
+appId: app.copiloto.emprendedor.e2e
+name: rec-pre-compartir
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: presupuesto
+      CORREO: ${CORREO}
+      CONCEPTO: "Recorrida compartir"
+- runFlow:
+    when:
+      notVisible:
+        id: tile-presupuestos
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+          optional: true
+      - waitForAnimationToEnd
+- tapOn:
+    id: tile-presupuestos
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: presupuestos-nuevo
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    text: "Recorrida compartir|Cliente de recorrida"
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-detalle
+- tapOn:
+    id: detalle-presupuesto-compartir
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 02-compartir
+- back
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 03-vuelta
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - pressKey: Home
+      - launchApp:
+          stopApp: false
+      - waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 04-volver-del-inicio
+- back
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 05-atras-del-detalle
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: presupuestos-nuevo
+- extendedWaitUntil:
+    visible:
+      id: formulario-presupuesto
+    timeout: 30000
+    optional: true
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-concepto
+      TEXTO: "Recorrida a medias"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - pressKey: Home
+      - launchApp:
+          stopApp: false
+      - waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-form-tras-inicio
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 07-cerrar-y-abrir

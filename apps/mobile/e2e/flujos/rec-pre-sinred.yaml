@@ -1,0 +1,172 @@
+# alto-web: 2600
+appId: app.copiloto.emprendedor.e2e
+name: rec-pre-sinred
+tags: [recorrida, solo-android]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: presupuesto
+      CORREO: ${CORREO}
+      CONCEPTO: "Recorrida sinred"
+- runFlow:
+    when:
+      notVisible:
+        id: tile-presupuestos
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+          optional: true
+      - waitForAnimationToEnd
+- tapOn:
+    id: tile-presupuestos
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: presupuestos-nuevo
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- setAirplaneMode: enabled
+- tapOn:
+    text: "Recorrida sinred|Cliente de recorrida"
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 01-detalle-sin-red
+- scrollUntilVisible:
+    element:
+      id: detalle-presupuesto-hoja
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-hoja-sin-red
+- tapOn:
+    id: detalle-presupuesto-facturar
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 03-facturar-sin-red
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: detalle-presupuesto-desestimar
+- waitForAnimationToEnd
+- takeScreenshot: 04-desestimar-sin-red
+- tapOn:
+    id: detalle-presupuesto-cerrar
+    optional: true
+- waitForAnimationToEnd
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: presupuestos-nuevo
+- extendedWaitUntil:
+    visible:
+      id: formulario-presupuesto
+    timeout: 30000
+    optional: true
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-concepto
+      TEXTO: "Recorrida red cortada"
+- scrollUntilVisible:
+    element:
+      id: formulario-presupuesto-item-0-descripcion
+    timeout: 15000
+    optional: true
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-item-0-descripcion
+      TEXTO: "Arreglo"
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-item-0-cantidad
+      TEXTO: "1"
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-item-0-precio
+      TEXTO: "1000"
+- scrollUntilVisible:
+    element:
+      id: formulario-presupuesto-guardar
+    timeout: 15000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-presupuesto-guardar
+- extendedWaitUntil:
+    visible:
+      id: formulario-presupuesto-error
+    timeout: 30000
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: formulario-presupuesto-guardar
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-guardar-sin-red
+- setAirplaneMode: disabled
+- waitForAnimationToEnd
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-presupuesto-guardar
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 06-reintento
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Recorrida red cortada"
+- tapOn:
+    id: detalle-presupuesto-cerrar
+    optional: true
+- waitForAnimationToEnd
+- setAirplaneMode: enabled
+- tapOn:
+    id: glass-volver
+    optional: true
+- waitForAnimationToEnd
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: tile-presupuestos
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 07-abrir-sin-red
+- setAirplaneMode: disabled
+- tapOn:
+    text: "Reintentar|Probar de nuevo"
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 08-reintentar
+- setAirplaneMode: disabled

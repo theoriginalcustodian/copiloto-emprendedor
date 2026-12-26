@@ -1,0 +1,89 @@
+# alto-web: 2600
+appId: app.copiloto.emprendedor.e2e
+name: rec-pre-estados
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: presupuesto
+      CORREO: ${CORREO}
+      CONCEPTO: "Recorrida estados"
+- runFlow:
+    when:
+      notVisible:
+        id: tile-presupuestos
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+          optional: true
+      - waitForAnimationToEnd
+- tapOn:
+    id: tile-presupuestos
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: presupuestos-nuevo
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    text: "Recorrida estados|Cliente de recorrida"
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-pendiente
+- scrollUntilVisible:
+    element:
+      id: detalle-presupuesto-desestimar
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-acciones
+- tapOn:
+    id: detalle-presupuesto-desestimar
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 03-un-toque
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Recorrida estados"
+- scrollUntilVisible:
+    element:
+      id: detalle-presupuesto-estado
+    direction: UP
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-estado
+- tapOn:
+    id: detalle-presupuesto-facturar
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 05-facturar-desestimado
+- tapOn:
+    id: detalle-presupuesto-cerrar
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-lista-con-estado

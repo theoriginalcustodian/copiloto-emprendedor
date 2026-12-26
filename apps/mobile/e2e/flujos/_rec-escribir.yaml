@@ -1,0 +1,14 @@
+# Desliza hasta un campo, escribe y cierra el teclado. ID y TEXTO.
+appId: app.copiloto.emprendedor.e2e
+---
+- scrollUntilVisible:
+    element:
+      id: ${ID}
+    timeout: 15000
+    optional: true
+- tapOn:
+    id: ${ID}
+    optional: true
+- inputText: ${TEXTO}
+- hideKeyboard
+- waitForAnimationToEnd

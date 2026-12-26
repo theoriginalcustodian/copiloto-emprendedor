@@ -1,0 +1,157 @@
+# alto-web: 2600
+appId: app.copiloto.emprendedor.e2e
+name: rec-cli-alta
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    when:
+      notVisible:
+        id: tile-clientes
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+          optional: true
+      - waitForAnimationToEnd
+- tapOn:
+    id: tile-clientes
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: clientes-buscar
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 01-lista
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: clientes-nuevo
+- extendedWaitUntil:
+    visible:
+      id: formulario-cliente
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-form-vacio
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-cliente-nombre
+- inputText: Recorrida Minima
+- waitForAnimationToEnd
+- takeScreenshot: 03-teclado-nombre
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: formulario-cliente-guardar
+    timeout: 15000
+    optional: true
+- tapOn:
+    id: formulario-cliente-guardar
+    repeat: 2
+    delay: 80
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: ficha-cliente
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 04-ficha-minima
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_clientes
+      CORREO: ${CORREO}
+      TEXTO: "Recorrida Minima"
+- back
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 05-atras-desde-ficha
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: clientes-nuevo
+- extendedWaitUntil:
+    visible:
+      id: formulario-cliente
+    timeout: 30000
+    optional: true
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-cliente-nombre
+      TEXTO: "Peluqueria y Barberia de la Senora Maria de los Angeles Fernandez Etchegaray del Barrio Sur"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-cliente-doc-tipo-opcion-80
+- waitForAnimationToEnd
+- takeScreenshot: 06-selector
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-cliente-doc-nro
+      TEXTO: "20111111112"
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-cliente-domicilio
+      TEXTO: "Avenida Presidente Hipolito Yrigoyen 12345 piso 3 departamento B"
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-cliente-email
+      TEXTO: "contacto.peluqueria.senora.maria@correo-muy-largo.invalid"
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-cliente-telefono
+      TEXTO: "11-5555-4444"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-cliente-notas
+- inputText: Prefiere que la llamen por la tarde
+- waitForAnimationToEnd
+- takeScreenshot: 07-teclado-notas
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: formulario-cliente-guardar
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 08-form-completo-pie
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-cliente-guardar
+- extendedWaitUntil:
+    visible:
+      id: ficha-cliente
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 09-ficha-larga
+- scrollUntilVisible:
+    element:
+      id: ficha-cliente-archivar
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 10-ficha-larga-pie
+- back
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 11-lista-con-largo

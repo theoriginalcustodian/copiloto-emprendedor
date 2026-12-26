@@ -1,0 +1,161 @@
+# alto-web: 2600
+appId: app.copiloto.emprendedor.e2e
+name: rec-pre-alta
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    when:
+      notVisible:
+        id: tile-presupuestos
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+          optional: true
+      - waitForAnimationToEnd
+- tapOn:
+    id: tile-presupuestos
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: presupuestos-nuevo
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 01-lista
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: presupuestos-nuevo
+- extendedWaitUntil:
+    visible:
+      id: formulario-presupuesto
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-form
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-concepto
+      TEXTO: "Recorrida alta: cambio completo de la instalacion electrica del local y del deposito del fondo"
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-nombre
+      TEXTO: "Consorcio de Propietarios del Edificio de la Avenida Presidente Roque Saenz Pena 1234"
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-contacto
+      TEXTO: "11-5555-4444"
+- scrollUntilVisible:
+    element:
+      id: formulario-presupuesto-item-0-descripcion
+    timeout: 15000
+    optional: true
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-item-0-descripcion
+      TEXTO: "Cable subterraneo tripolar y materiales de conexion reforzados"
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-item-0-cantidad
+      TEXTO: "1500"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-presupuesto-item-0-precio
+- inputText: "98765.43"
+- waitForAnimationToEnd
+- takeScreenshot: 03-teclado-precio
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-presupuesto-agregar-item
+- scrollUntilVisible:
+    element:
+      id: formulario-presupuesto-item-1-descripcion
+    timeout: 15000
+    optional: true
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-item-1-descripcion
+      TEXTO: "Mano de obra"
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-item-1-cantidad
+      TEXTO: "1"
+- runFlow:
+    file: _rec-escribir.yaml
+    env:
+      ID: formulario-presupuesto-item-1-precio
+      TEXTO: "50000"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-presupuesto-agregar-item
+- scrollUntilVisible:
+    element:
+      id: formulario-presupuesto-item-2-quitar
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-tres-items
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-presupuesto-item-2-quitar
+- scrollUntilVisible:
+    element:
+      id: formulario-presupuesto-guardar
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 05-total
+- tapOn:
+    id: formulario-presupuesto-guardar
+    repeat: 2
+    delay: 80
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 06-detalle
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Recorrida alta"
+- scrollUntilVisible:
+    element:
+      id: detalle-presupuesto-hoja
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 07-hoja
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: 08-hoja-pie
+- back
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: 09-atras-del-detalle
