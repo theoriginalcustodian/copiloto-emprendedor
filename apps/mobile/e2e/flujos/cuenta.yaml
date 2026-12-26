@@ -41,6 +41,8 @@ tags: [cuenta]
 - scrollUntilVisible:
     element:
       id: misdatos-borrar
+    centerElement: true
+- waitForAnimationToEnd
 - tapOn:
     id: misdatos-borrar
 - scrollUntilVisible:

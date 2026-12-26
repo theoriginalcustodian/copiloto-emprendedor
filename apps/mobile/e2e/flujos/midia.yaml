@@ -12,6 +12,12 @@ tags: [midia]
     visible:
       id: midia-ver-tablero
     timeout: 60000
+# Al pie está la pestaña del panel: sin centrar, el toque puede caer ahí y abrir las funciones.
+- scrollUntilVisible:
+    element:
+      id: midia-ver-tablero
+    centerElement: true
+- waitForAnimationToEnd
 - tapOn:
     id: midia-ver-tablero
 - extendedWaitUntil:
@@ -25,6 +31,9 @@ tags: [midia]
 # La tarea lleva la hora de la corrida: la cuenta completa se comparte y sólo se mira la creada acá.
 - evalScript: ${output.tarea = 'Recorrido ' + Date.now()}
 - inputText: ${output.tarea}
+# Android: el teclado tapa «Agregar»; se cierra antes de tocarlo.
+- hideKeyboard
+- waitForAnimationToEnd
 - tapOn:
     id: midia-alta-enviar
 - waitForAnimationToEnd

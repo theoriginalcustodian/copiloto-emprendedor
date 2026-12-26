@@ -90,6 +90,9 @@ tags: [factura]
       id: facturacion-mis-comprobantes-anular-${output.clave}
     direction: DOWN
     timeout: 120000
+    # Al pie flota el campo para dictar: sin centrar, el toque cae en ese campo.
+    centerElement: true
+- waitForAnimationToEnd
 - tapOn:
     id: facturacion-mis-comprobantes-anular-${output.clave}
 - extendedWaitUntil:
