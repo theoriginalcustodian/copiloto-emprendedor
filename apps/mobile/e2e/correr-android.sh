@@ -182,6 +182,11 @@ contar_falla() { # contar_falla <carpeta>
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
   echo "Caídas y cierres de la app:"
   registro_del_guion | grep -E "FATAL EXCEPTION|AndroidRuntime|ANR in|lowmemorykiller|Process .*$PAQUETE.*has died|Force stopping $PAQUETE" | tail -n 25 || true
+  # Una caída nativa (se cierra sola, sin «FATAL EXCEPTION»): qué señal y en qué librería.
+  echo "Caída nativa:"
+  registro_del_guion |
+    grep -E "am_crash|F libc *:|F DEBUG *:.*(signal |Abort message|Cmdline|>>>|backtrace|#[0-9]+ +pc )" |
+    head -n 50 || true
   # Si la app no quedó en pantalla: ¿Android recibió el pedido de abrirla?, ¿arrancó el proceso?, ¿quién lo cerró?
   echo "Cómo abrió la app:"
   registro_del_guion |
@@ -195,12 +200,6 @@ contar_falla() { # contar_falla <carpeta>
     grep -oE '(resource-id|text|content-desc)="[^"]+"' | head -n 60 || true
   echo "::endgroup::"
 }
-
-# TEMPORAL (E1.71): la medición reemplaza a los recorridos.
-if [ -n "${MEDIR_APERTURAS:-}" ]; then
-  source "$AQUI/medir/medir-aperturas.sh"
-  exit
-fi
 
 corridos=0
 fallados=()

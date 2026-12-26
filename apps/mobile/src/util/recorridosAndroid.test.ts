@@ -41,7 +41,9 @@ case "$*" in
     echo '12-26 12:22:11.000 I ActivityTaskManager: START u0 {cmp=app.copiloto.emprendedor.e2e/.MainActivity}'
     echo '12-26 12:22:11.500 I am_kill : [0,7894,app.copiloto.emprendedor.e2e,0,clear data]'
     echo '12-26 12:22:12.000 I ActivityTaskManager: START u0 {cat=[android.intent.category.HOME] cmp=com.android.launcher3/.Launcher}'
-    echo '12-26 12:22:12.100 I Otra: com.android.launcher3 sin relación';;
+    echo '12-26 12:22:12.100 I Otra: com.android.launcher3 sin relación'
+    echo '12-26 12:22:12.200 F libc    : Fatal signal 11 (SIGSEGV) in tid 7894'
+    echo '12-26 12:22:12.300 F DEBUG   :       #00 pc 0001 /data/app/lib/x86_64/libejemplo.so';;
   "shell pidof "*) echo 7894;;
   "shell dumpsys activity activities") echo '  topResumedActivity=ActivityRecord{1 u0 com.android.launcher3/.Launcher t2}';;
   *) :;;
@@ -137,6 +139,9 @@ describe('correr-android.sh', () => {
   it('(b2) de una falla se ve cómo abrió la app y quién la cerró, desde que empezó ese guion', () => {
     const { stdout } = correrCon({ FALLA_EN: 'alta.yaml' }, 'alta');
     expect(stdout.split('Toques:')[1].split('Caídas y cierres')[0]).toContain('Tapping at (540, 2200)');
+    const nativa = stdout.split('Caída nativa:')[1].split('Cómo abrió la app:')[0];
+    expect(nativa).toContain('SIGSEGV');
+    expect(nativa).toContain('libejemplo.so');
     const apertura = stdout.split('Cómo abrió la app:')[1].split('En pantalla:')[0];
     expect(apertura).toContain('START u0 {cmp=app.copiloto.emprendedor.e2e/.MainActivity}');
     expect(apertura).toContain('am_kill');
