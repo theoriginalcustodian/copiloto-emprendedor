@@ -87,12 +87,14 @@ class Turnos:
                 return
             self._elegir()
             if not self.cambio.wait_for(lambda: self.turno == yo, 25):
+                self.errores.append(f"{yo}: los turnos se trabaron")   # el intento atrapa el RuntimeError
                 raise RuntimeError("los turnos se trabaron")
 
     def lanzar(self, tarea, nombre):
         def correr():
             with self.cambio:
-                self.cambio.wait_for(lambda: self.turno == nombre, 25)
+                if not self.cambio.wait_for(lambda: self.turno == nombre, 25):
+                    self.errores.append(f"{nombre}: no le llegó el turno")
             try:
                 tarea()
             except BaseException as exc:  # noqa: BLE001 - se informa en la historia
