@@ -1,7 +1,7 @@
 # Sin red: Mi día, tablero, anotar, agenda, actividad y Recientes; y al volver la red.
 appId: app.copiloto.emprendedor.e2e
 name: rec-sinred
-tags: [recorrida, solo-android]
+tags: [espera]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:

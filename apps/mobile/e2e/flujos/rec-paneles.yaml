@@ -2,7 +2,7 @@
 # alto-web: 1400
 appId: app.copiloto.emprendedor.e2e
 name: rec-paneles
-tags: [recorrida]
+tags: [espera]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:

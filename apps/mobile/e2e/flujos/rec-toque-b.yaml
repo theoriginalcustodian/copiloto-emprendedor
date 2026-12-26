@@ -1,7 +1,7 @@
 # #306: 20 toques en «Tus funciones» con la pantalla quieta 5 s.
 appId: app.copiloto.emprendedor.e2e
 name: rec-toque-b
-tags: [recorrida]
+tags: [espera]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:

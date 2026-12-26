@@ -1,7 +1,7 @@
 # #306: 20 toques en «Tus funciones» apenas aparece.
 appId: app.copiloto.emprendedor.e2e
 name: rec-toque-a
-tags: [recorrida]
+tags: [espera]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:

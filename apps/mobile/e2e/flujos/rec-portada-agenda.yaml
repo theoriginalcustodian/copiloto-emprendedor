@@ -2,7 +2,7 @@
 # alto-web: 1600
 appId: app.copiloto.emprendedor.e2e
 name: rec-portada-agenda
-tags: [espera]
+tags: [recorrida]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:

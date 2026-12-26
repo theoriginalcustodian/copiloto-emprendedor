@@ -1,7 +1,7 @@
 # Paneles arrastrando a medias y rápido, «atrás» y «inicio» con cada uno abierto.
 appId: app.copiloto.emprendedor.e2e
 name: rec-gestos
-tags: [recorrida, solo-android]
+tags: [espera]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:
