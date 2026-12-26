@@ -1,7 +1,7 @@
 # Cuenta sin ARCA: Facturación vacía y configurar.
 # alto-web: 4000
 appId: app.copiloto.emprendedor.e2e
-name: rec-12-sin-arca
+name: rec-24-sin-arca
 tags: [recorrida]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
@@ -19,7 +19,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 3000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 01-sin-configurar
 - tapOn:
     id: facturacion-cta-configurar-boton
@@ -34,16 +35,17 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 2000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 02-ajustes-arca
 - scrollUntilVisible:
     element:
       id: afip-perfil-guardar
     direction: DOWN
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
 - tapOn:
     id: afip-perfil-guardar
     optional: true
@@ -52,7 +54,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 2500
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 03-guardar-vacio
 - runFlow:
     file: _rec-tocar.yaml
@@ -104,7 +107,8 @@ onFlowComplete:
     file: _rec-tocar.yaml
     env:
       ID: afip-perfil-punto-venta-input
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 04-teclado
 - eraseText: 10
 - inputText: "1"
@@ -118,15 +122,17 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 3000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 05-cuit-mal
 - scrollUntilVisible:
     element:
       id: afip-perfil-cuit-input
     direction: UP
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 06-cuit-mal-arriba

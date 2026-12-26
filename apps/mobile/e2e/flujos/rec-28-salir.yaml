@@ -1,7 +1,7 @@
 # Salir a la mitad y volver: atrás, cerrar y abrir.
 # alto-web: 4000
 appId: app.copiloto.emprendedor.e2e
-name: rec-05-salir
+name: rec-28-salir
 tags: [recorrida]
 env:
   CORREO: completo@copiloto.test
@@ -17,21 +17,23 @@ onFlowComplete:
     file: _rec-hasta-resumen.yaml
     env:
       MONTO: ${output.monto}
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 01-resumen
 - back
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 02-atras
-- runFlow:
-    file: _abrir_funcion.yaml
-    env:
-      FUNCION: facturacion
+- tapOn:
+    id: tile-facturacion
+    optional: true
 - extendedWaitUntil:
     visible:
       id: no-existe-espera
     timeout: 3000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 03-reentrar
 - runFlow:
     file: _rec-tocar.yaml
@@ -48,7 +50,8 @@ onFlowComplete:
       DESC: Otro
       CANT: "1"
       PRECIO: "5"
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 04-a-medias
 - stopApp
 - launchApp
@@ -57,7 +60,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 4000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 05-cerrar-y-abrir
 - runScript:
     file: ../scripts/rec-contar.js

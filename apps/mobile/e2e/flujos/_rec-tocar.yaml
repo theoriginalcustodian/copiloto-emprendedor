@@ -1,17 +1,14 @@
 # Lleva un elemento al centro (con letra grande queda fuera de vista) y lo toca.
 appId: app.copiloto.emprendedor.e2e
 ---
-- runFlow:
-    when:
-      notVisible:
-        id: ${ID}
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: ${ID}
-          direction: DOWN
-          timeout: 8000
-          optional: true
+- scrollUntilVisible:
+    element:
+      id: ${ID}
+    direction: DOWN
+    speed: 60
+    timeout: 3000
+    centerElement: true
+    optional: true
 - runFlow:
     when:
       notVisible:
@@ -21,16 +18,10 @@ appId: app.copiloto.emprendedor.e2e
           element:
             id: ${ID}
           direction: UP
-          timeout: 8000
+          speed: 60
+          timeout: 6000
+          centerElement: true
           optional: true
-- scrollUntilVisible:
-    element:
-      id: ${ID}
-    direction: DOWN
-    timeout: 4000
-    centerElement: true
-    optional: true
-- waitForAnimationToEnd
 - tapOn:
     id: ${ID}
     optional: true

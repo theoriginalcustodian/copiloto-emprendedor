@@ -2,7 +2,7 @@
 # alto-web: 4000
 appId: app.copiloto.emprendedor.e2e
 name: rec-06-rechazo
-tags: [recorrida]
+tags: [espera]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:
@@ -31,11 +31,13 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 7500
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 01-rechazo
 - swipe:
     direction: DOWN
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 02-rechazo-arriba
 - runScript:
     file: ../scripts/ayuda.js
@@ -51,7 +53,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 2000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 03-nueva
 - evalScript: ${output.monto = String(Number(output.monto) + 1)}
 - runFlow:
@@ -107,7 +110,8 @@ onFlowComplete:
       id: facturacion-comprobante
     timeout: 60000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 04-emitida-despues
 - runScript:
     file: ../scripts/rec-contar.js

@@ -1,8 +1,8 @@
 # Escribirle y dictarle a la app en Facturación.
 # alto-web: 4000
 appId: app.copiloto.emprendedor.e2e
-name: rec-15-hablarle
-tags: [espera]
+name: rec-29-hablarle
+tags: [recorrida]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:
@@ -17,7 +17,8 @@ onFlowComplete:
     optional: true
 - waitForAnimationToEnd
 - inputText: "facturale 1234 a Juan Perez"
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 01-escrito
 - tapOn:
     id: chat-enviar
@@ -27,17 +28,19 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 6000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 02-propuesta
 - scrollUntilVisible:
     element:
       id: facturacion-paso-resumen-botones
     direction: DOWN
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 03-propuesta-pie
 - back
 - runFlow:
@@ -60,7 +63,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 5000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 04-no-es-factura
 - hideKeyboard
 - runScript:
@@ -76,5 +80,6 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 6000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 05-dictado

@@ -1,8 +1,8 @@
 # Ajustes > Facturación ARCA de la cuenta cargada: ambiente, Drive, atrás, inicio y vuelta.
 # alto-web: 2200
 appId: app.copiloto.emprendedor.e2e
-name: rec-14-ajustes-arca
-tags: [espera]
+name: rec-25-ajustes-arca
+tags: [recorrida]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:
@@ -34,31 +34,35 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 2500
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 01-arriba
 - swipe:
     direction: UP
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 02-medio
 - scrollUntilVisible:
     element:
       id: afip-bloque-ambiente
     direction: DOWN
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 03-ambiente
 - scrollUntilVisible:
     element:
       id: afip-drive-toggle
     direction: DOWN
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 04-drive
 - tapOn:
     id: afip-ambiente-prod-vincular
@@ -72,11 +76,12 @@ onFlowComplete:
     element:
       id: afip-bloque-arca
     direction: UP
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 05-vincular-prod
 - runFlow:
     when:
@@ -85,8 +90,10 @@ onFlowComplete:
       - pressKey: Home
       - launchApp:
           stopApp: false
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 06-vuelta
 - back
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 07-atras

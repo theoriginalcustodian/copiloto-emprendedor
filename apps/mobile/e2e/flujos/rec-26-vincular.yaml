@@ -1,8 +1,8 @@
 # Cuenta nueva: perfil bien cargado y vincular ARCA con datos mal y bien; atrás.
 # alto-web: 4000
 appId: app.copiloto.emprendedor.e2e
-name: rec-13-vincular
-tags: [espera]
+name: rec-26-vincular
+tags: [recorrida]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
@@ -83,17 +83,19 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 3000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 01-guardado
 - scrollUntilVisible:
     element:
       id: afip-bloque-arca
     direction: DOWN
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 02-conectar
 - runFlow:
     file: _rec-tocar.yaml
@@ -105,7 +107,8 @@ onFlowComplete:
     file: _rec-tocar.yaml
     env:
       ID: afip-arca-paso-1-continuar
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 03-cuit-corto
 - runFlow:
     file: _rec-tocar.yaml
@@ -118,13 +121,15 @@ onFlowComplete:
     file: _rec-tocar.yaml
     env:
       ID: afip-arca-paso-1-continuar
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 04-paso2
 - runFlow:
     file: _rec-tocar.yaml
     env:
       ID: afip-arca-paso-2-confirmar
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 05-paso3
 - runFlow:
     file: _rec-tocar.yaml
@@ -137,7 +142,8 @@ onFlowComplete:
     env:
       ID: afip-arca-clave-input
 - inputText: "inventada"
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 06-teclado-clave
 - hideKeyboard
 - runFlow:
@@ -153,29 +159,33 @@ onFlowComplete:
     element:
       id: afip-bloque-arca
     direction: UP
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 07-vinculando
 - extendedWaitUntil:
     visible:
       id: no-existe-espera
     timeout: 10000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 08-resultado
 - scrollUntilVisible:
     element:
       id: afip-bloque-ambiente
     direction: DOWN
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 09-ambiente
 - back
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 10-atras

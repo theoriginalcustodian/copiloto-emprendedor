@@ -1,8 +1,8 @@
 # Sin red al cargar y en cada paso.
 # alto-web: 4000
 appId: app.copiloto.emprendedor.e2e
-name: rec-09-sin-red
-tags: [espera, solo-android]
+name: rec-20-sin-red
+tags: [recorrida, solo-android]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:
@@ -59,7 +59,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 10000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 01-paso1
 - setAirplaneMode: disabled
 - extendedWaitUntil:
@@ -109,7 +110,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 10000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 02-item
 - setAirplaneMode: disabled
 - extendedWaitUntil:
@@ -149,7 +151,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 10000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 03-cliente
 - setAirplaneMode: disabled
 - extendedWaitUntil:
@@ -181,7 +184,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 10000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 04-cancelar
 - runFlow:
     file: _rec-tocar.yaml
@@ -192,7 +196,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 15000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 05-confirmar
 - setAirplaneMode: disabled
 - extendedWaitUntil:
@@ -205,7 +210,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 5000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 06-vuelve
 - runScript:
     file: ../scripts/rec-contar.js
@@ -220,20 +226,21 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 2000
     optional: true
-- runFlow:
-    file: _abrir_funcion.yaml
-    env:
-      FUNCION: facturacion
+- tapOn:
+    id: tile-facturacion
+    optional: true
 - extendedWaitUntil:
     visible:
       id: no-existe-espera
     timeout: 12500
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 07-abrir-sin-red
 - swipe:
     direction: UP
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 08-abrir-sin-red-abajo
 - setAirplaneMode: disabled
 - extendedWaitUntil:
@@ -249,5 +256,6 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 4000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 09-red-vuelve

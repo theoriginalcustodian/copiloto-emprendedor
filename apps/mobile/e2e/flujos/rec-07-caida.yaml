@@ -2,7 +2,7 @@
 # alto-web: 4000
 appId: app.copiloto.emprendedor.e2e
 name: rec-07-caida
-tags: [recorrida]
+tags: [espera]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:
@@ -31,18 +31,21 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 15000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 01-caida
 - swipe:
     direction: DOWN
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 02-caida-arriba
 - extendedWaitUntil:
     visible:
       id: no-existe-espera
     timeout: 15000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 03-un-minuto
 - runScript:
     file: ../scripts/ayuda.js
@@ -54,7 +57,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 7500
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 04-arca-vuelve
 - runFlow:
     file: _abrir_funcion.yaml
@@ -80,5 +84,6 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 3000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 05-nueva-despues

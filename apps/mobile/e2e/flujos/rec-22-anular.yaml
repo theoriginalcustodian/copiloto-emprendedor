@@ -1,8 +1,8 @@
 # Anular con ARCA caída y después; dos toques en Confirmar anulación; ver el anulado.
 # alto-web: 2200
 appId: app.copiloto.emprendedor.e2e
-name: rec-11-anular
-tags: [espera]
+name: rec-22-anular
+tags: [recorrida]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:
@@ -32,11 +32,8 @@ onFlowComplete:
       ACCION: una
       MONTO: ${output.monto}
       CORREO: completo@copiloto.test
-- back
 - runFlow:
-    file: _abrir_funcion.yaml
-    env:
-      FUNCION: facturacion
+    file: _rec-volver.yaml
 - extendedWaitUntil:
     visible:
       id: facturacion-me-deben
@@ -46,10 +43,10 @@ onFlowComplete:
     element:
       id: facturacion-mis-comprobantes-anular-${output.clave}
     direction: DOWN
-    timeout: 10000
+    speed: 80
+    timeout: 120000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
 - tapOn:
     id: facturacion-mis-comprobantes-anular-${output.clave}
     optional: true
@@ -58,7 +55,8 @@ onFlowComplete:
       id: facturacion-mis-comprobantes-anulacion-${output.clave}-si
     timeout: 60000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 01-pregunta
 - tapOn:
     id: facturacion-mis-comprobantes-anulacion-${output.clave}-si
@@ -90,11 +88,12 @@ onFlowComplete:
     element:
       id: facturacion-mis-comprobantes-anulacion-${output.clave}
     direction: DOWN
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 02-arca-caida
 - runScript:
     file: ../scripts/rec-contar.js
@@ -115,7 +114,8 @@ onFlowComplete:
       id: facturacion-mis-comprobantes-anulacion-${output.clave}-confirmar
     timeout: 15000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 03-reintento
 - runFlow:
     when:
@@ -136,7 +136,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 5000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 04-resultado
 - runScript:
     file: ../scripts/rec-contar.js
@@ -152,7 +153,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 2500
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 05-lista
 - tapOn:
     id: facturacion-mis-comprobantes-detalle-${output.clave}
@@ -162,5 +164,6 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 2000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 06-detalle-anulada

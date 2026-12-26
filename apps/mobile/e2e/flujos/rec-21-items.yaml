@@ -1,8 +1,8 @@
 # Varios ítems: número mal escrito, texto largo, monto grande, segundo ítem, editar y quitar.
 # alto-web: 6000
 appId: app.copiloto.emprendedor.e2e
-name: rec-03-items
-tags: [espera]
+name: rec-21-items
+tags: [recorrida]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:
@@ -14,7 +14,8 @@ onFlowComplete:
     file: _rec-fact.yaml
 - runFlow:
     file: _rec-paso1.yaml
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 01-items-vacio
 - runFlow:
     file: _rec-tocar.yaml
@@ -38,7 +39,8 @@ onFlowComplete:
     file: _rec-tocar.yaml
     env:
       ID: facturacion-paso-items-agregar
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 02-cantidad-mal
 - runFlow:
     file: _rec-tocar.yaml
@@ -52,7 +54,8 @@ onFlowComplete:
       ID: facturacion-paso-items-precio-unitario-input
 - eraseText: 20
 - inputText: "999999999,99"
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 03-teclado
 - hideKeyboard
 - runFlow:
@@ -64,21 +67,24 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 3000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 04-tras-primer-item
 - runFlow:
     file: _rec-cf.yaml
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 05-resumen-monto-grande
 - scrollUntilVisible:
     element:
       id: facturacion-paso-resumen-total
     direction: DOWN
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 06-resumen-total
 - runFlow:
     file: _rec-tocar.yaml
@@ -88,7 +94,8 @@ onFlowComplete:
     file: _rec-tocar.yaml
     env:
       ID: facturacion-paso-resumen-editar-items
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 07-volver-a-items
 - runFlow:
     file: _rec-item.yaml
@@ -101,13 +108,15 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 2500
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 08-dos-items
 - runFlow:
     file: _rec-tocar.yaml
     env:
       ID: facturacion-paso-items-editar-1
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 09-editando
 - runFlow:
     file: _rec-tocar.yaml
@@ -124,7 +133,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 2500
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 10-editado
 - runFlow:
     file: _rec-tocar.yaml
@@ -135,7 +145,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 2500
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 11-quitado
 - runFlow:
     file: _rec-tocar.yaml
@@ -146,5 +157,6 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 2500
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 12-resumen

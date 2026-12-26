@@ -1,7 +1,7 @@
 # Dos toques en Confirmar; el CAE, el cobro desde la tarjeta y deshacer.
 # alto-web: 4000
 appId: app.copiloto.emprendedor.e2e
-name: rec-08-doble
+name: rec-27-doble
 tags: [recorrida]
 env:
   CORREO: completo@copiloto.test
@@ -21,10 +21,10 @@ onFlowComplete:
     element:
       id: facturacion-paso-resumen-confirmar
     direction: DOWN
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
 - tapOn:
     id: facturacion-paso-resumen-confirmar
     repeat: 2
@@ -39,7 +39,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 3000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 01-emitida
 - runScript:
     file: ../scripts/rec-contar.js
@@ -51,11 +52,12 @@ onFlowComplete:
     element:
       id: facturacion-comprobante-cobro-marcar
     direction: DOWN
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 02-cobro
 - tapOn:
     id: facturacion-comprobante-cobro-marcar
@@ -67,7 +69,8 @@ onFlowComplete:
       id: no-existe-espera
     timeout: 3000
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 03-cobrada
 - runScript:
     file: ../scripts/rec-contar.js
@@ -79,12 +82,14 @@ onFlowComplete:
     element:
       id: facturacion-comprobante-pdf|facturacion-comprobante-nueva-factura
     direction: DOWN
+    speed: 80
     timeout: 10000
     centerElement: true
     optional: true
-- waitForAnimationToEnd
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 04-pie
 - back
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: 05-atras
