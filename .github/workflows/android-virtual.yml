@@ -64,10 +64,6 @@ jobs:
   recorrer:
     needs: compilar
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        emulador: [1, 2, 3, 4]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -105,8 +101,6 @@ jobs:
           ETIQUETA: ${{ inputs.etiqueta }}
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
-          MEDIR_APERTURAS: '1'
-          EMULADOR: ${{ matrix.emulador }}
         with:
           api-level: ${{ env.ANDROID_API }}
           emulator-build: 16970787 # 37.3.10.0, el mismo de android-arranque.yml
@@ -123,6 +117,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-recorridos-${{ matrix.emulador }}
+          name: android-recorridos
           path: salida
           retention-days: 7
