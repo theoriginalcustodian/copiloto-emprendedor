@@ -114,7 +114,8 @@ def test_copia(mundo):
     assert mundo.medir("copia") == ("SI", "la última tiene 0 h; formato de pg_dump: sí")
     os.utime(copia, (time.time() - 25 * 3600,) * 2)
     assert mundo.medir("copia")[0] == "NO"
-    os.utime(copia)
+    # con fecha anterior explícita: dos archivos escritos seguidos pueden quedar con el mismo mtime
+    os.utime(copia, (time.time() - 60,) * 2)
     for contenido in (b"", b"no es un dump"):
         (mundo.dir / "copias/b.dump").write_bytes(contenido)  # la más nueva
         assert mundo.medir("copia") == ("NO", "la última tiene 0 h; formato de pg_dump: no")
