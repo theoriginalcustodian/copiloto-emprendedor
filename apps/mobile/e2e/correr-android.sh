@@ -110,6 +110,8 @@ avion disable
 esperar_red si || no_pude "después del modo avión el servidor no vuelve a contestar"
 
 adb shell settings put secure show_ime_with_hard_keyboard 1 >/dev/null || no_pude "no se pudo prender el teclado en pantalla"
+# La app va a pantalla completa y la primera vez Android la tapa con un cartel propio («Viewing full screen»).
+adb shell settings put secure immersive_mode_confirmations confirmed >/dev/null || no_pude "no se pudo sacar el cartel de pantalla completa"
 anotar "## Recorridos en Android"
 anotar "- Pantalla: $(adb shell wm size | tr -d '\r' | tr '\n' ' ') · $(adb shell wm density | tr -d '\r' | tr '\n' ' ')"
 [ -z "${MINUTOS_COMPILAR:-}" ] || anotar "- Compilar: $MINUTOS_COMPILAR min"

@@ -30,6 +30,7 @@ case "$*" in
   "shell [ -e "*) f="\${2% ]}"; [ -e "$ESTADO/\${f##*/}" ];;
   pull*) cat "$ESTADO/\${2##*/}" > "$3";;
   "shell rm -f "*) rm -f "$ESTADO/\${4##*/}";;
+  "shell settings put secure "*) echo "\$5=\$6" >> "$ESTADO/ajustes";;
   "logcat -d") echo registro;;
   *) :;;
 esac
@@ -103,6 +104,8 @@ describe('correr-android.sh', () => {
     expect(correr()).toBe(0);
     expect(resumen()).toContain('pasaron 8 de 8');
     expect(corridos()).toContain('corte-de-red.yaml');
+    // Sin esto, un cartel de Android tapa la app y fallan los ocho.
+    expect(readFileSync(join(estado, 'ajustes'), 'utf8')).toContain('immersive_mode_confirmations=confirmed');
     expect(existsSync(salida('gasto-1', 'video-1.mp4'))).toBe(true);
     expect(existsSync(salida('logcat.txt'))).toBe(true);
     expect(existsSync(salida('servidor', 'web.log'))).toBe(true);
