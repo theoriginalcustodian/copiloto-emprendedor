@@ -1357,7 +1357,7 @@ describe('PantallaFacturacion (web) — la lectura lenta del borrador adoptado n
 describe('PantallaFacturacion (web) — lo que contesta la factura anterior no toca a la nueva', () => {
   const ITEM = { clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '100.00', subtotal: '100.00' };
   const RECEPTOR = { condicionIva: 5, tipoDoc: 99, nroDoc: '', nombre: 'Ana', domicilio: '' };
-  const VENTA = { fecha: '2026-12-01', concepto: 1, condicionVenta: 'Contado' };
+  const VENTA = { fecha: '2026-12-01', concepto: 1 as const, condicionVenta: 'Contado' };
   const resumen = () =>
     estadoMock({
       estado: 'esperando_confirmacion', items: [ITEM], total: '100.00', tokenConfirmacion: 'tok',
