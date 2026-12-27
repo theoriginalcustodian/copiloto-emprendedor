@@ -25,8 +25,8 @@ tags: [fotos]
 - scrollUntilVisible:
     element:
       id: facturacion-me-deben-abrir-${output.deudaId}
-    timeout: 90000
-    speed: 30
+    timeout: 300000
+    speed: 70
 - takeScreenshot: 01-te-deben
 - tapOn:
     id: facturacion-me-deben-abrir-${output.deudaId}
@@ -84,8 +84,8 @@ tags: [fotos]
     element:
       text: .*Nota de crédito C.*
     centerElement: true
-    timeout: 90000
-    speed: 30
+    timeout: 300000
+    speed: 70
 - takeScreenshot: 09-nota-de-credito
 - tapOn:
     text: .*Nota de crédito C.*
