@@ -121,18 +121,22 @@ export function AnilloCategorias({ porciones, epigrafe, testID }: { porciones: r
               style={pressableStyle([styles.fila, i > 0 && { borderTopWidth: 1, borderTopColor: conAlfa(tema.color.texto, 0.12) }], PRESS_FADE)}
             >
               <View style={[styles.muestra, { backgroundColor: a.color }]} />
+              {/* Con letra grande el importe baja debajo del nombre en vez de cortarlo. */}
+              <View style={styles.filaContenido}>
               <Text
-                numberOfLines={1}
-                style={{ flex: 1, color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: activa ? tema.fuente.uiSemibold : tema.fuente.ui }}
+                style={{ flexGrow: 1, flexShrink: 1, color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: activa ? tema.fuente.uiSemibold : tema.fuente.ui }}
               >
                 {a.categoria}
               </Text>
-              <Text testID={`${testID}-pct-${a.categoria}`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, width: 40, textAlign: 'right' }}>
+              <View style={styles.filaCifras}>
+              <Text testID={`${testID}-pct-${a.categoria}`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, minWidth: 40, textAlign: 'right' }}>
                 {Math.round(a.fraccion * 100)}%
               </Text>
               <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: tema.fuente.display, minWidth: 96, textAlign: 'right' }}>
                 {formatearImporte((a.num).toFixed(2))}
               </Text>
+              </View>
+              </View>
             </Pressable>
           );
         })}
@@ -151,5 +155,7 @@ const styles = StyleSheet.create({
   anillo: { alignSelf: 'center', width: LADO, height: LADO },
   centro: { alignItems: 'center', justifyContent: 'center', gap: 1 },
   fila: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 10 },
+  filaContenido: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', columnGap: 10 },
+  filaCifras: { flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: 'auto' },
   muestra: { width: 12, height: 12, borderRadius: 4 },
 });

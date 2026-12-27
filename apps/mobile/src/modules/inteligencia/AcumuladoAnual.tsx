@@ -25,6 +25,7 @@ import { formatearImporte, obtenerResumenContabilidad, type ResumenContabilidad 
 import { Tarjeta } from '../../theme/Tarjeta';
 import { conAlfa } from '../../theme/glass/conAlfa';
 import { useTema } from '../../theme/ThemeProvider';
+import type { Relectura } from './graficos/GraficosInteligencia';
 import { MedidorTope } from './graficos/MedidorTope';
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -35,27 +36,28 @@ function mesLargo(periodo: string): string {
   return `${MESES[Number(mes) - 1] ?? mes} de ${anio}`;
 }
 
-export function AcumuladoAnual({ testID = 'inteligencia-acumulado' }: { testID?: string }) {
+export function AcumuladoAnual({ testID = 'inteligencia-acumulado', relectura, alLeer }: { testID?: string } & Relectura) {
   const tema = useTema();
   const [facturado, setFacturado] = useState<ResumenContabilidad['facturado'] | null>(null);
-  const vivo = useRef(true);
+  const hayDatos = useRef(false);
 
   useEffect(() => {
-    vivo.current = true;
-    void obtenerResumenContabilidad()
-      .then((res) => {
-        if (!vivo.current || res.status === 'no_disponible') return;
+    let vivo = true;
+    const lectura = obtenerResumenContabilidad().then(
+      (res) => {
+        if (!vivo) return true;
+        if (res.status === 'no_disponible') return !hayDatos.current;
+        hayDatos.current = true;
         setFacturado(res.resumen.facturado);
-      })
-      .catch(() => {
-        // Silencio deliberado: este bloque es un agregado al resumen, no el resumen. Un cartel de
-        // error acá le diría al emprendedor que su Inteligencia falló cuando lo que falló es un
-        // endpoint secundario que ya cargó todo lo demás.
-      });
+        return true;
+      },
+      () => !vivo || !hayDatos.current,
+    );
+    alLeer?.(lectura);
     return () => {
-      vivo.current = false;
+      vivo = false;
     };
-  }, []);
+  }, [relectura, alLeer]);
 
   if (facturado == null) return null;
 

@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatearImporte, obtenerResumenContabilidad, type ResumenContabilidad } from '@copiloto/core';
 
 import { Badge, type BadgeVariant, Surface } from '../../design-system';
+import type { Relectura } from './graficos/GraficosInteligencia';
 
 const VARIANTE_SEMAFORO: Record<string, BadgeVariant> = {
   verde: 'ok',
@@ -25,24 +26,27 @@ const VARIANTE_SEMAFORO: Record<string, BadgeVariant> = {
   rojo: 'danger',
 };
 
-export function AcumuladoAnual({ testId = 'inteligencia-acumulado' }: { testId?: string }) {
+export function AcumuladoAnual({ testId = 'inteligencia-acumulado', relectura, alLeer }: { testId?: string } & Relectura) {
   const [facturado, setFacturado] = useState<ResumenContabilidad['facturado'] | null>(null);
-  const vivo = useRef(true);
+  const hayDatos = useRef(false);
 
   useEffect(() => {
-    vivo.current = true;
-    void obtenerResumenContabilidad()
-      .then((res) => {
-        if (!vivo.current || res.status === 'no_disponible') return;
+    let vivo = true;
+    const lectura = obtenerResumenContabilidad().then(
+      (res) => {
+        if (!vivo) return true;
+        if (res.status === 'no_disponible') return !hayDatos.current;
+        hayDatos.current = true;
         setFacturado(res.resumen.facturado);
-      })
-      .catch(() => {
-        // Silencio deliberado: ver el docstring del módulo.
-      });
+        return true;
+      },
+      () => !vivo || !hayDatos.current,
+    );
+    alLeer?.(lectura);
     return () => {
-      vivo.current = false;
+      vivo = false;
     };
-  }, []);
+  }, [relectura, alLeer]);
 
   if (facturado == null) return null;
 
