@@ -6050,6 +6050,26 @@
       "id": "afip-cargando",
       "motivo": "Indicador mientras se pregunta al servidor el CUIT de la cuenta en un telefono sin CUIT guardado (E1.33c). La web queda fuera de este encargo. Disparador para sacarla: que la web haga la misma espera.",
       "pantalla": "modules/ajustes/afip"
+    },
+    "modules/facturacion::facturacion-borrador-perdido": {
+      "en": [
+        "apps/copiloto-web/src/modules/facturacion/PantallaFacturacion.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-27",
+      "id": "facturacion-borrador-perdido",
+      "motivo": "E1.120: salida de la web cuando el borrador frenado ya no existe; la app sale con su flecha de volver. Disparador para sacarla: que la app muestre el mismo aviso.",
+      "pantalla": "modules/facturacion"
+    },
+    "modules/facturacion::facturacion-borrador-perdido-nueva": {
+      "en": [
+        "apps/copiloto-web/src/modules/facturacion/PantallaFacturacion.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2026-12-27",
+      "id": "facturacion-borrador-perdido-nueva",
+      "motivo": "E1.120: salida de la web cuando el borrador frenado ya no existe; la app sale con su flecha de volver. Disparador para sacarla: que la app muestre el mismo aviso.",
+      "pantalla": "modules/facturacion"
     }
   }
 }
