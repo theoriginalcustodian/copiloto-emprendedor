@@ -455,3 +455,27 @@ describe('FormularioGasto — importes con punto de miles (E1.45)', () => {
     expect(screen.queryByTestId('gasto-error')).toBeNull();
   });
 });
+
+describe('FormularioGasto — sin respuesta y monto del ticket (E1.111)', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  async function montar(props: { iniciales?: { monto?: string; montoSugerido?: string }; resumido?: boolean }) {
+    await render(
+      <ThemeProvider>
+        <FormularioGasto origen="foto" onCreado={jest.fn()} onCancelar={jest.fn()} {...props} />
+      </ThemeProvider>,
+    );
+  }
+
+  it('sin respuesta no afirma que falló, aunque el error traiga detalle', async () => {
+    crearMock.mockRejectedValue(new ApiError(500, 'error interno', 'error interno'));
+    await montar({ iniciales: { monto: '100' } });
+    await act(async () => { fireEvent.press(screen.getByTestId('gasto-guardar')); });
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('No pudimos confirmar si se guardó. Probá de nuevo.');
+  });
+
+  it.each([false, true])('el monto leído del ticket se muestra con formato (resumido=%s)', async (resumido) => {
+    await montar({ iniciales: { montoSugerido: '12345.67' }, resumido });
+    expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: $12.345,67 — tocá para usarlo');
+  });
+});

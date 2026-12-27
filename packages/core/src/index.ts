@@ -1,6 +1,8 @@
 export * from './audio';
 export * from './artefactos';
 export * from './api';
+export { diferenciasDeIngreso, releerIngreso, type CambiosIngreso } from './api/ingresos';
+export { presupuestoVigente, sePuedeReemplazar } from './api/presupuestos';
 export * from './chat';
 export * from './ayuda';
 export * from './dinero/formatoDinero';

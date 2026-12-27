@@ -735,3 +735,27 @@ function presupuestoDeLaRespuesta(raw: unknown): PresupuestoCrudo | null {
   const candidato = (typeof envuelto === 'object' && envuelto !== null ? envuelto : raw) as PresupuestoCrudo;
   return typeof candidato.id === 'number' ? candidato : null;
 }
+
+/** Reemplazar uno aprobado, facturado o ya reemplazado dejaría dos documentos en juego. */
+export function sePuedeReemplazar(p: Presupuesto): boolean {
+  return p.estado === 'pendiente' && !p.facturado && p.facturaId === null && p.reemplazadoPor === null;
+}
+
+/**
+ * El presupuesto que hoy está vigente a partir de `id`, siguiendo sus reemplazos, cuando no se sabe si
+ * un reemplazo entró. `undefined` = no se pudo leer.
+ */
+export async function presupuestoVigente(id: number): Promise<Presupuesto | undefined> {
+  try {
+    let siguiente: number | null = id;
+    for (let salto = 0; salto < 5 && siguiente !== null; salto++) {
+      const res: Awaited<ReturnType<typeof obtenerPresupuesto>> = await obtenerPresupuesto(siguiente);
+      if (res.status !== 'ok') return undefined;
+      siguiente = res.presupuesto.reemplazadoPor;
+      if (siguiente === null) return res.presupuesto;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}

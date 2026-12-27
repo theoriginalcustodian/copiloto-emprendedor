@@ -56,32 +56,32 @@ export const SeccionMeDeben = forwardRef<SeccionMeDebenHandle, SeccionMeDebenPro
     const [estado, setEstado] = useState<EstadoLista>('cargando');
     const [filas, setFilas] = useState<readonly ComprobanteImpago[]>([]);
     const [total, setTotal] = useState<string | null>(null);
-    const vivo = useRef(true);
+    const ultimoPedido = useRef(0);
 
     const cargar = useCallback(async () => {
+      const pedido = ++ultimoPedido.current;
+      let res: Awaited<ReturnType<typeof listarImpagos>> | null;
       try {
-        const res = await listarImpagos();
-        if (!vivo.current) return;
-        if (res.status === 'ok') {
-          setFilas(res.comprobantes);
-          setTotal(res.totalAdeudado);
-          setEstado('ok');
-          return;
-        }
-        setEstado('no_disponible');
+        res = await listarImpagos();
       } catch {
-        if (vivo.current) setEstado('no_disponible');
+        res = null;
       }
+      // Una respuesta vieja no pisa a una nueva.
+      if (pedido !== ultimoPedido.current) return;
+      if (res?.status === 'ok') {
+        setFilas(res.comprobantes);
+        setTotal(res.totalAdeudado);
+        setEstado('ok');
+        return;
+      }
+      // Las filas quedan: son las de la última respuesta buena.
+      setEstado('no_disponible');
     }, []);
 
     useImperativeHandle(ref, () => ({ recargar: cargar }), [cargar]);
 
     useEffect(() => {
-      vivo.current = true;
       void cargar();
-      return () => {
-        vivo.current = false;
-      };
     }, [cargar]);
 
     return (
@@ -92,7 +92,7 @@ export const SeccionMeDeben = forwardRef<SeccionMeDebenHandle, SeccionMeDebenPro
           <Text accessibilityRole="header" style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.grande }}>
             Te deben
           </Text>
-          {estado === 'ok' && filas.length > 0 && total != null && (
+          {filas.length > 0 && total != null && (
             <Text testID={`${testID}-total`} style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.grande }}>
               {formatearImporte(total)}
             </Text>
@@ -101,7 +101,7 @@ export const SeccionMeDeben = forwardRef<SeccionMeDebenHandle, SeccionMeDebenPro
 
         {estado === 'cargando' && <ActivityIndicator testID={`${testID}-cargando`} color={tema.color.acento} />}
 
-        {estado === 'no_disponible' && (
+        {estado === 'no_disponible' && filas.length === 0 && (
           // No «no te debe nadie»: eso sería afirmar sobre un dato que no tenemos.
           <Text
             testID={`${testID}-no-disponible`}
@@ -117,8 +117,17 @@ export const SeccionMeDeben = forwardRef<SeccionMeDebenHandle, SeccionMeDebenPro
           </Text>
         )}
 
-        {estado === 'ok' && filas.length > 0 && (
+        {filas.length > 0 && (
           <>
+            {estado === 'no_disponible' && (
+              <Text
+                testID={`${testID}-desactualizada`}
+                accessibilityRole="alert"
+                style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}
+              >
+                No pudimos actualizar esta lista. Puede faltar lo último.
+              </Text>
+            )}
             {/* Una tarjeta blanca con una fila por factura impaga, como el resto de las listas (Martin 15/11). */}
             <View style={[styles.tarjeta, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}>
               {filas.map((f, n) => {
