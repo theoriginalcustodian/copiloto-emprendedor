@@ -56,7 +56,8 @@ def _actividades(emisiones: list):
     @activity.defn(name="emitir_comprobante")
     async def emitir_comprobante(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                                  workflow_id: str, receptor_nombre: str = "",
-                                 nro_reservado: int | None = None) -> dict:
+                                 nro_reservado: int | None = None,
+                                 control_repetida: dict | None = None) -> dict:
         emisiones.append(nro_reservado)          # <- ESTA es la medida de «tocó ARCA»
         return {"ok": True, "duplicado": False, "id": 1, "cae": "CAE-11", "nro": 11,
                 "cae_vto": "2026-08-01", "tipo_cbte": 11, "punto_venta": 1, "total": "100.00",

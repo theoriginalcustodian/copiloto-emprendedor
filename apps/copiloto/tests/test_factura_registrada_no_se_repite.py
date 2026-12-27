@@ -41,7 +41,9 @@ async def test_a_registrada_y_cortada_en_todos_los_intentos_termina_emitida(mund
     e = await facturar(emision=se_corta_siempre())
     assert (e["estado"], e["resultado"]["cae"], e["motivo_codigo"]) == ("entregada", "CAE11-1", None)
     assert (facturas(arca), len(libro.filas)) == ([1], 1)
-    e = await facturar()                                # la persona la vio salir: una igual es otra venta
+    frenada = []                                        # una igual se pregunta antes de emitir
+    e = await facturar(otra_venta=lambda: frenada.append(facturas(arca)))
+    assert frenada == [[1]]
     assert (e["estado"], facturas(arca)) == ("entregada", [1, 2])
 
 
