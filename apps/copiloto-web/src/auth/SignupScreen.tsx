@@ -1,3 +1,4 @@
+import { MINIMO_CONTRASENA } from '@copiloto/core';
 import { useRef, useState, type FormEvent } from 'react';
 
 import { Button, PresenceOrb, Surface } from '../design-system';
@@ -25,7 +26,7 @@ import { useSession } from './useSession';
  * lo que faltaba era la puerta, no el token.
  */
 
-type FormState = 'idle' | 'enviando' | 'error-red' | 'error-login-tras-signup';
+type FormState = 'idle' | 'enviando' | 'contrasena-corta' | 'error-red' | 'error-login-tras-signup';
 
 export interface SignupScreenProps {
   /** Vuelve a `LoginScreen` — no hay router, el toggle vive en el padre (`App.tsx`). */
@@ -56,6 +57,11 @@ export function SignupScreen({ onVolverALogin, onSignupExitoso }: SignupScreenPr
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // El form es `noValidate`: el `minLength` del campo solo no frena el envío.
+    if (password.length < MINIMO_CONTRASENA) {
+      setFormState('contrasena-corta');
+      return;
+    }
     setFormState('enviando');
     try {
       const alta = await api.signup(email, password);
@@ -125,7 +131,7 @@ export function SignupScreen({ onVolverALogin, onSignupExitoso }: SignupScreenPr
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={8}
+                minLength={MINIMO_CONTRASENA}
                 disabled={disabled}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
@@ -158,6 +164,11 @@ export function SignupScreen({ onVolverALogin, onSignupExitoso }: SignupScreenPr
             .
           </p>
 
+          {formState === 'contrasena-corta' && (
+            <p role="alert" className="login-screen__alert login-screen__alert--danger">
+              La contraseña necesita al menos {MINIMO_CONTRASENA} caracteres. Si ya tenés cuenta, iniciá sesión.
+            </p>
+          )}
           {formState === 'error-login-tras-signup' && (
             <p role="alert" className="login-screen__alert login-screen__alert--warning">
               Ya existe una cuenta con ese email. Si es tuya, iniciá sesión con tu contraseña.

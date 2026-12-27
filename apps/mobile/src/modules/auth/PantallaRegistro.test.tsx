@@ -2,11 +2,12 @@
  * «Creá tu cuenta» (flujo «Entrada a Odobi», Martin 12/11): alta con mail + contraseña vía `registrar`.
  * ⚠️ Todo `fireEvent`/`render` va con `await` (RNTL 14).
  */
+import { MINIMO_CONTRASENA } from '@copiloto/core';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { EntradaSesion } from './EntradaSesion';
-import { MINIMO_CONTRASENA, PantallaRegistro } from './PantallaRegistro';
+import { PantallaRegistro } from './PantallaRegistro';
 import { SessionContext, type UseSessionResult } from './useSession';
 
 function sesion(over: Partial<UseSessionResult> = {}): UseSessionResult {

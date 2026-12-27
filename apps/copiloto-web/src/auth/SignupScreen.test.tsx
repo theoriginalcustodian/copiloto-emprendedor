@@ -103,6 +103,19 @@ describe('SignupScreen', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('contraseña de 7: avisa y no llama al servidor; con 8 sí', async () => {
+    vi.mocked(api.signup).mockRejectedValueOnce(new Error('red'));
+    renderSignupScreen();
+    await waitFor(() => expect(screen.getByTestId('signup-screen')).toBeInTheDocument());
+
+    await fillAndSubmit('nueva@a.com', '1234567');
+    expect(await screen.findByRole('alert')).toHaveTextContent('al menos 8 caracteres');
+    expect(api.signup).not.toHaveBeenCalled();
+
+    await fillAndSubmit('nueva@a.com', '12345678');
+    await waitFor(() => expect(api.signup).toHaveBeenCalledWith('nueva@a.com', '12345678'));
+  });
+
   it('signup OK pero login falla (email ya existía con otra password) -> aviso específico', async () => {
     vi.mocked(api.signup).mockResolvedValueOnce({
       email: 'ya@existe.com',

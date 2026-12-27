@@ -75,7 +75,7 @@ export * from './types';
 
 // `/catalog` + `/composio/connect` — las integraciones y su vinculación. El catálogo lo decide el
 // BACKEND (policy real de toolkits), no una lista en el cliente: ver el docstring de `catalogo.ts`.
-export { cambiarContrasena, cambiarEmail, registrarCuenta } from './auth';
+export { cambiarContrasena, cambiarEmail, MINIMO_CONTRASENA, registrarCuenta } from './auth';
 export type { ResultadoAlta, ResultadoCambioCredencial } from './auth';
 export {
   completarOnboarding,
