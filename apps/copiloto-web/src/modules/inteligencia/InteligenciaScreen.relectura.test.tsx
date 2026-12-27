@@ -120,7 +120,19 @@ describe.each(Object.entries(PARTES))('parte «%s»', (_nombre, p) => {
     }
   });
 
-  it('nunca se leyó y vuelve a fallar: no avisa', async () => {
+  it('la primera lectura contesta después de actualizar: no pisa el dato nuevo', async () => {
+    const primera = diferida();
+    p.mock.mockReturnValueOnce(primera.promesa).mockResolvedValue(p.despues);
+    await listo();
+    await click();
+    expect(se_ve(p.nuevo)).toBe(true);
+    await act(async () => primera.bien(p.antes));
+    expect(se_ve(p.nuevo)).toBe(true);
+    expect(se_ve(p.viejo)).toBe(false);
+  });
+
+  it.each(['rechaza', 'no_disponible'])('nunca se leyó y vuelve a fallar (%s): no avisa', async (como) => {
+    if (como === 'rechaza') p.mock.mockRejectedValue(new Error('sin red'));
     await listo();
     await click();
     expect(id('inteligencia-sin-actualizar')).toBeNull();

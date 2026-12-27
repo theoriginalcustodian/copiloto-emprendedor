@@ -666,8 +666,20 @@ describe('PantallaInteligencia — «Al día» espera a los gráficos y al acumu
       }
     });
 
-    it('nunca se leyó y vuelve a fallar: no avisa', async () => {
-      p().mock().mockResolvedValue(p().caido);
+    it('la primera lectura contesta después de actualizar: no pisa el dato nuevo', async () => {
+      const primera = diferida();
+      p().mock().mockReturnValueOnce(primera.promesa).mockResolvedValue(p().despues);
+      await listo();
+      await tirar();
+      expect(screen.getAllByText(p().nuevo).length).toBeGreaterThan(0);
+      await act(async () => primera.bien(p().antes));
+      expect(screen.getAllByText(p().nuevo).length).toBeGreaterThan(0);
+      expect(screen.queryByText(p().viejo)).toBeNull();
+    });
+
+    it.each(['rechaza', 'no_disponible'])('nunca se leyó y vuelve a fallar (%s): no avisa', async (como) => {
+      if (como === 'rechaza') p().mock().mockRejectedValue(new Error('sin red'));
+      else p().mock().mockResolvedValue(p().caido);
       await listo();
       await tirar();
       expect(aviso()).toBeNull();
