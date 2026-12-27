@@ -64,7 +64,7 @@ def hilo_largo():
         toque = None
         while (t := time.monotonic() - inicio) < 24:
             if toque is None and t >= 8:
-                adb("shell", "input", "swipe", "540", "1918", "540", "234", "400")
+                adb("shell", "input", "swipe", "540", "2106", "540", "500", "300")
                 toque = time.monotonic() - inicio
                 print("hilo: arrastre para subir la charla a los ms", int(toque * 1000), flush=True)
                 continue
