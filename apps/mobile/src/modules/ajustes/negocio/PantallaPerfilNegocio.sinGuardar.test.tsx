@@ -156,3 +156,34 @@ describe.each([
     expect(volverRuta).not.toHaveBeenCalled();
   });
 });
+
+it('«Volver a Mi negocio» de «Cómo hablarle» con cambios pregunta; «Descartar» vuelve', async () => {
+  await montar();
+  await tocar('perfil-negocio-tono-fila');
+  await fireEvent.changeText(await screen.findByTestId('tono-nombre-input'), 'Rulo');
+  await tocar('tono-volver');
+  expect(preguntas()).toHaveLength(1);
+  expect(screen.getByTestId('pantalla-tono')).toBeTruthy();
+  await responder('Descartar');
+  expect(screen.getByTestId('pantalla-perfil-negocio')).toBeTruthy();
+});
+
+it.each([
+  ['el tono', 'perfil-negocio-tono-fila', 'tono-guardar', 'tono-volver', { nombreCopiloto: 'Rulo' }, 'Rulo'],
+  ['el modo', 'perfil-negocio-modo-fila', 'perfil-negocio-volver-confirmacion', 'perfil-negocio-modo-volver', { modoCeremonia: 'confirmacion' as const }, 'tarjeta para revisar'],
+])('la respuesta tardía de %s no pisa lo que se escribe en «Mi negocio»', async (_caso, fila, guardar, volver, cambio, visto) => {
+  leer.mockResolvedValue({ status: 'ok', perfil: { ...PERFIL, modoCeremonia: 'automatico' } });
+  let contestar: (v: Awaited<ReturnType<typeof guardarPerfilNegocio>>) => void = () => {};
+  jest.mocked(guardarPerfilNegocio).mockReturnValue(new Promise((r) => { contestar = r; }));
+  await montar();
+  await tocar(fila);
+  if (guardar === 'tono-guardar') await fireEvent.changeText(await screen.findByTestId('tono-nombre-input'), 'Rulo');
+  await tocar(guardar);
+  await tocar(volver);
+  await tocar('perfil-negocio-editar');
+  await escribir('Plomería');
+  await act(async () => contestar({ status: 'ok', perfil: { ...PERFIL, ...cambio } }));
+  expect(screen.getByTestId('perfil-negocio-que-vende-input').props.value).toBe('Plomería');
+  await tocar('perfil-negocio-cancelar');
+  expect(screen.getByText(new RegExp(visto))).toBeTruthy();
+});

@@ -705,7 +705,8 @@ export function PantallaAfipSetup() {
     >
       {/* Limpio no se registra: «atrás» lo resuelve Android. */}
       <SinGuardar
-        activo={sucio}
+        // Al reintentar el alta la clave ya salió y nada queda «sucio»: el envío en curso también cuenta.
+        activo={sucio || estadoPerfil === 'enviando' || enviandoArca}
         sucio={sucio}
         ocupado={estadoPerfil === 'enviando' || enviandoArca}
         alCerrar={() => router.back()}

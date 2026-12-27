@@ -422,8 +422,10 @@ export function PantallaPerfilNegocio() {
         setEstadoGuardado('error');
         return;
       }
-      setCampos(aCampos(res.perfil));
-      setGuardados(aCampos(res.perfil));
+      // Sólo el modo: la respuesta puede llegar con «Mi negocio» ya a medio editar.
+      const { modoCeremonia } = res.perfil;
+      setCampos((prev) => ({ ...prev, modoCeremonia }));
+      setGuardados((prev) => ({ ...prev, modoCeremonia }));
       setEstadoGuardado('ok');
     } catch (e) {
       setErrorGuardado(e instanceof ApiError ? (e.detail ?? e.message) : null);
@@ -457,9 +459,15 @@ export function PantallaPerfilNegocio() {
     return (
       <PantallaTono
         onVolver={volverDeTono}
+        // La respuesta puede llegar tarde, con «Mi negocio» ya a medio editar: actualiza sólo el tono.
         onGuardado={(perfil) => {
-          setCampos(aCampos(perfil));
-          setGuardados(aCampos(perfil));
+          const tono = {
+            formalidad: perfil.formalidad,
+            largoRespuesta: perfil.largoRespuesta,
+            nombreCopiloto: perfil.nombreCopiloto,
+          };
+          setCampos((prev) => ({ ...prev, ...tono }));
+          setGuardados((prev) => ({ ...prev, ...tono }));
         }}
       />
     );

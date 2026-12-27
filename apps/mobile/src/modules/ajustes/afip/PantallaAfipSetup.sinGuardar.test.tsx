@@ -132,3 +132,24 @@ it('CUIT incompleto: dice por qué «Guardar perfil» y «Continuar» están apa
   await escribir('afip-perfil-cuit', CUIT);
   expect(screen.queryByText(/los 11 números del CUIT/)).toBeNull();
 });
+
+it('reintento del alta con el mismo usuario, en curso: «atrás» no corta', async () => {
+  await montar();
+  await razon();
+  await alPaso3();
+  jest.mocked(estadoAfip).mockResolvedValue({
+    status: 'ok', conectado: false, wsAutorizados: [], perfilCompleto: false, puedeFacturar: false,
+    onboarding: { paso: 'fallido', terminado: true, causa: 'servicio' },
+  } as never);
+  await escribir('afip-arca-usuario', 'ana');
+  await escribir('afip-arca-clave', 'secreta');
+  await tocar('afip-arca-vincular');
+  await screen.findByTestId('afip-arca-progreso-fallido');
+  await tocar('afip-arca-rehacer');
+  jest.mocked(conectarArca).mockReturnValue(new Promise(() => {}));
+  await escribir('afip-arca-clave', 'otra');
+  await tocar('afip-arca-vincular');
+  expect(await atras()).toBe(true);
+  expect(preguntas()).toHaveLength(0);
+  expect(volverRuta).not.toHaveBeenCalled();
+});

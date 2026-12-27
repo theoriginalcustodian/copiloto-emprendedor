@@ -12,7 +12,7 @@ import {
   type PerfilNegocio,
 } from '@copiloto/core';
 
-import { SinGuardar } from '../../../navegacion/useSinGuardar';
+import { SinGuardar, useSalidaCuidada } from '../../../navegacion/useSinGuardar';
 import { CampoSelect, CampoTexto, FilaBotones, ScrollFormulario, type OpcionSelect } from '../../../theme/glass/campos';
 import { MarcoGlass } from '../../../theme/glass/MarcoGlass';
 import { AvisoReintentar } from '../../../theme/AvisoReintentar';
@@ -201,19 +201,7 @@ export function PantallaTono({ onVolver, onGuardado }: PantallaTonoProps) {
             maxLength={LIMITE_CAMPO_CORTO}
           />
 
-          <FilaBotones
-            testID="tono-botones"
-            botones={[
-              {
-                etiqueta: enviando ? 'Guardando…' : 'Guardar',
-                onPress: () => void guardar(),
-                variante: 'primario',
-                deshabilitado: enviando,
-                testID: 'tono-guardar',
-              },
-              { etiqueta: 'Volver a Mi negocio', onPress: onVolver, testID: 'tono-volver' },
-            ]}
-          />
+          <BotonesDeTono enviando={enviando} onGuardar={() => void guardar()} onVolver={onVolver} />
 
           <Text testID="tono-nota" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
             Esto se guarda aparte del perfil de tu negocio: cambiar el tono no te hace reescribir nada más.
@@ -232,6 +220,26 @@ export function PantallaTono({ onVolver, onGuardado }: PantallaTonoProps) {
         </ScrollFormulario>
       )}
     </MarcoGlass>
+  );
+}
+
+/** Hijo del marco: recién acá se puede preguntar antes de volver. */
+function BotonesDeTono({ enviando, onGuardar, onVolver }: { enviando: boolean; onGuardar: () => void; onVolver: () => void }) {
+  const salir = useSalidaCuidada();
+  return (
+    <FilaBotones
+      testID="tono-botones"
+      botones={[
+        {
+          etiqueta: enviando ? 'Guardando…' : 'Guardar',
+          onPress: onGuardar,
+          variante: 'primario',
+          deshabilitado: enviando,
+          testID: 'tono-guardar',
+        },
+        { etiqueta: 'Volver a Mi negocio', onPress: () => salir(onVolver), testID: 'tono-volver' },
+      ]}
+    />
   );
 }
 
