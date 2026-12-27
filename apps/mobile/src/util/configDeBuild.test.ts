@@ -186,6 +186,23 @@ it('todo APK busca el campo siguiente sin leer memoria liberada (E1.99)', async 
   await expect(aplicar('  fun onCreate() {}\n')).rejects.toThrow('loadReactNative');
 });
 
+it('todo APK pide BlurView sólo a JitPack (E1.133)', async () => {
+  expect(leerJson('app.json').expo.plugins).toContain('./plugins/jitpackSoloParaBlurView');
+  const config = require('../../plugins/jitpackSoloParaBlurView')({ name: 'x', slug: 'x' });
+  const aplicar = (contents: string) =>
+    config.mods.android.projectBuildGradle({
+      ...config,
+      modRequest: { nextMod: (c: unknown) => c },
+      modResults: { path: 'build.gradle', language: 'groovy', contents },
+    });
+  const una = (await aplicar('allprojects {\n  repositories {\n    mavenCentral()\n  }\n}\n')).modResults.contents;
+  expect(una).toMatch(
+    /repositories \{\n[\s\S]*exclusiveContent \{\n +forRepository \{ maven \{ url 'https:\/\/www\.jitpack\.io' \} \}\n +filter \{ includeGroup 'com\.github\.Dimezis' \}\n +\}\n +mavenCentral\(\)/,
+  );
+  expect((await aplicar(una)).modResults.contents).toBe(una);
+  await expect(aplicar('allprojects {}\n')).rejects.toThrow('allprojects.repositories');
+});
+
 describe('comprobar-direccion.sh', () => {
   const ESPERADA = 'http://10.0.2.2:18099';
   const PRODUCCION = new URL(API_PRODUCCION).host;
