@@ -19,7 +19,8 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from afip_credential_store import autorizado_para_facturar
-from afip_rules import datos_fiscales_original, validar_anulacion
+from afip_rules import (VENTANA_REPETIDA, VENTANA_REPETIDA_SIN_DOCUMENTO, datos_fiscales_original,
+                        validar_anulacion)
 
 # Máximo de la lectura en ARCA antes de anular. Por debajo de los 60 s del `start_to_close` de
 # `buscar_comprobante`: la activity siempre alcanza a contestar, aunque sea sin datos fiscales.
@@ -275,6 +276,21 @@ def _ya_registrado(gateway, store, cuit: str, idem_key: str, ambiente: str) -> d
     return ya if _cae(info) == ya["cae"] else None
 
 
+def _frenar_si_es_repetida(store, cuit: str, payload: dict, ambiente: str, idem_key: str,
+                          aceptada: int | None) -> dict | None:
+    """Levanta `FacturaRepetida`, o devuelve el comprobante que ESTE pedido ya registró."""
+    doc_tipo = payload.get("DocTipo")
+    igual = store.igual_reciente(
+        cuit=cuit, ambiente=ambiente, doc_tipo=doc_tipo, doc_nro=str(payload.get("DocNro") or ""),
+        total=payload.get("ImpTotal"), despues_de_id=aceptada, idem_key=idem_key,
+        ventana=VENTANA_REPETIDA_SIN_DOCUMENTO if doc_tipo == SIN_DOCUMENTO else VENTANA_REPETIDA)
+    if igual and igual.pop("propia"):       # la registró otro intento de este pedido mientras mirábamos
+        return store.por_idem_key(idem_key, ambiente=ambiente)
+    if igual:
+        raise ApplicationError("ya hay una factura igual reciente", igual,
+                               type="FacturaRepetida", non_retryable=True)
+
+
 def _exigir_vigente(vence: float | None) -> None:
     if vence is not None and time.monotonic() >= vence:
         raise RuntimeError("se terminó el tiempo de este intento")
@@ -282,7 +298,8 @@ def _exigir_vigente(vence: float | None) -> None:
 
 def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                  workflow_id: str, receptor_nombre: str = "",
-                 nro_reservado: dict | int | None = None, vence: float | None = None) -> dict:
+                 nro_reservado: dict | int | None = None, vence: float | None = None,
+                 control_repetida: dict | None = None) -> dict:
     """Emite en AFIP y registra el comprobante. Idempotente en dos capas.
 
     Capa 1 — la base: si `idem_key` ya tiene un comprobante registrado, se devuelve ese sin volver a
@@ -301,6 +318,9 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
     `vence` (`time.monotonic`) es cuándo se termina el tiempo de este intento. El hilo sigue vivo
     después, pero ya no emite ni registra: el workflow pudo haber contestado que no se confirmó, y una
     factura que entra al libro más tarde parecería de otra venta al cargarla de nuevo.
+
+    `control_repetida` (`{"aceptada": id | None}`, sólo facturas): si ya hay una igual reciente que la
+    persona no aceptó, no se emite y se levanta `FacturaRepetida`. `None` = sin control.
     """
     store = _comprobante_store_factory(cliente_id)
     # Se emite donde se reservó: si el usuario cambia de ambiente, el reintento sigue siendo el mismo.
@@ -345,6 +365,11 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
         ya = _ya_registrado(gateway, store, cuit, idem_key, ambiente)
         if ya:
             return _devolver_registrado(ya, payload, nro_reservado)
+        if control_repetida is not None and not _asoc:
+            ya = _frenar_si_es_repetida(store, cuit, payload, ambiente, idem_key,
+                                        control_repetida.get("aceptada"))
+            if ya:
+                return _devolver_registrado(ya, payload, nro_reservado)
         _exigir_vigente(vence)
         try:
             # El número va fijo: si otro pedido lo ocupó, ARCA rechaza éste en vez de dar el siguiente.
@@ -396,7 +421,8 @@ def _reservar_numero_sync(cliente_id: str, cuit: str, punto_venta: int, tipo_cbt
 @activity.defn
 async def emitir_comprobante(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                              workflow_id: str, receptor_nombre: str = "",
-                             nro_reservado: dict | int | None = None) -> dict:
+                             nro_reservado: dict | int | None = None,
+                             control_repetida: dict | None = None) -> dict:
     """`receptor_nombre` y `nro_reservado` con default para no romper el replay de las ejecuciones que
     arrancaron con 5 y 6 argumentos. `receptor_nombre` va aparte del payload porque el WSFE no lo pide:
     AFIP identifica al receptor por tipo y número de documento, así que el nombre no viaja en el
@@ -407,9 +433,10 @@ async def emitir_comprobante(cliente_id: str, cuit: str, payload: dict, idem_key
     # ARCA antes de emitir, con el número fijo. Esto sólo acelera la DETECCIÓN de un worker caído.
     tope = activity.info().start_to_close_timeout
     vence = time.monotonic() + tope.total_seconds() * PARTE_UTIL_DEL_INTENTO if tope else None
+    extra = {"control_repetida": control_repetida} if control_repetida is not None else {}
     return await con_latido(
         asyncio.to_thread(_emitir_sync, cliente_id, cuit, payload, idem_key, workflow_id,
-                          receptor_nombre, nro_reservado, vence))
+                          receptor_nombre, nro_reservado, vence, **extra))
 
 
 def _buscar_emision_registrada_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,

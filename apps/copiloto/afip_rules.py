@@ -1119,6 +1119,16 @@ def rango_fechas_permitido(hoy: date) -> tuple[date, date]:
     return hoy - delta, hoy + delta
 
 
+# E1.118: cuánto tiempo una factura igual hace que se pregunte antes de emitir otra.
+VENTANA_REPETIDA = timedelta(hours=12)
+VENTANA_REPETIDA_SIN_DOCUMENTO = timedelta(minutes=15)     # consumidor final: se repite mucho más
+
+
+def motivo_factura_repetida(punto_venta: int, nro: int) -> str:
+    return (f"Ya emitiste una factura igual (mismo cliente e importe): la {punto_venta:05d}-{nro:08d}. "
+            "Si es otra venta, emití otra igual; si era la misma, cancelá ésta.")
+
+
 def motivo_de_no_emision(activity_type: str, tipo: str | None, detalle: str, *,
                          comprobante: str, repetir: str) -> tuple[str, str]:
     """Código y texto de por qué no se emitió. `rechazo_afip` es sólo lo que ARCA rechazó."""
@@ -1127,7 +1137,7 @@ def motivo_de_no_emision(activity_type: str, tipo: str | None, detalle: str, *,
     if tipo == "FacturaRecuperada":
         return "factura_recuperada", (
             f"No emitimos otra: la factura {detalle}, con el mismo documento e importe, ya había salido "
-            "y la agregamos a tus comprobantes. Si igual querés otra, cargala de nuevo.")
+            "y la agregamos a tus comprobantes. Si igual querés otra, cargala de nuevo y confirmá que es otra venta.")
     if tipo == "ComprobantePorRevisar":
         return "comprobante_por_revisar", (
             f"No emitimos {comprobante} porque no pudimos asegurar que no exista ya: {detalle}. "

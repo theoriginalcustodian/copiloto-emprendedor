@@ -43,6 +43,7 @@ with workflow.unsafe.imports_passed_through():
         condicion_emisor_soportada,
         determinar_tipo_comprobante,
         motivo_de_no_emision,
+        motivo_factura_repetida,
         perfil_desde_dict,
         puede_emitir,
         receptor_desde_payload,
@@ -65,6 +66,7 @@ MOTIVO_CODIGO_VENCIDO = "dictado_vencido"
 # distinguibles entre sí y de «no existe» (404): la app ramifica por el código, no por el texto.
 MOTIVO_CODIGO_CANCELADA = "factura_cancelada"
 MOTIVO_CODIGO_YA_EMITIDA = "factura_ya_emitida"
+MOTIVO_CODIGO_REPETIDA = "factura_repetida"
 # El archivado son 4 llamadas a Composio (buscar carpeta, crearla, subir, compartir) y la subida baja
 # el PDF desde AfipSDK server-side: más lento que una query, lejos de una emisión.
 TIMEOUT_ARCHIVADO = timedelta(minutes=2)
@@ -114,6 +116,9 @@ class FacturaWorkflow:
         self._resultado: dict | None = None
         self._pdf: dict | None = None
         self._drive: dict | None = None
+        # E1.118: la factura igual por la que se frenó, y el contenido que se comparó contra ella.
+        self._repetida: dict | None = None
+        self._contenido_repetida: tuple | None = None
         # "El workflow no va a cambiar nada más", que NO es lo mismo que "el estado es terminal".
         # Derivar `terminado` del estado fallaba en los dos bordes: la factura se marca ENTREGADA
         # ANTES de archivarse en Drive (el cliente cortaba el polling y nunca veía el dato de Drive),
@@ -132,6 +137,10 @@ class FacturaWorkflow:
     @workflow.query
     def estado(self) -> dict:
         """Todo lo que la UI necesita pintar. El estado de la factura vive acá, no en el front."""
+        esperando = self._estado is EstadoFactura.ESPERANDO_CONFIRMACION
+        repetida = None
+        if self._repetida and esperando and not (self._confirmado or self._cancelado):
+            repetida = {**self._repetida, "token": self._token()}
         return {
             "estado": self._estado.value,
             "contexto_cargado": self._contexto_cargado,
@@ -140,7 +149,8 @@ class FacturaWorkflow:
             "receptor": self._receptor_dict(self._borrador.receptor),
             "datos_venta": self._datos_venta_dict(self._borrador.datos_venta),
             "total": str(self._total()),
-            "token_confirmacion": self._token() if self._estado is EstadoFactura.ESPERANDO_CONFIRMACION else None,
+            # Frenada por repetida va `null`: una pantalla que no sabe mostrar la pregunta no puede decir que sí.
+            "token_confirmacion": self._token() if esperando and not self._repetida else None,
             "resultado": self._resultado,
             "pdf": self._pdf,
             # La UI decide el aviso de "el link vence en 24 h" mirando ESTO, no el ajuste del usuario:
@@ -149,6 +159,7 @@ class FacturaWorkflow:
             "drive": self._drive,
             "motivo": self._motivo,
             "motivo_codigo": self._motivo_codigo,
+            "repetida": repetida,
             # `_fin`, no el estado: ver el comentario de `__init__`. El cliente poletea hasta que esto
             # sea True, así que tiene que significar "ya no falta nada", no "el estado suena final".
             "terminado": self._fin,
@@ -238,32 +249,32 @@ class FacturaWorkflow:
         no-op: fail-closed. Sin eso, un botón viejo podría autorizar una factura distinta de la que el
         usuario efectivamente revisó. Mismo criterio que el gate del motor ReAct.
         """
+        self._confirmar(token)
+
+    def _confirmar(self, token: str) -> tuple[str, str] | None:
+        """Confirma, o devuelve `(motivo_codigo, motivo)` de por qué no."""
         # SM-H2: una propuesta cancelada NO se emite, ni en la ventana en que el `run` todavía no
         # procesó la cancelación. Sin esto `confirmar` tras `cancelar` marcaba `_confirmado` y sólo
         # el orden de los `if` del `run` (cancelado primero) evitaba la emisión: correcto por
         # casualidad de orden, no por contrato. El rechazo lleva su propio código.
         # Ya confirmada: repetir no cambia nada, y menos deja un rechazo en una factura que se está emitiendo.
         if self._confirmado:
-            return
+            return None
         if self._cancelado:
-            self._motivo = "la factura ya fue cancelada"
-            self._motivo_codigo = MOTIVO_CODIGO_CANCELADA
-            return
+            return self._avisar(MOTIVO_CODIGO_CANCELADA, "la factura ya fue cancelada")
         # La fecha puede haber vencido mientras el borrador esperaba. Antes de cargar el contexto no se
         # recalcula: sería el primer `patched("hoy-del-negocio")` de la historia, fuera de su lugar.
         if self._contexto_cargado:
             self._recalcular()
         if not puede_emitir(self._estado):
-            self._motivo = (self._errores[0]["mensaje"] if self._errores
-                            else "todavía faltan datos para emitir")
-            self._motivo_codigo = "faltan_datos"
-            return
+            return self._avisar("faltan_datos", self._errores[0]["mensaje"] if self._errores
+                                else "todavía faltan datos para emitir")
         if token != self._token():
-            self._motivo = "la confirmación no corresponde a los datos actuales; revisá el resumen"
-            self._motivo_codigo = "token_desactualizado"
-            return
+            return self._avisar("token_desactualizado",
+                                "la confirmación no corresponde a los datos actuales; revisá el resumen")
         self._confirmado = True
         self._motivo = self._motivo_codigo = None        # un rechazo anterior ya no vale
+        return None
 
     @workflow.update(name="confirmar")
     async def confirmar_ahora(self, token: str) -> dict:
@@ -287,10 +298,8 @@ class FacturaWorkflow:
         if self._confirmado:
             # Idempotente: reintentar el mismo POST no puede contestar "rechazado".
             return {"aceptado": True, "motivo": None, "motivo_codigo": None}
-        self.confirmar(token)
-        return {"aceptado": self._confirmado,
-                "motivo": None if self._confirmado else self._motivo,
-                "motivo_codigo": None if self._confirmado else self._motivo_codigo}
+        codigo, motivo = self._confirmar(token) or (None, None)
+        return {"aceptado": self._confirmado, "motivo": motivo, "motivo_codigo": codigo}
 
     @workflow.signal(name="cancelar")
     def cancelar(self) -> None:
@@ -340,88 +349,101 @@ class FacturaWorkflow:
         self._perfil = self._perfil_desde(contexto.get("perfil"))
         self._recalcular()
 
-        # BL-B2: el HITL espera hasta `VENTANA_VIDA_BORRADOR`; vencida, el workflow termina CANCELADA
-        # (`dictado_vencido`) y ya no hay a quién confirmarle nada. `patched`: las ejecuciones en vuelo
-        # (sin el marker en su history) conservan la espera sin límite de antes; sólo las nuevas expiran.
-        if workflow.patched("ventana-de-vida-borrador"):
-            try:
-                await workflow.wait_condition(lambda: self._confirmado or self._cancelado,
-                                              timeout=VENTANA_VIDA_BORRADOR)
-            except asyncio.TimeoutError:
-                self._estado = EstadoFactura.CANCELADA
-                self._motivo = "el borrador venció sin confirmarse: si querés facturar, pedilo de nuevo"
-                self._motivo_codigo = MOTIVO_CODIGO_VENCIDO
-                self._fin = True
-                return self.estado()
-        else:
-            await workflow.wait_condition(lambda: self._confirmado or self._cancelado)
-
-        if self._cancelado:
-            self._estado = EstadoFactura.CANCELADA
-            self._fin = True
-            return self.estado()
-
-        self._estado = EstadoFactura.EMITIENDO
-        hoy = self._hoy()
-        payload = armar_payload_wsfe(self._perfil, self._borrador, hoy=hoy,
-                                     documento_estricto=self._documento_estricto)
-
-        # El nombre del receptor viaja aparte del payload: el WSFE no lo pide, así que si no
-        # se pasa explícitamente no queda registrado en ningún lado y el detalle de una
-        # factura vieja no puede decir a quién se le facturó.
-        receptor = self._borrador.receptor.nombre if self._borrador.receptor else ""
-
-        nro_reservado = None
-        try:
-            # El número lo reserva el WORKFLOW, no la activity. Temporal lo guarda en el event
-            # history, así que un reintento de la emisión reusa el MISMO número en vez de recalcular
-            # `ultimo_autorizado + 1` contra un contador de AFIP que ya avanzó. Sin esto, el
-            # check-before-act de la activity interroga un número que por construcción nunca se
-            # emitió: si AFIP autorizó el 11 y la respuesta se perdió, el reintento pregunta por el
-            # 12 —"no existe"— y **emite el 12**. Dos CAE por un solo pedido.
-            #
-            # El patch cubre las DOS llamadas, no sólo la reserva: agregar un argumento a
-            # `emitir_comprobante` cambia el `ScheduleActivityTask` y rompería por no-determinismo a
-            # las ejecuciones en vuelo que todavía no llegaron a emitir (34 medidas al desplegar).
-            if workflow.patched("reservar-nro-antes-de-emitir"):
-                nro_reservado = await workflow.execute_activity(
-                    "reservar_numero_comprobante",
-                    args=[cliente_id, cuit, int(payload["PtoVta"]), int(payload["CbteTipo"])],
-                    start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_LECTURA)
-                emision = await workflow.execute_activity(
-                    "emitir_comprobante",
-                    args=[cliente_id, cuit, payload, idem_key, workflow.info().workflow_id,
-                          receptor, nro_reservado],
-                    start_to_close_timeout=TIMEOUT_EMISION, retry_policy=REINTENTO_EMISION,
-                    heartbeat_timeout=HEARTBEAT_TIMEOUT)
-            else:
-                emision = await workflow.execute_activity(
-                    "emitir_comprobante",
-                    args=[cliente_id, cuit, payload, idem_key, workflow.info().workflow_id,
-                          receptor],
-                    start_to_close_timeout=TIMEOUT_EMISION, retry_policy=REINTENTO_EMISION,
-                    heartbeat_timeout=HEARTBEAT_TIMEOUT)
-        except ActivityError as exc:  # que no se haya emitido es un final, no un error a propagar
-            emision, falla = None, exc
-            # `patched`: consultar una factura cerrada repite su historia, y las viejas no tienen este paso.
-            if (isinstance(nro_reservado, dict) and self._tipo_de(exc) not in FALLAS_QUE_YA_DICEN
-                    and workflow.patched("buscar-en-el-libro-si-fallo-la-emision")):
+        # E1.118: se vuelve a esperar la confirmación si ya había una factura igual.
+        while True:
+            # BL-B2: el HITL espera hasta `VENTANA_VIDA_BORRADOR`; vencida, el workflow termina CANCELADA
+            # (`dictado_vencido`) y ya no hay a quién confirmarle nada. `patched`: las ejecuciones en vuelo
+            # (sin el marker en su history) conservan la espera sin límite de antes; sólo las nuevas expiran.
+            if workflow.patched("ventana-de-vida-borrador"):
                 try:
-                    emision = await workflow.execute_activity(
-                        "buscar_emision_registrada",
-                        args=[cliente_id, cuit, payload, idem_key, nro_reservado],
-                        start_to_close_timeout=TIMEOUT_CORTO, schedule_to_close_timeout=TOPE_LIBRO,
-                        retry_policy=REINTENTO_LIBRO)
-                except ActivityError as exc_libro:  # se informa abajo, en vez de la falla de la emisión
-                    falla = exc_libro
-            if emision is None:
-                causa = falla.cause if isinstance(falla.cause, ApplicationError) else None
-                self._estado = EstadoFactura.RECHAZADA
-                self._motivo_codigo, self._motivo = motivo_de_no_emision(
-                    falla.activity_type, self._tipo_de(falla), causa.message if causa else "",
-                    comprobante="la factura", repetir="Cargala de nuevo con el mismo cliente e importe")
+                    await workflow.wait_condition(lambda: self._confirmado or self._cancelado,
+                                                  timeout=VENTANA_VIDA_BORRADOR)
+                except asyncio.TimeoutError:
+                    self._estado = EstadoFactura.CANCELADA
+                    self._motivo = "el borrador venció sin confirmarse: si querés facturar, pedilo de nuevo"
+                    self._motivo_codigo = MOTIVO_CODIGO_VENCIDO
+                    self._fin = True
+                    return self.estado()
+            else:
+                await workflow.wait_condition(lambda: self._confirmado or self._cancelado)
+
+            if self._cancelado:
+                if self._motivo_codigo == MOTIVO_CODIGO_REPETIDA:
+                    self._motivo = self._motivo_codigo = None      # ya no hay nada que preguntar
+                self._repetida = None
+                self._estado = EstadoFactura.CANCELADA
                 self._fin = True
                 return self.estado()
+
+            self._estado = EstadoFactura.EMITIENDO
+            hoy = self._hoy()
+            payload = armar_payload_wsfe(self._perfil, self._borrador, hoy=hoy,
+                                         documento_estricto=self._documento_estricto)
+
+            # El nombre del receptor viaja aparte del payload: el WSFE no lo pide, así que si no
+            # se pasa explícitamente no queda registrado en ningún lado y el detalle de una
+            # factura vieja no puede decir a quién se le facturó.
+            receptor = self._borrador.receptor.nombre if self._borrador.receptor else ""
+
+            nro_reservado = None
+            try:
+                # El número lo reserva el WORKFLOW, no la activity. Temporal lo guarda en el event
+                # history, así que un reintento de la emisión reusa el MISMO número en vez de recalcular
+                # `ultimo_autorizado + 1` contra un contador de AFIP que ya avanzó. Sin esto, el
+                # check-before-act de la activity interroga un número que por construcción nunca se
+                # emitió: si AFIP autorizó el 11 y la respuesta se perdió, el reintento pregunta por el
+                # 12 —"no existe"— y **emite el 12**. Dos CAE por un solo pedido.
+                #
+                # El patch cubre las DOS llamadas, no sólo la reserva: agregar un argumento a
+                # `emitir_comprobante` cambia el `ScheduleActivityTask` y rompería por no-determinismo a
+                # las ejecuciones en vuelo que todavía no llegaron a emitir (34 medidas al desplegar).
+                if workflow.patched("reservar-nro-antes-de-emitir"):
+                    nro_reservado = await workflow.execute_activity(
+                        "reservar_numero_comprobante",
+                        args=[cliente_id, cuit, int(payload["PtoVta"]), int(payload["CbteTipo"])],
+                        start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_LECTURA)
+                    # E1.118: confirmar con `repetida` a la vista es aceptarla. Sin `patched` a propósito:
+                    # el replay no compara argumentos, y una marca impediría volver a la versión anterior.
+                    control = {"aceptada": self._repetida["id"] if self._repetida else None}
+                    emision = await workflow.execute_activity(
+                        "emitir_comprobante",
+                        args=[cliente_id, cuit, payload, idem_key, workflow.info().workflow_id,
+                              receptor, nro_reservado, control],
+                        start_to_close_timeout=TIMEOUT_EMISION, retry_policy=REINTENTO_EMISION,
+                        heartbeat_timeout=HEARTBEAT_TIMEOUT)
+                else:
+                    emision = await workflow.execute_activity(
+                        "emitir_comprobante",
+                        args=[cliente_id, cuit, payload, idem_key, workflow.info().workflow_id,
+                              receptor],
+                        start_to_close_timeout=TIMEOUT_EMISION, retry_policy=REINTENTO_EMISION,
+                        heartbeat_timeout=HEARTBEAT_TIMEOUT)
+            except ActivityError as exc:  # que no se haya emitido es un final, no un error a propagar
+                if self._tipo_de(exc) == "FacturaRepetida":
+                    self._volver_a_preguntar(exc.cause.details[0])
+                    continue
+                emision, falla = None, exc
+                # `patched`: consultar una factura cerrada repite su historia, y las viejas no tienen este paso.
+                if (isinstance(nro_reservado, dict) and self._tipo_de(exc) not in FALLAS_QUE_YA_DICEN
+                        and workflow.patched("buscar-en-el-libro-si-fallo-la-emision")):
+                    try:
+                        emision = await workflow.execute_activity(
+                            "buscar_emision_registrada",
+                            args=[cliente_id, cuit, payload, idem_key, nro_reservado],
+                            start_to_close_timeout=TIMEOUT_CORTO, schedule_to_close_timeout=TOPE_LIBRO,
+                            retry_policy=REINTENTO_LIBRO)
+                    except ActivityError as exc_libro:  # se informa abajo, en vez de la falla de la emisión
+                        falla = exc_libro
+                if emision is None:
+                    causa = falla.cause if isinstance(falla.cause, ApplicationError) else None
+                    self._estado = EstadoFactura.RECHAZADA
+                    self._motivo_codigo, self._motivo = motivo_de_no_emision(
+                        falla.activity_type, self._tipo_de(falla), causa.message if causa else "",
+                        comprobante="la factura", repetir="Cargala de nuevo con el mismo cliente e importe")
+                    self._fin = True
+                    return self.estado()
+
+            break
 
         self._resultado = emision
         self._estado = EstadoFactura.EMITIDA
@@ -492,6 +514,12 @@ class FacturaWorkflow:
             return hoy_del_negocio(workflow.now())
         return workflow.now().date()
 
+    def _avisar(self, codigo: str, motivo: str) -> tuple[str, str]:
+        """Deja el motivo a la vista, salvo que esté la pregunta por la repetida: ésa no se pisa."""
+        if not self._repetida:
+            self._motivo_codigo, self._motivo = codigo, motivo
+        return codigo, motivo
+
     def _borrar_aviso(self, codigo: str) -> None:
         """El dato llegó bien: el aviso de cuando llegó mal ya no vale. Los de otros datos quedan."""
         if self._motivo_codigo == codigo:
@@ -520,8 +548,25 @@ class FacturaWorkflow:
             if clave not in usadas:
                 return clave
 
+    def _volver_a_preguntar(self, repetida: dict) -> None:
+        self._repetida = repetida
+        self._contenido_repetida = self._contenido()
+        self._confirmado = False
+        self._estado = EstadoFactura.BORRADOR       # de EMITIENDO `_recalcular` no sale
+        self._recalcular()
+
+    def _contenido(self) -> tuple:
+        return self._borrador.receptor, tuple(self._borrador.items)
+
     def _recalcular(self) -> None:
         """El estado se DERIVA de los slots. Si el usuario borra un ítem, retrocede solo."""
+        if self._repetida and self._contenido() != self._contenido_repetida:
+            self._repetida = None                   # es otra factura: se controla de nuevo al emitir
+            if self._motivo_codigo == MOTIVO_CODIGO_REPETIDA:
+                self._motivo = self._motivo_codigo = None
+        if self._repetida:          # la pregunta no se pisa: lo que se haya rechazado recién no la tapa
+            self._motivo = motivo_factura_repetida(self._repetida["punto_venta"], self._repetida["nro"])
+            self._motivo_codigo = MOTIVO_CODIGO_REPETIDA
         if self._estado in (EstadoFactura.EMITIENDO, EstadoFactura.EMITIDA,
                             EstadoFactura.ENTREGADA, EstadoFactura.RECHAZADA,
                             EstadoFactura.CANCELADA):
@@ -545,6 +590,8 @@ class FacturaWorkflow:
                   str(int(r.tipo_doc)) if r else "-", str(r.nro_doc) if r else "-"]
         if self._borrador.datos_venta:
             partes.append(self._borrador.datos_venta.fecha.isoformat())
+        if self._repetida:
+            partes.append(f"repetida-{self._repetida['id']}")     # el token anterior deja de valer
         return ":".join(partes)
 
     def _total(self) -> Decimal:

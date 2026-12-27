@@ -229,7 +229,8 @@ def test_confirmada_ningun_cambio_con_clave_altera_lo_emitido(cambio):
 
     @activity.defn(name="emitir_comprobante")
     async def emitir(cliente_id: str, cuit: str, payload: dict, idem_key: str, workflow_id: str,
-                     receptor_nombre: str = "", nro_reservado: int | None = None) -> dict:
+                     receptor_nombre: str = "", nro_reservado: int | None = None,
+                     control_repetida: dict | None = None) -> dict:
         pedidos.append(payload["ImpTotal"])
         return {"ok": True, "cae": "CAE-11", "nro": 11, "tipo_cbte": 11, "punto_venta": 1}
 

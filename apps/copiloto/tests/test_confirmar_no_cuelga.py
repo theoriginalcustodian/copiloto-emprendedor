@@ -180,7 +180,8 @@ async def test_el_pdf_de_la_factura_muestra_el_vencimiento_del_cae():
 
     @activity.defn(name="emitir_comprobante")
     async def emitir(cliente_id: str, cuit: str, payload: dict, idem_key: str, workflow_id: str,
-                     receptor_nombre: str = "", nro_reservado: int | None = None) -> dict:
+                     receptor_nombre: str = "", nro_reservado: int | None = None,
+                                 control_repetida: dict | None = None) -> dict:
         return {"ok": True, "duplicado": True, "id": 1, "cae": "CAE-11", "nro": 11, "tipo_cbte": 11,
                 "punto_venta": 1, "cae_vto": "2027-01-05"}
 
@@ -226,7 +227,8 @@ async def test_el_pdf_de_la_nota_de_credito_muestra_el_vencimiento_del_cae():
 
     @activity.defn(name="emitir_comprobante")
     async def emitir(cliente_id: str, cuit: str, payload: dict, idem_key: str, workflow_id: str,
-                     receptor_nombre: str = "", nro_reservado: int | None = None) -> dict:
+                     receptor_nombre: str = "", nro_reservado: int | None = None,
+                                 control_repetida: dict | None = None) -> dict:
         return {"ok": True, "cae": "CAE-NC", "nro": 7, "tipo_cbte": 13, "punto_venta": 1,
                 "cae_vto": "2027-01-05"}
 
@@ -427,7 +429,8 @@ async def test_un_cambio_pegado_a_la_confirmacion_no_altera_lo_confirmado(cambio
 
     @activity.defn(name="emitir_comprobante")
     async def emitir(cliente_id: str, cuit: str, payload: dict, idem_key: str, workflow_id: str,
-                     receptor_nombre: str = "", nro_reservado: int | None = None) -> dict:
+                     receptor_nombre: str = "", nro_reservado: int | None = None,
+                                 control_repetida: dict | None = None) -> dict:
         pedidos.append(payload)
         return {"ok": True, "cae": "CAE-11", "nro": 11, "tipo_cbte": 11, "punto_venta": 1}
 

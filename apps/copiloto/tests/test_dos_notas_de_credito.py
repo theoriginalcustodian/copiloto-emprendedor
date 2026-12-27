@@ -100,6 +100,19 @@ class Libro:
         self.filas[(kw["tipo_cbte"], kw["punto_venta"], kw["nro"])] = kw
         return len(self.filas)
 
+    def igual_reciente(self, *, cuit, ambiente, doc_tipo, doc_nro, total, ventana, despues_de_id=None,
+                       idem_key=None):
+        """Sin reloj ni anuladas: acá todo es reciente y vigente."""
+        iguales = [(i, f) for i, f in enumerate(self.filas.values(), 1)
+                   if f["tipo_cbte"] != NOTA and i > (despues_de_id or 0) and f.get("ambiente") == ambiente
+                   and (f["doc_tipo"], f["doc_nro"], float(f["total"])) == (doc_tipo, doc_nro, float(total))]
+        if not iguales:
+            return None
+        propias = [x for x in iguales if idem_key and x[1].get("idem_key") == idem_key]
+        i, f = (propias or iguales)[-1]
+        return {"id": i, "punto_venta": f["punto_venta"], "nro": f["nro"],
+                "emitida_at": "2026-12-27T00:00:00+00:00", "propia": bool(propias)}
+
     def nros_sin_registrar(self, *, cuit, tipo_cbte, punto_venta, desde, hasta, despues_de, tope,
                            ambiente=None):
         cuentan = {k: f for k, f in self.filas.items() if f.get("ambiente") == ambiente}

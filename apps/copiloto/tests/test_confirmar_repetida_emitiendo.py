@@ -19,7 +19,8 @@ def _emision_que_espera(llego: asyncio.Event, seguir: asyncio.Event, emisiones: 
     @activity.defn(name="emitir_comprobante")
     async def emitir_comprobante(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                                  workflow_id: str, receptor_nombre: str = "",
-                                 nro_reservado: int | None = None) -> dict:
+                                 nro_reservado: int | None = None,
+                                 control_repetida: dict | None = None) -> dict:
         llego.set()
         await seguir.wait()
         return await emitir(cliente_id, cuit, payload, idem_key, workflow_id, receptor_nombre, nro_reservado)

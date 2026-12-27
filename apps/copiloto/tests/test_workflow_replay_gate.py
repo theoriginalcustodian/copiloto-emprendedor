@@ -58,6 +58,9 @@ FIXTURES: dict[str, tuple[str, str]] = {
     # E1.122: la misma factura con la marca `documento-del-receptor` puesta. Si se mueve o se saca, diverge.
     "apps/copiloto/tests/fixtures/history_factura_documento_estricto.json": (
         "afip_factura_workflow", "FacturaWorkflow"),
+    # E1.118: frenada por una factura igual, con el «sí» y emitida. Sin marca de `patched`.
+    "apps/copiloto/tests/fixtures/history_factura_repetida_frenada.json": (
+        "afip_factura_workflow", "FacturaWorkflow"),
     "motor/backend/agent/fixtures/history_conv_en_vuelo_con_narra_guardrail.json": (
         "backend.agent.conversation_workflow", "ConversationWorkflow"),
     # H-A3-4 (Ola 3): history que atraviesa la rama del CONFIRM-REENTRY cuando la conexión se cae
