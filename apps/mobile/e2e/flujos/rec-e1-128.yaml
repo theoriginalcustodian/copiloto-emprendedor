@@ -1,0 +1,86 @@
+# Fotos de E1.128: signo menos, gasto enorme, clientes parecidos e Inteligencia refrescada sin red.
+appId: app.copiloto.emprendedor.e2e
+name: rec-e1-128
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: e128_sembrar
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: gastos
+- extendedWaitUntil:
+    visible:
+      id: gastos-resumen
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 01-gastos
+- tapOn:
+    id: gastos-nuevo
+- waitForAnimationToEnd
+- tapOn:
+    id: gasto-monto-input
+- inputText: "-50"
+# Salir del campo es lo que muestra el aviso.
+- tapOn:
+    id: gasto-proveedor-input
+- hideKeyboard
+- takeScreenshot: 02-menos50-arriba
+- scrollUntilVisible:
+    element:
+      id: gasto-error
+- takeScreenshot: 03-menos50-aviso
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+- waitForAnimationToEnd
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: inteligencia
+- extendedWaitUntil:
+    visible:
+      id: inteligencia-caja
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 04-inteligencia
+- scrollUntilVisible:
+    element:
+      id: inteligencia-clientes
+    visibilityPercentage: 100
+- takeScreenshot: 05-clientes
+- scrollUntilVisible:
+    element:
+      id: grafico-categorias-epigrafe
+    optional: true
+- takeScreenshot: 06-categorias
+- scrollUntilVisible:
+    element:
+      id: inteligencia-caja
+    direction: UP
+    visibilityPercentage: 100
+- setAirplaneMode: enabled
+- swipe:
+    start: 50%, 35%
+    end: 50%, 85%
+    duration: 600
+- extendedWaitUntil:
+    visible:
+      id: inteligencia-sin-actualizar
+    timeout: 60000
+- takeScreenshot: 07-sin-red

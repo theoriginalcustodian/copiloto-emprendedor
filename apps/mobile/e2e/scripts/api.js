@@ -145,7 +145,18 @@ function prepararListas() {
   }
 }
 
+// Datos para las fotos de E1.128: un gasto enorme con proveedor largo y dos clientes que empiezan igual, primeros del ranking.
+function sembrarE128() {
+  const s = sesionUnica();
+  s.mandar('/gastos', { monto: '987654321', categoria: 'mercaderia', origen: 'manual', proveedor: 'Distribuidora Mayorista de Insumos Gastronomicos del Litoral' });
+  const nombres = ['Distribuidora Mayorista del Litoral Norte', 'Distribuidora Mayorista del Litoral Oeste'];
+  for (let i = 0; i < 2; i++) {
+    s.mandar('/ingresos', { monto: String(987654000 + i), cliente_nombre: nombres[i], concepto: 'Venta ' + i, idem_key: 'e128-' + Date.now() + '-' + i, confirmar_duplicado: true });
+  }
+}
+
 const ACCIONES = {
+  e128_sembrar: sembrarE128,
   terminos: () => hasta(() => pedir('/me'), (m) => m.legal_aceptado === true, 'la cuenta no tiene los términos aceptados'),
   total_antes: () => {
     output.totalAntes = pedir('/gastos/resumen').total;
