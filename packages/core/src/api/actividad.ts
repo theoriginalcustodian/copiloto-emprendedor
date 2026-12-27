@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { ApiError } from './errors';
+import { ApiError, esRespuestaIlegible } from './errors';
 
 /**
  * `/actividad` — lo que el emprendedor hizo, **cruzando las tablas de negocio**.
@@ -173,7 +173,7 @@ export async function listarActividad(params: ListarActividadParams = {}): Promi
     }
     // Un `200` con HTML explota en `res.json()`, no en `mapearError`: llega acá como error de parseo
     // y NO como `ApiError`. Es el mismo caso que la guarda de forma, visto desde el otro lado.
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }

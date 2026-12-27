@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { ApiError } from './errors';
+import { ApiError, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
 
 /**
@@ -273,7 +273,7 @@ export async function leerGraficoFacturacion(
     if (err instanceof ApiError && (err.status === 405 || err.status === 501 || err.status === 503)) {
       return { status: 'no_disponible' };
     }
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -385,7 +385,7 @@ export async function leerGraficoEntroVsSalio(
     if (err instanceof ApiError && (err.status === 405 || err.status === 501 || err.status === 503)) {
       return { status: 'no_disponible' };
     }
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -462,7 +462,7 @@ export async function leerGraficoCategorias(
     if (err instanceof ApiError && (err.status === 405 || err.status === 501 || err.status === 503)) {
       return { status: 'no_disponible' };
     }
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -602,7 +602,7 @@ export async function leerGraficoMargenTrabajo(
     if (err instanceof ApiError && (err.status === 405 || err.status === 501 || err.status === 503)) {
       return { status: 'no_disponible' };
     }
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }

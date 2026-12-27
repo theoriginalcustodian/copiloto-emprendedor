@@ -230,9 +230,9 @@ describe('leerGraficoFacturacion — gráfico 1 (VIVO desde PR #69)', () => {
     expect((await leerGraficoFacturacion()).status).toBe('no_disponible');
   });
 
-  it('si la red explota degrada a `no_disponible`', async () => {
+  it('si la red explota, la falla sube: no es `no_disponible`', async () => {
     responder = () => { throw new Error('red caída'); };
-    expect((await leerGraficoFacturacion()).status).toBe('no_disponible');
+    await expect(leerGraficoFacturacion()).rejects.toThrow('red caída');
   });
 });
 
@@ -282,9 +282,9 @@ describe('leerGraficoEntroVsSalio — gráfico 2 (VIVO desde PR #69)', () => {
     if (res.status === 'ok' && res.modo === 'detalle_entro') expect(res.filas[0]!.origen).toBeNull();
   });
 
-  it('si la red explota degrada a `no_disponible`', async () => {
+  it('si la red explota, la falla sube: no es `no_disponible`', async () => {
     responder = () => { throw new Error('red caída'); };
-    expect((await leerGraficoEntroVsSalio()).status).toBe('no_disponible');
+    await expect(leerGraficoEntroVsSalio()).rejects.toThrow('red caída');
   });
 });
 
@@ -319,9 +319,9 @@ describe('leerGraficoCategorias — gráfico 3 (VIVO desde PR #69)', () => {
     if (res.status === 'ok' && res.modo === 'serie') expect(res.serie.map((p) => p.categoria)).toEqual(['otros']);
   });
 
-  it('si la red explota degrada a `no_disponible`', async () => {
+  it('si la red explota, la falla sube: no es `no_disponible`', async () => {
     responder = () => { throw new Error('red caída'); };
-    expect((await leerGraficoCategorias()).status).toBe('no_disponible');
+    await expect(leerGraficoCategorias()).rejects.toThrow('red caída');
   });
 });
 
@@ -379,9 +379,9 @@ describe('leerGraficoMargenTrabajo — gráfico 4 (VIVO desde PR #70)', () => {
     if (res.status === 'ok' && res.modo === 'lista') expect(res.trabajos).toEqual([]);
   });
 
-  it('si la red explota degrada a `no_disponible`', async () => {
+  it('si la red explota, la falla sube: no es `no_disponible`', async () => {
     responder = () => { throw new Error('red caída'); };
-    expect((await leerGraficoMargenTrabajo()).status).toBe('no_disponible');
+    await expect(leerGraficoMargenTrabajo()).rejects.toThrow('red caída');
   });
 });
 

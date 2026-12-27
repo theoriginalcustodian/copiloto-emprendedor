@@ -122,6 +122,8 @@ export function DetallePresupuesto({
         // `no_encontrado`/`no_disponible`: se deja lo que trajo la card. Es real —vino del listado—,
         // sólo que sin ítems; vaciar la hoja por no poder ampliarla sería perder información que sí
         // tenemos.
+      } catch {
+        // Sin red pasa lo mismo: queda lo de la card.
       } finally {
         if (vivo) setCargandoItems(false);
       }

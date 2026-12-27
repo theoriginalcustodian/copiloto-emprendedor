@@ -183,7 +183,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
     void obtenerCliente(clienteIdInicial).then((res) => {
       if (cancelado || !vivo.current) return;
       if (res.status === 'ok') setFicha(res.ficha.cliente);
-    });
+    }).catch(() => undefined);
     return () => { cancelado = true; };
   }, [clienteIdInicial]);
 
@@ -261,8 +261,14 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
   }
 
   async function abrirDueno(id: number) {
+    // El aviso se saca recién con respuesta: sin red queda ahí, con su botón para volver a tocar.
+    let res;
+    try {
+      res = await obtenerCliente(id);
+    } catch {
+      return;
+    }
     setAvisoDuplicado(null);
-    const res = await obtenerCliente(id);
     if (res.status === 'ok' && vivo.current) setFicha(res.ficha.cliente);
   }
 

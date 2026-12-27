@@ -1,6 +1,6 @@
 import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
-import { ApiError } from './errors';
+import { ApiError, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
 
 /**
@@ -165,7 +165,7 @@ export async function listarIngresos(
     };
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -252,7 +252,7 @@ export async function registrarIngreso(datos: RegistrarIngresoRequest): Promise<
       return { status: 'rechazado', motivo: err.detail ?? 'Ese ingreso no se puede registrar.' };
     }
     if (noDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -279,7 +279,7 @@ export async function completarIngreso(
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
     if (noDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -355,7 +355,7 @@ export async function obtenerResumenIngresos(
     };
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }

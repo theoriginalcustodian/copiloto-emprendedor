@@ -166,3 +166,14 @@ export function esResultadoIncierto(err: unknown): boolean {
   return !(err instanceof ApiError) || err instanceof SesionCambiadaError || err.status === 408 || err.status >= 500;
 }
 
+
+/**
+ * `true` sólo si la respuesta llegó y su cuerpo no es JSON: el `200` con el HTML del SPA de una ruta
+ * sin desplegar. La falta de red (`TypeError`/`FetchError`) y un corte mientras baja el cuerpo NO
+ * cuentan: ahí no se sabe nada de la ruta.
+ *
+ * Por `name` y no por `instanceof`: `res.json()` de `fetch` puede lanzar un `SyntaxError` de otro realm.
+ */
+export function esRespuestaIlegible(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'SyntaxError';
+}

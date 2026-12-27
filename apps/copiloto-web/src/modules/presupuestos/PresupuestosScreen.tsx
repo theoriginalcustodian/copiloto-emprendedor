@@ -175,7 +175,7 @@ export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: Presupu
     obtenerPresupuesto(presupuestoIdInicial).then((res) => {
       if (cancelado || !vivo.current) return;
       if (res.status === 'ok') setDetalle(res.presupuesto);
-    });
+    }).catch(() => undefined);
     return () => { cancelado = true; };
   }, [presupuestoIdInicial]);
 

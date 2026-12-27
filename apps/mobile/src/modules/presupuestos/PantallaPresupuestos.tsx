@@ -154,7 +154,7 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
     void obtenerPresupuesto(presupuestoIdInicial).then((res) => {
       if (cancelado || !vivo.current) return;
       if (res.status === 'ok') setDetalle(res.presupuesto);
-    });
+    }).catch(() => undefined);
     return () => { cancelado = true; };
   }, [presupuestoIdInicial]);
 

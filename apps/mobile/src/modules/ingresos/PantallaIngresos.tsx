@@ -182,9 +182,9 @@ export function PantallaIngresos() {
         // El resumen es OTRA llamada y va aparte a propósito: `listarIngresos().total` suma filas
         // recientes sin recortar por fecha, así que no es «lo cobrado este mes». Si el resumen
         // falla, la lista igual se ve — pero sin un número que mienta arriba.
-        const r = await obtenerResumenIngresos();
+        const r = await obtenerResumenIngresos().catch(() => null);
         if (!vigente()) return;
-        setResumen(r.status === 'ok' ? r.resumen : null);
+        setResumen(r?.status === 'ok' ? r.resumen : null);
         return;
       }
       if (!conservar) setEstado('no_disponible');

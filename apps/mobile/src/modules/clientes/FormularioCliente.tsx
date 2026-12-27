@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import {
-  ApiError,
   cambiosDeCliente,
   crearCliente,
   editarCliente,
@@ -10,6 +9,7 @@ import {
   type DatosCliente,
   type DuplicadoCliente,
   sufijoArchivado,
+  textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
 import { CampoSelect, CampoTexto, FilaBotones, type OpcionSelect } from '../../theme/glass/campos';
@@ -256,7 +256,7 @@ export function FormularioCliente({
       onGuardado(res.cliente);
     } catch (e) {
       // El `detail` del backend explica qué campo falló mejor que cualquier texto nuestro.
-      setError(e instanceof ApiError ? (e.detail ?? e.message) : 'No pudimos guardar el cliente.');
+      setError(textoDeFalloAlGuardar(e));
     } finally {
       setEnviando(false);
     }

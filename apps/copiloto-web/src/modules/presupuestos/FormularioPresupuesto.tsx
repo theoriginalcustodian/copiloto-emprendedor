@@ -1,7 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import {
-  ApiError,
   calcularTotalAproximado,
   crearPresupuesto,
   formatearImporte,
@@ -13,6 +12,7 @@ import {
   type NuevoItemPresupuesto,
   type Presupuesto,
   type SugerenciasPresupuesto,
+  textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
 import { Button, Chip, useFocoAlMontar } from '../../design-system';
@@ -220,7 +220,7 @@ export function FormularioPresupuesto({
       }
       onCreado(res.presupuesto, res.sugerencias ?? null);
     } catch (e) {
-      setError(e instanceof ApiError ? (e.detail ?? e.message) : 'No pudimos guardar el presupuesto.');
+      setError(textoDeFalloAlGuardar(e));
     } finally {
       enviandoRef.current = false;
       setEnviando(false);

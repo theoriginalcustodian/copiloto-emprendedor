@@ -1,7 +1,6 @@
 import { type FormEvent, useRef, useState } from 'react';
 
 import {
-  ApiError,
   cambiosDeCliente,
   crearCliente,
   editarCliente,
@@ -9,6 +8,7 @@ import {
   type Cliente,
   type DatosCliente,
   type DuplicadoCliente,
+  textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
 import { Button, useFocoAlMontar } from '../../design-system';
@@ -139,7 +139,7 @@ export function FormularioCliente({
       setHomonimo(null);
       onGuardado(res.cliente);
     } catch (e) {
-      setError(e instanceof ApiError ? (e.detail ?? e.message) : 'No pudimos guardar el cliente.');
+      setError(textoDeFalloAlGuardar(e));
     } finally {
       setGuardando(false);
     }

@@ -1,6 +1,6 @@
 import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
-import { ApiError } from './errors';
+import { ApiError, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
 
 /**
@@ -252,7 +252,7 @@ export async function listarCobros(
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
     if (esNoDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -320,7 +320,7 @@ export async function listarImpagos(): Promise<
     if (esNoDesplegado(err)) return { status: 'no_disponible' };
     // Un 200 con el HTML del SPA explota en `res.json()`, no como `ApiError`: mismo caso de arriba
     // llegando por la otra puerta.
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
