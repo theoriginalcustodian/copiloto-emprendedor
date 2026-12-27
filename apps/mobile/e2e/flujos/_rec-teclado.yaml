@@ -1,0 +1,12 @@
+# Cierra el teclado (está abierto después de mandar) para que se vean los botones de la tarjeta (#334).
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - runFlow:
+          file: _rec-espera.yaml
+          env:
+            MS: "1500"

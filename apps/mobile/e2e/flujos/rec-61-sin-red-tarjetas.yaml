@@ -1,0 +1,146 @@
+# Guardar cliente y presupuesto sin red.
+# alto-web: 4000
+appId: app.copiloto.emprendedor.e2e
+name: rec-61-sin-red-tarjetas
+tags: [dos]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-abrir-chat.yaml
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "agrega un cliente para Luis Sinred"
+- extendedWaitUntil:
+    visible:
+      id: cliente-propuesto-formulario-guardar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- runFlow:
+    file: _rec-teclado.yaml
+- swipe:
+    start: 50%, 48%
+    end: 50%, 22%
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- setAirplaneMode: enabled
+- tapOn:
+    id: cliente-propuesto-formulario-guardar
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "5000"
+- takeScreenshot: 1a-sin-red
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "15000"
+- takeScreenshot: 1b-sin-red-20s
+- setAirplaneMode: disabled
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "8000"
+- takeScreenshot: 1c-vuelve-red
+- runScript:
+    file: ../scripts/rec-lista.js
+    env:
+      RUTA: "/clientes"
+      CAMPO: clientes
+      TEXTO: "Sinred"
+- runFlow:
+    when:
+      visible:
+        id: cliente-propuesto-formulario-guardar
+    commands:
+      - tapOn:
+          id: cliente-propuesto-formulario-guardar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: 1d-reintento
+- runScript:
+    file: ../scripts/rec-lista.js
+    env:
+      RUTA: "/clientes"
+      CAMPO: clientes
+      TEXTO: "Sinred"
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "presupuesto para Luis de 900"
+- extendedWaitUntil:
+    visible:
+      id: presupuesto-propuesto-formulario-guardar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- runFlow:
+    file: _rec-teclado.yaml
+- swipe:
+    start: 50%, 48%
+    end: 50%, 22%
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- setAirplaneMode: enabled
+- tapOn:
+    id: presupuesto-propuesto-formulario-guardar
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "5000"
+- takeScreenshot: 2a-sin-red
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "15000"
+- takeScreenshot: 2b-sin-red-20s
+- setAirplaneMode: disabled
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "8000"
+- takeScreenshot: 2c-vuelve-red
+- runScript:
+    file: ../scripts/rec-lista.js
+    env:
+      RUTA: "/presupuestos?limit=200"
+      CAMPO: presupuestos
+      TEXTO: "900"
+- runFlow:
+    when:
+      visible:
+        id: presupuesto-propuesto-formulario-guardar
+    commands:
+      - tapOn:
+          id: presupuesto-propuesto-formulario-guardar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: 2d-reintento
+- runScript:
+    file: ../scripts/rec-lista.js
+    env:
+      RUTA: "/presupuestos?limit=200"
+      CAMPO: presupuestos
+      TEXTO: "900"

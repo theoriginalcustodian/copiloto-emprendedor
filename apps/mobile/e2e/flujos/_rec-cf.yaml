@@ -1,0 +1,25 @@
+# Paso cliente: consumidor final, y continuar.
+appId: app.copiloto.emprendedor.e2e
+---
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-cliente-continuar
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-condicion-iva-opcion-5
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-tipo-doc-opcion-99
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-continuar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-resumen-confirmar
+    timeout: 60000
+    optional: true

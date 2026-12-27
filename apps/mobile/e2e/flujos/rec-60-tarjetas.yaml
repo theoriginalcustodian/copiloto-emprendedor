@@ -1,0 +1,126 @@
+# Tarjetas de cliente y presupuesto: doble toque y reapertura, contando en el servidor.
+# alto-web: 4000
+appId: app.copiloto.emprendedor.e2e
+name: rec-60-tarjetas
+tags: [dos]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-abrir-chat.yaml
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "agrega un cliente para Marta Prueba"
+- extendedWaitUntil:
+    visible:
+      id: cliente-propuesto-formulario-guardar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- runFlow:
+    file: _rec-teclado.yaml
+- swipe:
+    start: 50%, 48%
+    end: 50%, 22%
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 01-cliente
+- tapOn:
+    id: cliente-propuesto-formulario-guardar
+    repeat: 2
+    delay: 50
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: 02-cliente-doble
+- runScript:
+    file: ../scripts/rec-lista.js
+    env:
+      RUTA: "/clientes"
+      CAMPO: clientes
+      TEXTO: "Marta"
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "presupuesto para Marta Prueba de 8000"
+- extendedWaitUntil:
+    visible:
+      id: presupuesto-propuesto-formulario-guardar
+    timeout: 45000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- runFlow:
+    file: _rec-teclado.yaml
+- swipe:
+    start: 50%, 48%
+    end: 50%, 22%
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 03-presupuesto
+- tapOn:
+    id: presupuesto-propuesto-formulario-guardar
+    repeat: 2
+    delay: 50
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: 04-presupuesto-doble
+- runScript:
+    file: ../scripts/rec-lista.js
+    env:
+      RUTA: "/presupuestos?limit=200"
+      CAMPO: presupuestos
+      TEXTO: "8000"
+- runFlow:
+    file: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: 05-reabierta
+- swipe:
+    direction: DOWN
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 06-reabierta-arriba
+- runScript:
+    file: ../scripts/rec-lista.js
+    env:
+      RUTA: "/clientes"
+      CAMPO: clientes
+      TEXTO: "Marta"
+- runScript:
+    file: ../scripts/rec-lista.js
+    env:
+      RUTA: "/presupuestos?limit=200"
+      CAMPO: presupuestos
+      TEXTO: "8000"

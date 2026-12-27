@@ -1,0 +1,51 @@
+# Un mensaje largo.
+# alto-web: 4000
+appId: app.copiloto.emprendedor.e2e
+name: rec-63-largo
+tags: [dos]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-alta.yaml
+- runFlow:
+    file: _rec-abrir-chat.yaml
+- tapOn:
+    id: chat-composer
+- inputText: "esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte FIN"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: 01-escrito
+- tapOn:
+    id: chat-enviar
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "6000"
+- takeScreenshot: 02-enviado
+- runFlow:
+    file: _rec-teclado.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 03-sin-teclado
+- swipe:
+    direction: DOWN
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 04-arriba
+- runFlow:
+    file: _rec-reabrir.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: 05-reabierta

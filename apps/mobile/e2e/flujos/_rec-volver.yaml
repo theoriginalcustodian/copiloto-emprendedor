@@ -1,0 +1,9 @@
+# Sale de Facturación con atrás y vuelve a entrar desde Tus funciones.
+appId: app.copiloto.emprendedor.e2e
+---
+- back
+- tapOn:
+    id: tile-facturacion
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 3000

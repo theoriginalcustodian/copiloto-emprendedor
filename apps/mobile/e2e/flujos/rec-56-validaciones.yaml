@@ -1,0 +1,143 @@
+# Cada dato mal cargado dice su motivo.
+# alto-web: 4000
+appId: app.copiloto.emprendedor.e2e
+name: rec-56-validaciones
+tags: [dos]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-fact.yaml
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-nueva-factura-pill
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-datos-venta-fecha-dia
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-dia
+- inputText: "31"
+- inputText: "02"
+- inputText: "2026"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-condicion-venta-opcion-contado
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 01-fecha-31-02
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-continuar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: 02-fecha-31-02-continuar
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-dia
+- eraseText: 2
+- inputText: "${DIA}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-mes
+- eraseText: 2
+- inputText: "${MES}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-continuar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-items-descripcion-input
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-item.yaml
+    env:
+      DESC: "Monto grande"
+      CANT: "1"
+      PRECIO: "2000000000"
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-cliente-continuar
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-condicion-iva-opcion-5
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-tipo-doc-opcion-99
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-continuar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-cliente-motivo
+    direction: UP
+    speed: 80
+    timeout: 10000
+    centerElement: true
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 03-monto-grande
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-tipo-doc-opcion-86
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-nro-doc-input
+- inputText: "203"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-continuar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-cliente-motivo
+    direction: UP
+    speed: 80
+    timeout: 10000
+    centerElement: true
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 04-cuil-mal

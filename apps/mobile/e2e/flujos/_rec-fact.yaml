@@ -1,0 +1,14 @@
+# Entra y abre Facturación.
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: facturacion
+- extendedWaitUntil:
+    visible:
+      id: facturacion-nueva-factura-pill
+    timeout: 60000
+    optional: true

@@ -1,0 +1,43 @@
+# Desde el listado: nueva factura y completa los datos de venta.
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-nueva-factura-pill
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-datos-venta-fecha-dia
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-dia
+- inputText: "${DIA}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-mes
+- inputText: "${MES}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fecha-anio
+- inputText: "${ANIO}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-condicion-venta-opcion-contado
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-datos-venta-continuar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-items-descripcion-input
+    timeout: 60000
+    optional: true

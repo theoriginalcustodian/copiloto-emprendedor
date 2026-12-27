@@ -1,0 +1,25 @@
+# Carga un ítem. DESC, CANT, PRECIO.
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-descripcion-input
+- inputText: "${DESC}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-cantidad-input
+- inputText: "${CANT}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-precio-unitario-input
+- inputText: "${PRECIO}"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-agregar

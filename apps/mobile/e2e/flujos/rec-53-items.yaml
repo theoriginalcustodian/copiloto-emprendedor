@@ -1,0 +1,289 @@
+# Dos ítems, corregir y quitar desde Editar y confirmar; DNI y CUIL.
+# alto-web: 6000
+appId: app.copiloto.emprendedor.e2e
+name: rec-53-items
+tags: [uno]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _rec-fact.yaml
+- runFlow:
+    file: _rec-paso1.yaml
+- evalScript: ${output.monto = String(100000 + (Math.floor(Date.now() / 1000) % 800000))}
+- runFlow:
+    file: _rec-item.yaml
+    env:
+      DESC: "Primero"
+      CANT: "1"
+      PRECIO: "1000"
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-cliente-continuar
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-condicion-iva-opcion-5
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-tipo-doc-opcion-96
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-nro-doc-input
+- inputText: "123"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-continuar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-cliente-motivo
+    direction: UP
+    speed: 80
+    timeout: 10000
+    centerElement: true
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 01-dni-mal
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-nro-doc-input
+- eraseText: 15
+- inputText: "30111222"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-continuar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-resumen-confirmar
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 02-resumen-dni
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-resumen-cliente
+    direction: DOWN
+    speed: 80
+    timeout: 10000
+    centerElement: true
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 03-resumen-dni-cliente
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-editar
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-editar-items
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 04-volver-a-items
+- runFlow:
+    file: _rec-item.yaml
+    env:
+      DESC: "Segundo"
+      CANT: "3"
+      PRECIO: "1500,50"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-items-fila-0
+    direction: UP
+    speed: 80
+    timeout: 10000
+    centerElement: true
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 05-dos-items
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-editar-1
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 06-editando
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-cantidad-input
+- eraseText: 6
+- inputText: "4"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-agregar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-items-fila-0
+    direction: UP
+    speed: 80
+    timeout: 10000
+    centerElement: true
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 07-corregido
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-eliminar-0
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-items-total
+    direction: DOWN
+    speed: 80
+    timeout: 10000
+    centerElement: true
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 08-quitado
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-items-volver
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-resumen-confirmar
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 09-resumen
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-resumen-total
+    direction: DOWN
+    speed: 80
+    timeout: 10000
+    centerElement: true
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 10-resumen-total
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-editar
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-editar-cliente
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 11-editar-cliente
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-condicion-iva-opcion-5
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-tipo-doc-opcion-86
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-nro-doc-input
+- eraseText: 15
+- inputText: "20111111112"
+- hideKeyboard
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-cliente-continuar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-resumen-confirmar
+    timeout: 60000
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-resumen-cliente
+    direction: DOWN
+    speed: 80
+    timeout: 10000
+    centerElement: true
+    optional: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: 12-resumen-cuil
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: facturacion-paso-resumen-cancelar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: 13-cancelada
