@@ -70,7 +70,7 @@ import {
 } from '@copiloto/core';
 
 import { FormularioIngreso } from './FormularioIngreso';
-import { PantallaIngresos } from './PantallaIngresos';
+import { conEspacioDelDock, PantallaIngresos } from './PantallaIngresos';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 
 const listarMock = listarIngresos as jest.MockedFunction<typeof listarIngresos>;
@@ -769,6 +769,12 @@ describe('PantallaIngresos — borrar pregunta antes (E1.94)', () => {
     expect(inhabilitado('ingresos-borrar-1-si')).toBe(true);
     expect(inhabilitado('ingresos-borrar-1-no')).toBe(true);
     expect(borrarMock).not.toHaveBeenCalled();
+  });
+
+  it('la pregunta se revela por encima del dock: se mide como si fuera 120 más alta', () => {
+    const medido = jest.fn();
+    conEspacioDelDock({ measureInWindow: (listo) => listo(1, 700, 300, 90) }).measureInWindow(medido);
+    expect(medido).toHaveBeenCalledWith(1, 700, 300, 210);
   });
 
   it('«No» cierra la pregunta sin borrar', async () => {
