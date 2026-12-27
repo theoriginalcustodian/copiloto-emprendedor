@@ -1,12 +1,8 @@
 import { useState, type FormEvent } from 'react';
 
-import { cambiarContrasena } from '@copiloto/core';
+import { cambiarContrasena, MINIMO_CONTRASENA } from '@copiloto/core';
 
 import { Button, useFocoAlMontar } from '../../design-system';
-
-/** Largo mínimo de la política de GoTrue; el backend es quien decide (`contrasena_invalida`), esto
- *  sólo evita ir a la red por un caso que ya se sabe inválido. */
-const MIN_CONTRASENA = 6;
 
 function ChevronIcon() {
   return (
@@ -27,7 +23,8 @@ function FormularioContrasena({ onListo }: { onListo: () => void }) {
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
-    if (nueva.length < MIN_CONTRASENA) return setError(`La contraseña nueva necesita al menos ${MIN_CONTRASENA} caracteres.`);
+    // El backend decide (`contrasena_invalida`); esto evita ir a la red por un caso que ya se sabe inválido.
+    if (nueva.length < MINIMO_CONTRASENA) return setError(`La contraseña nueva necesita al menos ${MINIMO_CONTRASENA} caracteres.`);
     if (nueva !== repetida) return setError('Las dos contraseñas nuevas no coinciden.');
     setError(null);
     setEnviando(true);

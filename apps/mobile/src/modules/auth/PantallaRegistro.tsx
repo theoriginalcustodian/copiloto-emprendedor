@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import type { LegalKind } from '@copiloto/core';
+import { MINIMO_CONTRASENA, type LegalKind } from '@copiloto/core';
 
 import { useAtras } from '../../navegacion/useAtras';
 import { COLOR_PALABRA_MARCA } from '../../theme/identidadPalette';
@@ -14,8 +14,6 @@ import { LineaLegal } from './PantallaMetodo';
 import { useSession } from './useSession';
 
 const ALTO_CAMPO = 52;
-/** Mínimo de la contraseña. GoTrue acepta desde 6; pedimos 8 (lo que dice el diseño del flujo). */
-export const MINIMO_CONTRASENA = 8;
 
 type Estado = 'idle' | 'enviando' | 'ya-existe' | 'rechazada' | 'error-red';
 
