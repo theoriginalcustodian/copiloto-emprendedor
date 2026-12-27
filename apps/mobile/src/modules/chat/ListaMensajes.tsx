@@ -1,6 +1,7 @@
 import { forwardRef, memo, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import type { ScrollView } from 'react-native';
 import { FlatList } from 'react-native-gesture-handler';
 import type { ListRenderItemInfo, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 
@@ -565,7 +566,7 @@ const FilaMensaje = memo(function FilaMensaje({
  * Un `choices` que NO sea el par confirmar/cancelar (desambiguación multi-opción) se pinta como la
  * burbuja + `ChipsDesambiguacion` (SM-D1): una opción por chip, tocable sólo en el último mensaje.
  *
- * Auto-scroll al último mensaje en cada cambio (best-effort: `scrollToEnd` puede no existir bajo el
+ * Auto-scroll al final del contenido en cada cambio (best-effort: `scrollToEnd` puede no existir bajo el
  * test-renderer).
  *
  * 🟢 **C6 (cotas de chat y listas):** `ScrollView` + `.map()` montaba TODOS los mensajes del
@@ -579,11 +580,27 @@ const FilaMensaje = memo(function FilaMensaje({
  * voz-sin-glass...`, el bug real de device). `BotonVoz` flota ENCIMA de esta lista con un gesto RNGH
  * propio (mantener apretado / deslizar); para que conviva con el scroll sin comerse el toque, su Pan
  * necesita `simultaneousWithExternalGesture(refDeEstaLista)` — por eso el `ref` que este componente
- * recibe apunta DIRECTO al `FlatList` nativo de RNGH, el mismo que ya usa para su propio
- * `scrollToEnd` interno, no un objeto envoltorio.
+ * recibe apunta DIRECTO al `FlatList` nativo de RNGH, el mismo del que saca el `ScrollView` de adentro
+ * para bajar al fondo, no un objeto envoltorio.
  */
 /** A cuánto del fondo se sigue considerando que el usuario está mirando lo último. */
 const MARGEN_PEGADO_AL_FONDO = 120;
+
+/** Margen para que la última corrección de alto de la primera bajada siga sin animar. */
+const ESPERA_TRAS_LA_PRIMERA_BAJADA = 300;
+
+/**
+ * Si el hilo sigue «pegado» al fondo después de un evento de scroll. Cerca del fondo, sí. Lejos, sólo se
+ * despega cuando la posición BAJA respecto de la anterior (la persona subió): las posiciones intermedias de la
+ * animación hacia el fondo y el contenido que creció de golpe (más que el margen) no despegan.
+ */
+export function siguePegado(
+  antes: { pegado: boolean; y: number },
+  ahora: { y: number; alto: number; contenido: number },
+): boolean {
+  if (ahora.y + ahora.alto >= ahora.contenido - MARGEN_PEGADO_AL_FONDO) return true;
+  return ahora.y < antes.y ? false : antes.pegado;
+}
 
 export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProps>(
   function ListaMensajes(
@@ -604,13 +621,30 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
      * que se abre, el pie de «escribiendo»— y ahí no se bajaba nunca.
      *
      * Ahora se baja cuando la lista AVISA que su contenido cambió de alto (`onContentSizeChange`), que es
-     * después de medir. `pegadoAlFondo` evita el tirón a quien subió a leer algo viejo: mientras esté lejos del
-     * fondo, un cambio de alto no lo mueve. Un mensaje NUEVO sí lo trae siempre de vuelta.
+     * después de medir. `pegadoAlFondo` evita el tirón a quien subió a leer algo viejo: si subió y quedó lejos
+     * del fondo (ver `siguePegado`), un cambio de alto no lo mueve. Un mensaje NUEVO sí lo trae siempre de vuelta.
      */
     const pegadoAlFondo = useRef(true);
-    const irAlFondo = useCallback(() => {
-      listRef.current?.scrollToEnd?.({ animated: true });
+    const ultimaY = useRef(0);
+    // Se le pide al `ScrollView` de adentro y no al `FlatList`: el `scrollToEnd` de la lista calcula el destino
+    // como último elemento + pie, sin el `paddingBottom` que reserva el dock, y lo último quedaba detrás del campo.
+    // El del ScrollView va al final del contenido real. Con el hilo vacío no se baja (bienvenida, Soporte).
+    const hayMensajes = messages.length > 0;
+    // La primera bajada, la de abrir el hilo guardado, va sin animación: la lista crece por tandas y con animación
+    // 300 mensajes tardaban más de 3 s en llegar al final. Se anima recién cuando la última fila ya se dibujó una
+    // vez, no ante el primer mensaje distinto: al abrir, el servidor agrega mensajes mientras todavía se baja.
+    const yaBajo = useRef(false);
+    const alMedirLaUltima = useCallback(() => {
+      setTimeout(() => {
+        yaBajo.current = true;
+      }, ESPERA_TRAS_LA_PRIMERA_BAJADA);
     }, []);
+    const irAlFondo = useCallback(() => {
+      if (!hayMensajes) return;
+      // El tipo de `getScrollResponder()` no declara `scrollToEnd`.
+      const scroll = listRef.current?.getScrollResponder?.() as unknown as ScrollView | null | undefined;
+      scroll?.scrollToEnd?.({ animated: yaBajo.current });
+    }, [hayMensajes]);
 
     useEffect(() => {
       pegadoAlFondo.current = true;
@@ -640,7 +674,11 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
       ({ item, index }: ListRenderItemInfo<ChatMessage>) => (
         // El RITMO del hilo (Martin 14/11): lo que dice el mismo que habló recién va pegado (6); cuando cambia
         // quién habla, aire (22). Antes todo iba a 8 y el hilo era una columna pareja, sin turnos.
-        <View style={{ marginTop: index === 0 ? 0 : messages[index - 1]?.role === item.role ? 6 : 22 }}>
+        <View
+          testID={item.id === idUltimo ? 'fila-ultima' : undefined}
+          onLayout={item.id === idUltimo ? alMedirLaUltima : undefined}
+          style={{ marginTop: index === 0 ? 0 : messages[index - 1]?.role === item.role ? 6 : 22 }}
+        >
           {separadores.has(item.id) && (
             <Text
               testID="separador-dia"
@@ -667,7 +705,7 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
           />
         </View>
       ),
-      [onChoice, onResolverTarjeta, separadores, tema, idSinConfirmar, idsConSalida, onVolverDelRecibo, idUltimo, messages],
+      [onChoice, onResolverTarjeta, separadores, tema, idSinConfirmar, idsConSalida, onVolverDelRecibo, idUltimo, messages, alMedirLaUltima],
     );
     const keyExtractor = useCallback((item: ChatMessage) => item.id, []);
 
@@ -679,7 +717,11 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
         if (arrastre != null) arrastre.enTope.value = contentOffset.y <= TOLERANCIA_TOPE;
         // «Cerca del fondo» y no «en el fondo exacto»: con el rebote de iOS y medio renglón de diferencia igual
         // cuenta como estar leyendo lo último.
-        pegadoAlFondo.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - MARGEN_PEGADO_AL_FONDO;
+        pegadoAlFondo.current = siguePegado(
+          { pegado: pegadoAlFondo.current, y: ultimaY.current },
+          { y: contentOffset.y, alto: layoutMeasurement.height, contenido: contentSize.height },
+        );
+        ultimaY.current = contentOffset.y;
       },
       [arrastre],
     );
