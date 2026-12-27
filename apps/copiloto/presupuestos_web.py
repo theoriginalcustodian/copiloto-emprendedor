@@ -32,12 +32,14 @@ from deposito_traumas import FabricaDeTraumas, depositar
 from importes import CANTIDAD_MAXIMA, MONTO_MAXIMO, ImporteInvalido, leer_decimal
 from paginado import leer_cursor
 from perfil_negocio_prompt import ejemplo_de_tono
+from cliente_store import documento_incoherente
+from presupuesto_desestimar import desestimar
 from presupuesto_sugerencias import sugerencias_de_guardado
 from errores_web import (CONCEPTO_DUPLICADO, FALTA_CUIT,
                          PRESUPUESTO_NO_FACTURABLE,
                          PRESUPUESTO_YA_FACTURADO, TRANSICION_INVALIDA, conflicto)
 from log_estructurado import log_error
-from presupuesto_store import (APROBADO, ESTADOS, PENDIENTE, TRANSICIONES, PresupuestoFacturado,
+from presupuesto_store import (APROBADO, DESESTIMADO, ESTADOS, PENDIENTE, TRANSICIONES, PresupuestoFacturado,
                                TransicionInvalida)
 
 _log = logging.getLogger(__name__)
@@ -194,6 +196,7 @@ def create_presupuestos_app(
     abrir_borrador: Callable | None = None,
     consultar_factura: Callable | None = None,
     signal_factura: Callable | None = None,
+    cancelar_factura: Callable | None = None,
     generar_doc: Callable | None = None,
     traumas: FabricaDeTraumas | None = None,
     publicar_actividad: Callable | None = None,
@@ -275,6 +278,9 @@ def create_presupuestos_app(
         Orden deliberado: primero la fila (que es la fuente de verdad), después el Doc (que es una
         proyección). Al revés, un fallo de Google dejaría al usuario sin presupuesto por un documento
         que ni siquiera es donde vive el dato."""
+        motivo = documento_incoherente(body.receptor.doc_tipo, body.receptor.doc_nro)
+        if motivo:
+            raise HTTPException(status_code=400, detail=motivo)
         items = []
         for i, it in enumerate(body.items):
             items.append({
@@ -462,10 +468,12 @@ def create_presupuestos_app(
                 # y el residuo queda logueado arriba en vez de convertirse en un 500 que tampoco
                 # arregla nada. Pero el residuo es un EFECTO QUEDADO —una factura arrancada que nadie
                 # canceló—, así que va estructurado: es exactamente el material de la DLQ de Fase 2.
-                log_error(exc_comp, workflow="facturar_presupuesto", cliente_id=cliente_id,
-                          extra={"presupuesto_id": presupuesto_id, "factura_id": factura_id,
-                                 "residuo": "compensacion_fallida"})
-                _log.exception("no se pudo compensar el presupuesto %s", presupuesto_id)
+                # Un 404 no es residuo: al desestimarlo, el otro pedido ya cerró este borrador.
+                if getattr(exc_comp, "status_code", None) != 404:
+                    log_error(exc_comp, workflow="facturar_presupuesto", cliente_id=cliente_id,
+                              extra={"presupuesto_id": presupuesto_id, "factura_id": factura_id,
+                                     "residuo": "compensacion_fallida"})
+                    _log.exception("no se pudo compensar el presupuesto %s", presupuesto_id)
             raise conflicto(PRESUPUESTO_NO_FACTURABLE,
                             f"el presupuesto está {exc.desde}: no se puede facturar sin revisarlo",
                             estado=exc.desde) from None
@@ -489,7 +497,10 @@ def create_presupuestos_app(
                                 detail=f"estado tiene que ser uno de: {', '.join(ESTADOS)}")
         store = presupuesto_store_factory(cliente_id)
         try:
-            presupuesto = await asyncio.to_thread(store.cambiar_estado, presupuesto_id, body.estado)
+            if body.estado == DESESTIMADO:
+                presupuesto = await desestimar(store, cancelar_factura, cliente_id, presupuesto_id)
+            else:
+                presupuesto = await asyncio.to_thread(store.cambiar_estado, presupuesto_id, body.estado)
         except PresupuestoFacturado as exc:
             raise conflicto(PRESUPUESTO_YA_FACTURADO, exc.MOTIVO, estado=exc.desde) from None
         except TransicionInvalida as exc:
