@@ -37,7 +37,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { apk: cambio, ref: '' }
+          - { apk: cambio, ref: 526b056a7ec87100a88a71a7825b241b5890008d }
+          - { apk: main, ref: 39aba8c58a49f65898b09bf4c3acce7eb0d6ad6f }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -81,7 +82,7 @@ jobs:
           rm -rf apk-prueba
           npm ci
           bash apps/mobile/e2e/compilar-apk.sh apk-prueba/app-prueba.apk
-          printf 'huella=%s\ncommit=%s\ncorrida=%s\n' "$HUELLA" "$GITHUB_SHA" "$GITHUB_RUN_ID" > apk-prueba/origen.txt
+          printf 'huella=%s\ncommit=%s\ncorrida=%s\n' "$HUELLA" "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" > apk-prueba/origen.txt
           minutos=$((($(date +%s) - inicio + 30) / 60))
           echo "minutos=$minutos" >> "$GITHUB_OUTPUT"
           echo "Compilar: $minutos min" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -114,7 +115,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: app-prueba-${{ matrix.apk }}
-          path: apk-prueba/app-prueba.apk
+          path: |
+            apk-prueba/app-prueba.apk
+            apk-prueba/origen.txt
           if-no-files-found: error
           retention-days: 1
   recorrer:
@@ -125,13 +128,25 @@ jobs:
       matrix:
         include:
           - { t: recorridos, apk: cambio, que: '', gestos: '0', letra: '1.0' }
+          - { t: vueltas-1, apk: cambio, que: vueltas, gestos: '0', letra: '1.0' }
+          - { t: vueltas-2, apk: cambio, que: vueltas, gestos: '0', letra: '1.0' }
+          - { t: vueltas-3, apk: cambio, que: vueltas, gestos: '0', letra: '1.0' }
+          - { t: vueltas-4, apk: cambio, que: vueltas, gestos: '0', letra: '1.0' }
+          - { t: vueltas-5, apk: cambio, que: vueltas, gestos: '0', letra: '1.0' }
+          - { t: botones-10, apk: cambio, que: medir, gestos: '0', letra: '1.0' }
+          - { t: botones-13, apk: cambio, que: medir, gestos: '0', letra: '1.3' }
+          - { t: gestos-10, apk: cambio, que: medir, gestos: '1', letra: '1.0' }
           - { t: gestos-13, apk: cambio, que: medir, gestos: '1', letra: '1.3' }
+          - { t: main-botones-10, apk: main, que: medir, gestos: '0', letra: '1.0' }
+          - { t: aviso-botones-13, apk: cambio, que: aviso, gestos: '0', letra: '1.3', minima: '9.9.9' }
+          - { t: aviso-gestos-13, apk: cambio, que: aviso, gestos: '1', letra: '1.3', minima: '9.9.9' }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: app-prueba-${{ matrix.apk }}
@@ -160,7 +175,8 @@ jobs:
         run: |
           mkdir -p salida
           python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" -q install pillow==11.0.0
-          echo "APK de la fila: $APK_PROBADO" > salida/apk.txt
+          { echo "apk=$APK_PROBADO"; cat "$RUNNER_TEMP/origen.txt"; } > salida/apk.txt
+          cat salida/apk.txt
           df -h / | tee salida/disco.txt
           free -m | tee salida/memoria.txt
           echo "INICIO_EMULADOR=$(date +%s)" >> "$GITHUB_ENV"

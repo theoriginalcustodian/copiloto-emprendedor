@@ -3,8 +3,6 @@ if [ "$E119_GESTOS" = 1 ]; then sufijo=gestural esperado=2; else sufijo=threebut
 adb shell cmd overlay enable-exclusive --category "com.android.internal.systemui.navbar.$sufijo" || no_pude "no se pudo cambiar la navegación"
 sleep 8
 [ "$(adb shell settings get secure navigation_mode | tr -d '\r')" = "$esperado" ] || no_pude "el modo de navegación no cambió"
-[ "$E119_ROTULO" != aviso-gestos-10 ] || E119_LETRA=1.3
-[ "$E119_ROTULO" != aviso-botones-13 ] || exit 0
 adb shell settings put system font_scale "$E119_LETRA"
 sleep 3
 echo "E119|config|modo=$sufijo|letra=$E119_LETRA|animaciones=$(adb shell settings get global animator_duration_scale | tr -d '\r')"
@@ -22,7 +20,7 @@ medir() { # medir <rotulo> <patrones de resource-id...>
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
   adb shell cat /data/local/tmp/ui.xml >"$M/$r.xml" 2>/dev/null || true
   adb shell dumpsys window displays >"$M/$r.win" 2>/dev/null || true
-  python3 -I "$AQUI/e119_medir.py" "$r" "$M/$r.xml" "$M/$r.win" "$@" | tee -a "$RESUMEN"
+  python3 -I "$AQUI/flujos/e119_medir.py" "$r" "$M/$r.xml" "$M/$r.win" "$@" | tee -a "$RESUMEN"
 }
 foto() { # foto <rotulo>
   adb exec-out screencap -p >"$M/$1.png" 2>/dev/null || return 0
@@ -82,6 +80,7 @@ while [ "$n" -lt "$E119_VUELTAS" ] && [ "$SECONDS" -lt "$fin" ]; do
   k="$(grep -c NavigationBar "$c/interaccion.log" || true)"
   tomados=$((tomados + k))
   [ "$k" = 0 ] || grep NavigationBar "$c/interaccion.log" | head -n 3 | cut -c1-300 | sed 's/^/E119|evento|/'
+  echo "E119|interaccion|vuelta-$n|lineas=$(wc -l <"$c/interaccion.log")|NavigationBar=$k"
   if [ "$rc" != 0 ]; then
     fallas=$((fallas + 1))
     echo "E119|vuelta|$n|FALLA"
