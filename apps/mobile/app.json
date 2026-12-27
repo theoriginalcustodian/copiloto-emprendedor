@@ -47,7 +47,8 @@
       "expo-font",
       "expo-navigation-bar",
       "expo-web-browser",
-      "@react-native-google-signin/google-signin"
+      "@react-native-google-signin/google-signin",
+      "./plugins/sinGwpAsan"
     ],
     "extra": {
       "router": {},
