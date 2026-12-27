@@ -12,6 +12,7 @@ import {
   textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
+import { useSinGuardar } from '../../navegacion/useSinGuardar';
 import { CampoSelect, CampoTexto, FilaBotones, type OpcionSelect } from '../../theme/glass/campos';
 import {
   AccionesResumen,
@@ -158,6 +159,24 @@ export function FormularioCliente({
   const claveAlta = useRef<string | null>(null);
   // Sólo en `resumido`. El nombre arranca abierto si no vino: es el único dato obligatorio.
   const { abiertos, abrir, cerrar } = useCamposAbiertos<CampoResumen>((base?.nombre ?? '').trim() !== '' ? [] : ['nombre']);
+
+  // Foto de lo que había al montar SIN dictado: lo que trajo el dictado ya cuenta como cambio.
+  const [foto] = useState(() =>
+    JSON.stringify([
+      edita?.nombre ?? '',
+      edita?.docTipo != null ? String(edita.docTipo) : '',
+      edita?.docNro ?? '',
+      edita?.domicilio ?? '',
+      edita?.email ?? '',
+      edita?.telefono ?? '',
+      edita?.notas ?? '',
+    ]),
+  );
+  useSinGuardar({
+    sucio: JSON.stringify([nombre, docTipo, docNro, domicilio, email, telefono, notas]) !== foto,
+    ocupado: enviando,
+    alCerrar: onCancelar,
+  });
 
   /**
    * Lo tipeado, en la forma del contrato. Un campo vacío viaja como `null` ("no lo sé"), no como `""`:

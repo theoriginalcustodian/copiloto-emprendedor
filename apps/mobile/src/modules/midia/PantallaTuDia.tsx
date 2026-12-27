@@ -23,6 +23,7 @@ import { useTableroMiDia } from './useTableroMiDia';
 import { elevacion } from '../../theme/BloqueCifra';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
 import { EstadoVacio } from '../../theme/EstadoVacio';
+import { useSinGuardar } from '../../navegacion/useSinGuardar';
 import { CampoTexto, FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
 import { conAlfa } from '../../theme/glass/conAlfa';
 import { MarcoGlass } from '../../theme/glass/MarcoGlass';
@@ -317,6 +318,12 @@ function AltaTarjeta({ onCreada }: { onCreada: () => void }) {
   // El teclado tapaba el botón aunque el campo se revelara: se revela el grupo campo + «Agregar».
   const refGrupo = useRef<View>(null);
 
+  function cancelar() {
+    setTexto('');
+    setAbierta(false);
+  }
+  useSinGuardar({ activo: abierta, sucio: !vacio, ocupado: guardando, alCerrar: cancelar });
+
   async function agregar() {
     if (vacio || guardando) return;
     setGuardando(true);
@@ -332,9 +339,9 @@ function AltaTarjeta({ onCreada }: { onCreada: () => void }) {
         Alert.alert('No se pudo anotar la tarjeta', res.motivo);
         return;
       }
-      Alert.alert('No se pudo anotar la tarjeta', 'Proba de nuevo en un momento.');
+      Alert.alert('No se pudo anotar la tarjeta', 'Probá de nuevo en un momento.');
     } catch {
-      Alert.alert('No se pudo anotar la tarjeta', 'Proba de nuevo en un momento.');
+      Alert.alert('No se pudo anotar la tarjeta', 'Probá de nuevo en un momento.');
     } finally {
       setGuardando(false);
     }
@@ -373,7 +380,7 @@ function AltaTarjeta({ onCreada }: { onCreada: () => void }) {
         compacto
         botones={[{
           etiqueta: 'Cancelar',
-          onPress: () => { setTexto(''); setAbierta(false); },
+          onPress: cancelar,
           variante: 'secundario',
           testID: 'midia-alta-cancelar',
         }, {
@@ -441,7 +448,7 @@ export function PantallaTuDia({ onAjustes, onDestino, onAvisoAlChat }: PantallaT
           onAccion={
             onAjustes != null || onDestino != null
               ? (t) => {
-                  const ruta = rutaDeDestino(t.destino);
+                  const ruta = rutaDeDestino(t.destino) ?? rutaDeDestino(t.presentacion?.accion?.destino);
                   if (ruta != null && onDestino != null) onDestino(ruta);
                   else onAjustes?.();
                 }

@@ -1,0 +1,166 @@
+# Con un gasto o una nota de «Tu día» a medio cargar, salir pregunta en vez de borrarlo (E1.85). Sólo Android.
+# No prueba ingreso, presupuesto ni cliente (van con pruebas de componentes) ni el arrastre del vidrio.
+appId: app.copiloto.emprendedor.e2e
+name: atras-formulario
+tags: [atras, solo-android]
+---
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: gastos
+- extendedWaitUntil:
+    visible:
+      id: gastos-nuevo
+    timeout: 60000
+# Sin cambios, «atrás» cierra el formulario y vuelve al listado, sin preguntar.
+- tapOn:
+    id: gastos-nuevo
+- extendedWaitUntil:
+    visible:
+      id: gasto-monto-input
+    timeout: 30000
+- waitForAnimationToEnd
+- back
+- extendedWaitUntil:
+    notVisible:
+      id: gasto-monto-input
+    timeout: 30000
+- assertNotVisible:
+    text: "¿Salir sin guardar.*"
+- assertVisible:
+    id: gastos-nuevo
+# Con un monto escrito, «atrás» pregunta.
+- tapOn:
+    id: gastos-nuevo
+- waitForAnimationToEnd
+- tapOn:
+    id: gasto-monto-input
+- inputText: "4321"
+# El teclado está abierto: acá `hideKeyboard` sólo lo cierra.
+- hideKeyboard
+- waitForAnimationToEnd
+- back
+- extendedWaitUntil:
+    visible:
+      text: "¿Salir sin guardar.*"
+    timeout: 30000
+- takeScreenshot: atras-formulario-pregunta
+- tapOn:
+    text: "Seguir cargando"
+- extendedWaitUntil:
+    notVisible:
+      text: "¿Salir sin guardar.*"
+    timeout: 30000
+- assertVisible:
+    id: gasto-monto-input
+    text: ".*4.?321.*"
+- takeScreenshot: atras-formulario-sigue
+# «Descartar» vuelve al listado.
+- back
+- extendedWaitUntil:
+    visible:
+      text: "¿Salir sin guardar.*"
+    timeout: 30000
+- tapOn:
+    text: "Descartar"
+- extendedWaitUntil:
+    notVisible:
+      id: gasto-monto-input
+    timeout: 30000
+- assertVisible:
+    id: gastos-nuevo
+# Lo mismo con «‹ Volver», que además sale de la función.
+- tapOn:
+    id: gastos-nuevo
+- waitForAnimationToEnd
+- tapOn:
+    id: gasto-monto-input
+- inputText: "4321"
+- hideKeyboard
+- waitForAnimationToEnd
+- tapOn:
+    id: glass-volver
+- extendedWaitUntil:
+    visible:
+      text: "¿Salir sin guardar.*"
+    timeout: 30000
+- tapOn:
+    text: "Seguir cargando"
+- extendedWaitUntil:
+    notVisible:
+      text: "¿Salir sin guardar.*"
+    timeout: 30000
+- assertVisible:
+    id: gasto-monto-input
+    text: ".*4.?321.*"
+- tapOn:
+    id: glass-volver
+- extendedWaitUntil:
+    visible:
+      text: "¿Salir sin guardar.*"
+    timeout: 30000
+- tapOn:
+    text: "Descartar"
+- extendedWaitUntil:
+    notVisible:
+      id: gastos-nuevo
+    timeout: 30000
+# «Tus funciones» quedó abierto: se cierra para llegar a «Tu día».
+- assertVisible:
+    id: tile-gastos
+- back
+- extendedWaitUntil:
+    notVisible:
+      id: tile-gastos
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: midia-ver-tablero
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn:
+    id: midia-ver-tablero
+- extendedWaitUntil:
+    visible:
+      id: midia-alta-abrir
+    timeout: 60000
+- tapOn:
+    id: midia-alta-abrir
+- tapOn:
+    id: midia-alta-texto-input
+- inputText: nota a medio escribir
+- hideKeyboard
+- waitForAnimationToEnd
+- back
+- extendedWaitUntil:
+    visible:
+      text: "¿Salir sin guardar.*"
+    timeout: 30000
+- tapOn:
+    text: "Seguir cargando"
+- extendedWaitUntil:
+    notVisible:
+      text: "¿Salir sin guardar.*"
+    timeout: 30000
+- assertVisible:
+    id: midia-alta-texto-input
+    text: "nota a medio escribir"
+- back
+- extendedWaitUntil:
+    visible:
+      text: "¿Salir sin guardar.*"
+    timeout: 30000
+- tapOn:
+    text: "Descartar"
+# Se cierra la nota y «Tu día» sigue abierto.
+- extendedWaitUntil:
+    notVisible:
+      id: midia-alta-texto-input
+    timeout: 30000
+- assertVisible:
+    id: midia-alta-abrir
+- takeScreenshot: atras-formulario-nota-descartada

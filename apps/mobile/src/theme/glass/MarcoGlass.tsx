@@ -41,6 +41,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useInerteAlPerderFoco } from '../../navegacion/inerteAlPerderFoco';
+import { ContextoSinGuardar, useGuardiaDeSalida } from '../../navegacion/useSinGuardar';
 import { useTema } from '../ThemeProvider';
 import { CristalVidrio } from './CristalVidrio';
 import { GlassIcon } from './GlassIcon';
@@ -145,6 +146,8 @@ export function MarcoGlass({ titulo, icono, sinIcono = false, desnudo, encabezad
    * creer que uno memoizó. `router` de expo-router es un singleton estable, así que no lleva deps.
    */
   const cerrar = useCallback(() => (onVolver ? onVolver() : router.back()), [onVolver]);
+  const { registro, preguntaAlArrastrar, preguntar, salir } = useGuardiaDeSalida(!inercia.accessibilityElementsHidden);
+  const preguntarSalida = useCallback(() => preguntar(cerrar), [preguntar, cerrar]);
   const gesto = useMemo(() => {
     return Gesture.Pan()
       // `onBegin` (al APOYAR el dedo) y no `onStart` (al activarse el recognizer, ya pasado su
@@ -171,6 +174,12 @@ export function MarcoGlass({ titulo, icono, sinIcono = false, desnudo, encabezad
         // abajo terminara volviendo arriba.
         const hayFlick = Math.abs(e.velocityY) > VELOCIDAD_FLICK;
         const cierra = hayFlick ? e.velocityY > 0 : panelY.value > UMBRAL_CIERRE;
+        // Con cambios sin guardar el vidrio vuelve arriba y se pregunta antes de salir.
+        if (cierra && preguntaAlArrastrar.value) {
+          panelY.value = withSpring(0, { ...CONFIG_SNAP_GESTO, velocity: e.velocityY });
+          runOnJS(preguntarSalida)();
+          return;
+        }
         if (cierra) {
           // 🔴 **Por qué se anima el cierre en vez de navegar directo.** Llamar `runOnJS(cerrar)()`
           // sin animar el vidrio lo deja congelado en el aire donde se soltó, mientras el mensaje
@@ -190,7 +199,7 @@ export function MarcoGlass({ titulo, icono, sinIcono = false, desnudo, encabezad
         }
         panelY.value = withSpring(0, { ...CONFIG_SNAP_GESTO, velocity: e.velocityY });
       });
-  }, [panelY, inicio, cerrar, altoPantalla]);
+  }, [panelY, inicio, cerrar, altoPantalla, preguntaAlArrastrar, preguntarSalida]);
 
   const estiloPanel = useAnimatedStyle(() => ({ transform: [{ translateY: panelY.value }] }));
 
@@ -321,7 +330,7 @@ export function MarcoGlass({ titulo, icono, sinIcono = false, desnudo, encabezad
                     de texto como el `›` de `EncabezadoListado`: mismo criterio, sin sumar un ícono. */}
                 <Pressable
                   testID="glass-volver"
-                  onPress={cerrar}
+                  onPress={() => salir(cerrar)}
                   hitSlop={12}
                   style={(estado) => [
                     pressableStyle(undefined, PRESS_FADE)(estado),
@@ -335,8 +344,10 @@ export function MarcoGlass({ titulo, icono, sinIcono = false, desnudo, encabezad
                   <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold }}>Volver</Text>
                 </Pressable>
               </View>
-              {encabezadoExtra}
-              {children}
+              <ContextoSinGuardar.Provider value={registro}>
+                {encabezadoExtra}
+                {children}
+              </ContextoSinGuardar.Provider>
             </KeyboardAvoidingView>
           )}
         </CristalVidrio>

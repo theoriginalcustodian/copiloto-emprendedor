@@ -34,6 +34,7 @@ import {
   textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
+import { useSinGuardar } from '../../navegacion/useSinGuardar';
 import { CampoTexto, FilaBotones } from '../../theme/glass/campos';
 import {
   AccionesResumen,
@@ -149,6 +150,13 @@ export function FormularioIngreso({
   const { abiertos, abrir, cerrar } = useCamposAbiertos<CampoResumen>(
     esDecimalPositivo(iniciales?.monto ?? '') ? [] : ['monto'],
   );
+
+  // El alta arranca vacía: cualquier dato (tipeado o dictado) es un cambio. Ya guardado, no hay qué perder.
+  useSinGuardar({
+    sucio: guardado == null && (monto !== '' || cliente !== '' || medio !== '' || concepto !== '' || iniciales?.fecha !== undefined),
+    ocupado: enviando,
+    alCerrar: guardado != null ? (onListo ?? onCancelar) : onCancelar,
+  });
 
   async function guardar(confirmarDuplicado = false) {
     if (enviando) return;
