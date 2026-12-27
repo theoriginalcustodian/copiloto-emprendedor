@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   cambiarEstadoPresupuesto,
@@ -53,6 +53,9 @@ type EstadoFacturar =
   | 'error'
   | 'no_disponible';
 
+/** El pedido del detalle: en qué quedó. `ok` es lo único que confirma estado y facturación. */
+type Lectura = 'cargando' | 'ok' | 'caida' | 'no_encontrado';
+
 export interface DetallePresupuestoProps {
   /** El presupuesto de la card — sin `items`. El detalle completo se pide al montar. */
   presupuesto: Presupuesto;
@@ -78,6 +81,41 @@ function Dato({ etiqueta, valor, testId }: { etiqueta: string; valor: string; te
   );
 }
 
+/**
+ * «No me lo tomaron» no tiene vuelta, así que se pregunta antes, en el lugar del botón. El error es de la
+ * pregunta, que queda abierta para reintentar.
+ */
+function PreguntaDesestimar({ marcando, facturando, error, onSi, onNo }: {
+  marcando: boolean;
+  facturando: boolean;
+  error: string | null;
+  onSi: () => void;
+  onNo: () => void;
+}) {
+  const caja = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    caja.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [error]);
+  return (
+    <div ref={caja} className="detalle-presupuesto__pregunta" data-testid="detalle-presupuesto-desestimar-pregunta">
+      <p className="detalle-presupuesto__pregunta-texto">¿Marcamos que no te lo tomaron? No se puede volver atrás.</p>
+      {error != null && (
+        <p className="detalle-presupuesto__error" data-testid="detalle-presupuesto-motivo-estado" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="detalle-presupuesto__pregunta-acciones">
+        <Button variant="danger" onClick={onSi} disabled={marcando || facturando} data-testid="detalle-presupuesto-desestimar-si">
+          {marcando ? 'Marcando…' : 'Sí, marcar'}
+        </Button>
+        <Button variant="cancel" onClick={onNo} disabled={marcando} data-testid="detalle-presupuesto-desestimar-no">
+          No
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function DetallePresupuesto({
   presupuesto: inicial,
   onCerrar,
@@ -88,11 +126,18 @@ export function DetallePresupuesto({
 }: DetallePresupuestoProps) {
   const foco = useFocoAlMontar<HTMLDivElement>();
   const [p, setP] = useState<Presupuesto>(inicial);
-  const [cargandoItems, setCargandoItems] = useState(true);
+  const [lectura, setLectura] = useState<Lectura>('cargando');
+  // Los pedidos van numerados: la respuesta de uno viejo no pisa lo que vino después.
+  const pedido = useRef(0);
+  const [probando, setProbando] = useState(false);
   const [estadoFacturar, setEstadoFacturar] = useState<EstadoFacturar>('idle');
   const [facturaIdPrevia, setFacturaIdPrevia] = useState<string | null>(null);
   const [motivoEstado, setMotivoEstado] = useState<string | null>(null);
   const [marcando, setMarcando] = useState(false);
+  const [preguntando, setPreguntando] = useState(false);
+  const [errorMarcar, setErrorMarcar] = useState<string | null>(null);
+  // Corta el segundo clic del mismo turno, antes de que los botones lleguen a deshabilitarse.
+  const candado = useRef(false);
   // `vivo.current = true` DENTRO del setup del efecto — StrictMode, ver el comentario equivalente en
   // GastosScreen/ClientesScreen.
   const vivo = useRef(true);
@@ -101,20 +146,35 @@ export function DetallePresupuesto({
     return () => { vivo.current = false; };
   }, []);
 
-  useEffect(() => {
-    let cancelado = false;
-    obtenerPresupuesto(inicial.id)
-      .then((res) => {
-        if (cancelado || !vivo.current) return;
-        if (res.status === 'ok') setP(res.presupuesto);
-        // no_encontrado/no_disponible: se deja lo que trajo la card, sin ítems.
-      })
-      .catch(() => undefined) // sin red pasa lo mismo: queda lo de la card
-      .finally(() => {
-        if (!cancelado && vivo.current) setCargandoItems(false);
-      });
-    return () => { cancelado = true; };
+  const leer = useCallback(async () => {
+    const numero = ++pedido.current;
+    let res: Awaited<ReturnType<typeof obtenerPresupuesto>> | null = null;
+    try {
+      res = await obtenerPresupuesto(inicial.id);
+    } catch {
+      // Sin red: queda lo que trajo la card, y se dice.
+    }
+    if (numero !== pedido.current) return;
+    if (res?.status === 'ok') {
+      setP(res.presupuesto);
+      setLectura('ok');
+    } else {
+      setLectura(res?.status === 'no_encontrado' ? 'no_encontrado' : 'caida');
+    }
   }, [inicial.id]);
+
+  useEffect(() => {
+    void leer();
+    return () => {
+      pedido.current += 1;
+    };
+  }, [leer]);
+
+  async function reintentar() {
+    setProbando(true);
+    await leer();
+    if (vivo.current) setProbando(false);
+  }
 
   async function facturar() {
     setEstadoFacturar('enviando');
@@ -150,27 +210,36 @@ export function DetallePresupuesto({
   }
 
   async function marcarDesestimado() {
-    if (marcando) return;
+    if (candado.current) return;
+    candado.current = true;
     setMarcando(true);
-    setMotivoEstado(null);
+    setErrorMarcar(null);
     try {
       const res = await cambiarEstadoPresupuesto(p.id, 'desestimado');
       if (res.status === 'ok') {
+        pedido.current += 1;
         setP(res.presupuesto);
+        setLectura('ok');
+        setPreguntando(false);
         onEstadoCambiado?.(res.presupuesto);
         return;
       }
-      if (res.status === 'transicion_invalida') setMotivoEstado(res.motivo);
-      else setMotivoEstado('No pudimos marcar el presupuesto. Probá de nuevo.');
+      setErrorMarcar(res.status === 'transicion_invalida' ? res.motivo : 'No pudimos marcar el presupuesto. Probá de nuevo.');
     } catch {
-      setMotivoEstado('No pudimos marcar el presupuesto. Probá de nuevo.');
+      setErrorMarcar('No pudimos marcar el presupuesto. Probá de nuevo.');
     } finally {
+      candado.current = false;
       if (vivo.current) setMarcando(false);
     }
   }
 
   /** Ya hay un borrador de factura sin emitir para este presupuesto — ver el docstring del módulo. */
   const hayBorradorPendiente = p.facturaId != null && !p.facturado;
+  const yaFacturado = p.facturado || estadoFacturar === 'ya_facturado';
+  // Sin ítems a la vista y sin lectura que lo confirme, no se sabe si faltan: no se corrige.
+  const completo = lectura === 'ok' || p.items.length > 0;
+  // Con un borrador sin emitir sí se ofrece: el borrador pudo cancelarse.
+  const puedeDesestimar = lectura === 'ok' && !yaFacturado && p.estado !== 'desestimado';
 
   return (
     <div ref={foco} tabIndex={-1} className="detalle-presupuesto" data-testid="detalle-presupuesto">
@@ -201,7 +270,22 @@ export function DetallePresupuesto({
 
         <div className="detalle-presupuesto__seccion">
           <span className="detalle-presupuesto__seccion-titulo">Ítems</span>
-          {cargandoItems && p.items.length === 0 && <Skeleton height={16} radius={8} />}
+          {lectura === 'cargando' && p.items.length === 0 && <Skeleton height={16} radius={8} />}
+          {!completo && lectura === 'caida' && (
+            <>
+              <p className="detalle-presupuesto__aviso" data-testid="detalle-presupuesto-items-error">
+                No pudimos traer los ítems de este presupuesto.
+              </p>
+              <Button variant="ghost" onClick={() => void reintentar()} disabled={probando} data-testid="detalle-presupuesto-items-error-reintentar">
+                {probando ? 'Probando…' : 'Probar de nuevo'}
+              </Button>
+            </>
+          )}
+          {!completo && lectura === 'no_encontrado' && (
+            <p className="detalle-presupuesto__aviso" data-testid="detalle-presupuesto-no-encontrado">
+              Este presupuesto ya no está.
+            </p>
+          )}
           {p.items.map((item) => (
             <div key={item.orden} className="detalle-presupuesto__item" data-testid={`detalle-presupuesto-item-${item.orden}`}>
               <span className="detalle-presupuesto__item-descripcion">{item.descripcion}</span>
@@ -234,9 +318,9 @@ export function DetallePresupuesto({
             Hace más de un mes que no tenés respuesta. Quizá valga la pena preguntar.
           </p>
         )}
-        {motivoEstado != null && (
-          <p className="detalle-presupuesto__error" data-testid="detalle-presupuesto-motivo-estado">
-            {motivoEstado}
+        {p.estado === 'desestimado' && !yaFacturado && (
+          <p className="detalle-presupuesto__aviso" data-testid="detalle-presupuesto-hacer-nuevo">
+            Si al final te lo aceptaron, hacé un presupuesto nuevo.
           </p>
         )}
 
@@ -284,35 +368,46 @@ export function DetallePresupuesto({
         )}
 
         <div className="detalle-presupuesto__acciones" data-testid="detalle-presupuesto-acciones">
-          {hayBorradorPendiente && p.facturaId != null ? (
-            <Button onClick={() => onFacturar(p.facturaId as string)} data-testid="detalle-presupuesto-continuar-factura">
+          {p.estado === 'desestimado' ? null : hayBorradorPendiente && p.facturaId != null ? (
+            <Button onClick={() => onFacturar(p.facturaId as string)} disabled={marcando} data-testid="detalle-presupuesto-continuar-factura">
               Continuar la factura
             </Button>
           ) : (
-            !p.facturado &&
-            estadoFacturar !== 'ya_facturado' && (
+            !yaFacturado && (
               <Button
                 onClick={() => void facturar()}
-                disabled={estadoFacturar === 'enviando'}
+                disabled={estadoFacturar === 'enviando' || marcando}
                 data-testid="detalle-presupuesto-facturar"
               >
                 {estadoFacturar === 'enviando' ? 'Preparando…' : 'Facturar'}
               </Button>
             )
           )}
-          <Button variant="cancel" onClick={() => onCorregir(p)} data-testid="detalle-presupuesto-corregir">
+          <Button variant="cancel" onClick={() => onCorregir(p)} disabled={!completo} data-testid="detalle-presupuesto-corregir">
             Corregir
           </Button>
-          {p.estado !== 'desestimado' && (
-            <Button
-              variant="cancel"
-              onClick={() => void marcarDesestimado()}
-              disabled={marcando}
-              data-testid="detalle-presupuesto-desestimar"
-            >
-              {marcando ? 'Marcando…' : 'No me lo tomaron'}
-            </Button>
-          )}
+          {puedeDesestimar &&
+            (preguntando ? (
+              <PreguntaDesestimar
+                marcando={marcando}
+                facturando={estadoFacturar === 'enviando'}
+                error={errorMarcar}
+                onSi={() => void marcarDesestimado()}
+                onNo={() => setPreguntando(false)}
+              />
+            ) : (
+              <Button
+                variant="cancel"
+                onClick={() => {
+                  setErrorMarcar(null);
+                  setPreguntando(true);
+                }}
+                disabled={estadoFacturar === 'enviando'}
+                data-testid="detalle-presupuesto-desestimar"
+              >
+                No me lo tomaron
+              </Button>
+            ))}
         </div>
 
         {estadoFacturar === 'ya_facturado' && (
