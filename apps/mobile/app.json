@@ -48,7 +48,8 @@
       "expo-navigation-bar",
       "expo-web-browser",
       "@react-native-google-signin/google-signin",
-      "./plugins/sinGwpAsan"
+      "./plugins/sinGwpAsan",
+      "./plugins/busquedaDeCampoSegura"
     ],
     "extra": {
       "router": {},
