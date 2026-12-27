@@ -62,6 +62,8 @@ class ClienteBody(BaseModel):
     # SM-P19 B: el hilo donde se guardó (`actividad_al_hilo`). Igual que `forzar`, NO es un dato del
     # cliente: el handler lo saca antes del store.
     session_id: str | None = Field(default=None, max_length=SESSION_ID_MAX)
+    # Clave del gesto de alta: repetirlo no crea otra ficha. Tampoco es un dato del cliente.
+    idem_key: str | None = Field(default=None, max_length=100)
 
 
 class ArchivadoBody(BaseModel):
@@ -184,9 +186,15 @@ def create_clientes_app(*, require_tenant: Callable, cliente_store_factory: Call
         datos.setdefault("origen", "manual")
         forzar = bool(datos.pop("forzar", False))
         session_id = datos.pop("session_id", None)
+        idem_key = (datos.pop("idem_key", None) or "").strip()
+
+        def _crear():
+            store = cliente_store_factory(cliente_id)
+            if idem_key:
+                return store.crear_idem(idem_key=idem_key, forzar=forzar, **datos)
+            return store.crear(forzar=forzar, **datos)
         try:
-            creado = await asyncio.to_thread(
-                lambda: cliente_store_factory(cliente_id).crear(forzar=forzar, **datos))
+            creado = await asyncio.to_thread(_crear)
         except ClienteDuplicado as exc:
             return _conflicto(exc)      # 409: no se guardó nada, no hay turno
         if publicar_actividad is not None and isinstance(creado, dict) and creado.get("id") is not None:
@@ -207,6 +215,7 @@ def create_clientes_app(*, require_tenant: Callable, cliente_store_factory: Call
         """
         datos = _validar(body.model_dump(exclude_unset=True), es_alta=False)
         datos.pop("origen", None)      # el origen dice CÓMO nació el cliente; editarlo sería mentir
+        datos.pop("idem_key", None)    # la clave es del alta; editar no la mira
         datos.pop("session_id", None)  # SM-P19 B publica el ALTA; la edición no es un turno nuevo
         forzar = bool(datos.pop("forzar", False))
         try:

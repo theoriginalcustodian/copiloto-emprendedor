@@ -34,7 +34,7 @@ class CobroStoreFake:
         except (InvalidOperation, ValueError, TypeError):
             raise CobroInvalido(f"monto no es un número válido: {monto!r}") from None
 
-    def posible_duplicado(self, *, monto, cliente_nombre=""):
+    def posible_duplicado(self, *, monto, cliente_nombre="", idem_key=None):
         self._decimal_o_explota(monto)
         return None
 

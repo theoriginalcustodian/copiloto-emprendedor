@@ -362,8 +362,14 @@ class CobroStore:
                 # «todavía no sé». La diferencia importa porque de acá sale una oferta.
                 "porcentaje": round(100 * completos / medido) if medido else None}
 
+    def ingreso(self, ingreso_id: int) -> dict | None:
+        """Una fila de `listar_ingresos`, por id. `None` si no existe o es de otra cuenta."""
+        filas = self.listar_ingresos(solo_id=ingreso_id)["ingresos"]
+        return filas[0] if filas else None
+
     def listar_ingresos(self, *, limite: int = 100,
-                        desde: tuple[datetime.date, int] | None = None) -> dict:
+                        desde: tuple[datetime.date, int] | None = None,
+                        solo_id: int | None = None) -> dict:
         """**Todos** los ingresos: los de facturas cobradas, los de MercadoPago y los dictados.
 
         Conviven en una lista pero **se distinguen por `origen`**, y no es cosmética: un cobro que el
@@ -379,6 +385,9 @@ class CobroStore:
         if desde is not None:
             filtro = "AND (k.fecha, k.id) < (%s, %s)"
             params.extend(desde)
+        if solo_id is not None:
+            filtro += " AND k.id = %s"
+            params.append(solo_id)
         with self._conn_factory() as conn, conn.cursor() as cur:
             cur.execute(f"""
                 SELECT k.id, k.monto, k.medio, k.fecha, k.origen, k.cliente_nombre, k.concepto,
@@ -457,7 +466,8 @@ class CobroStore:
         return [{"cliente_ref": ref, "nombre": nombre or "", "total": dos_decimales(total)}
                 for ref, nombre, total in filas]
 
-    def posible_duplicado(self, *, monto, cliente_nombre: str = "", dias: int = 5) -> dict | None:
+    def posible_duplicado(self, *, monto, cliente_nombre: str = "", dias: int = 5,
+                          idem_key: str | None = None) -> dict | None:
         """¿Ya hay un ingreso parecido en los últimos días? Devuelve el candidato, o `None`.
 
         🔴 **Esto se pregunta ANTES de guardar, al revés que los datos que faltan.** Los dos casos
@@ -475,6 +485,9 @@ class CobroStore:
         """
         importe = _decimal(monto, "monto")
         with self._conn_factory() as conn, conn.cursor() as cur:
+            # Si la cuenta ya tiene una fila con esta `idem_key`, es un reintento y no hay nada que
+            # preguntar. Va en la MISMA consulta: con dos lecturas, el primer intento podría guardar
+            # en el medio y aparecer como candidato de sí mismo.
             cur.execute(f"""
                 SELECT id, monto, medio, fecha, origen, cliente_nombre
                   FROM {_TABLE}
@@ -482,9 +495,11 @@ class CobroStore:
                    AND created_at >= now() - make_interval(days => %s)
                    AND monto = %s
                    AND (%s = '' OR lower(cliente_nombre) = lower(%s))
+                   AND NOT EXISTS (SELECT 1 FROM {_TABLE} r WHERE r.cliente_id = %s AND r.idem_key = %s)
                  ORDER BY created_at DESC, id DESC LIMIT 1
             """, (self._cliente_id, int(dias), importe,
-                  (cliente_nombre or "").strip(), (cliente_nombre or "").strip()))
+                  (cliente_nombre or "").strip(), (cliente_nombre or "").strip(),
+                  self._cliente_id, idem_key or None))
             fila = cur.fetchone()
         if fila is None:
             return None
