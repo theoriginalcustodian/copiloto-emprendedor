@@ -62,14 +62,20 @@ jobs:
           path: ${{ runner.temp }}/app-prueba.apk
           retention-days: 1
   recorrer:
-    name: recorrer (máquina ${{ matrix.maquina }})
+    name: recorrer (${{ matrix.modo }} ${{ matrix.maquina }})
     needs: compilar
     strategy:
       fail-fast: false
       matrix:
-        maquina: [1, 2, 3, 4, 5, 6]
+        include:
+          - { maquina: 1, modo: botones }
+          - { maquina: 2, modo: botones }
+          - { maquina: 3, modo: botones }
+          - { maquina: 4, modo: botones }
+          - { maquina: 5, modo: gestos }
+          - { maquina: 6, modo: gestos }
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,6 +113,7 @@ jobs:
           ETIQUETA: repetir
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
+          E112_MODO: ${{ matrix.modo }}
           E108_PY: ${{ runner.temp }}/pil/bin/python
         with:
           api-level: ${{ env.ANDROID_API }}

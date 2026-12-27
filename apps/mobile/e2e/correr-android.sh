@@ -223,6 +223,142 @@ print("E108IMG",sys.argv[2],base64.b64encode(b.getvalue()).decode())' "$1/falla.
   echo "::endgroup::"
 }
 
+# ---------------------------------------------------------------- PRUEBA E1.112 (no se mergea)
+if [ -n "${E112_MODO:-}" ]; then
+  E="$SALIDA/e112"
+  mkdir -p "$E"
+  if [ "$E112_MODO" = gestos ]; then sufijo=gestural modo_esperado=2; else sufijo=threebutton modo_esperado=0; fi
+  adb shell cmd overlay enable-exclusive --category "com.android.internal.systemui.navbar.$sufijo" || no_pude "no se pudo cambiar el modo de navegación"
+  sleep 8
+  modo="$(adb shell settings get secure navigation_mode | tr -d '\r')"
+  anotar "- E112 navegación pedida: $E112_MODO · navigation_mode=$modo"
+  [ "$modo" = "$modo_esperado" ] || no_pude "el modo de navegación no cambió"
+
+  # El vigía corre adentro del Android y anota cada cambio de la barra, el teclado y el foco.
+  cat >"$E/vigia.sh" <<'VIGIA'
+prev=""
+while :; do
+  d=$( (dumpsys window displays | grep -E "type=navigationBars|Transient|mForcedShow|mCurrentFocus"
+        dumpsys input_method | grep -m1 -oE "mInputShown=(true|false)"
+        dumpsys window NavigationBar0 | grep -E "mViewVisibility|isOnScreen|isVisible") 2>/dev/null |
+      sed 's/^ *//;s/  */ /g' | sort -u | tr '\n' ';')
+  if [ "$d" != "$prev" ]; then echo "$(date +%s.%N) $d"; prev="$d"; fi
+  sleep 0.4
+done
+VIGIA
+  adb push "$E/vigia.sh" /data/local/tmp/vigia.sh >/dev/null
+  adb shell 'sh /data/local/tmp/vigia.sh >/data/local/tmp/vigia.log 2>&1' &
+  vigia_pid=$!
+
+  interaccion() { adb logcat -d -v epoch -b events 2>/dev/null | grep -E "input_interaction|input_focus|wm_set_resumed" || true; }
+  volcar() { # volcar <rotulo>: los cuatro datos, tal como los da Android
+    echo "::group::E112 volcado $1"
+    echo "hora $(adb shell date +%s.%N | tr -d '\r')"
+    echo "-- window displays"
+    adb shell dumpsys window displays 2>/dev/null | grep -E "type=navigationBars|type=ime|Transient|mForced|InsetsPolicy|nav:|mCurrentFocus|mImeInputTarget|mImeLayeringTarget" | head -n 40 || true
+    echo "-- window NavigationBar0"
+    adb shell dumpsys window NavigationBar0 2>/dev/null | grep -E "Window #|mViewVisibility|isOnScreen|isVisible|mHasSurface|Frames|frame=|mAttrs" | head -n 20 || true
+    echo "-- teclado"
+    adb shell dumpsys input_method 2>/dev/null | grep -E "mInputShown|mShowRequested|mImeWindowVis" | head -n 6 || true
+    echo "-- statusbar"
+    adb shell dumpsys statusbar 2>/dev/null | grep -iE "transient|navigation|mTransientState|appearance|behavior" | head -n 20 || true
+    echo "-- input"
+    adb shell dumpsys input 2>/dev/null | grep -E "name=.*(NavigationBar|InputMethod|$PAQUETE|edge-swipe)|FocusedWindows" | head -n 14 || true
+    adb shell dumpsys input 2>/dev/null | grep -A8 "RecentQueue" | head -n 10 || true
+    echo "-- eventos"
+    interaccion | tail -n 8
+    echo "::endgroup::"
+  }
+  contador() { # escribe en <carpeta>/ui.xml lo que hay en pantalla y muestra el contador y el campo
+    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+    adb shell cat /data/local/tmp/ui.xml >"$1/ui.xml" 2>/dev/null || true
+    grep -oE 'text="mb=[^"]*"' "$1/ui.xml" | head -n 1 || true
+    grep -oE '<node[^>]*chat-composer"[^>]*>' "$1/ui.xml" | grep -oE ' text="[^"]*"' | head -n 1 || true
+  }
+  teclado_abierto() { adb shell dumpsys input_method 2>/dev/null | grep -q "mInputShown=true"; }
+  centro() { # centro <id> <ui.xml> → "x y"
+    grep -oE "<node[^>]*resource-id=\"$1\"[^>]*>" "$2" | head -n 1 | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' |
+      grep -oE '[0-9]+' | tr '\n' ' ' | awk '{printf "%d %d", ($1+$3)/2, ($2+$4)/2}'
+  }
+
+  # -------- control: la barra a propósito y un envío bueno
+  marcar_comienzo
+  adb shell pm clear "$PAQUETE" >/dev/null || no_pude "no se pudieron borrar los datos de la app"
+  mkdir -p "$E/control"
+  if ! correr e108-b.yaml control; then contar_falla "$SALIDA/e108-b-control"; no_pude "no se pudo preparar el control"; fi
+  echo "E112 control: teclado abierto al terminar de escribir: $(teclado_abierto && echo si || echo no)"
+  if teclado_abierto; then adb shell input keyevent BACK; fi
+  sleep 6
+  echo "E112 control ANTES: $(contador "$E/control" | tr '\n' ' ')"
+  read -r bx by <<<"$(centro chat-enviar "$E/control/ui.xml")"
+  [ -n "${by:-}" ] || no_pude "control: no está el botón Enviar"
+  echo "E112 control: Enviar en ($bx, $by)"
+  volcar "control-barra-oculta"
+  adb shell "input swipe 540 2338 540 2100 150; sleep 0.5; date +%s.%N; input tap $bx $by" | tr -d '\r' | sed 's/^/E112 control toque en /'
+  volcar "control-barra-a-proposito"
+  contador "$E/control" >"$E/control/despues.txt"
+  echo "E112 control DESPUÉS: $(tr '\n' ' ' <"$E/control/despues.txt")"
+  if grep -q 2750 "$E/control/despues.txt"; then
+    anotar "- E112 control: con la barra a propósito el toque NO llegó (el texto quedó en el campo)"
+    sleep 8
+    echo "E112 control: barra después de 8 s: $(adb shell tail -n 1 /data/local/tmp/vigia.log | tr -d '\r')"
+    echo "E112 control: toco el campo (abre el teclado) y lo cierro"
+    read -r cx cy <<<"$(centro chat-composer "$E/control/ui.xml")"
+    adb shell input tap "$cx" "$cy"; sleep 3
+    volcar "control-con-teclado"
+    if teclado_abierto; then adb shell input keyevent BACK; fi
+    sleep 6
+    volcar "control-teclado-cerrado"
+    echo "E112 control ANTES del envío bueno: $(contador "$E/control" | tr '\n' ' ')"
+    read -r bx by <<<"$(centro chat-enviar "$E/control/ui.xml")"
+    adb shell input tap "$bx" "$by"; sleep 1
+    volcar "control-envio-bueno"
+    echo "E112 control DESPUÉS del envío bueno: $(contador "$E/control" | tr '\n' ' ')"
+  else
+    adb shell tail -n 30 /data/local/tmp/vigia.log | tr -d '\r' | cut -c1-600
+    anotar "- E112 control: con la barra a propósito el toque SÍ llegó (o no quedó el campo)"
+    [ "$E112_MODO" = gestos ] || no_pude "el control no reprodujo la falla: se corta acá"
+  fi
+
+  echo "::group::E112 vigía durante el control"
+  adb shell tail -n 40 /data/local/tmp/vigia.log | tr -d '\r' | cut -c1-900 || true
+  echo "::endgroup::"
+
+  # -------- vueltas
+  fin=$((SECONDS + ${E112_MIN:-60} * 60))
+  fallas=0
+  n=0
+  buena_volcada=0
+  while [ "$n" -lt "${E112_VUELTAS:-24}" ] && [ "$SECONDS" -lt "$fin" ]; do
+    n=$((n + 1))
+    marcar_comienzo
+    adb shell pm clear "$PAQUETE" >/dev/null || no_pude "no se pudieron borrar los datos de la app"
+    adb logcat -b events -c >/dev/null 2>&1 || true
+    carpeta="$SALIDA/e108-a-$n"
+    rc=0
+    correr e108-a.yaml "$n" || rc=$?
+    interaccion >"$carpeta/interaccion.log"
+    adb shell cat /data/local/tmp/vigia.log >"$carpeta/vigia.log" 2>/dev/null || true
+    echo "$rc" >"$carpeta/rc"
+    contador "$carpeta" >/dev/null
+    if [ "$rc" != 0 ]; then
+      fallas=$((fallas + 1))
+      volcar "falla-vuelta-$n"
+      [ "$fallas" -gt 5 ] && export E108_PY=""
+      contar_falla "$carpeta"
+    elif [ "$buena_volcada" = 0 ]; then
+      buena_volcada=1
+      volcar "envio-bueno-vuelta-$n"
+    fi
+    python3 -I "$AQUI/contar-e108.py" "$E112_MODO" "$carpeta" || true
+    anotar "- E112 vuelta $n: $([ "$rc" = 0 ] && echo PASA || echo FALLA)"
+  done
+  kill "$vigia_pid" 2>/dev/null || true
+  python3 -I "$AQUI/contar-e108.py" "$E112_MODO" "$SALIDA"/e108-a-* --total | tee -a "$RESUMEN"
+  anotar "correr-android E112: $n vueltas, $fallas con falla, modo $E112_MODO"
+  exit 0
+fi
+
 corridos=0
 fallados=()
 repetidos=()

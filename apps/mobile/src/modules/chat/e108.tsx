@@ -1,6 +1,7 @@
 // PRUEBA E1.108: contadores a la vista para saber qué recibe un toque. Esta rama NO se mergea.
 import { useEffect, useState } from 'react';
 import { Keyboard, Text, type View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const c = { raiz: 0, x: 0, y: 0, ti: '', in: 0, out: 0, pr: 0, env: 0, mic: 0, asa: 0, cuerpo: 0, kbs: 0, kbh: 0, kbY: 0, bx: 0, by: 0 };
 const estado = { pe: false, st: '', boton: null as View | null };
@@ -39,6 +40,7 @@ export function toqueEnLaRaiz(x: number, y: number) {
 
 export function ContadoresE108() {
   const [, pintar] = useState(0);
+  const margen = useSafeAreaInsets();
   useEffect(() => {
     const f = () => pintar((n) => n + 1);
     oyentes.add(f);
@@ -64,7 +66,7 @@ export function ContadoresE108() {
       pointerEvents="none"
       style={{ position: 'absolute', top: 70, left: 4, right: 4, fontSize: 8, color: '#000', backgroundColor: '#ff0', zIndex: 99, elevation: 99 }}
     >
-      {`r=${c.raiz} xy=${c.x},${c.y} ti=${c.ti} in=${c.in} out=${c.out} pr=${c.pr} env=${c.env} mic=${c.mic} asa=${c.asa} cu=${c.cuerpo} kbs=${c.kbs} kbh=${c.kbh} kbY=${c.kbY} b=${c.bx},${c.by}`}
+      {`mb=${Math.round(margen.bottom)} r=${c.raiz} xy=${c.x},${c.y} ti=${c.ti} in=${c.in} out=${c.out} pr=${c.pr} env=${c.env} mic=${c.mic} asa=${c.asa} cu=${c.cuerpo} kbs=${c.kbs} kbh=${c.kbh} kbY=${c.kbY} b=${c.bx},${c.by}`}
     </Text>
   );
 }

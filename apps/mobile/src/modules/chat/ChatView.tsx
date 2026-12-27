@@ -14,7 +14,6 @@ import {
 import { registrarDespachoChat } from '../../navegacion/despachoAlChat';
 import { useSession } from '../auth/useSession';
 import { DockEntrada } from './DockEntrada';
-import { ContadoresE108 } from './e108';
 import { ListaMensajes } from './ListaMensajes';
 import { tomarPendiente } from './mensajePendiente';
 import { SheetRequiereConexion } from './SheetRequiereConexion';
@@ -329,7 +328,6 @@ export function ChatView({ avisoEntrante = null, onVolverAlTablero, audioEntrant
         ocupado={conexion.ocupado}
         error={conexion.error}
       />
-      <ContadoresE108 />
     </KeyboardAvoidingView>
   );
 }

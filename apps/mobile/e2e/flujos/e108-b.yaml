@@ -1,16 +1,22 @@
-# PRUEBA E1.108 (no se mergea).
+# PRUEBA E1.112 (no se mergea): deja el segundo mensaje escrito y sin mandar, para el control.
 appId: app.copiloto.emprendedor.e2e
 name: e108-b
 tags: [repetir]
 ---
-- evalScript: ${output.i = 0}
-- repeat:
-    times: 5
-    commands:
-      - evalScript: ${output.i = output.i + 1}
-      - runFlow:
-          file: _e108-camino.yaml
-          env:
-            CORREO: ${output.i + '-' + CORREO}
-            E108_NOMBRE: e108-b
-            E108_VARIANTE: retoque
+- runFlow:
+    file: _alta.yaml
+- tapOn:
+    id: chat-composer-tocar
+- waitForAnimationToEnd
+- inputText: hola, cómo va
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: chat-burbuja-odobi
+    timeout: 60000
+- tapOn:
+    id: chat-composer
+- waitForAnimationToEnd
+- inputText: gasté 2750 en nafta
+- waitForAnimationToEnd
