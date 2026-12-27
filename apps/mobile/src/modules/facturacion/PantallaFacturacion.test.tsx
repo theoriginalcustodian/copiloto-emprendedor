@@ -78,6 +78,9 @@ jest.mock('@copiloto/core', () => {
     listarImpagos: jest.fn(actual.listarImpagos),
     // `ResumenFacturado`: sin portada no hay resumen. El default no tiene que pegarle a la red.
     leerPortada: jest.fn().mockResolvedValue({ status: 'no_disponible' }),
+    obtenerComprobante: jest.fn(),
+    listarCobros: jest.fn(),
+    registrarCobro: jest.fn(),
     anularComprobante: jest.fn(),
     estadoAnulacion: jest.fn(),
     confirmarAnulacion: jest.fn(),
@@ -116,6 +119,9 @@ import {
   leerPortada,
   listarComprobantes,
   listarImpagos,
+  listarCobros,
+  obtenerComprobante,
+  registrarCobro,
   MOTIVO_EN_DUDA,
   quitarItemYLeer,
   setCliente,
@@ -1817,4 +1823,125 @@ describe('PantallaFacturacion (mobile) — ningún botón sin efecto (E1.113)', 
     await act(async () => {});
     expect(crearFactura).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('PantallaFacturacion — «Te deben» abre la factura (E1.127)', () => {
+  const FILA = 'facturacion-me-deben-abrir-99';
+  const OTRA = 'facturacion-mis-comprobantes-detalle-11-6-8';
+  const comprobante = (id: number, nro: number) => ({
+    id, cuit: '20111111112', tipoCbte: 11, puntoVenta: 6, nro, cae: '86294776469171', caeVto: '2026-08-01',
+    fechaEmision: '2026-07-21', total: '1000.00', estado: 'emitida', pdfUrl: null, cbteAsocNro: null,
+    driveFileId: null, driveLink: null, receptorNombre: null, docTipo: null, docNro: null,
+  });
+  let cobrada = false;
+  let llegar!: () => Promise<void>;
+  const tocar = (id: string) => act(async () => void (await fireEvent.press(screen.getByTestId(id))));
+  const detalle = () => screen.queryByTestId('detalle-comprobante');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    cobrada = false;
+    jest.mocked(almacenClave.leer).mockReset().mockImplementation(async (c: string) => (c === CLAVE_CUIT_AFIP ? CUIT : null));
+    jest.mocked(estadoAfip).mockReset().mockResolvedValue(estadoAfipMock());
+    jest.mocked(crearFactura).mockReset().mockReturnValue(new Promise(() => {}));
+    jest.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'ok', comprobantes: [comprobante(8, 8)] });
+    jest.mocked(listarImpagos).mockReset().mockImplementation(async () => ({
+      status: 'ok',
+      totalAdeudado: cobrada ? '0.00' : '1000.00',
+      comprobantes: cobrada ? [] : [{
+        id: 99, nro: 18, receptorNombre: null, fechaEmision: '2026-07-21', total: '1000.00',
+        cobrado: '0.00', saldo: '1000.00', estadoCobro: 'impaga', dias: 0,
+      }],
+    }) as never);
+    jest.mocked(obtenerComprobante).mockReset().mockImplementation(
+      () => new Promise((si) => {
+        llegar = () => act(async () => si({ status: 'ok', comprobante: comprobante(99, 18) }));
+      }),
+    );
+    jest.mocked(listarCobros).mockReset().mockImplementation(async () => ({
+      status: 'ok',
+      cobros: cobrada ? [{ id: 1, monto: '1000.00', fecha: '2026-12-26', medio: 'transferencia' } as never] : [],
+      comprobante: { id: 99, total: '1000.00', saldo: cobrada ? '0.00' : '1000.00', estadoCobro: cobrada ? 'cobrada' : 'impaga' } as never,
+    }));
+    jest.mocked(registrarCobro).mockReset().mockImplementation(async () => {
+      cobrada = true;
+      return { status: 'ok', cobro: null, comprobante: null } as never;
+    });
+  });
+
+  async function pedir() {
+    const vista = await montar();
+    await waitFor(() => expect(screen.getByTestId(FILA)).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId(OTRA)).toBeTruthy());
+    await tocar(FILA);
+    return vista;
+  }
+
+  it('abre esa factura; cobrada desde ahí, se va de «Te deben» y «Mis comprobantes» se relee', async () => {
+    await pedir();
+    await llegar();
+    expect(screen.getByTestId('detalle-comprobante-numero')).toHaveTextContent('0006-00000018');
+    const antes = jest.mocked(listarComprobantes).mock.calls.length;
+    await waitFor(() => expect(screen.getByTestId('detalle-comprobante-cobro-marcar')).toBeTruthy());
+    await tocar('detalle-comprobante-cobro-marcar');
+    await waitFor(() => expect(screen.queryByTestId(FILA)).toBeNull());
+    expect(jest.mocked(listarComprobantes).mock.calls.length).toBeGreaterThan(antes);
+    expect(screen.getByText(/26 dic 2026/)).toBeTruthy();
+  });
+
+  it('empezar una factura mientras llega: no se abre nada encima', async () => {
+    await pedir();
+    await tocar('facturacion-nueva-factura-pill');
+    await llegar();
+    expect(detalle()).toBeNull();
+  });
+
+  it('abrir otro comprobante mientras llega: queda el otro, también después de cerrarlo', async () => {
+    await pedir();
+    await tocar(OTRA);
+    await llegar();
+    expect(screen.getByTestId('detalle-comprobante-numero')).toHaveTextContent('0006-00000008');
+    await tocar('detalle-comprobante-cerrar');
+    expect(detalle()).toBeNull();
+  });
+
+  it('salir mientras llega: no se abre nada', async () => {
+    const vista = await pedir();
+    await vista.unmount();
+    await llegar();
+    expect(detalle()).toBeNull();
+  });
+
+  it.each(['antes de que conteste el dictado', 'tocada con el dictado en curso'])(
+    'dictar una factura: la fila %s no abre nada encima',
+    async (cuando) => {
+      let contestar!: () => Promise<void>;
+      const dictar = () =>
+        new Promise((si) => {
+          contestar = () => act(async () => si({ facturaId: 'factura-dictada' }));
+        });
+      mockUseDictado.mockReturnValue({ ocupado: false, pregunta: null, aviso: null, dictar });
+      jest.mocked(esperarEstadoEstable).mockReset().mockResolvedValue({ convergio: true, estado: estadoMock() });
+      const escribir = async () => {
+        await act(async () => void (await fireEvent.changeText(screen.getByTestId('chat-composer'), 'facturale a Juan')));
+        await tocar('chat-enviar');
+      };
+      await montar();
+      await waitFor(() => expect(screen.getByTestId(FILA)).toBeTruthy());
+      if (cuando === 'antes de que conteste el dictado') {
+        await tocar(FILA);
+        await escribir();
+        await llegar();
+        expect(detalle()).toBeNull();
+        await contestar();
+      } else {
+        await escribir();
+        await tocar(FILA);
+        await contestar();
+        await llegar();
+      }
+      expect(detalle()).toBeNull();
+      mockUseDictado.mockReset();
+    },
+  );
 });

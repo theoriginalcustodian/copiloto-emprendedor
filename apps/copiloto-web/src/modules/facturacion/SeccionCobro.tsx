@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   borrarCobro,
+  formatearFechaLarga,
   formatearImporte,
   listarCobros,
   registrarCobro,
@@ -254,7 +255,7 @@ export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobr
               <div className="seccion-cobro__fila-cobro" data-testid={`${testID}-item-${c.id}`}>
                 <span className="seccion-cobro__texto-tenue">
                   {formatearImporte(c.monto)}
-                  {c.fecha !== '' ? ` · ${c.fecha}` : ''}
+                  {c.fecha !== '' ? ` · ${formatearFechaLarga(c.fecha)}` : ''}
                   {c.medio != null ? ` · ${c.medio}` : ''}
                 </span>
                 {/* Existe porque alguien se equivoca. Sin esto, el único arreglo sería tocar la base. */}
