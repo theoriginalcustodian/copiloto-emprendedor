@@ -93,18 +93,19 @@ function sembrar() {
   const s = sesionUnica();
   const ahora = Math.floor(Date.now() / 1000);
   const dni = String(30000000 + (ahora % 9000000));
+  const monto = 1000000 + (ahora % 200000);
   const nombre = 'Constructora y Servicios Generales del Litoral';
   const factura = '/afip/facturas/' + s.mandar('/afip/facturas', { cuit: CUIT, idem_key: 'e2e-129-' + ahora }).factura_id;
   const esperar = (sirve, detalle) => hasta(() => s.leer(factura), sirve, detalle);
   esperar((e) => e.contexto_cargado, 'el borrador no cargó');
   const hoy = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
   s.mandar(factura + '/datos-venta', { fecha: hoy, concepto: 1, condicion_venta: 'Contado' });
-  s.mandar(factura + '/items', { descripcion: 'Trabajo de recorrido', cantidad: 1, precio_unitario: '1250000' });
+  s.mandar(factura + '/items', { descripcion: 'Trabajo de recorrido', cantidad: 1, precio_unitario: String(monto) });
   s.mandar(factura + '/cliente', { nombre: nombre, tipo_doc: 96, nro_doc: dni, condicion_iva: 5 });
   const lista = esperar((e) => e.token_confirmacion, 'el borrador no llegó al resumen');
   s.mandar(factura + '/confirmar', { token: lista.token_confirmacion });
   esperar((e) => e.estado === 'entregada', 'la factura no quedó entregada');
-  const c = hasta(comprobantes, (l) => l.some((x) => mismo(x.total, 1250000)), 'no está el comprobante').filter((x) => mismo(x.total, 1250000))[0];
+  const c = hasta(comprobantes, (l) => l.some((x) => mismo(x.total, monto)), 'no está el comprobante').filter((x) => mismo(x.total, monto))[0];
   s.mandar('/afip/comprobantes/' + c.id + '/cobros', { idem_key: 'e2e-129-c-' + ahora, medio: 'efectivo' });
   s.mandar('/presupuestos', {
     concepto: 'Obra completa',

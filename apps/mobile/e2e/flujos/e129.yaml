@@ -27,9 +27,18 @@ tags: [fotos]
     visible:
       id: midia-chips
     timeout: 60000
+# Con letra grande «Tuyas» queda fuera a la derecha.
 - scrollUntilVisible:
     element:
-      id: midia-chip-tuyas
+      id: midia-chip-todo
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          from:
+            id: midia-chip-.*
+            index: 2
+          direction: LEFT
 - tapOn:
     id: midia-chip-tuyas
 - scrollUntilVisible:
@@ -76,20 +85,23 @@ tags: [fotos]
     index: 0
 - waitForAnimationToEnd
 - takeScreenshot: 04-presupuesto-abierto
-- back
+# El cobro, en «Mis comprobantes».
+- stopApp
+- launchApp
 - extendedWaitUntil:
     visible:
-      id: recientes-lista
-    timeout: 30000
-- tapOn:
-    id: actividad-factura:.*
-    index: 0
-- waitForAnimationToEnd
+      id: panel-funciones-pestana
+    timeout: 60000
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: facturacion
 - scrollUntilVisible:
     element:
       id: .*deshacer-[0-9]+
     centerElement: true
-    timeout: 60000
+    timeout: 90000
+    speed: 30
 - tapOn:
     id: .*deshacer-[0-9]+
 - waitForAnimationToEnd
@@ -106,18 +118,20 @@ tags: [fotos]
 - runFlow:
     file: _abrir_funcion.yaml
     env:
-      FUNCION: presupuestos
-- extendedWaitUntil:
-    visible:
-      id: presupuestos-busqueda-input
-    timeout: 60000
+      FUNCION: facturacion
+- scrollUntilVisible:
+    element:
+      id: facturacion-busqueda-input
+    centerElement: true
+    timeout: 90000
+    speed: 30
 - tapOn:
-    id: presupuestos-busqueda-input
+    id: facturacion-busqueda-input
 - inputText: Litoral
 - hideKeyboard
 - extendedWaitUntil:
     visible:
-      id: presupuestos-busqueda-resultados
+      id: facturacion-busqueda-resultados
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: 06-buscar
