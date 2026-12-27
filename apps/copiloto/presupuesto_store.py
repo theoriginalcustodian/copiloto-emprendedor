@@ -266,9 +266,13 @@ def comprobantes_de_presupuesto(cur, cliente_id: str, presupuesto_id: int) -> li
         return []
     propio = factura_id_de_presupuesto(presupuesto_id)
     nombres = [workflow_id_de_factura(cliente_id, f) for f in (propio, fila[0]) if f]
+    # El rango entre `-r0` y `-r999…` entra por el índice `(cliente_id, workflow_id)` y contiene todos los `-r{fila}`
+    # con cualquier collation (comparten el prefijo y siguen con un dígito); `starts_with` descarta lo que sobre.
+    sigue = workflow_id_de_factura(cliente_id, propio) + "-r"
     cur.execute(f"SELECT c.id, ({_VIGENTE}) FROM {_COMPROBANTES} c WHERE c.cliente_id=%s "
-                f"AND (c.workflow_id = ANY(%s) OR starts_with(c.workflow_id, %s)) ORDER BY c.id",
-                (cliente_id, nombres, workflow_id_de_factura(cliente_id, propio) + "-r"))
+                f"AND (c.workflow_id = ANY(%s) "
+                f"     OR (c.workflow_id BETWEEN %s AND %s AND starts_with(c.workflow_id, %s))) ORDER BY c.id",
+                (cliente_id, nombres, sigue + "0", sigue + "9" * 20, sigue))
     return [(i, bool(vigente)) for i, vigente in cur.fetchall()]
 
 
