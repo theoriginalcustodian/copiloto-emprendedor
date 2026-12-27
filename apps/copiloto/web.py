@@ -361,20 +361,20 @@ def make_abrir_borrador_de_presupuesto(temporal_client, *,
     llamada; `False` si ya había uno corriendo y hay que reusarlo.
 
     Difiere de `make_iniciar_factura` en las dos cosas que importan acá: el id lo pone el llamador
-    (deriva del presupuesto) y la política de conflicto es **FAIL**, no USE_EXISTING. USE_EXISTING
-    devolvería un handle indistinguible de uno recién creado, y el endpoint volvería a mandarle los
-    signals de carga: el borrador terminaría con los ítems DUPLICADOS — un modo de fallo peor que el
-    que se está arreglando, porque una factura con el doble de todo parece normal.
+    (deriva del presupuesto) y la política de conflicto es **FAIL**, no USE_EXISTING, que devolvería un
+    handle indistinguible de uno recién creado. `contenido` (cliente e ítems) viaja en el arranque: un
+    borrador abierto está cargado entero, y reusar el que ya corre no le agrega ni le pisa nada.
 
     El `WorkflowAlreadyStartedError` es la única señal atómica de "ya existía": la da el servidor al
     rechazar el arranque, sin ventana entre consultar y crear.
     """
 
-    async def abrir_borrador(cliente_id: str, cuit: str, factura_id: str) -> bool:
+    async def abrir_borrador(cliente_id: str, cuit: str, factura_id: str,
+                             contenido: dict | None = None) -> bool:
         try:
             await temporal_client.start_workflow(
                 "FacturaWorkflow",
-                args=[cliente_id, cuit, factura_id],
+                args=[cliente_id, cuit, factura_id, *([] if contenido is None else [contenido])],
                 id=_wf_id_factura(cliente_id, factura_id),
                 task_queue=task_queue,
                 id_conflict_policy=WorkflowIDConflictPolicy.FAIL,

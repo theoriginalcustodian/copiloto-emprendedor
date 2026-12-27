@@ -423,27 +423,17 @@ def create_presupuestos_app(
                 raise conflicto(PRESUPUESTO_YA_FACTURADO, "el presupuesto ya fue facturado",
                                 factura_id=factura_id)
 
-        nuevo = await _maybe_async(abrir_borrador, cliente_id, cuit, factura_id)
-        if nuevo:
-            # Los signals SÓLO en el borrador recién abierto. Re-enviarlos a uno que ya existe
-            # DUPLICARÍA sus ítems: `agregar_item` acumula, no reemplaza — y una factura con el doble
-            # de todo se ve perfectamente normal.
-            #
-            # El receptor primero y los ítems después, en el mismo orden en que los carga la pantalla
-            # de factura. Las claves son EXACTAMENTE las que consume `FacturaWorkflow.agregar_item` /
-            # `cargar_cliente` — por eso `presupuesto_items` se nombró igual: la transferencia es
-            # directa y no hay traducción de campos que pueda driftear.
-            await _maybe_async(signal_factura, cliente_id, factura_id, "cargar_cliente", {
-                "nombre": presupuesto["receptor"]["nombre"],
-                "tipo_doc": presupuesto["receptor"]["doc_tipo"],
-                "nro_doc": presupuesto["receptor"]["doc_nro"],
-                "condicion_iva": presupuesto["receptor"]["condicion_iva"],
-                "domicilio": presupuesto["receptor"]["domicilio"],
-            })
-            for it in presupuesto.get("items", []):
-                await _maybe_async(signal_factura, cliente_id, factura_id, "agregar_item", {
-                    "descripcion": it["descripcion"], "cantidad": it["cantidad"],
-                    "precio_unitario": it["precio_unitario"], "codigo": it.get("codigo", "")})
+        # El contenido viaja EN el arranque, no en señales posteriores: un corte entre medio dejaba el
+        # borrador vacío o con parte de los ítems, y el reintento lo reusaba así. Las claves son las que
+        # consumen `FacturaWorkflow.cargar_cliente` / `agregar_item`: no hay traducción de campos.
+        receptor = presupuesto["receptor"]
+        nuevo = await _maybe_async(abrir_borrador, cliente_id, cuit, factura_id, {
+            "cliente": {"nombre": receptor["nombre"], "tipo_doc": receptor["doc_tipo"],
+                        "nro_doc": receptor["doc_nro"], "condicion_iva": receptor["condicion_iva"],
+                        "domicilio": receptor["domicilio"]},
+            "items": [{"descripcion": it["descripcion"], "cantidad": it["cantidad"],
+                       "precio_unitario": it["precio_unitario"], "codigo": it.get("codigo", "")}
+                      for it in presupuesto.get("items", [])]})
         await asyncio.to_thread(store.marcar_factura, presupuesto_id, factura_id)
         # 🔴 Facturar IMPLICA aprobado (contrato §1): «Aprobado» no tiene botón propio a propósito —
         # nadie marca un estado por marcarlo, así que sale gratis de una acción que el emprendedor iba
