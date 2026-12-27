@@ -102,6 +102,8 @@ export interface ChatMessage {
   presupuestoResuelto?: { estado: 'guardado'; numero: number | null; id?: number } | { estado: 'descartado' };
   /** E1.51 — este mensaje de la persona no llegó a salir: no se le espera respuesta. */
   noEnviado?: true;
+  /** Con `noEnviado`: hay certeza de que el servidor no lo aceptó. Sin esto, no se sabe. */
+  noLlego?: true;
   /** Guardado mientras salía y sin saber cómo terminó (la app se cerró): no se da por recibido. */
   sinAcuse?: true;
 }
@@ -128,6 +130,8 @@ export type MotivoFallo =
   | 'audio_no_entendido'
   /** El audio excede el máximo del servidor (HTTP 413). Reintentar igual no sirve: hay que grabar más corto. */
   | 'audio_muy_grande'
+  /** El servidor pudo haberlo recibido y no lo sabemos: repetirlo enseguida puede duplicarlo. */
+  | 'sin_confirmar'
   /** La sesión venció (HTTP 401). Reintentar no sirve; hay que volver a entrar. */
   | 'sesion_vencida'
   /** El servidor falló (5xx) o devolvió algo que no sabemos leer. Reintentar puede servir. */
@@ -193,6 +197,8 @@ export type EventoChat =
       motivo?: MotivoFallo;
       /** E1.51 — la burbuja que no salió: queda marcada `noEnviado`. No se manda con `revertirHitl`. */
       mensajeId?: string;
+      /** El servidor no lo aceptó, seguro (`noLlegoAlServidor`). */
+      noLlego?: boolean;
       revertirHitl?: { mensajeId: string; respuestaId: string };
     }
   /** Una tanda de `GET /reply`. `nextId` avanza SIEMPRE (incluso sin novedades); los `replies` que
@@ -311,9 +317,47 @@ export function construirEnvioClinico(opts?: {
   };
 }
 
-export function marcarNoEnviado<M extends { id: string }>(mensajes: readonly M[], mensajeId: string): M[] {
-  return mensajes.map((mensaje) => (mensaje.id === mensajeId ? { ...mensaje, noEnviado: true as const } : mensaje));
+export function marcarNoEnviado<M extends { id: string }>(
+  mensajes: readonly M[],
+  mensajeId: string,
+  noLlego = false,
+): M[] {
+  const marca = noLlego ? { noEnviado: true as const, noLlego: true as const } : { noEnviado: true as const };
+  return mensajes.map((mensaje) => (mensaje.id === mensajeId ? { ...mensaje, ...marca } : mensaje));
 }
+
+export type AvisoDeEnvio = 'no_se_envio' | 'no_se_sabe';
+
+/**
+ * Qué se dice bajo cada mensaje que falló. Uno en duda que ya tiene su respuesta llegó: no se dice nada. Se decide al
+ * pintar, sin tocar la marca. Mismo criterio que `quitarAcuseContestado`: ante la duda, el aviso queda.
+ */
+export function avisosDeEnvio(
+  mensajes: readonly Pick<ChatMessage, 'id' | 'role' | 'card' | 'noEnviado' | 'noLlego'>[],
+): ReadonlyMap<string, AvisoDeEnvio> {
+  let pendientes = 0;
+  let contestadoHasta = -1;
+  mensajes.forEach((m, i) => {
+    if (m.role === 'user') {
+      if (!m.noLlego) pendientes += 1;
+    } else if (m.card?.kind !== 'actividad_registrada' && pendientes > 0) {
+      pendientes -= 1;
+      if (pendientes === 0) contestadoHasta = i;
+    }
+  });
+  const avisos = new Map<string, AvisoDeEnvio>();
+  mensajes.forEach((m, i) => {
+    if (m.role !== 'user' || !m.noEnviado) return;
+    if (m.noLlego) avisos.set(m.id, 'no_se_envio');
+    else if (i > contestadoHasta) avisos.set(m.id, 'no_se_sabe');
+  });
+  return avisos;
+}
+
+export const TEXTO_AVISO_DE_ENVIO: Record<AvisoDeEnvio, string> = {
+  no_se_envio: 'No se envió',
+  no_se_sabe: 'No sabemos si se envió',
+};
 
 /** E1.51 — pasado este tiempo una pregunta sin respuesta deja de esperarse (la respuesta sigue en el servidor). */
 export const LIMITE_ESPERA_MS = 30 * 60_000;
@@ -430,7 +474,7 @@ export function reducirChat(estado: EstadoChat, evento: EventoChat): EstadoChat 
         : estado.messages;
       return {
         ...estado,
-        messages: evento.mensajeId ? marcarNoEnviado(revertidos, evento.mensajeId) : revertidos,
+        messages: evento.mensajeId ? marcarNoEnviado(revertidos, evento.mensajeId, evento.noLlego) : revertidos,
         sendStatus: 'error',
         motivoFallo: evento.motivo ?? 'servidor',
       };

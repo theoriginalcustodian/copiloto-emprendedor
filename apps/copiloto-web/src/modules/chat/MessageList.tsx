@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from '
 import { useVirtualizer } from '@tanstack/react-virtual';
 
 import {
+  avisosDeEnvio,
+  type AvisoDeEnvio,
   idMensajeSinConfirmar,
   leerClientePropuesto,
   leerFacturaPropuesta,
@@ -121,6 +123,8 @@ export function MessageList({
   const separadores = useMemo(() => separadoresDeDia(messages, Date.now()), [messages]);
 
   const idSinConfirmar = idMensajeSinConfirmar(messages, sendStatus);
+  // Una vez por lista, no por fila.
+  const avisos = useMemo(() => avisosDeEnvio(messages), [messages]);
 
   useEffect(() => {
     // Con la lista virtualizada ya no hay un sentinela al fondo que `scrollIntoView` — el propio
@@ -225,6 +229,7 @@ export function MessageList({
               <FilaMensaje
                 message={message}
                 sinConfirmar={message.id === idSinConfirmar}
+                aviso={avisos.get(message.id)}
                 onChoice={onChoice}
                 onAbrirCliente={onAbrirCliente}
                 onFacturar={onFacturar}
@@ -240,6 +245,7 @@ export function MessageList({
 interface FilaMensajeProps {
   message: ChatMessage;
   sinConfirmar: boolean;
+  aviso?: AvisoDeEnvio;
   onChoice: (value: string, label: string, messageId?: string) => void;
   onAbrirCliente?: (id: number) => void;
   onFacturar?: (facturaId: string) => void;
@@ -247,9 +253,9 @@ interface FilaMensajeProps {
 
 /** Una fila de la lista — mismo árbol de decisión que antes, ahora aislado para que `measureElement`
  * mida exactamente el contenido de ESTA fila (no el scroller entero). */
-function FilaMensaje({ message, sinConfirmar, onChoice, onAbrirCliente, onFacturar }: FilaMensajeProps) {
+function FilaMensaje({ message, sinConfirmar, aviso, onChoice, onAbrirCliente, onFacturar }: FilaMensajeProps) {
   if (message.role === 'user') {
-    return <Bubble role="user" text={message.text} porVoz={message.porVoz} recibido={!sinConfirmar && !message.noEnviado && !message.sinAcuse} />;
+    return <Bubble role="user" text={message.text} porVoz={message.porVoz} aviso={aviso} recibido={!sinConfirmar && !message.noEnviado && !message.sinAcuse} />;
   }
 
   // Ninguna card `*_propuesto` lleva `choices` (mismo motivo en las 4: `classifyChoices` las

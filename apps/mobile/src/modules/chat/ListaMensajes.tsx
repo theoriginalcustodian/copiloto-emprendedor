@@ -8,6 +8,8 @@ import type { ListRenderItemInfo, NativeScrollEvent, NativeSyntheticEvent } from
 import { ArrastreCuerpoContext, TOLERANCIA_TOPE } from '../../shell/arrastreCuerpo';
 
 import {
+  avisosDeEnvio,
+  type AvisoDeEnvio,
   clasificarChoices,
   desenlaceGate,
   type DesenlaceGate,
@@ -326,6 +328,8 @@ interface FilaMensajeProps {
   onResolverTarjeta: ListaMensajesProps['onResolverTarjeta'];
   /** fact-voz (d) — este mensaje es el propio sin confirmar (envío en vuelo o fallido): sin «recibido». */
   sinConfirmar?: boolean;
+  /** Qué decir bajo un mensaje propio que falló (`avisosDeEnvio`). */
+  aviso?: AvisoDeEnvio | null;
   /** hitl (a.4) — sólo si ESTE recibo es resultado del aviso en curso (lo decide la lista). */
   onVolverDelRecibo?: () => void;
   /** SM-D1 — es el último mensaje del hilo: sólo ahí un `choices` sigue esperando respuesta. */
@@ -345,6 +349,7 @@ const FilaMensaje = memo(function FilaMensaje({
   onChoice,
   onResolverTarjeta = () => {},
   sinConfirmar = false,
+  aviso = null,
   onVolverDelRecibo,
   ultimo = false,
 }: FilaMensajeProps) {
@@ -358,6 +363,7 @@ const FilaMensaje = memo(function FilaMensaje({
         porVoz={mensaje.porVoz}
         recibido={!sinConfirmar && !mensaje.noEnviado && !mensaje.sinAcuse}
         hora={formatearHoraDeMensaje(mensaje.creadoEn)}
+        aviso={aviso}
       />
     );
   }
@@ -657,6 +663,8 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
     // fact-voz (d): cuál mensaje propio no se puede dar por recibido todavía (ver `idMensajeSinConfirmar`).
     const idSinConfirmar = useMemo(() => idMensajeSinConfirmar(messages, sendStatus), [messages, sendStatus]);
 
+    const avisos = useMemo(() => avisosDeEnvio(messages), [messages]);
+
     // SM-D1: el último mensaje del hilo — el único cuyos `choices` siguen esperando respuesta.
     const idUltimo = messages.length > 0 ? messages[messages.length - 1].id : null;
 
@@ -700,12 +708,13 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
             onChoice={onChoice}
             onResolverTarjeta={onResolverTarjeta}
             sinConfirmar={item.id === idSinConfirmar}
+            aviso={avisos.get(item.id) ?? null}
             onVolverDelRecibo={idsConSalida?.has(item.id) ? onVolverDelRecibo : undefined}
             ultimo={item.id === idUltimo}
           />
         </View>
       ),
-      [onChoice, onResolverTarjeta, separadores, tema, idSinConfirmar, idsConSalida, onVolverDelRecibo, idUltimo, messages, alMedirLaUltima],
+      [onChoice, onResolverTarjeta, separadores, tema, idSinConfirmar, avisos, idsConSalida, onVolverDelRecibo, idUltimo, messages, alMedirLaUltima],
     );
     const keyExtractor = useCallback((item: ChatMessage) => item.id, []);
 

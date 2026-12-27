@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react';
 
-import { tomarPendiente } from '@copiloto/core';
+import { avisosDeEnvio, tomarPendiente } from '@copiloto/core';
 
 import { Composer } from './Composer';
 import { MessageList } from './MessageList';
@@ -59,6 +59,8 @@ export function ChatScreen({
 }: ChatScreenProps = {}) {
   const { messages, sendStatus, send, marcarConexionDescartada } = useChat();
   const isDesktop = variant === 'desktop';
+  const ultimoPropio = messages.filter((m) => m.role === 'user').pop();
+  const envioEnDuda = ultimoPropio != null && avisosDeEnvio(messages).get(ultimoPropio.id) === 'no_se_sabe';
   // K-11 / BL-J8: gate `requiere_conexion` → sheet en contexto; al volver de conectar se reenvía el
   // pedido. HOJA: `marcarConexionDescartada` persiste «Ahora no» en el mensaje (sobrevive a un reload).
   const conexion = useConexionRequerida(messages, send, undefined, marcarConexionDescartada);
@@ -95,7 +97,7 @@ export function ChatScreen({
         onAbrirCliente={onAbrirCliente}
         onFacturar={onFacturar}
       />
-      <Composer sendStatus={sendStatus} onSend={handleSend} />
+      <Composer sendStatus={sendStatus} onSend={handleSend} envioEnDuda={envioEnDuda} />
       <SheetRequiereConexion
         conexion={conexion.pendiente?.conexion ?? null}
         onConectar={conexion.conectar}

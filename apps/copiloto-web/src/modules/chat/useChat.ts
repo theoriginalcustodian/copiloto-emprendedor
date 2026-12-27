@@ -8,6 +8,7 @@ import {
   clasificarChoices,
   estadoTrasConsulta,
   marcarNoEnviado,
+  noLlegoAlServidor,
   quedaRespuestaPendiente,
   quitarAcuse,
   quitarAcuseContestado,
@@ -153,7 +154,8 @@ function persistMessages(sessionId: string, messages: ChatMessage[]): void {
 }
 
 /** Envíos que fallaron, a nivel de módulo: los ve también el chat reabierto. */
-const enviosFallidos = new Set<string>();
+// El valor es `noLlego`: hay certeza de que el servidor no lo aceptó.
+const enviosFallidos = new Map<string, boolean>();
 /** Envíos aceptados, por lo mismo: un chat reabierto deja de mostrarlos sin acuse. */
 const enviosAceptados = new Set<string>();
 const conAcuses = (messages: ChatMessage[]): ChatMessage[] =>
@@ -228,6 +230,8 @@ export interface ChatMessage {
   conexionDescartada?: true;
   /** E1.51 — este mensaje de la persona no llegó a salir: no se le espera respuesta. */
   noEnviado?: true;
+  /** Con `noEnviado`: el servidor no lo aceptó, seguro. Sin esto, no se sabe. */
+  noLlego?: true;
   /** Guardado mientras salía y sin saber cómo terminó: no se da por recibido. */
   sinAcuse?: true;
 }
@@ -330,7 +334,7 @@ export function useChat(): UseChatResult {
     // Lo que no salió (quizá desde una apertura anterior) se marca antes de decidir qué se espera.
     const fallidos = mensajesRef.current.filter((m) => !m.noEnviado && enviosFallidos.has(m.id));
     if (fallidos.length > 0) {
-      actualizarMensajes((prev) => fallidos.reduce((lista, m) => marcarNoEnviado(lista, m.id), prev));
+      actualizarMensajes((prev) => fallidos.reduce((lista, m) => marcarNoEnviado(lista, m.id, enviosFallidos.get(m.id)), prev));
       setSendStatus('error');
       if (!quedaRespuestaPendiente(mensajesRef.current, Date.now())) {
         stopPolling();
@@ -456,11 +460,12 @@ export function useChat(): UseChatResult {
           text: trimmed,
           kind: opts?.kind ?? 'text',
         });
-      } catch {
+      } catch (e) {
         // La web no quita la burbuja (tampoco la de una card): se marca para no esperarla.
-        enviosFallidos.add(userMessage.id);
-        persistMessages(sesion, marcarNoEnviado(loadPersistedMessages(sesion), userMessage.id));
-        actualizarMensajes((prev) => marcarNoEnviado(prev, userMessage.id));
+        const noLlego = noLlegoAlServidor(e);
+        enviosFallidos.set(userMessage.id, noLlego);
+        persistMessages(sesion, marcarNoEnviado(loadPersistedMessages(sesion), userMessage.id, noLlego));
+        actualizarMensajes((prev) => marcarNoEnviado(prev, userMessage.id, noLlego));
         retomarEspera();
         setSendStatus('error');
         return;

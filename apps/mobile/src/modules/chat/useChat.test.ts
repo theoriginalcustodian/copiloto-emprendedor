@@ -33,7 +33,7 @@ jest.mock('expo-file-system/legacy', () => ({
   deleteAsync: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { apiReal as api, conSessionIdActividad, fijarSessionIdActividad } from '@copiloto/core';
+import { ApiError, apiReal as api, avisosDeEnvio, conSessionIdActividad, fijarSessionIdActividad } from '@copiloto/core';
 import { deleteAsync } from 'expo-file-system/legacy';
 
 import { almacenClave } from '../../adapters/almacen';
@@ -1010,7 +1010,7 @@ describe('useChat — la conversación activa la publica sólo el chat montado (
 
 describe('useChat — espera cada respuesta que falta, también al volver (E1.51)', () => {
   type Reply = { id: number; text: string; card?: { kind: string }; choices?: unknown[] };
-  type Envio = { ok: () => void; falla: () => void };
+  type Envio = { ok: () => void; falla: (e?: Error) => void };
   const disco = new Map<string, string>();
   let respuestas: Reply[] = [];
   let envios: Envio[] = [];
@@ -1078,7 +1078,7 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     jest.mocked(api.sendChat).mockReset().mockImplementation(
       () =>
         new Promise((res, rej) => {
-          const envio = { ok: () => res({ wf_id: 'wf', accepted: true }), falla: () => rej(new Error('red')) };
+          const envio = { ok: () => res({ wf_id: 'wf', accepted: true }), falla: (e = new Error('red')) => rej(e) };
           envios.push(envio);
           if (!enMano) envio.ok();
         }),
@@ -1455,6 +1455,114 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     await abrir();
     await pasa(120_000);
     expect(consultas()).toBe(1);
+  });
+
+  const falla = async (i: number, error: Error) => {
+    await act(async () => envios[i].falla(error));
+    await pasa(0);
+  };
+  const avisos = (v: Vista) => [...avisosDeEnvio(estado(v).messages).values()];
+
+  it.each([
+    ['TypeError', new TypeError('sin red'), 'no_se_envio'],
+    ['401', new ApiError(401, 'x'), 'no_se_envio'],
+    ['403', new ApiError(403, 'x'), 'no_se_envio'],
+    ['422', new ApiError(422, 'x'), 'no_se_envio'],
+    ['429', new ApiError(429, 'x'), 'no_se_envio'],
+    ['SyntaxError', new SyntaxError('cuerpo ilegible'), 'no_se_sabe'],
+    ['408', new ApiError(408, 'x'), 'no_se_sabe'],
+    ['499', new ApiError(499, 'x'), 'no_se_sabe'],
+    ['500', new ApiError(500, 'x'), 'no_se_sabe'],
+    ['502', new ApiError(502, 'x'), 'no_se_sabe'],
+  ])('(av-a) send falla con %s: %s', async (_n, error, aviso) => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    await falla(0, error);
+    expect(avisos(v)).toEqual([aviso]);
+    expect(estado(v).motivoFallo === 'sin_confirmar').toBe(aviso === 'no_se_sabe');
+    await v.unmount();
+  });
+
+  it.each([
+    ['cerrado', new TypeError('sin red'), true],
+    ['cerrado', new ApiError(500, 'x'), false],
+    ['reabierto', new TypeError('sin red'), true],
+    ['reabierto', new ApiError(500, 'x'), false],
+  ])('(av-b) falla con el chat %s (%s): conserva la variante tras consultar y guardar', async (cuando, error, noLlego) => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await primero.unmount();
+    if (cuando === 'cerrado') await falla(0, error);
+    const v = await abrir();
+    if (cuando === 'reabierto') {
+      await falla(0, error);
+      await pasa(5000); // la pantalla nueva se entera en su consulta
+      expect(estado(v).sendStatus).toBe('error');
+      expect(estado(v).motivoFallo).toBe(noLlego ? 'servidor' : 'sin_confirmar');
+    }
+    await manda(v, 'dos'); // guarda la lista de memoria
+    await resolver(1, 'ok');
+    await pasa(5000); // consulta
+    const marca = (lista: unknown[]) => (lista[0] as { noLlego?: true }).noLlego === true;
+    expect(estado(v).messages[0]).toMatchObject({ text: 'uno', noEnviado: true });
+    expect(marca(estado(v).messages)).toBe(noLlego);
+    expect(marca(guardados())).toBe(noLlego);
+    await v.unmount();
+  });
+
+  it('(av-g) el que falló, tras cerrar, reabrir y mandar otro que sí llega, lo sigue diciendo', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await falla(0, new TypeError('sin red'));
+    await primero.unmount();
+    const v = await abrir();
+    await manda(v, 'dos');
+    await resolver(1, 'ok');
+    llega('la de dos');
+    await pasa(5000);
+    expect([...avisosDeEnvio(estado(v).messages)]).toEqual([[estado(v).messages[0]!.id, 'no_se_envio']]);
+    await v.unmount();
+  });
+
+  it('(av-d) en duda y llega su respuesta: el aviso se va y no vuelve', async () => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    await falla(0, new ApiError(500, 'x'));
+    expect(avisos(v)).toEqual(['no_se_sabe']);
+    await manda(v, 'dos'); // retoma la consulta
+    llega('la de uno');
+    llega('la de dos');
+    await resolver(1, 'ok');
+    await pasa(5000);
+    expect(textos(v)).toContain('la de dos');
+    expect(avisos(v)).toEqual([]);
+    await pasa(15_000);
+    expect(avisos(v)).toEqual([]);
+    await v.unmount();
+  });
+
+  it('(av-f) falla la respuesta a una tarjeta: el mensaje propio anterior queda sin aviso', async () => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    await resolver(0, 'ok');
+    llega('¿Confirmás?', {
+      choices: [
+        { label: 'Confirmar', value: 'confirm:0:0' },
+        { label: 'Cancelar', value: 'cancel:0:0' },
+      ],
+    });
+    await pasa(5000);
+    const card = estado(v).messages[1]!.id;
+    await act(async () => void v.result.current.send('confirm:0:0', { kind: 'callback', hitlMessageId: card }));
+    await falla(1, new ApiError(500, 'x'));
+    expect(textos(v)).toEqual(['uno', '¿Confirmás?']);
+    expect(avisos(v)).toEqual([]);
+    await v.unmount();
   });
 
   it('(f) abrir esperando y cerrar: ninguna consulta más', async () => {

@@ -18,8 +18,8 @@ vi.mock('../../lib/api', async (importOriginal) => {
   };
 });
 
-import { MAX_MENSAJES_HISTORIAL } from '@copiloto/core';
-import { api } from '../../lib/api';
+import { avisosDeEnvio, MAX_MENSAJES_HISTORIAL } from '@copiloto/core';
+import { api, ApiError } from '../../lib/api';
 import { useChat } from './useChat';
 
 const POLL_INTERVAL_MS = 1500;
@@ -695,7 +695,7 @@ describe('useChat', () => {
 
 describe('useChat — espera cada respuesta que falta, también al volver (E1.51)', () => {
   type Reply = { id: number; text: string; card?: { kind: string }; choices?: { label: string; value: string }[] };
-  type Envio = { ok: () => void; falla: () => void };
+  type Envio = { ok: () => void; falla: (e?: unknown) => void };
   let respuestas: Reply[] = [];
   let envios: Envio[] = [];
   /** El envío queda en el aire hasta que el test lo resuelve. */
@@ -748,7 +748,7 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     vi.mocked(api.sendChat).mockReset().mockImplementation(
       () =>
         new Promise((res, rej) => {
-          const envio = { ok: () => res({ wf_id: 'wf', accepted: true }), falla: () => rej(new Error('red')) };
+          const envio = { ok: () => res({ wf_id: 'wf', accepted: true }), falla: (e: unknown = new Error('red')) => rej(e) };
           envios.push(envio);
           if (!enMano) envio.ok();
         }),
@@ -927,6 +927,83 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     expect(textos(v)).toContain('la de dos');
     await sinMasConsultas();
     expect(guardados()[0]).toMatchObject({ text: 'uno', noEnviado: true });
+  });
+
+  const avisos = (v: Vista) => [...avisosDeEnvio(v.result.current.messages).values()];
+  const marcasNoLlego = () => guardados().map((m) => (m as { noLlego?: true }).noLlego);
+  const fallaCon = async (i: number, e: unknown) => {
+    await act(async () => envios[i].falla(e));
+    await pasa(0);
+  };
+
+  it.each([
+    ['TypeError', new TypeError('red'), 'no_se_envio'],
+    ['401', new ApiError(401, 'x'), 'no_se_envio'],
+    ['403', new ApiError(403, 'x'), 'no_se_envio'],
+    ['422', new ApiError(422, 'x'), 'no_se_envio'],
+    ['429', new ApiError(429, 'x'), 'no_se_envio'],
+    ['SyntaxError', new SyntaxError('cuerpo'), 'no_se_sabe'],
+    ['408', new ApiError(408, 'x'), 'no_se_sabe'],
+    ['499', new ApiError(499, 'x'), 'no_se_sabe'],
+    ['500', new ApiError(500, 'x'), 'no_se_sabe'],
+    ['502', new ApiError(502, 'x'), 'no_se_sabe'],
+  ])('aviso: send que falla con %s', async (_n, error, aviso) => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    await fallaCon(0, error);
+    expect(avisos(v)).toEqual([aviso]);
+    expect(marcasNoLlego()).toEqual([aviso === 'no_se_envio' ? true : undefined]);
+    v.unmount();
+  });
+
+  it.each(['antes', 'después'])('aviso: falla con el chat cerrado (%s de reabrir) y conserva la variante', async (cuando) => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    primero.unmount();
+    if (cuando === 'antes') await fallaCon(0, new ApiError(422, 'x'));
+    const v = await abrir();
+    if (cuando === 'después') await fallaCon(0, new ApiError(422, 'x'));
+    await manda(v, 'dos'); // hay poll y guardado
+    await resolver(1, 'ok');
+    await pasa(3_000);
+    expect(avisos(v)).toEqual(['no_se_envio']);
+    expect(marcasNoLlego()).toEqual([true, undefined]);
+    v.unmount();
+  });
+
+  it('aviso: en duda y llega su respuesta, se va y no vuelve', async () => {
+    enMano = true;
+    const primero = await abrir();
+    await manda(primero, 'uno');
+    await fallaCon(0, new ApiError(502, 'x'));
+    expect(avisos(primero)).toEqual(['no_se_sabe']);
+    primero.unmount();
+    llega('anotado');
+    const v = await abrir();
+    await pasa(3_000);
+    expect(textos(v)).toContain('anotado');
+    expect(avisos(v)).toEqual([]);
+    await manda(v, 'dos');
+    await resolver(1, 'ok');
+    await pasa(3_000);
+    expect(avisos(v)).toEqual([]);
+    v.unmount();
+  });
+
+  it('aviso: en duda, otro aceptado y una sola respuesta: queda', async () => {
+    enMano = true;
+    const v = await abrir();
+    await manda(v, 'uno');
+    await fallaCon(0, new ApiError(502, 'x'));
+    await manda(v, 'dos');
+    await resolver(1, 'ok');
+    llega('una sola');
+    await pasa(3_000);
+    expect(textos(v)).toContain('una sola');
+    expect(avisos(v)).toEqual(['no_se_sabe']);
+    v.unmount();
   });
 
   it('(m) abrir esperando y cerrar: ninguna consulta más', async () => {

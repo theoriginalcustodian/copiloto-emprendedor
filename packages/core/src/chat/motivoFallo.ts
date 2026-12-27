@@ -53,6 +53,23 @@ export function motivoDeError(e: unknown, origen: 'audio' | 'foto' = 'audio'): M
 }
 
 /**
+ * ¿Hay certeza de que `POST /chat` no aceptó el mensaje? Se mira el `status` y no la clase: la web tiene la suya.
+ * 408 y 499 pueden llegar después de aceptado. Un cuerpo ilegible (`SyntaxError`) viene de una respuesta buena.
+ * Sin respuesta se toma como que no llegó: un corte justo a la vuelta no se distingue de estar sin red.
+ */
+export function noLlegoAlServidor(e: unknown): boolean {
+  const status = (e as { status?: unknown } | null)?.status;
+  if (typeof status === 'number') return status >= 400 && status < 500 && status !== 408 && status !== 499;
+  return !(e instanceof SyntaxError);
+}
+
+/** El motivo de un mensaje ESCRITO: si no se sabe si llegó, no se invita a repetirlo. */
+export function motivoDeEnvio(e: unknown): MotivoFallo {
+  const motivo = motivoDeError(e);
+  return noLlegoAlServidor(e) || motivo === 'servidor_diferido' ? motivo : 'sin_confirmar';
+}
+
+/**
  * El texto que ve el usuario para cada motivo.
  *
  * 🔴 **Ninguno de estos textos dice "no se pudo enviar" salvo cuando es cierto.** En
@@ -69,6 +86,8 @@ export function textoDeMotivo(motivo: MotivoFallo): string {
       return 'No se entendió el audio. Probá de nuevo hablando más cerca del micrófono.';
     case 'audio_muy_grande':
       return 'El audio es demasiado largo para enviarlo. Grabá uno más corto.';
+    case 'sin_confirmar':
+      return 'No sabemos si tu mensaje se envió. Si llegó, la respuesta aparece al volver a abrir el chat.';
     case 'sesion_vencida':
       return 'Tu sesión venció. Volvé a entrar para seguir.';
     case 'servidor':

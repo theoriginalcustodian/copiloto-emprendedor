@@ -12,7 +12,9 @@ import {
   marcarNoEnviado,
   MAX_MENSAJES_HISTORIAL,
   quitarAcuse,
+  motivoDeEnvio,
   motivoDeError,
+  noLlegoAlServidor,
   quedaRespuestaPendiente,
   reducirChat,
   sanitizarHitlRespondido,
@@ -167,7 +169,7 @@ function sumarAlHistorial(guardados: ChatMessage[], nuevos: ChatMessage[]): Chat
  * Envíos que fallaron, a nivel de módulo: el que falla con el chat ya cerrado (o reabierto) lo tiene que ver la
  * pantalla nueva, que no comparte memoria con la que mandó.
  */
-const enviosFallidos = new Set<string>();
+const enviosFallidos = new Map<string, boolean>(); // id -> noLlego: el servidor seguro no lo aceptó
 /** Envíos de este proceso: `false` mientras salen, `true` cuando ya se sabe cómo terminaron. */
 const enviosResueltos = new Map<string, boolean>();
 
@@ -177,7 +179,8 @@ const enviosResueltos = new Map<string, boolean>();
  */
 function conEstadoDeEnvio(messages: ChatMessage[]): ChatMessage[] {
   return messages.map((m) => {
-    const marcado = enviosFallidos.has(m.id) ? { ...m, noEnviado: true as const } : m;
+    const noLlego = enviosFallidos.get(m.id);
+    const marcado = noLlego === undefined ? m : marcarNoEnviado([m], m.id, noLlego)[0]!;
     const resuelto = enviosResueltos.get(m.id);
     if (resuelto === undefined) return marcado;
     return resuelto ? quitarAcuse(marcado) : { ...marcado, sinAcuse: true as const };
@@ -206,7 +209,7 @@ async function guardarNoEnviado(clienteId: string, sessionId: string, mensajeId:
   const clave = claveMensajes(clienteId, sessionId);
   await escribirEnCola(clave, async () => {
     const guardados = await leerMensajesPersistidos(clienteId, sessionId);
-    return guardados?.length ? conEstadoDeEnvio(marcarNoEnviado(guardados, mensajeId)) : null;
+    return guardados?.length ? conEstadoDeEnvio(marcarNoEnviado(guardados, mensajeId, enviosFallidos.get(mensajeId))) : null;
   });
 }
 
@@ -343,7 +346,12 @@ export function useChat(clienteId: string): UseChatResult {
     // Lo que no salió (quizá desde una apertura anterior) se marca antes de decidir qué se espera.
     const fallidos = actual.messages.filter((m) => !m.noEnviado && enviosFallidos.has(m.id));
     if (fallidos.length > 0) {
-      const marcado = fallidos.reduce((e, m) => reducirChat(e, { tipo: 'envio_fallo', mensajeId: m.id }), actual);
+      // Si alguno quedó en duda, el aviso de abajo no invita a repetir.
+      const motivo = fallidos.some((m) => !enviosFallidos.get(m.id)) ? ('sin_confirmar' as const) : undefined;
+      const marcado = fallidos.reduce(
+        (e, m) => reducirChat(e, { tipo: 'envio_fallo', motivo, mensajeId: m.id, noLlego: enviosFallidos.get(m.id) }),
+        actual,
+      );
       actualizarEstado(marcado);
       if (!quedaRespuestaPendiente(marcado.messages, Date.now())) {
         detenerPolling();
@@ -538,19 +546,21 @@ export function useChat(clienteId: string): UseChatResult {
           payload: opts?.payload ?? null,
         });
       } catch (e) {
+        const noLlego = noLlegoAlServidor(e);
         if (!opts?.hitlMessageId) {
           enviosResueltos.set(mensajeUsuario.id, true);
-          enviosFallidos.add(mensajeUsuario.id);
+          enviosFallidos.set(mensajeUsuario.id, noLlego);
           void guardarNoEnviado(clienteId, siguiente.sessionId, mensajeUsuario.id);
         }
         const conError = estadoRef.current ?? siguiente;
-        // `motivoDeError` distingue sesión vencida (401) de un fallo genérico de servidor/red — un
+        // `motivoDeEnvio` distingue sesión vencida (401) de un fallo genérico de servidor/red — un
         // solo mensaje para todo mandaría a diagnosticar lo que no es (ver `motivoFallo.ts`).
         actualizarEstado(
           reducirChat(conError, {
             tipo: 'envio_fallo',
-            motivo: motivoDeError(e),
+            motivo: motivoDeEnvio(e),
             mensajeId: opts?.hitlMessageId ? undefined : mensajeUsuario.id,
+            noLlego,
             revertirHitl: opts?.hitlMessageId
               ? { mensajeId: opts.hitlMessageId, respuestaId: mensajeUsuario.id }
               : undefined,

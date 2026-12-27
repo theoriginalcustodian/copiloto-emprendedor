@@ -254,6 +254,13 @@
   color: var(--ok-fg);
 }
 
+.chat-bubble__aviso {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--danger-fg);
+}
+
 /* Chip «Por voz · Ns» en la burbuja (BL-J7 H-A3-7) — mismo token/tamaño que `.mic-funcion__chip`
  * (`modules/voz/MicFuncion.css`), la única otra instancia del chip: `--label` es el token real de
  * "texto atenuado" verificado contra AA en los 4 temas (BL-Q4). */

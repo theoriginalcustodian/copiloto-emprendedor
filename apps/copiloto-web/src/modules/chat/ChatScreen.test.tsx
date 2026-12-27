@@ -74,6 +74,18 @@ describe('ChatScreen', () => {
     red.mockRestore();
   });
 
+  it.each([
+    [500, 'No sabemos si se envió', 'Si llegó, la respuesta aparece al volver a abrir el chat.'],
+    [422, 'No se envió', 'Probá de nuevo.'],
+  ])('un envío que falla con %i lo dice en la burbuja y en el composer', async (status, burbuja, composer) => {
+    const red = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status }));
+    dejarPendiente('hola que falla');
+    renderChatScreen();
+    expect(await screen.findByTestId('chat-bubble-aviso')).toHaveTextContent(burbuja);
+    expect(screen.getByRole('alert')).toHaveTextContent(composer);
+    red.mockRestore();
+  });
+
   it('BL-W9: manda al montar la pregunta que dejó una pantalla de ayuda, y vacía el buzón', async () => {
     dejarPendiente('¿Cómo emito mi primera factura?');
     renderChatScreen();

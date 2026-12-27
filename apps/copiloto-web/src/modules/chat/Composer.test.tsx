@@ -55,6 +55,13 @@ describe('Composer', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('No pudimos enviar tu mensaje. Probá de nuevo.');
   });
 
+  it('en `error` y en duda no invita a repetirlo', () => {
+    renderComposer({ sendStatus: 'error', onSend: vi.fn(), envioEnDuda: true });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'No sabemos si tu mensaje se envió. Si llegó, la respuesta aparece al volver a abrir el chat.',
+    );
+  });
+
   it('deshabilita el input mientras sendStatus=sending', () => {
     renderComposer({ sendStatus: 'sending', onSend: vi.fn() });
     expect(screen.getByPlaceholderText('Escribí, o hablá…')).toBeDisabled();
