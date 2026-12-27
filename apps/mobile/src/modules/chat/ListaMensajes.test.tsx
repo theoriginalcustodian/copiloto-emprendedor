@@ -1181,19 +1181,27 @@ describe('ListaMensajes — E1.93: lo último no queda detrás del campo', () =>
     return { delScroll, deLaLista, cambiar: (m: ChatMessage[]) => rerender(arbol(m)), lista: screen.getByTestId('lista-mensajes') };
   }
 
+  async function terminarPrimeraBajada() {
+    await fireEvent(screen.getByTestId('fila-ultima'), 'layout');
+    await new Promise((r) => setTimeout(r, 350));
+  }
+
   it('baja con el scroll de adentro, que cuenta el margen, y no con el de la lista', async () => {
     const { delScroll, deLaLista, cambiar } = await montar(uno);
+    await terminarPrimeraBajada();
     await cambiar(dos);
     expect(delScroll).toHaveBeenCalledWith({ animated: true });
     expect(deLaLista).not.toHaveBeenCalled();
   });
 
-  it('al abrir un hilo guardado baja sin animación, también mientras la lista sigue creciendo', async () => {
+  it('al abrir baja sin animación, aunque lleguen mensajes antes de dibujar el último', async () => {
+    const tres: ChatMessage[] = [...dos, { id: 'm3', role: 'assistant', text: 'del servidor' }];
     const { delScroll, lista, cambiar } = await montar([]);
     await cambiar(dos);
     await fireEvent(lista, 'contentSizeChange', 360, 2000);
+    await cambiar(tres);
     await fireEvent(lista, 'contentSizeChange', 360, 4000);
-    expect(delScroll.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(delScroll.mock.calls.length).toBeGreaterThanOrEqual(3);
     expect(delScroll.mock.calls.every(([opciones]) => (opciones as { animated: boolean }).animated === false)).toBe(true);
   });
 

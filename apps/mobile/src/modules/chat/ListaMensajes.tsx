@@ -586,6 +586,9 @@ const FilaMensaje = memo(function FilaMensaje({
 /** A cuánto del fondo se sigue considerando que el usuario está mirando lo último. */
 const MARGEN_PEGADO_AL_FONDO = 120;
 
+/** Margen para que la última corrección de alto de la primera bajada siga sin animar. */
+const ESPERA_TRAS_LA_PRIMERA_BAJADA = 300;
+
 /**
  * Si el hilo sigue «pegado» al fondo después de un evento de scroll. Cerca del fondo, sí. Lejos, sólo se
  * despega cuando la posición BAJA respecto de la anterior (la persona subió): las posiciones intermedias de la
@@ -628,17 +631,20 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
     // El del ScrollView va al final del contenido real. Con el hilo vacío no se baja (bienvenida, Soporte).
     const hayMensajes = messages.length > 0;
     // La primera bajada, la de abrir el hilo guardado, va sin animación: la lista crece por tandas y con animación
-    // 300 mensajes tardaban más de 3 s en llegar al final. Se anima recién cuando llega un mensaje nuevo.
-    const idUltimo = messages.length > 0 ? messages[messages.length - 1].id : null;
-    const ultimoAlAbrir = useRef<string | null>(null);
-    if (ultimoAlAbrir.current === null) ultimoAlAbrir.current = idUltimo;
-    const animar = idUltimo !== ultimoAlAbrir.current;
+    // 300 mensajes tardaban más de 3 s en llegar al final. Se anima recién cuando la última fila ya se dibujó una
+    // vez, no ante el primer mensaje distinto: al abrir, el servidor agrega mensajes mientras todavía se baja.
+    const yaBajo = useRef(false);
+    const alMedirLaUltima = useCallback(() => {
+      setTimeout(() => {
+        yaBajo.current = true;
+      }, ESPERA_TRAS_LA_PRIMERA_BAJADA);
+    }, []);
     const irAlFondo = useCallback(() => {
       if (!hayMensajes) return;
       // El tipo de `getScrollResponder()` no declara `scrollToEnd`.
       const scroll = listRef.current?.getScrollResponder?.() as unknown as ScrollView | null | undefined;
-      scroll?.scrollToEnd?.({ animated: animar });
-    }, [hayMensajes, animar]);
+      scroll?.scrollToEnd?.({ animated: yaBajo.current });
+    }, [hayMensajes]);
 
     useEffect(() => {
       pegadoAlFondo.current = true;
@@ -651,7 +657,8 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
     // fact-voz (d): cuál mensaje propio no se puede dar por recibido todavía (ver `idMensajeSinConfirmar`).
     const idSinConfirmar = useMemo(() => idMensajeSinConfirmar(messages, sendStatus), [messages, sendStatus]);
 
-    // SM-D1: sólo en `idUltimo` (arriba) los `choices` siguen esperando respuesta.
+    // SM-D1: el último mensaje del hilo — el único cuyos `choices` siguen esperando respuesta.
+    const idUltimo = messages.length > 0 ? messages[messages.length - 1].id : null;
 
     // hitl (a.4): ids de los mensajes que llegaron DESPUÉS de que entró el aviso — los únicos cuyo recibo
     // puede cerrar su tarjeta. `null` = nadie (sin salida o sin aviso de origen).
@@ -667,7 +674,11 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
       ({ item, index }: ListRenderItemInfo<ChatMessage>) => (
         // El RITMO del hilo (Martin 14/11): lo que dice el mismo que habló recién va pegado (6); cuando cambia
         // quién habla, aire (22). Antes todo iba a 8 y el hilo era una columna pareja, sin turnos.
-        <View style={{ marginTop: index === 0 ? 0 : messages[index - 1]?.role === item.role ? 6 : 22 }}>
+        <View
+          testID={item.id === idUltimo ? 'fila-ultima' : undefined}
+          onLayout={item.id === idUltimo ? alMedirLaUltima : undefined}
+          style={{ marginTop: index === 0 ? 0 : messages[index - 1]?.role === item.role ? 6 : 22 }}
+        >
           {separadores.has(item.id) && (
             <Text
               testID="separador-dia"
@@ -694,7 +705,7 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
           />
         </View>
       ),
-      [onChoice, onResolverTarjeta, separadores, tema, idSinConfirmar, idsConSalida, onVolverDelRecibo, idUltimo, messages],
+      [onChoice, onResolverTarjeta, separadores, tema, idSinConfirmar, idsConSalida, onVolverDelRecibo, idUltimo, messages, alMedirLaUltima],
     );
     const keyExtractor = useCallback((item: ChatMessage) => item.id, []);
 
