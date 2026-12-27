@@ -1210,9 +1210,9 @@ describe('PantallaTuDia — cuando el pedido no llega (E1.135)', () => {
   });
 
   it.each([
-    ['408', () => cambiarEstadoMock.mockRejectedValue(new ApiError(408)), 'No pudimos confirmar el cambio'],
-    ['500', () => cambiarEstadoMock.mockRejectedValue(new ApiError(500)), 'No pudimos confirmar el cambio'],
-    ['429', () => cambiarEstadoMock.mockRejectedValue(new ApiError(429)), 'No se pudo mover la tarjeta'],
+    ['408', () => cambiarEstadoMock.mockRejectedValue(new ApiError(408, 'falla')), 'No pudimos confirmar el cambio'],
+    ['500', () => cambiarEstadoMock.mockRejectedValue(new ApiError(500, 'falla')), 'No pudimos confirmar el cambio'],
+    ['429', () => cambiarEstadoMock.mockRejectedValue(new ApiError(429, 'falla')), 'No se pudo mover la tarjeta'],
     ['503', () => cambiarEstadoMock.mockResolvedValue({ status: 'no_disponible' }), 'No se pudo mover la tarjeta'],
   ])('mover con %s: un solo aviso, con el título que corresponde', async (_caso, preparar, titulo) => {
     preparar();
@@ -1222,9 +1222,9 @@ describe('PantallaTuDia — cuando el pedido no llega (E1.135)', () => {
   });
 
   it.each([
-    ['408', () => borrarMock.mockRejectedValue(new ApiError(408)), 'No pudimos confirmar si se borró', 'Probá de nuevo.'],
-    ['500', () => borrarMock.mockRejectedValue(new ApiError(500)), 'No pudimos confirmar si se borró', 'Probá de nuevo.'],
-    ['429', () => borrarMock.mockRejectedValue(new ApiError(429)), 'No se pudo borrar la tarjeta', FALLA],
+    ['408', () => borrarMock.mockRejectedValue(new ApiError(408, 'falla')), 'No pudimos confirmar si se borró', 'Probá de nuevo.'],
+    ['500', () => borrarMock.mockRejectedValue(new ApiError(500, 'falla')), 'No pudimos confirmar si se borró', 'Probá de nuevo.'],
+    ['429', () => borrarMock.mockRejectedValue(new ApiError(429, 'falla')), 'No se pudo borrar la tarjeta', FALLA],
     ['503', () => borrarMock.mockResolvedValue({ status: 'no_disponible' }), 'No se pudo borrar la tarjeta', FALLA],
   ])('borrar con %s: un solo aviso, con el título que corresponde', async (_caso, preparar, titulo, cuerpo) => {
     preparar();

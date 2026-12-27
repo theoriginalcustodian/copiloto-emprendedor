@@ -553,9 +553,9 @@ describe('MidiaScreen — cuando el pedido no llega (E1.135)', () => {
   });
 
   it.each([
-    ['408', () => cambiarEstadoMock.mockRejectedValue(new ApiError(408)), 'No pudimos confirmar el cambio. Probá de nuevo en un momento.'],
-    ['500', () => cambiarEstadoMock.mockRejectedValue(new ApiError(500)), 'No pudimos confirmar el cambio. Probá de nuevo en un momento.'],
-    ['429', () => cambiarEstadoMock.mockRejectedValue(new ApiError(429)), 'No se pudo mover la tarjeta. Probá de nuevo en un momento.'],
+    ['408', () => cambiarEstadoMock.mockRejectedValue(new ApiError(408, 'falla')), 'No pudimos confirmar el cambio. Probá de nuevo en un momento.'],
+    ['500', () => cambiarEstadoMock.mockRejectedValue(new ApiError(500, 'falla')), 'No pudimos confirmar el cambio. Probá de nuevo en un momento.'],
+    ['429', () => cambiarEstadoMock.mockRejectedValue(new ApiError(429, 'falla')), 'No se pudo mover la tarjeta. Probá de nuevo en un momento.'],
     ['503', () => cambiarEstadoMock.mockResolvedValue({ status: 'no_disponible' }), 'No se pudo mover la tarjeta. Probá de nuevo en un momento.'],
     ['400', () => cambiarEstadoMock.mockResolvedValue({ status: 'estado_invalido', motivo: 'Ese estado no va.' }), 'Ese estado no va.'],
   ])('avanzar con %s', async (_caso, preparar, texto) => {
@@ -565,9 +565,9 @@ describe('MidiaScreen — cuando el pedido no llega (E1.135)', () => {
   });
 
   it.each([
-    ['408', () => borrarMock.mockRejectedValue(new ApiError(408)), 'No pudimos confirmar si se borró. Probá de nuevo.'],
-    ['500', () => borrarMock.mockRejectedValue(new ApiError(500)), 'No pudimos confirmar si se borró. Probá de nuevo.'],
-    ['429', () => borrarMock.mockRejectedValue(new ApiError(429)), 'No se pudo borrar la tarjeta. Probá de nuevo en un momento.'],
+    ['408', () => borrarMock.mockRejectedValue(new ApiError(408, 'falla')), 'No pudimos confirmar si se borró. Probá de nuevo.'],
+    ['500', () => borrarMock.mockRejectedValue(new ApiError(500, 'falla')), 'No pudimos confirmar si se borró. Probá de nuevo.'],
+    ['429', () => borrarMock.mockRejectedValue(new ApiError(429, 'falla')), 'No se pudo borrar la tarjeta. Probá de nuevo en un momento.'],
     ['503', () => borrarMock.mockResolvedValue({ status: 'no_disponible' }), 'No se pudo borrar la tarjeta. Probá de nuevo en un momento.'],
   ])('borrar con %s', async (_caso, preparar, texto) => {
     preparar();
