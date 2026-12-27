@@ -696,6 +696,10 @@ describe('avisosDeEnvio', () => {
     expect(de(duda, otro, respuesta('a1'), respuesta('a2'))).toEqual([]);
   });
 
+  it('uno que seguro no llegó no se cuenta como pendiente: la respuesta es del que está en duda', () => {
+    expect(de(seguro, { ...duda, id: 'u2' }, respuesta('a1'))).toEqual([['u1', 'no_se_envio']]);
+  });
+
   it('la tarjeta de actividad registrada no cuenta como respuesta', () => {
     const actividad: M = { id: 'a1', role: 'assistant', card: { kind: 'actividad_registrada' } as M['card'] };
     expect(de(duda, actividad)).toEqual([['u1', 'no_se_sabe']]);

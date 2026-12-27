@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react';
 
-import { avisosDeEnvio, tomarPendiente } from '@copiloto/core';
+import { tomarPendiente } from '@copiloto/core';
 
 import { Composer } from './Composer';
 import { MessageList } from './MessageList';
@@ -60,7 +60,8 @@ export function ChatScreen({
   const { messages, sendStatus, send, marcarConexionDescartada } = useChat();
   const isDesktop = variant === 'desktop';
   const ultimoPropio = messages.filter((m) => m.role === 'user').pop();
-  const envioEnDuda = ultimoPropio != null && avisosDeEnvio(messages).get(ultimoPropio.id) === 'no_se_sabe';
+  // Por la marca y no por `avisosDeEnvio`: cuando llega la respuesta, el envío sigue en `error` y no debe invitar a repetir.
+  const envioEnDuda = ultimoPropio?.noEnviado === true && !ultimoPropio.noLlego;
   // K-11 / BL-J8: gate `requiere_conexion` → sheet en contexto; al volver de conectar se reenvía el
   // pedido. HOJA: `marcarConexionDescartada` persiste «Ahora no» en el mensaje (sobrevive a un reload).
   const conexion = useConexionRequerida(messages, send, undefined, marcarConexionDescartada);

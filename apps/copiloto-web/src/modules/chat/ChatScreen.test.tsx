@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { dejarPendiente, tomarPendiente } from '@copiloto/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -85,6 +85,34 @@ describe('ChatScreen', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(composer);
     red.mockRestore();
   });
+
+  it('en duda y con las respuestas ya a la vista: el aviso de abajo sigue sin invitar a repetir', async () => {
+    let envios = 0;
+    const red = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+      if (String(url).endsWith('/chat') && init?.method === 'POST') {
+        envios += 1;
+        return envios === 1 ? json({ wf_id: 'w', accepted: true }) : json({}, 502);
+      }
+      if (String(url).includes('/reply')) {
+        const replies = envios < 2 || String(url).includes('after_id=2') ? [] : [{ id: 1, reply_text: 'R1' }, { id: 2, reply_text: 'R2' }];
+        return json({ replies, next_id: replies.length });
+      }
+      return json({});
+    });
+    dejarPendiente('uno');
+    renderChatScreen();
+    await screen.findByText('uno');
+    await waitFor(() => expect(screen.getByTestId('chat-bubble-recibido')).toBeInTheDocument());
+    const campo = screen.getByPlaceholderText('Escribí, o hablá…');
+    fireEvent.change(campo, { target: { value: 'dos' } });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+    expect(await screen.findByText('R2', undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-bubble-aviso')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('Si llegó, la respuesta aparece al volver a abrir el chat.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Probá de nuevo');
+    red.mockRestore();
+  }, 15_000);
 
   it('BL-W9: manda al montar la pregunta que dejó una pantalla de ayuda, y vacía el buzón', async () => {
     dejarPendiente('¿Cómo emito mi primera factura?');

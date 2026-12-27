@@ -1563,6 +1563,7 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
     await falla(1, new ApiError(500, 'x'));
     expect(textos(v)).toEqual(['uno', '¿Confirmás?']);
     expect(avisos(v)).toEqual([]);
+    expect(estado(v).messages[0]!.noEnviado).toBeUndefined();
     await v.unmount();
   });
 
