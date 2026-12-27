@@ -25,6 +25,8 @@ tags: [fotos]
 - scrollUntilVisible:
     element:
       id: facturacion-me-deben-abrir-${output.deudaId}
+    # La barra de dictado flota sobre el pie de la lista: centrar la fila antes de tocarla.
+    centerElement: true
     timeout: 300000
     speed: 70
 - takeScreenshot: 01-te-deben
@@ -91,3 +93,16 @@ tags: [fotos]
     text: .*Nota de crédito C.*
 - waitForAnimationToEnd
 - takeScreenshot: 10-detalle-nota
+# ¿Se puede sacar la última fila de debajo de la barra de dictado?
+- tapOn:
+    id: detalle-comprobante-cerrar
+- waitForAnimationToEnd
+- repeat:
+    times: 60
+    commands:
+      - swipe:
+          start: 50%, 65%
+          end: 50%, 30%
+          duration: 300
+- waitForAnimationToEnd
+- takeScreenshot: 11-fondo-de-la-lista
