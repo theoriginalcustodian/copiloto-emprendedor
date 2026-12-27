@@ -38,7 +38,7 @@ import {
   textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
-import { useSinGuardar } from '../../navegacion/useSinGuardar';
+import { useSalidaCuidada, useSinGuardar } from '../../navegacion/useSinGuardar';
 import { CampoTexto, FilaBotones } from '../../theme/glass/campos';
 import {
   AccionesResumen,
@@ -128,6 +128,7 @@ export function FormularioIngreso({
   testID = 'ingreso-form',
 }: FormularioIngresoProps) {
   const tema = useTema();
+  const salir = useSalidaCuidada();
   const [monto, setMonto] = useState(decimalParaEditar(iniciales?.monto ?? ''));
   const [cliente, setCliente] = useState(iniciales?.cliente ?? '');
   const [medio, setMedio] = useState(iniciales?.medio ?? '');
@@ -138,6 +139,9 @@ export function FormularioIngreso({
   const [duplicado, setDuplicado] = useState<{ mensaje: string; candidato: Ingreso | null } | null>(null);
   /** Ya guardado, con lo que faltó. Se queda en pantalla para poder completarlo sin volver a empezar. */
   const [guardado, setGuardado] = useState<Ingreso | null>(null);
+
+  /** Lo que había en los opcionales al anotar: lo escrito después todavía no está guardado. */
+  const [anotado, setAnotado] = useState({ cliente: '', medio: '', concepto: '' });
 
   /**
    * Misma regla que el cobro de una factura: **una clave por GESTO**, conservada entre reintentos y
@@ -155,9 +159,17 @@ export function FormularioIngreso({
     esDecimalPositivo(iniciales?.monto ?? '') ? [] : ['monto'],
   );
 
-  // El alta arranca vacía: cualquier dato (tipeado o dictado) es un cambio. Ya guardado, no hay qué perder.
+  const sinCompletar = (escrito: string, alAnotar: string, enLaFila: string | null | undefined) =>
+    escrito.trim() !== '' && escrito.trim() !== alAnotar.trim() && escrito.trim() !== (enLaFila ?? '').trim();
+
+  // El alta arranca vacía: cualquier dato (tipeado o dictado) es un cambio. Ya guardado, lo que se agregue.
   useSinGuardar({
-    sucio: guardado == null && (monto !== '' || cliente !== '' || medio !== '' || concepto !== '' || iniciales?.fecha !== undefined),
+    sucio:
+      guardado == null
+        ? monto !== '' || cliente !== '' || medio !== '' || concepto !== '' || iniciales?.fecha !== undefined
+        : sinCompletar(cliente, anotado.cliente, guardado.clienteNombre) ||
+          sinCompletar(medio, anotado.medio, guardado.medio) ||
+          sinCompletar(concepto, anotado.concepto, guardado.concepto),
     ocupado: enviando,
     alCerrar: guardado != null ? (onListo ?? onCancelar) : () => void cancelar(),
   });
@@ -189,6 +201,7 @@ export function FormularioIngreso({
     mandados.current.clear();
     dudas.current.clear();
     setDuplicado(null);
+    setAnotado({ cliente, medio, concepto });
     setGuardado(ingreso);
     onGuardado(ingreso);
   }
@@ -336,6 +349,7 @@ export function FormularioIngreso({
         ...(concepto.trim() !== '' ? { concepto: concepto.trim() } : {}),
       });
       if (res.status === 'ok') {
+        setAnotado({ cliente, medio, concepto });
         setGuardado(res.ingreso);
         onGuardado(res.ingreso);
         return;
@@ -405,7 +419,14 @@ export function FormularioIngreso({
                 deshabilitado: enviando,
                 testID: `${testID}-completar`,
               },
-              { etiqueta: 'Así está bien', onPress: onListo ?? onCancelar, variante: 'secundario', testID: `${testID}-listo` },
+              {
+                etiqueta: 'Así está bien',
+                // Con algo escrito para completar, pregunta; con el envío en curso todavía no se sabe qué quedó.
+                onPress: () => salir(onListo ?? onCancelar),
+                variante: 'secundario',
+                deshabilitado: enviando,
+                testID: `${testID}-listo`,
+              },
             ]}
           />
         </View>
