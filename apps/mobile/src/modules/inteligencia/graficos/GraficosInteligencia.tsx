@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
@@ -34,19 +34,37 @@ import { AnilloCategorias } from './AnilloCategorias';
  * `onSegmentoPress`, no se simula un handler que no hace nada.
  */
 
-function useGrafico<R>(leer: () => Promise<R>): R | { status: 'error' } | null {
+export interface Relectura {
+  /** Cambia cuando hay que volver a leer. */
+  relectura?: number;
+  /** Recibe cada lectura; `false` = falló y sigue a la vista lo anterior. Tiene que ser estable (`useCallback`). */
+  alLeer?: (lectura: Promise<boolean>) => void;
+}
+
+function useGrafico<R extends { status: string }>(
+  leer: () => Promise<R>,
+  { relectura, alLeer }: Relectura,
+): R | { status: 'error' } | null {
+  const hayDatos = useRef(false);
   const [resultado, setResultado] = useState<R | { status: 'error' } | null>(null);
   useEffect(() => {
     let vivo = true;
-    void (async () => {
+    const lectura = (async (): Promise<boolean> => {
       // Sin red la tarjeta no se dibuja, igual que con `no_disponible`.
       const res = await leer().catch(() => ({ status: 'error' as const }));
-      if (vivo) setResultado(res);
+      if (!vivo) return true;
+      if (res.status !== 'ok' && hayDatos.current) {
+        return false;
+      }
+      hayDatos.current = res.status === 'ok';
+      setResultado(res);
+      return true;
     })();
+    alLeer?.(lectura);
     return () => {
       vivo = false;
     };
-  }, [leer]);
+  }, [leer, relectura, alLeer]);
   return resultado;
 }
 
@@ -59,9 +77,9 @@ function Cargando({ testID }: { testID: string }) {
   );
 }
 
-function TarjetaCategorias() {
+function TarjetaCategorias({ relectura }: { relectura: Relectura }) {
   const leer = useCallback(() => leerGraficoCategorias(), []);
-  const res = useGrafico(leer);
+  const res = useGrafico(leer, relectura);
 
   if (res == null) return <Cargando testID="inteligencia-grafico-categorias-cargando" />;
   if (res.status !== 'ok' || res.modo !== 'serie') return null;
@@ -124,10 +142,10 @@ function AnilloMargen({ pct }: { pct: number }) {
  * a la vista —el anillo con lo que queda de cada $100— y dos trabajos: el que más dejó y el que menos. La lista
  * entera ya no se muestra; cómo se hizo la cuenta va en un pie chico.
  */
-function TarjetaMargenTrabajo() {
+function TarjetaMargenTrabajo({ relectura }: { relectura: Relectura }) {
   const tema = useTema();
   const leer = useCallback(() => leerGraficoMargenTrabajo(), []);
-  const res = useGrafico(leer);
+  const res = useGrafico(leer, relectura);
 
   if (res == null) return <Cargando testID="inteligencia-grafico-margen-trabajo-cargando" />;
   if (res.status !== 'ok' || res.modo !== 'lista') return null;
@@ -237,14 +255,14 @@ function TarjetaMargenTrabajo() {
   );
 }
 
-export function GraficosInteligencia() {
+export function GraficosInteligencia(relectura: Relectura) {
   return (
     <View style={styles.contenedor} testID="inteligencia-graficos">
       {/* SM-N32 (decisión del operador, 2026-11-04): la tarjeta «Facturación» se RETIRA — el mapa no la
           dibuja. El gráfico de facturación sigue en core (`leerGraficoFacturacion`) por si vuelve. */}
       {/* «Entró vs. salió» dejó de ser tarjeta (Martin 15/11): lo dice «Lo que te quedó», arriba de la pantalla. */}
-      <TarjetaCategorias />
-      <TarjetaMargenTrabajo />
+      <TarjetaCategorias relectura={relectura} />
+      <TarjetaMargenTrabajo relectura={relectura} />
     </View>
   );
 }

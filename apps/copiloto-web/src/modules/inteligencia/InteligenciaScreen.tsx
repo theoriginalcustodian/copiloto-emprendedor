@@ -10,6 +10,7 @@ import './inteligencia.css';
 const SKELETON_ROWS = 3;
 /** El botón es `<id>-reintentar`, armado igual que en `AvisoReintentar` de la app. */
 const ID_SIN_ACTUALIZAR = 'inteligencia-sin-actualizar';
+const ID_NO_DISPONIBLE = 'inteligencia-no-disponible';
 
 type EstadoLista = 'cargando' | 'ok' | 'error' | 'no_disponible';
 /** `viejo` = contestó después de que saliera otro pedido: no se usa para nada. */
@@ -74,8 +75,25 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
   const pedido = useRef(0);
   const hayDatos = useRef(false);
   const [sinActualizar, setSinActualizar] = useState(false);
-  // Sube en cada refresco bueno: los gráficos y el acumulado se vuelven a montar y releen lo suyo.
+  // El número del último refresco bueno: los gráficos y el acumulado releen lo suyo sin borrar lo que muestran.
   const [relectura, setRelectura] = useState(0);
+  // La portada pudo salir bien y un gráfico no: lo que se ve de él quedó viejo y no se dice «Al día».
+  const lecturas = useRef<Promise<boolean>[]>([]);
+  const alLeer = useCallback((l: Promise<boolean>) => void lecturas.current.push(l), []);
+  // Los efectos de los hijos corren antes que éste: acá ya están las lecturas de esta vuelta.
+  useEffect(() => {
+    if (relectura === 0) return;
+    void Promise.all(lecturas.current).then((bien) => {
+      // Ya salió otro pedido: esta vuelta no toca nada, aunque falte redibujar.
+      if (!vivo.current || pedido.current !== relectura) return;
+      setActualizando(false);
+      if (bien.includes(false)) return setSinActualizar(true);
+      setSinActualizar(false);
+      // Confirmación textual de que terminó (WCAG 1.4.1), no sólo el indicador que se va.
+      setAlDia(true);
+      timerAlDia.current = setTimeout(() => setAlDia(false), MS_AL_DIA);
+    });
+  }, [relectura]);
 
   const cargar = useCallback((silencioso = false): Promise<Carga> => {
     if (!silencioso) setEstado('cargando');
@@ -90,11 +108,11 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
       (res): Carga => {
         if (!vivo.current || n !== pedido.current) return 'viejo';
         if (res.status === 'no_disponible') return fallo('no_disponible');
-        if (hayDatos.current) setRelectura((r) => r + 1);
+        lecturas.current = [];
+        if (hayDatos.current) setRelectura(n);
         hayDatos.current = true;
         setPortada(res.portada);
         setEstado('ok');
-        setSinActualizar(false);
         return 'ok';
       },
       (): Carga => (!vivo.current || n !== pedido.current ? 'viejo' : fallo('error')),
@@ -111,13 +129,7 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
     if (timerAlDia.current != null) clearTimeout(timerAlDia.current);
     const carga = await cargar(true);
     if (!vivo.current || carga === 'viejo') return;
-    setActualizando(false);
-    if (carga !== 'ok') return;
-    // «Al día · recién»: confirmación textual de que terminó (WCAG 1.4.1), no sólo el botón que vuelve.
-    setAlDia(true);
-    timerAlDia.current = setTimeout(() => {
-      if (vivo.current) setAlDia(false);
-    }, MS_AL_DIA);
+    if (carga === 'fallo') setActualizando(false);
   }
 
   /** Un importe para un KPI: «—» si no vino, nunca «$0». */
@@ -204,9 +216,12 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
         )}
 
         {estado === 'no_disponible' && (
-          <p className="inteligencia-screen__empty" data-testid="inteligencia-no-disponible">
-            El resumen de tu negocio todavía no está disponible en tu copiloto.
-          </p>
+          <div className="inteligencia-screen__empty" data-testid="inteligencia-no-disponible" role="alert">
+            <p>No pudimos cargar el resumen de tu negocio.</p>
+            <Button variant="cancel" onClick={() => void cargar()} data-testid={`${ID_NO_DISPONIBLE}-reintentar`}>
+              Probar de nuevo
+            </Button>
+          </div>
         )}
 
         {estado === 'ok' && portada != null && (
@@ -277,7 +292,7 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
             </div>
 
             {/* ACUMULADO DEL AÑO (BL-X2) — ex-Contabilidad; fail-soft: si su endpoint falla no se dibuja. */}
-            <AcumuladoAnual key={`acumulado-${relectura}`} />
+            <AcumuladoAnual relectura={relectura} alLeer={alLeer} />
 
             {/* POR COBRAR — mockup: `.bloque` con cifra "grande" + vencido resaltado (acento de
                 marca, no un rojo semántico aparte). */}
@@ -324,7 +339,7 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
                 agregado ni los tokens semánticos de semáforo existen hoy — ver el hallazgo en
                 `coordinacion/abierto/`. */}
             <div className="inteligencia-screen__graficos" data-testid="inteligencia-graficos-seccion">
-              <GraficosInteligencia key={`graficos-${relectura}`} />
+              <GraficosInteligencia relectura={relectura} alLeer={alLeer} />
             </div>
           </div>
         )}

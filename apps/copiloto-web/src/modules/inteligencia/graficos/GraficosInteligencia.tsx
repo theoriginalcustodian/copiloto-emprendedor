@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   CATEGORIAS_GASTO,
@@ -32,19 +32,37 @@ import { GraficoTorta } from './GraficoTorta';
  * rótulo tal cual, sólo con la card nueva.
  */
 
-function useGrafico<R>(leer: () => Promise<R>): R | { status: 'error' } | null {
+export interface Relectura {
+  /** Cambia cuando hay que volver a leer. */
+  relectura?: number;
+  /** Recibe cada lectura; `false` = falló y sigue a la vista lo anterior. Tiene que ser estable (`useCallback`). */
+  alLeer?: (lectura: Promise<boolean>) => void;
+}
+
+function useGrafico<R extends { status: string }>(
+  leer: () => Promise<R>,
+  { relectura, alLeer }: Relectura,
+): R | { status: 'error' } | null {
+  const hayDatos = useRef(false);
   const [resultado, setResultado] = useState<R | { status: 'error' } | null>(null);
   useEffect(() => {
     let vivo = true;
-    void (async () => {
+    const lectura = (async (): Promise<boolean> => {
       // Sin red la tarjeta no se dibuja, igual que con `no_disponible`.
       const res = await leer().catch(() => ({ status: 'error' as const }));
-      if (vivo) setResultado(res);
+      if (!vivo) return true;
+      if (res.status !== 'ok' && hayDatos.current) {
+        return false;
+      }
+      hayDatos.current = res.status === 'ok';
+      setResultado(res);
+      return true;
     })();
+    alLeer?.(lectura);
     return () => {
       vivo = false;
     };
-  }, [leer]);
+  }, [leer, relectura, alLeer]);
   return resultado;
 }
 
@@ -52,9 +70,9 @@ function Cargando({ testId }: { testId: string }) {
   return <div className="graficos-inteligencia__cargando" data-testid={testId} aria-hidden="true" />;
 }
 
-function TarjetaEntroVsSalio() {
+function TarjetaEntroVsSalio({ relectura }: { relectura: Relectura }) {
   const leer = useCallback(() => leerGraficoEntroVsSalio(), []);
-  const res = useGrafico(leer);
+  const res = useGrafico(leer, relectura);
 
   if (res == null) return <Cargando testId="inteligencia-grafico-entro-vs-salio-cargando" />;
   if (res.status !== 'ok' || res.modo !== 'serie') return null;
@@ -78,9 +96,9 @@ function TarjetaEntroVsSalio() {
   );
 }
 
-function TarjetaCategorias() {
+function TarjetaCategorias({ relectura }: { relectura: Relectura }) {
   const leer = useCallback(() => leerGraficoCategorias(), []);
-  const res = useGrafico(leer);
+  const res = useGrafico(leer, relectura);
 
   if (res == null) return <Cargando testId="inteligencia-grafico-categorias-cargando" />;
   if (res.status !== 'ok' || res.modo !== 'serie') return null;
@@ -108,9 +126,9 @@ function TarjetaCategorias() {
   );
 }
 
-function TarjetaMargenTrabajo() {
+function TarjetaMargenTrabajo({ relectura }: { relectura: Relectura }) {
   const leer = useCallback(() => leerGraficoMargenTrabajo(), []);
-  const res = useGrafico(leer);
+  const res = useGrafico(leer, relectura);
 
   if (res == null) return <Cargando testId="inteligencia-grafico-margen-trabajo-cargando" />;
   if (res.status !== 'ok' || res.modo !== 'lista') return null;
@@ -165,13 +183,13 @@ function TarjetaMargenTrabajo() {
   );
 }
 
-export function GraficosInteligencia() {
+export function GraficosInteligencia(relectura: Relectura) {
   return (
     <div className="graficos-inteligencia" data-testid="inteligencia-graficos">
       {/* SM-N32 (decisión del operador, 2026-11-04): la tarjeta «Facturación» se RETIRA también de la web — el mapa no la dibuja. */}
-      <TarjetaEntroVsSalio />
-      <TarjetaCategorias />
-      <TarjetaMargenTrabajo />
+      <TarjetaEntroVsSalio relectura={relectura} />
+      <TarjetaCategorias relectura={relectura} />
+      <TarjetaMargenTrabajo relectura={relectura} />
     </div>
   );
 }
