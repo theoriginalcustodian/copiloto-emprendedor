@@ -1,0 +1,89 @@
+# Criterios 6 y 7 del MVP: cargar, corregir y borrar un gasto y ver cambiar los números.
+appId: app.copiloto.emprendedor.e2e
+name: gasto
+tags: [gasto]
+env:
+  MONTO: "1500"
+  CORREGIDO: "2300"
+---
+- runFlow:
+    file: _alta.yaml
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: total_antes
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: gastos
+- tapOn:
+    id: gastos-nuevo
+- waitForAnimationToEnd
+- tapOn:
+    id: gasto-monto-input
+- inputText: ${MONTO}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: gasto-guardar
+- tapOn:
+    id: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: gastos-resumen
+      containsDescendants:
+        - text: ".*1\\.500.*"
+    timeout: 60000
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: gasto_existe
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: total_subio
+- takeScreenshot: gasto-cargado
+- tapOn:
+    id: gasto-[0-9]+
+- tapOn:
+    id: detalle-gasto-corregir
+- waitForAnimationToEnd
+- tapOn:
+    id: gasto-monto-input
+- eraseText: 10
+- inputText: ${CORREGIDO}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: gasto-guardar
+- tapOn:
+    id: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: detalle-gasto-monto
+      text: ".*2\\.300.*"
+    timeout: 60000
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: gasto_existe
+      MONTO: ${CORREGIDO}
+- scrollUntilVisible:
+    element:
+      id: detalle-gasto-borrar
+- tapOn:
+    id: detalle-gasto-borrar
+- tapOn:
+    id: detalle-gasto-borrar-si
+- extendedWaitUntil:
+    visible:
+      id: gastos-vacio
+    timeout: 60000
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: sin_gastos
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: total_volvio

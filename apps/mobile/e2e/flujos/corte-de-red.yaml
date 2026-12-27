@@ -1,0 +1,38 @@
+# Criterio 2 del MVP: sin red la app sigue con la sesión iniciada, avisa, y al volver la red se recupera. Sólo Android: en web `setAirplaneMode` no hace nada.
+# La app tiene que hablarle al servidor por una dirección que el modo avión corte (10.0.2.2, no `adb reverse`).
+appId: app.copiloto.emprendedor.e2e
+name: corte-de-red
+tags: [solo-android]
+---
+- runFlow:
+    file: _alta.yaml
+- setAirplaneMode: enabled
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: pantalla-midia
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      id: midia-no-disponible
+    timeout: 60000
+- assertNotVisible:
+    id: login-screen
+- takeScreenshot: sin-red
+- setAirplaneMode: disabled
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: pantalla-midia
+    timeout: 60000
+- extendedWaitUntil:
+    notVisible:
+      id: midia-no-disponible
+    timeout: 60000
+- assertNotVisible:
+    id: login-screen
+- takeScreenshot: con-red

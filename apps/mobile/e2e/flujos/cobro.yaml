@@ -1,0 +1,45 @@
+# Criterio 5 del MVP: registrar un cobro y que quede en los ingresos.
+appId: app.copiloto.emprendedor.e2e
+name: cobro
+tags: [cobro]
+env:
+  MONTO: "3700"
+---
+- runFlow:
+    file: _alta.yaml
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: ingresos
+- tapOn:
+    id: ingresos-nuevo
+- waitForAnimationToEnd
+- tapOn:
+    id: ingreso-form-monto-input
+- inputText: ${MONTO}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: ingreso-form-guardar
+- tapOn:
+    id: ingreso-form-guardar
+- extendedWaitUntil:
+    visible:
+      id: ingreso-form-completo|ingreso-form-falta|ingresos-resumen
+    timeout: 60000
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: cobro_existe
+- runFlow:
+    when:
+      visible:
+        id: ingreso-form-listo
+    commands:
+      - tapOn:
+          id: ingreso-form-listo
+- extendedWaitUntil:
+    visible:
+      text: ".*3\\.700.*"
+    timeout: 60000
+- takeScreenshot: cobro-registrado
