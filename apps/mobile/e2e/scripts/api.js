@@ -152,11 +152,11 @@ function sembrarE131Chico() {
   s.mandar('/perfil-negocio', { nombre_comercial: 'Prueba de recorrido', que_vende: 'Cosas de prueba' });
   s.mandar('/me/legal/aceptar', { version: '2026-11-13' });
   s.mandar('/me/onboarding/completar', {});
-  s.mandar('/gastos', { monto: '3555', categoria: 'mercaderia', origen: 'manual', proveedor: 'Proveedor' });
+  ['mercaderia', 'servicios', 'alquiler', 'sueldos'].forEach((c) => s.mandar('/gastos', { monto: '3555', categoria: c, origen: 'manual', proveedor: 'P' }));
 }
 function sembrarE131Grande() {
   const s = sesionUnica();
-  s.mandar('/gastos', { monto: '987656650766', categoria: 'mercaderia', origen: 'manual', proveedor: 'Proveedor' });
+  ['mercaderia', 'servicios', 'alquiler', 'sueldos'].forEach((c) => s.mandar('/gastos', { monto: '987656650766', categoria: c, origen: 'manual', proveedor: 'P' }));
   s.mandar('/ingresos', { monto: '987656654321', cliente_nombre: 'Cliente', concepto: 'Venta', idem_key: 'e131-' + Date.now(), confirmar_duplicado: true });
 }
 
