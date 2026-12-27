@@ -6,18 +6,31 @@ verdad y no una imitación: si el router dejara pasar un id ajeno, el fake se lo
 """
 from __future__ import annotations
 
+import asyncio
 import datetime
 import os
 import uuid
+from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from temporalio import activity
+from temporalio.testing import WorkflowEnvironment
+from temporalio.worker import Worker
 
-from presupuesto_store import (APROBADO, DESESTIMADO, PENDIENTE, TRANSICIONES, TransicionInvalida)
+from afip_factura_workflow import FacturaWorkflow
+from gasto_store import hoy_del_negocio
+from importes import decimal_exacto
 from paginado import formatear_cursor
+from presupuesto_store import (APROBADO, DESESTIMADO, PENDIENTE, TRANSICIONES, PresupuestoStore,
+                               TransicionInvalida)
 from presupuestos_web import create_presupuestos_app
+from test_confirmar_devuelve_si_valio import COLA, _actividades
+from tool_catalog import _run_registrar_presupuesto
 from trauma_store import TraumaStore
+from web import _wf_id_factura, make_abrir_borrador_de_presupuesto, make_signal_factura
 
 necesita_pg = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
                                  reason="requiere Postgres real (DATABASE_URL)")
@@ -83,8 +96,8 @@ class _FakePresupuestoStore:
              "cantidad_items": len(items),
              "estado": PENDIENTE, "estado_actualizado_en": None, "sin_respuesta": False,
              "items": [{"orden": n, "descripcion": i["descripcion"],
-                        "cantidad": f"{float(i['cantidad']):.2f}",
-                        "precio_unitario": f"{float(i['precio_unitario']):.2f}",
+                        "cantidad": decimal_exacto(i["cantidad"]),
+                        "precio_unitario": decimal_exacto(i["precio_unitario"]),
                         "codigo": i.get("codigo", "")} for n, i in enumerate(items)]}
         if idem_key:
             p["_idem_key"] = idem_key
@@ -722,3 +735,108 @@ def test_el_cursor_de_presupuestos_llega_al_store(monkeypatch):
     r = cli.get("/presupuestos", params={"cursor": formatear_cursor(*par)})
     assert r.status_code == 200, r.text
     assert recibido == [par]
+
+
+# --- E1.109: se factura la cantidad que dice el presupuesto -------------------------------------
+# Con el `PresupuestoStore` real: el de mentira no pasa por la columna ni por `detalle`.
+
+@pytest.fixture
+def tenant_real(conn_de_tenant):
+    cid = str(uuid.uuid4())
+    yield cid
+    conn = conn_de_tenant(cid)()
+    with conn.cursor() as cur:
+        for tabla in ("copiloto_presupuesto_items", "copiloto_presupuestos", "copiloto_eventos"):
+            cur.execute(f"DELETE FROM uc_factory.{tabla} WHERE cliente_id = %s", (cid,))
+    conn.close()
+
+
+def _app_real(conn_de_tenant, cid, **temporal):
+    return create_presupuestos_app(
+        require_tenant=_require_tenant_fixed(cid),
+        perfil_negocio_store_factory=lambda c: _FakePerfilStore({}, c),
+        presupuesto_store_factory=lambda c: PresupuestoStore(conn_de_tenant(c), c),
+        afip_cred_store_factory=lambda c: _FakeCredStore("20111111112"), **temporal)
+
+
+_CONSUMIDOR = {"nombre": "Consumidor", "doc_tipo": 99, "doc_nro": "0", "condicion_iva": 5}
+
+
+def _por_peso(cantidad="0.125", precio="1000"):
+    return {"concepto": "Venta por peso", "receptor": _CONSUMIDOR,
+            "items": [{"descripcion": "Azafrán", "cantidad": cantidad, "precio_unitario": precio}]}
+
+
+@necesita_pg
+def test_E1109_la_factura_lleva_la_cantidad_presupuestada(conn_de_tenant, tenant_real):
+    impreso: list = []
+
+    @activity.defn(name="generar_pdf_comprobante")
+    async def generar_pdf(cliente_id: str, cuit: str, template: str, params: dict, nro: int,
+                          tipo_cbte: int, punto_venta: int) -> dict:
+        impreso.append(params)
+        return {"ok": False}
+
+    actividades = [a for a in _actividades([]) if a.__name__ != "generar_pdf_comprobante"] + [generar_pdf]
+
+    async def correr():
+        async with await WorkflowEnvironment.start_time_skipping() as env:
+            async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
+                              activities=actividades):
+                app = _app_real(
+                    conn_de_tenant, tenant_real,
+                    abrir_borrador=make_abrir_borrador_de_presupuesto(env.client, task_queue=COLA),
+                    signal_factura=make_signal_factura(env.client))
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                             base_url="http://t") as cli:
+                    creado = (await cli.post("/presupuestos", json=_por_peso())).json()["presupuesto"]
+                    r = await cli.post(f"/presupuestos/{creado['id']}/facturar")
+                    assert r.status_code == 200, r.text
+                h = env.client.get_workflow_handle(_wf_id_factura(tenant_real, r.json()["factura_id"]))
+                await h.signal("cargar_datos_venta", {
+                    "fecha": hoy_del_negocio(await env.get_current_time()).isoformat(),
+                    "concepto": 1, "condicion_venta": "contado"})
+                for _ in range(100):
+                    estado = await h.query("estado")
+                    if estado["contexto_cargado"] and estado["token_confirmacion"]:
+                        break
+                    await asyncio.sleep(0.05)
+                item = estado["items"][0]
+                assert (item["cantidad"], item["subtotal"], estado["total"]) == ("0.125", "125.00", "125.00")
+                assert creado["total"] == "125.00"
+                assert (await h.execute_update("confirmar", estado["token_confirmacion"]))["aceptado"]
+                await h.result()
+
+    asyncio.run(correr())
+    [linea] = impreso[0]["items"]
+    assert (linea["quantity"], linea["unit_price"], linea["subtotal"]) == (0.125, 1000.0, 125.0)
+
+
+@necesita_pg
+def test_E1109_corregir_y_guardar_sin_cambios_no_cambia_cantidad_ni_precio(conn_de_tenant, tenant_real):
+    cli = TestClient(_app_real(conn_de_tenant, tenant_real))
+    primero = cli.post("/presupuestos", json=_por_peso("0.125", "10.125")).json()["presupuesto"]
+    leido = cli.get(f"/presupuestos/{primero['id']}").json()["presupuesto"]
+    # Lo que hace «Corregir»: manda de vuelta los ítems tal como los leyó.
+    segundo = cli.post("/presupuestos", json={**_por_peso(), "items": leido["items"],
+                                             "reemplaza_a": primero["id"]}).json()["presupuesto"]
+
+    assert segundo["id"] != primero["id"]
+    for p in (leido, segundo):
+        assert (p["items"][0]["cantidad"], p["items"][0]["precio_unitario"]) == ("0.125", "10.125")
+    assert segundo["total"] == primero["total"]
+
+
+@necesita_pg
+def test_E1109_lo_que_propone_el_chat_se_guarda_igual(conn_de_tenant, tenant_real):
+    propuesta = _run_registrar_presupuesto(
+        {"concepto": "Venta por peso", "cliente_nombre": "Juan",
+         "items": [{"descripcion": "Azafrán", "cantidad": "0,125 kg", "precio_unitario": "1000"}]},
+        SimpleNamespace(cliente_id=tenant_real, composio_user_id=tenant_real), "idem-1").artifact.data
+    assert propuesta["items"][0]["cantidad"] == "0.125"
+
+    cli = TestClient(_app_real(conn_de_tenant, tenant_real))
+    guardado = cli.post("/presupuestos", json={**_por_peso(), "items": propuesta["items"]}).json()["presupuesto"]
+
+    assert guardado["items"][0]["cantidad"] == "0.125"
+    assert guardado["total"] == "125.00"
