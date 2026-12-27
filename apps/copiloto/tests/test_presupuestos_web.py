@@ -576,6 +576,24 @@ def test_facturar_arma_el_borrador_y_NO_emite():
     assert set(items[0]) == {"descripcion", "cantidad", "precio_unitario", "codigo"}
 
 
+def test_E1123_el_contenido_lleva_el_domicilio_y_el_codigo():
+    cli, espia, *_ = _app()
+    body = {"concepto": "Obra",
+            "receptor": {"nombre": "Juana", "doc_tipo": 96, "doc_nro": "30111222", "condicion_iva": 5,
+                         "domicilio": "Calle Falsa 123"},
+            "items": [{"descripcion": "Materiales", "cantidad": "2", "precio_unitario": "150",
+                       "codigo": "MAT-1"}]}
+    pid = cli.post("/presupuestos", json=body).json()["presupuesto"]["id"]
+    assert cli.post(f"/presupuestos/{pid}/facturar").status_code == 200
+
+    [contenido] = espia.contenidos
+    assert contenido["cliente"] == {"nombre": "Juana", "tipo_doc": 96, "nro_doc": "30111222",
+                                    "condicion_iva": 5, "domicilio": "Calle Falsa 123"}
+    [item] = contenido["items"]
+    assert (item["descripcion"], item["codigo"]) == ("Materiales", "MAT-1")
+    assert (float(item["cantidad"]), float(item["precio_unitario"])) == (2.0, 150.0)
+
+
 def test_facturar_presupuesto_inexistente_es_404():
     cli, espia, *_ = _app()
     assert cli.post("/presupuestos/999999/facturar").status_code == 404
@@ -1195,6 +1213,10 @@ def test_E1123_dos_aprobados_a_la_vez_no_son_un_conflicto(conn_de_tenant, factur
             store.cambiar_estado(pid, "aprobado")
     else:
         assert store.cambiar_estado(pid, "aprobado")["estado"] == espera
+    with conn_de_tenant(cid)() as conn, conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM uc_factory.copiloto_eventos WHERE cliente_id=%s AND "
+                    "evento='estado_cambiado'", (cid,))
+        assert cur.fetchone()[0] == 0, "sólo quien movió la fila anota el cambio"
 
 
 # --- E1.123: el borrador nace entero, y lo que se emite es lo presupuestado ----------------------
