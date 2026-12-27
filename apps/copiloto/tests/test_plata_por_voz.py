@@ -97,6 +97,12 @@ class _PresupuestoFake:
     def listar(self, *, limit=50, incluir_reemplazados=False):
         return list(self._filas)
 
+    def proxima_factura_id(self, presupuesto_id):
+        return f"presu-{presupuesto_id}"
+
+    def detalle(self, presupuesto_id):
+        return next((f for f in self._filas if f["id"] == presupuesto_id), None)
+
     def cambiar_estado(self, presupuesto_id, nuevo):
         for fila in self._filas:
             if fila["id"] == presupuesto_id:
@@ -107,7 +113,7 @@ class _PresupuestoFake:
 
 def _presu(pid, numero, nombre, total="100000.00", estado="pendiente", concepto=""):
     return {"id": pid, "numero": numero, "total": total, "estado": estado, "concepto": concepto,
-            "receptor": {"nombre": nombre}}
+            "factura_id": None, "facturado": False, "receptor": {"nombre": nombre}}
 
 
 def _ex(cobro=None, presupuesto=None):
