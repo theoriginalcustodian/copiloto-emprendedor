@@ -38,6 +38,8 @@ import { pedirTutorial } from '../src/shell/tutorialPendiente';
 import { LimiteDeError } from '../src/shell/LimiteDeError';
 import { EntradaDiaria } from '../src/modules/splash/EntradaDiaria';
 import { BarraEstado } from '../src/theme/BarraEstado';
+import { BarraNavegacion } from '../src/theme/BarraNavegacion';
+import { MargenBarraSistema } from '../src/theme/MargenBarraSistema';
 import { ThemeProvider, useTema } from '../src/theme/ThemeProvider';
 
 // E1.13c: en desarrollo no se informa nada (son errores de quien programa). En web no hay `ErrorUtils`.
@@ -48,35 +50,6 @@ if (!__DEV__ && Platform.OS !== 'web') {
 
 function informarFallaDeDibujo(error: Error) {
   void registrarFalla(error, 'render').then(enviarPendientes);
-}
-
-/**
- * `<NavigationBar hidden />` de `expo-navigation-bar` — oculta la barra de botones de Android
- * (inmersivo), igual que la app canónica (`documed-front/apps/mobile/app/_layout.tsx`): la pantalla
- * única de vidrio no debe compartir el borde inferior con una franja opaca del sistema. El
- * componente es declarativo, se re-aplica solo en cada render, y en la era edge-to-edge el ocultado
- * trae el comportamiento transient-por-swipe del sistema — un swipe desde el borde la revela un
- * instante y se re-oculta sola, que es el auto-ocultado buscado.
- *
- * 🔴 **Se resuelve en runtime, no con un `import` directo, y eso NO es paranoia.** El módulo es
- * NATIVO: existe sólo si el APK instalado se compiló con él. El APK actual del device es anterior a
- * que `expo-navigation-bar` entrara al proyecto, así que el import estático tiraba
- * `ReferenceError: Property 'NavigationBar' doesn't exist` **durante el render del layout raíz** —
- * y con el layout raíz caído la app quedaba clavada en el splash, sin login ni chat. Un defecto
- * cosmético tumbando la app entera.
- *
- * Con esto, la barra se oculta en cuanto haya un build que traiga el módulo, y mientras tanto la app
- * funciona con la barra visible. Cuando se rehaga el APK, esto empieza a andar solo: nada que tocar.
- */
-function BarraNavegacionOculta() {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- ver el docstring: nativo opcional
-    const mod = require('expo-navigation-bar');
-    const Barra = mod?.NavigationBar;
-    return Barra ? <Barra hidden /> : null;
-  } catch {
-    return null; // el APK no trae el módulo nativo todavía
-  }
 }
 
 function Splash() {
@@ -170,9 +143,11 @@ export default function LayoutRaiz() {
     <LimiteDeError alFallar={__DEV__ ? undefined : informarFallaDeDibujo}>
       <GestureHandlerRootView style={styles.root}>
         <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-          <BarraNavegacionOculta />
           <ThemeProvider>
-          <BarraEstado />
+            <BarraEstado />
+            <BarraNavegacion />
+            {/* E1.119: toda la app termina por encima de la barra del sistema. */}
+            <MargenBarraSistema>
           {fuentesListas ? (
             <SessionProvider>
               <EnviadorDeFallas />
@@ -251,6 +226,7 @@ export default function LayoutRaiz() {
             )}
             {/* E1.22b: por fuera de la sesión, así lo ve también quien no puede entrar. */}
             <AvisoActualizacion />
+            </MargenBarraSistema>
           </ThemeProvider>
         </SafeAreaProvider>
       </GestureHandlerRootView>

@@ -10,6 +10,7 @@ import { AppState, Modal, Platform, StyleSheet, Text, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { FilaBotones, type BotonFila } from '../../theme/glass/campos';
+import { useMargenBarraSistema } from '../../theme/MargenBarraSistema';
 import { useTema } from '../../theme/ThemeProvider';
 import { abrirLink } from '../../util/abrirYCompartir';
 import { consultarVersion, type PedidoDeActualizacion } from './versionMinima';
@@ -18,6 +19,7 @@ export const ENTRE_CONSULTAS_MS = 3_600_000;
 
 export function AvisoActualizacion() {
   const tema = useTema();
+  const margenBarra = useMargenBarraSistema();
   const [pedido, setPedido] = useState<PedidoDeActualizacion | null>(null);
   const [descartado, setDescartado] = useState(false);
   const ultimaConsulta = useRef<number | null>(null);
@@ -58,7 +60,8 @@ export function AvisoActualizacion() {
   return (
     <Modal transparent testID="actualizacion-aviso" onRequestClose={cerrar}>
       {/* Un `Modal` es otra ventana nativa: sin su propia raíz de gestos, los botones no responden. */}
-      <GestureHandlerRootView style={styles.raiz}>
+      {/* E1.119: tampoco la alcanza el margen de la raíz. */}
+      <GestureHandlerRootView style={[styles.raiz, { paddingBottom: margenBarra, backgroundColor: tema.color.fondo }]}>
         <View
           style={[styles.contenido, { backgroundColor: tema.color.fondo, padding: tema.espacio.lg, gap: tema.espacio.md }]}
         >

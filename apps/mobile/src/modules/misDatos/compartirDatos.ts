@@ -10,7 +10,7 @@ const rutaDelArchivo = () => `${cacheDirectory}${NOMBRE_ARCHIVO_DATOS}`;
  */
 export async function compartirDatos(datos: DatosDeCuenta): Promise<'compartido' | 'sin_modulo'> {
   // `require` y no `import`: `expo-sharing` es nativo y un APK viejo puede no traerlo (ver
-  // `BarraNavegacionOculta` en `app/_layout.tsx`).
+  // `theme/BarraNavegacion.tsx`).
   let compartir: typeof import('expo-sharing');
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- nativo opcional
