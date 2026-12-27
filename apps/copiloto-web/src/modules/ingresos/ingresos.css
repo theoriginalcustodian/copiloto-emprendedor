@@ -170,9 +170,36 @@
 .tarjeta-ingreso {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 13px 14px;
   cursor: default;
+}
+
+/* La pregunta de borrar: debajo de la fila, a todo el ancho (E1.94). */
+.tarjeta-ingreso__confirmar {
+  /* El dock es `sticky` al pie y tapa lo que queda en el borde: al llevarla a la vista, que quede arriba de él. */
+  scroll-margin-bottom: 120px;
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tarjeta-ingreso__pregunta {
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  color: var(--text);
+  margin: 0;
+}
+
+.tarjeta-ingreso__confirmar-acciones {
+  display: flex;
+  gap: 8px;
+}
+
+.tarjeta-ingreso__borrar--oculto {
+  visibility: hidden;
 }
 
 .tarjeta-ingreso__izquierda {

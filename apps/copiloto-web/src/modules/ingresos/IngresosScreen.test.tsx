@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -93,6 +93,12 @@ describe('IngresosScreen — SM-P19 mitad A (dock del pie: el dictado prellena l
   });
 });
 
+/** E1.94: borrar son dos clics, y los botones de la pregunta se habilitan cuando se acomodó. */
+async function preguntarBorrado(id: number) {
+  await act(async () => { fireEvent.click(screen.getByTestId(`ingreso-${id}-borrar`)); });
+  await waitFor(() => expect(screen.getByTestId(`ingreso-${id}-borrar-si`)).toBeEnabled(), { timeout: 3000 });
+}
+
 describe('IngresosScreen — «Cargar más» (E1.21a)', () => {
   const mockBorrar = vi.mocked(borrarIngreso);
   type Listado = Awaited<ReturnType<typeof listarIngresos>>;
@@ -165,7 +171,8 @@ describe('IngresosScreen — «Cargar más» (E1.21a)', () => {
     mockListar.mockReturnValueOnce(vieja.promesa);
     await tocar('ingresos-actualizar');
     mockListar.mockResolvedValue(pagina([2]));
-    await tocar('ingreso-1-borrar');
+    await preguntarBorrado(1);
+    await tocar('ingreso-1-borrar-si');
     await vieja.ok(pagina([1, 2], 'c1'));
     expect(filas()).toEqual(['ingreso-2']);
     expect(screen.queryByTestId('ingresos-cargar-mas')).toBeNull();
@@ -176,7 +183,8 @@ describe('IngresosScreen — «Cargar más» (E1.21a)', () => {
     const vieja = retenida();
     mockListar.mockReturnValueOnce(vieja.promesa);
     await tocar('ingresos-actualizar');
-    await tocar('ingreso-1-borrar');
+    await preguntarBorrado(1);
+    await tocar('ingreso-1-borrar-si');
     await vieja.mal(new TypeError('Failed to fetch'));
     expect(screen.getByTestId('ingreso-2')).toBeInTheDocument();
     expect(screen.queryByTestId('ingresos-error-carga')).toBeNull();
@@ -268,5 +276,157 @@ describe('E1.83 · una recarga que falla no borra lo que se está cargando', () 
     await dictarCobro();
     expect(await screen.findByTestId('ingreso-concepto')).toHaveValue('pan');
     expect(screen.queryByTestId('ingresos-cargando')).toBeNull();
+  });
+});
+
+describe('IngresosScreen — borrar pregunta antes (E1.94)', () => {
+  const mockBorrar = vi.mocked(borrarIngreso);
+  type Listado = Awaited<ReturnType<typeof listarIngresos>>;
+  const fila = (id: number, monto: string | null = '85000.00'): Ingreso => ({
+    id, monto, fecha: '2026-10-01', clienteNombre: `Cliente ${id}`, concepto: null, medio: null,
+    origen: 'manual', comprobanteNro: null, borrable: true,
+  }) as Ingreso;
+  const pagina = (...ingresos: Ingreso[]): Listado => ({ status: 'ok', ingresos, total: '0.00' });
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.click(screen.getByTestId(testID)); });
+  };
+  const id = (testID: string) => screen.queryByTestId(testID);
+  const sinRed = () => new TypeError('Failed to fetch');
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    tomarPendiente();
+    mockResumen.mockResolvedValue({ status: 'ok', resumen: { periodo: '2026-10', total: '0.00', mesAnterior: null } });
+    mockBorrar.mockResolvedValue({ status: 'ok' });
+    mockListar.mockResolvedValue(pagina(fila(1), fila(3, null)));
+  });
+
+  async function montada() {
+    render(<IngresosScreen />, { wrapper: StrictMode });
+    await screen.findByTestId('ingreso-1');
+  }
+
+  it('un clic en «Borrar» no borra: pregunta, con el monto', async () => {
+    await montada();
+    await tocar('ingreso-1-borrar');
+    expect(screen.getByTestId('ingreso-1-borrar-confirmar')).toHaveTextContent(
+      '¿Borramos este ingreso de $85.000,00? No se puede deshacer.',
+    );
+    expect(mockBorrar).not.toHaveBeenCalled();
+  });
+
+  it('un doble clic no borra: los botones esperan y «Borrar» ya no responde', async () => {
+    await montada();
+    await tocar('ingreso-1-borrar');
+    await tocar('ingreso-1-borrar');
+    await tocar('ingreso-1-borrar-si');
+    expect(screen.getByTestId('ingreso-1-borrar')).toBeDisabled();
+    expect(screen.getByTestId('ingreso-1-borrar-si')).toBeDisabled();
+    expect(screen.getByTestId('ingreso-1-borrar-no')).toBeDisabled();
+    expect(mockBorrar).not.toHaveBeenCalled();
+  });
+
+  it('«No» cierra la pregunta sin borrar', async () => {
+    await montada();
+    await preguntarBorrado(1);
+    await tocar('ingreso-1-borrar-no');
+    expect(id('ingreso-1-borrar-confirmar')).toBeNull();
+    expect(mockBorrar).not.toHaveBeenCalled();
+  });
+
+  it('una sola pregunta a la vez, y sin monto no inventa uno', async () => {
+    await montada();
+    await preguntarBorrado(1);
+    await tocar('ingreso-3-borrar');
+    expect(id('ingreso-1-borrar-confirmar')).toBeNull();
+    expect(screen.getByTestId('ingreso-3-borrar-confirmar')).toHaveTextContent('¿Borramos este ingreso? No se puede');
+  });
+
+  it('dos clics en «Sí, borrar» borran una vez, y con el borrado en marcha nada más responde', async () => {
+    let contestar: () => void = () => {};
+    mockBorrar.mockImplementation(() => new Promise((ok) => { contestar = () => ok({ status: 'ok' }); }));
+    await montada();
+    await preguntarBorrado(1);
+    const si = screen.getByTestId('ingreso-1-borrar-si');
+    await act(async () => { fireEvent.click(si); fireEvent.click(si); });
+    expect(mockBorrar).toHaveBeenCalledTimes(1);
+    expect(si).toBeDisabled();
+    await tocar('ingreso-3-borrar');
+    expect(id('ingreso-3-borrar-confirmar')).toBeNull();
+    mockListar.mockResolvedValue(pagina(fila(3)));
+    await act(async () => { contestar(); });
+    expect(id('ingreso-1')).toBeNull();
+  });
+
+  it('si ya estaba borrado, se cierra y se relee, sin error', async () => {
+    mockBorrar.mockResolvedValue({ status: 'no_encontrado' });
+    await montada();
+    await preguntarBorrado(1);
+    mockListar.mockResolvedValue(pagina(fila(3)));
+    await tocar('ingreso-1-borrar-si');
+    expect(id('ingreso-1')).toBeNull();
+    expect(id('ingreso-1-borrar-error')).toBeNull();
+  });
+
+  it('sin red avisa que no se sabe, deja la pregunta y se puede reintentar', async () => {
+    mockBorrar.mockRejectedValueOnce(sinRed());
+    await montada();
+    await preguntarBorrado(1);
+    await tocar('ingreso-1-borrar-si');
+    expect(screen.getByTestId('ingreso-1-borrar-error')).toHaveTextContent('No pudimos confirmar si se borró. Probá de nuevo.');
+    mockListar.mockResolvedValue(pagina(fila(3)));
+    await tocar('ingreso-1-borrar-si');
+    expect(mockBorrar).toHaveBeenCalledTimes(2);
+    expect(id('ingreso-1')).toBeNull();
+    expect(id('ingreso-1-borrar-error')).toBeNull();
+  });
+
+  it.each([
+    ['rechazada', () => mockListar.mockRejectedValue(new ApiError(500, 'x'))],
+    ['no disponible', () => mockListar.mockResolvedValue({ status: 'no_disponible' })],
+  ])('incierto y la relectura %s: quedan la lista y el aviso', async (_caso, romper) => {
+    mockBorrar.mockRejectedValue(sinRed());
+    await montada();
+    await preguntarBorrado(1);
+    const antes = mockListar.mock.calls.length;
+    romper();
+    await tocar('ingreso-1-borrar-si');
+    expect(mockListar.mock.calls.length).toBe(antes + 1);
+    expect(screen.getByTestId('ingreso-1')).toBeInTheDocument();
+    expect(screen.getByTestId('ingreso-1-borrar-error')).toBeInTheDocument();
+    expect(id('ingresos-error-carga')).toBeNull();
+    expect(id('ingresos-no-disponible')).toBeNull();
+  });
+
+  it('incierto y la fila ya no está al releer: el aviso se ve igual', async () => {
+    mockBorrar.mockRejectedValue(sinRed());
+    await montada();
+    await preguntarBorrado(1);
+    mockListar.mockResolvedValue(pagina());
+    await tocar('ingreso-1-borrar-si');
+    expect(id('ingreso-1')).toBeNull();
+    expect(screen.getByTestId('ingreso-1-borrar-error')).toHaveTextContent('No pudimos confirmar');
+  });
+
+  it.each([
+    ['un rechazo con motivo', () => mockBorrar.mockRejectedValue(new ApiError(409, 'x', 'Ese cobro está en uso.')), 'Ese cobro está en uso.'],
+    ['la ruta que no está', () => mockBorrar.mockResolvedValue({ status: 'no_disponible' }), 'Todavía no se puede borrar ingresos en tu copiloto.'],
+  ])('%s: lo dice en la fila y no relee', async (_caso, preparar, texto) => {
+    preparar();
+    await montada();
+    await preguntarBorrado(1);
+    const antes = mockListar.mock.calls.length;
+    await tocar('ingreso-1-borrar-si');
+    expect(screen.getByTestId('ingreso-1-borrar-error')).toHaveTextContent(texto);
+    expect(mockListar.mock.calls.length).toBe(antes);
+  });
+
+  it('anotar otro y volver deja la pregunta como estaba', async () => {
+    await montada();
+    await preguntarBorrado(1);
+    await tocar('ingresos-nuevo');
+    await tocar('ingreso-cancelar');
+    expect(screen.getByTestId('ingreso-1-borrar-confirmar')).toBeInTheDocument();
+    expect(mockBorrar).not.toHaveBeenCalled();
   });
 });

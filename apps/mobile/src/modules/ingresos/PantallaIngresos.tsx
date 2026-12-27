@@ -6,7 +6,9 @@ import { RefreshControl } from 'react-native-gesture-handler';
 import Svg, { Path } from 'react-native-svg';
 
 import {
+  ApiError,
   borrarIngreso,
+  esResultadoIncierto,
   formatearFechaCorta,
   formatearImporte,
   formatearMesDePeriodo,
@@ -28,7 +30,7 @@ import { AvisoDictado, DockFuncion, inicialesDeIngreso, useDictadoPorFuncion, ty
 import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { elevacion } from '../../theme/BloqueCifra';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
-import { ScrollFormulario } from '../../theme/glass/campos';
+import { FilaBotones, ScrollFormulario, useRevelarCampo, type NodoMedible } from '../../theme/glass/campos';
 import { MarcoGlass } from '../../theme/glass/MarcoGlass';
 import { conAlfa } from '../../theme/glass/conAlfa';
 import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
@@ -62,6 +64,63 @@ const PLACEHOLDER_DOCK = 'Anotá un cobro, o hablá…';
 type EstadoLista = 'cargando' | 'ok' | 'no_disponible';
 type Vista = 'listado' | 'formulario';
 
+/**
+ * La pregunta se lleva sola a la vista, y eso puede dejar «Sí, borrar» bajo el dedo: los botones se
+ * habilitan recién cuando terminó de acomodarse (E1.94). Cubre la espera de `ScrollFormulario` y su animación.
+ */
+export const ACOMODAR_MS = 600;
+
+/** El dock flota sobre el pie del scroll: lo que se revela tiene que quedar por encima de él. */
+const ESPACIO_DOCK = 120;
+
+/** El nodo a revelar, medido como si fuera `ESPACIO_DOCK` más alto. */
+export function conEspacioDelDock(nodo: NodoMedible): NodoMedible {
+  return {
+    measureInWindow: (listo) => nodo.measureInWindow((x, y, ancho, alto) => listo(x, y, ancho, alto + ESPACIO_DOCK)),
+  };
+}
+
+function ConfirmacionBorrado({ id, monto, borrando, error, onSi, onNo }: {
+  id: number;
+  monto: string | null;
+  borrando: boolean;
+  error: string | null;
+  onSi: () => void;
+  onNo: () => void;
+}) {
+  const tema = useTema();
+  const revelar = useRevelarCampo();
+  const caja = useRef<View>(null);
+  const [quieta, setQuieta] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <View
+      ref={caja}
+      testID={`ingresos-borrar-${id}-confirmar`}
+      onLayout={() => caja.current != null && revelar(conEspacioDelDock(caja.current))}
+      style={{ gap: tema.espacio.sm, paddingBottom: 16 }}
+    >
+      <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+        ¿Borramos este ingreso{monto != null ? ` de ${formatearImporte(monto)}` : ''}? No se puede deshacer.
+      </Text>
+      {error != null && (
+        <Text testID={`ingresos-borrar-${id}-error`} style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
+          {error}
+        </Text>
+      )}
+      <FilaBotones
+        botones={[
+          { etiqueta: 'Sí, borrar', onPress: onSi, variante: 'peligro', deshabilitado: !quieta || borrando, testID: `ingresos-borrar-${id}-si` },
+          { etiqueta: 'No', onPress: onNo, deshabilitado: !quieta || borrando, testID: `ingresos-borrar-${id}-no` },
+        ]}
+      />
+    </View>
+  );
+}
+
 /** Cómo se nombra cada procedencia **desde la vereda del emprendedor**. */
 const ETIQUETA_ORIGEN: Record<OrigenIngreso, string> = {
   factura: 'de una factura',
@@ -85,7 +144,12 @@ export function PantallaIngresos() {
   const [resumen, setResumen] = useState<ResumenIngresosDato | null>(null);
   const [vista, setVista] = useState<Vista>('listado');
   const [refrescando, setRefrescando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // E1.94: la pregunta, el aviso y el candado viven acá, por ingreso — el buscador desmonta la lista.
+  const [confirmando, setConfirmando] = useState<number | null>(null);
+  const [borrando, setBorrando] = useState(false);
+  const [errorBorrar, setErrorBorrar] = useState<{ id: number; texto: string } | null>(null);
+  // Corta el segundo toque del mismo turno, antes de que los botones lleguen a deshabilitarse.
+  const candado = useRef(false);
   // BL-J7/K-10 — ver el mismo comentario en `PantallaGastos.tsx`: dictado desde la fila de acciones
   // llena `concepto` (el campo libre "por qué trabajo"), no `monto` ni `cliente`.
   const [inicialesDictado, setInicialesDictado] = useState<ValoresInicialesIngreso | undefined>(undefined);
@@ -104,7 +168,8 @@ export function PantallaIngresos() {
     alCursorRoto: () => void cargar(),
   });
 
-  const cargar = useCallback(async () => {
+  // `conservar`: si esta relectura falla, la lista que está a la vista se queda.
+  const cargar = useCallback(async (conservar = false) => {
     const sigue = cortar();
     const vigente = () => vivo.current && sigue();
     try {
@@ -122,9 +187,9 @@ export function PantallaIngresos() {
         setResumen(r.status === 'ok' ? r.resumen : null);
         return;
       }
-      setEstado('no_disponible');
+      if (!conservar) setEstado('no_disponible');
     } catch {
-      if (vigente()) setEstado('no_disponible');
+      if (vigente() && !conservar) setEstado('no_disponible');
     }
   }, [cortar, empezar]);
 
@@ -145,15 +210,46 @@ export function PantallaIngresos() {
     }
   }
 
+  function preguntar(id: number) {
+    if (candado.current) return;
+    setErrorBorrar(null);
+    setConfirmando(id);
+  }
+
+  function cancelarBorrado() {
+    setErrorBorrar(null);
+    setConfirmando(null);
+  }
+
   async function borrar(ingreso: Ingreso) {
-    setError(null);
-    const res = await borrarIngreso(ingreso.id);
-    if (!vivo.current) return;
-    // Se relee en vez de sacar la fila de la lista local: el TOTAL lo suma el backend, y quitarla acá
-    // dejaría el total viejo al lado de la lista nueva. Dos números que se contradicen en la misma
-    // pantalla destruyen la confianza en el que importa.
-    if (res.status === 'ok') await cargar();
-    else setError('No pudimos borrarlo. Probá de nuevo.');
+    if (candado.current) return;
+    candado.current = true;
+    setBorrando(true);
+    setErrorBorrar(null);
+    const avisar = (texto: string) => setErrorBorrar({ id: ingreso.id, texto });
+    try {
+      const res = await borrarIngreso(ingreso.id);
+      if (!vivo.current) return;
+      if (res.status === 'no_disponible') {
+        avisar('Todavía no se puede borrar ingresos en tu copiloto.');
+        return;
+      }
+      // `ok` y `no_encontrado`: en los dos casos el ingreso ya no está. Se relee en vez de sacar la
+      // fila local: el TOTAL lo suma el backend.
+      await cargar();
+      if (vivo.current) setConfirmando(null);
+    } catch (err) {
+      if (!vivo.current) return;
+      if (esResultadoIncierto(err)) {
+        avisar('No pudimos confirmar si se borró. Probá de nuevo.');
+        await cargar(true);
+        return;
+      }
+      avisar((err instanceof ApiError && err.detail) || 'No pudimos borrarlo. Probá de nuevo.');
+    } finally {
+      candado.current = false;
+      if (vivo.current) setBorrando(false);
+    }
   }
 
   // Ver `alDictarGasto` en `PantallaGastos.tsx`: propuesta del motor si hay, texto crudo en `concepto`
@@ -170,6 +266,9 @@ export function PantallaIngresos() {
   // El formulario se muestra aunque la lista esté cargando o en error: una relectura que falla no
   // puede sacar de la pantalla un formulario con datos.
   const estadoVisible: EstadoLista = vista === 'formulario' ? 'ok' : estado;
+
+  // Si el ingreso del aviso ya no está tras releer, el aviso se muestra arriba de la lista.
+  const errorSinFila = errorBorrar != null && !ingresos.some((i) => i.id === errorBorrar.id) ? errorBorrar : null;
 
   return (
     // `etiqueta` = el período del resumen («Agosto»), como `.per` del prototipo. Sin resumen no hay
@@ -197,7 +296,7 @@ export function PantallaIngresos() {
         <ScrollFormulario
           testID="ingresos-lista"
           contenidoVisible={vista}
-          contentContainerStyle={{ padding: tema.espacio.md, gap: 20, paddingBottom: 120 }}
+          contentContainerStyle={{ padding: tema.espacio.md, gap: 20, paddingBottom: ESPACIO_DOCK }}
           refreshControl={
             <RefreshControl
               refreshing={refrescando}
@@ -253,6 +352,15 @@ export function PantallaIngresos() {
                 </Text>
               )}
 
+              {errorSinFila != null && (
+                <Text
+                  testID={`ingresos-borrar-${errorSinFila.id}-error`}
+                  style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}
+                >
+                  {errorSinFila.texto}
+                </Text>
+              )}
+
               {/* 🔴 Decisión C: la lista rica de ingresos (con `origen`, `borrable`) NO se toca — la
                   envuelve el buscador. Sin query, se muestra intacta; con query, pega a
                   `/actividad?funcion=ingresos&q=` y muestra el card uniforme. */}
@@ -287,58 +395,73 @@ export function PantallaIngresos() {
                     <View
                       key={i.id}
                       testID={`ingresos-fila-${i.id}`}
-                      style={[styles.fila, n > 0 && { borderTopWidth: 1, borderTopColor: conAlfa(tema.color.texto, 0.12) }]}
+                      style={n > 0 && { borderTopWidth: 1, borderTopColor: conAlfa(tema.color.texto, 0.12) }}
                     >
-                      <View accessible={false} style={[styles.tile, { backgroundColor: t.arena }]}>
-                        {i.origen === 'mercadopago' ? (
-                          // El logo de Mercado Pago, en línea y de un color como el resto de los íconos.
-                          <Svg testID={`ingresos-fila-${i.id}-mp`} width={26} height={19} viewBox={GLIFO_MERCADO_PAGO.viewBox} fill="none">
-                            <Path d={GLIFO_MERCADO_PAGO.ovalo} fill="none" stroke={t.tinta} strokeWidth={GLIFO_MERCADO_PAGO.anchoOvalo} />
-                            <Path d={GLIFO_MERCADO_PAGO.lineas} fill={t.tinta} stroke="none" />
-                          </Svg>
-                        ) : (
-                          <Glifo nombre={GLIFO_ORIGEN[i.origen]} size={20} color={t.tinta} />
-                        )}
-                      </View>
-                      <View style={styles.textos}>
-                        <Text numberOfLines={2} style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base, lineHeight: 21 }}>
-                          {titulo}
+                      <View style={styles.fila}>
+                        <View accessible={false} style={[styles.tile, { backgroundColor: t.arena }]}>
+                          {i.origen === 'mercadopago' ? (
+                            // El logo de Mercado Pago, en línea y de un color como el resto de los íconos.
+                            <Svg testID={`ingresos-fila-${i.id}-mp`} width={26} height={19} viewBox={GLIFO_MERCADO_PAGO.viewBox} fill="none">
+                              <Path d={GLIFO_MERCADO_PAGO.ovalo} fill="none" stroke={t.tinta} strokeWidth={GLIFO_MERCADO_PAGO.anchoOvalo} />
+                              <Path d={GLIFO_MERCADO_PAGO.lineas} fill={t.tinta} stroke="none" />
+                            </Svg>
+                          ) : (
+                            <Glifo nombre={GLIFO_ORIGEN[i.origen]} size={20} color={t.tinta} />
+                          )}
+                        </View>
+                        <View style={styles.textos}>
+                          <Text numberOfLines={2} style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base, lineHeight: 21 }}>
+                            {titulo}
+                          </Text>
+                          <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>
+                            {[
+                              i.clienteNombre != null ? i.concepto : null,
+                              i.comprobanteNro != null ? `Factura N° ${i.comprobanteNro}` : null,
+                              i.medio,
+                              // H-A4-6: `i.fecha` llega "YYYY-MM-DD" (sin hora) del backend — ISO crudo si
+                              // se pinta tal cual. `null` (backend sin fecha) queda `null` y se filtra abajo.
+                              i.fecha != null ? formatearFechaCorta(i.fecha) : null,
+                              // La procedencia va SIEMPRE, incluso en las que el emprendedor anotó: es lo
+                              // que permite, meses después, separar el dato duro del de memoria.
+                              ETIQUETA_ORIGEN[i.origen],
+                            ]
+                              .filter((x): x is string => x != null && x !== '')
+                              .join(' · ')}
+                          </Text>
+                          {/* 🔴 Sólo si el backend dijo que se puede. `null` es "no sé" y ahí NO se ofrece:
+                              borrar el rastro de un cobro que el sistema vio sería inventar que esa factura
+                              no se cobró — y el backend contestaría 404 sobre algo que está en pantalla. */}
+                          {i.borrable === true && (
+                            <Pressable
+                              testID={`ingresos-borrar-${i.id}`}
+                              accessibilityRole="button"
+                              onPress={() => preguntar(i.id)}
+                              disabled={borrando || confirmando === i.id}
+                              hitSlop={10}
+                              // Con la pregunta abierta se esconde sin soltar su lugar: un segundo toque en el
+                              // mismo punto no cae sobre «Sí, borrar».
+                              style={pressableStyle([styles.borrar, confirmando === i.id && styles.oculto], PRESS_FADE)}
+                            >
+                              <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.chico }}>
+                                Borrar
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
+                        <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.base, lineHeight: 21 }}>
+                          {i.monto != null ? formatearImporte(i.monto) : 'Sin monto'}
                         </Text>
-                        <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>
-                          {[
-                            i.clienteNombre != null ? i.concepto : null,
-                            i.comprobanteNro != null ? `Factura N° ${i.comprobanteNro}` : null,
-                            i.medio,
-                            // H-A4-6: `i.fecha` llega "YYYY-MM-DD" (sin hora) del backend — ISO crudo si
-                            // se pinta tal cual. `null` (backend sin fecha) queda `null` y se filtra abajo.
-                            i.fecha != null ? formatearFechaCorta(i.fecha) : null,
-                            // La procedencia va SIEMPRE, incluso en las que el emprendedor anotó: es lo
-                            // que permite, meses después, separar el dato duro del de memoria.
-                            ETIQUETA_ORIGEN[i.origen],
-                          ]
-                            .filter((x): x is string => x != null && x !== '')
-                            .join(' · ')}
-                        </Text>
-                        {/* 🔴 Sólo si el backend dijo que se puede. `null` es "no sé" y ahí NO se ofrece:
-                            borrar el rastro de un cobro que el sistema vio sería inventar que esa factura
-                            no se cobró — y el backend contestaría 404 sobre algo que está en pantalla. */}
-                        {i.borrable === true && (
-                          <Pressable
-                            testID={`ingresos-borrar-${i.id}`}
-                            accessibilityRole="button"
-                            onPress={() => void borrar(i)}
-                            hitSlop={10}
-                            style={pressableStyle(styles.borrar, PRESS_FADE)}
-                          >
-                            <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.chico }}>
-                              Borrar
-                            </Text>
-                          </Pressable>
-                        )}
                       </View>
-                      <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.base, lineHeight: 21 }}>
-                        {i.monto != null ? formatearImporte(i.monto) : 'Sin monto'}
-                      </Text>
+                      {confirmando === i.id && i.borrable === true && (
+                        <ConfirmacionBorrado
+                          id={i.id}
+                          monto={i.monto}
+                          borrando={borrando}
+                          error={errorBorrar?.id === i.id ? errorBorrar.texto : null}
+                          onSi={() => void borrar(i)}
+                          onNo={cancelarBorrado}
+                        />
+                      )}
                     </View>
                   );
                 })}
@@ -351,21 +474,7 @@ export function PantallaIngresos() {
                 error={errorAlCargarMas}
                 onCargarMas={() => void cargarMas()}
               />
-
-              {error != null && (
-                <Text testID="ingresos-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
-                  {error}
-                </Text>
-              )}
               </BuscadorActividad>
-              )}
-
-              {/* El error de borrar vive dentro de la lista; éste cubre el caso de que al borrar el último la
-                  lista quede vacía y el aviso no tenga dónde mostrarse. */}
-              {ingresos.length === 0 && error != null && (
-                <Text testID="ingresos-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
-                  {error}
-                </Text>
               )}
             </>
           )}
@@ -393,4 +502,5 @@ const styles = StyleSheet.create({
   fila: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, paddingVertical: 16 },
   tile: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   borrar: { alignSelf: 'flex-start', paddingTop: 6 },
+  oculto: { opacity: 0 },
 });

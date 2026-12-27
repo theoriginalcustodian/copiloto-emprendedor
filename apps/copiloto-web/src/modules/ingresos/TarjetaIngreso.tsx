@@ -1,10 +1,57 @@
+import { useEffect, useRef, useState } from 'react';
+
 import { formatearFechaCorta, formatearImporte, type Ingreso } from '@copiloto/core';
 
 import { Badge, Button, Surface } from '../../design-system';
 
 export interface TarjetaIngresoProps {
   ingreso: Ingreso;
+  /** Pide borrar: abre la pregunta, no borra. */
   onBorrar?: (ingreso: Ingreso) => void;
+  confirmando?: boolean;
+  borrando?: boolean;
+  errorBorrar?: string | null;
+  onConfirmar?: (ingreso: Ingreso) => void;
+  onCancelar?: () => void;
+}
+
+/** Los botones de la pregunta se habilitan cuando terminó de acomodarse: un doble clic no borra. */
+export const ACOMODAR_MS = 600;
+
+function ConfirmacionBorrado({ ingreso, borrando, error, onSi, onNo }: {
+  ingreso: Ingreso;
+  borrando: boolean;
+  error: string | null;
+  onSi: () => void;
+  onNo: () => void;
+}) {
+  const caja = useRef<HTMLDivElement>(null);
+  const [quieta, setQuieta] = useState(false);
+  useEffect(() => {
+    caja.current?.scrollIntoView?.({ block: 'nearest' });
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div ref={caja} className="tarjeta-ingreso__confirmar" data-testid={`ingreso-${ingreso.id}-borrar-confirmar`}>
+      <p className="tarjeta-ingreso__pregunta">
+        ¿Borramos este ingreso{ingreso.monto != null ? ` de ${formatearImporte(ingreso.monto)}` : ''}? No se puede deshacer.
+      </p>
+      {error != null && (
+        <p className="ingresos-screen__error" data-testid={`ingreso-${ingreso.id}-borrar-error`} role="alert">
+          {error}
+        </p>
+      )}
+      <div className="tarjeta-ingreso__confirmar-acciones">
+        <Button variant="danger" onClick={onSi} disabled={!quieta || borrando} data-testid={`ingreso-${ingreso.id}-borrar-si`}>
+          Sí, borrar
+        </Button>
+        <Button variant="cancel" onClick={onNo} disabled={!quieta || borrando} data-testid={`ingreso-${ingreso.id}-borrar-no`}>
+          No
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -21,7 +68,15 @@ export interface TarjetaIngresoProps {
  * de las filas NO llevan chip, aunque tampoco tengan cliente propio — un concepto ("Seña reforma"
  * en el mockup) identifica el cobro tanto como un nombre de cliente.
  */
-export function TarjetaIngreso({ ingreso, onBorrar }: TarjetaIngresoProps) {
+export function TarjetaIngreso({
+  ingreso,
+  onBorrar,
+  confirmando = false,
+  borrando = false,
+  errorBorrar = null,
+  onConfirmar,
+  onCancelar,
+}: TarjetaIngresoProps) {
   const titulo = ingreso.clienteNombre ?? ingreso.concepto ?? 'Cobro sin detalle';
   const sinIdentificar = ingreso.clienteNombre == null && ingreso.concepto == null;
 
@@ -61,12 +116,25 @@ export function TarjetaIngreso({ ingreso, onBorrar }: TarjetaIngresoProps) {
           <Button
             variant="ghost"
             onClick={() => onBorrar(ingreso)}
+            disabled={borrando || confirmando}
+            // Con la pregunta abierta se esconde sin soltar su lugar.
+            className={confirmando ? 'tarjeta-ingreso__borrar--oculto' : undefined}
             data-testid={`ingreso-${ingreso.id}-borrar`}
           >
             Borrar
           </Button>
         )}
       </div>
+
+      {confirmando && ingreso.borrable === true && (
+        <ConfirmacionBorrado
+          ingreso={ingreso}
+          borrando={borrando}
+          error={errorBorrar}
+          onSi={() => onConfirmar?.(ingreso)}
+          onNo={() => onCancelar?.()}
+        />
+      )}
     </Surface>
   );
 }
