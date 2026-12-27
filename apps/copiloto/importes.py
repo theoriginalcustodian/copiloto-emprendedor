@@ -36,6 +36,16 @@ def leer_monto(valor: object, campo: str) -> Decimal:
     return leer_decimal(valor, campo).quantize(CENTAVO, rounding=ROUND_HALF_UP)
 
 
+def decimal_exacto(valor: object) -> str:
+    """Una cantidad o un precio tal como está guardado: todos sus decimales y nunca menos de dos (E1.109).
+
+    No redondea: de acá sale lo que se factura. Se trabaja sobre el texto porque `normalize` y `quantize`
+    cortan a las 28 cifras del contexto.
+    """
+    entero, _, decimales = format(Decimal(str(valor)), "f").partition(".")
+    return f"{entero}.{decimales.rstrip('0'):0<2}"
+
+
 def plata(monto: str) -> str:
     """`"123456.00"` → `"$123.456,00"`. Miles con punto y decimales con coma, que es como se escribe
     la plata acá — y como el LLM la va a leer en voz alta."""

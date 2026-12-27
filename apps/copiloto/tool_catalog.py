@@ -44,7 +44,7 @@ from fingerprint import fingerprint_de_error  # noqa: E402
 # el LLM y lo que la base acepta tienen que ser la MISMA lista o el modelo propone `stock`, el `POST`
 # devuelve 400, y el emprendedor ve fallar algo que el copiloto le ofreció.
 from gasto_store import CATEGORIAS, LIMITES, dos_decimales, hoy_del_negocio  # noqa: E402
-from importes import CANTIDAD_MAXIMA, MONTO_MAXIMO  # noqa: E402
+from importes import CANTIDAD_MAXIMA, MONTO_MAXIMO, decimal_exacto  # noqa: E402
 # Mismo criterio para clientes. `LIMITES` colisiona con el de gastos y por eso viaja con alias: son dos
 # tablas con dos topes distintos, y el día que uno cambie, importar el que no es recortaría un nombre a
 # 200 caracteres porque así lo pide la columna de OTRA tabla.
@@ -1072,7 +1072,7 @@ def _run_registrar_presupuesto(arguments, ctx, idem_key):
         precio = _monto_dictado(it.get("precio_unitario"))
         cantidad = _cantidad_dictada(it.get("cantidad"))
         items.append({"descripcion": str(it.get("descripcion") or "").strip()[:200],
-                      "cantidad": dos_decimales(cantidad),
+                      "cantidad": decimal_exacto(cantidad),
                       # Sin precio dictado → "" (blanco en la card), NUNCA inventado (§2 del contrato).
                       "precio_unitario": dos_decimales(precio) if precio is not None else ""})
 
