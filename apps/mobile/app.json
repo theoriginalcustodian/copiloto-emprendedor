@@ -49,7 +49,8 @@
       "expo-web-browser",
       "@react-native-google-signin/google-signin",
       "./plugins/sinGwpAsan",
-      "./plugins/busquedaDeCampoSegura"
+      "./plugins/busquedaDeCampoSegura",
+      "./plugins/jitpackSoloParaBlurView"
     ],
     "extra": {
       "router": {},
