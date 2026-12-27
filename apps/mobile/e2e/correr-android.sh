@@ -200,7 +200,8 @@ contar_falla() { # contar_falla <carpeta>
   echo "proceso de la app: $(adb shell pidof "$PAQUETE" 2>/dev/null | tr -d '\r' || true)"
   echo "En pantalla:"
   adb shell cat /data/local/tmp/ui.xml 2>/dev/null |
-    grep -oE '(resource-id|text|content-desc)="[^"]+"' | head -n 60 || true
+    grep -oE '(resource-id|text|content-desc)="[^"]+"' || true
+  adb exec-out screencap -p >"$1/falla.png" 2>/dev/null || true
   echo "::endgroup::"
 }
 

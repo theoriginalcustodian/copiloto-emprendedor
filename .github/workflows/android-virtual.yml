@@ -62,7 +62,12 @@ jobs:
           path: ${{ runner.temp }}/app-prueba.apk
           retention-days: 1
   recorrer:
+    name: recorrer (máquina ${{ matrix.maquina }})
     needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        maquina: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -91,6 +96,7 @@ jobs:
       - name: Preparar la salida
         run: |
           mkdir -p salida
+          python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" -q install pillow==11.0.0
           df -h / | tee salida/disco.txt
           free -m | tee salida/memoria.txt
           echo "INICIO_EMULADOR=$(date +%s)" >> "$GITHUB_ENV"
@@ -98,7 +104,7 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           APK: ${{ runner.temp }}/app-prueba.apk
-          ETIQUETA: ${{ inputs.etiqueta }}
+          ETIQUETA: factura
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
         with:
@@ -117,6 +123,9 @@ jobs:
           script: |
             adb logcat -G 16M
             bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"; r=$?; adb logcat -d > salida/logcat-fin.txt; exit $r
+      - name: Capturas en el registro
+        if: always()
+        run: '"$RUNNER_TEMP/pil/bin/python" apps/mobile/e2e/recorrida/mostrar.py salida'
       - name: Opción en el registro
         if: always()
         run: |
@@ -127,6 +136,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-recorridos
+          name: android-recorridos-${{ matrix.maquina }}
           path: salida
           retention-days: 7
