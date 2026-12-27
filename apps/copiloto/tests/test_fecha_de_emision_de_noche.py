@@ -215,8 +215,9 @@ class FacturaDeAntes(FacturaWorkflow):
         return workflow.now().date()
 
     @workflow.run
-    async def run(self, cliente_id: str, cuit: str, idem_key: str) -> dict:
-        return await super().run(cliente_id, cuit, idem_key)
+    async def run(self, cliente_id: str, cuit: str, idem_key: str,
+                  contenido: dict | None = None) -> dict:
+        return await super().run(cliente_id, cuit, idem_key, contenido)
 
 
 @pytest.mark.asyncio

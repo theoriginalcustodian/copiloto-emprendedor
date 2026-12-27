@@ -28,7 +28,11 @@ from paginado import formatear_cursor
 from presupuesto_store import (APROBADO, DESESTIMADO, PENDIENTE, TRANSICIONES, PresupuestoFacturado,
                                PresupuestoStore, TransicionInvalida)
 from presupuestos_web import create_presupuestos_app
+from test_afip_libro_por_ambiente import m  # noqa: F401 - fixture
+from test_afip_stores_integracion import tenant_a  # noqa: F401 - fixture
 from test_confirmar_devuelve_si_valio import COLA, _actividades
+from test_factura_en_duda import HOY
+from test_factura_repetida import Borrador, mundo_temporal
 from tool_catalog import _run_registrar_presupuesto
 from trauma_store import TraumaStore
 from web import _wf_id_factura, make_abrir_borrador_de_presupuesto, make_signal_factura
@@ -179,16 +183,18 @@ class _EspiaFactura:
 
     def __init__(self) -> None:
         self.aperturas: list[tuple] = []      # todos los intentos, hayan abierto o no
+        self.contenidos: list[dict] = []      # con qué se cargó cada borrador abierto
         self.senales: list[tuple] = []
         self._corriendo: set[tuple] = set()
         self._estados: dict[tuple, dict] = {}
 
-    def abrir(self, cliente_id, cuit, factura_id) -> bool:
+    def abrir(self, cliente_id, cuit, factura_id, contenido) -> bool:
         self.aperturas.append((cliente_id, cuit, factura_id))
         clave = (cliente_id, factura_id)
         if clave in self._corriendo:
             return False
         self._corriendo.add(clave)
+        self.contenidos.append(contenido)
         return True
 
     def consultar(self, cliente_id, factura_id):
@@ -559,18 +565,33 @@ def test_facturar_arma_el_borrador_y_NO_emite():
 
     assert espia.aperturas == [("cid-A", "20111111112", factura_id)]
     assert r.json()["borrador_nuevo"] is True
-    nombres = [s[2] for s in espia.senales]
-    assert nombres == ["cargar_cliente", "agregar_item", "agregar_item"]
-    assert "confirmar" not in nombres, "el botón NUNCA emite"
+    assert espia.senales == [], "el botón NUNCA emite, y el contenido viaja en el arranque"
 
-    cliente = espia.senales[0][3]
-    assert cliente["nombre"] == "Juan Pérez"
-    items = [s[3] for s in espia.senales[1:]]
+    [contenido] = espia.contenidos
+    assert contenido["cliente"]["nombre"] == "Juan Pérez"
+    items = contenido["items"]
     assert [i["descripcion"] for i in items] == ["Mano de obra", "Materiales"]
     # Las claves son EXACTAMENTE las que consume FacturaWorkflow.agregar_item: si alguien renombra
     # una acá, la factura saldría con ítems vacíos y CON CAE.
     assert set(items[0]) == {"descripcion", "cantidad", "precio_unitario", "codigo"}
-    assert espia.senales[0][1] == factura_id
+
+
+def test_E1123_el_contenido_lleva_el_domicilio_y_el_codigo():
+    cli, espia, *_ = _app()
+    body = {"concepto": "Obra",
+            "receptor": {"nombre": "Juana", "doc_tipo": 96, "doc_nro": "30111222", "condicion_iva": 5,
+                         "domicilio": "Calle Falsa 123"},
+            "items": [{"descripcion": "Materiales", "cantidad": "2", "precio_unitario": "150",
+                       "codigo": "MAT-1"}]}
+    pid = cli.post("/presupuestos", json=body).json()["presupuesto"]["id"]
+    assert cli.post(f"/presupuestos/{pid}/facturar").status_code == 200
+
+    [contenido] = espia.contenidos
+    assert contenido["cliente"] == {"nombre": "Juana", "tipo_doc": 96, "nro_doc": "30111222",
+                                    "condicion_iva": 5, "domicilio": "Calle Falsa 123"}
+    [item] = contenido["items"]
+    assert (item["descripcion"], item["codigo"]) == ("Materiales", "MAT-1")
+    assert (float(item["cantidad"]), float(item["precio_unitario"])) == (2.0, 150.0)
 
 
 def test_facturar_presupuesto_inexistente_es_404():
@@ -639,9 +660,8 @@ def test_el_SEGUNDO_toque_no_duplica_los_items_del_borrador():
     cli, espia, *_ = _app()
     pid = cli.post("/presupuestos", json=_BODY).json()["presupuesto"]["id"]
     cli.post(f"/presupuestos/{pid}/facturar")
-    senales_tras_el_primero = list(espia.senales)
     cli.post(f"/presupuestos/{pid}/facturar")
-    assert espia.senales == senales_tras_el_primero, "el segundo toque volvió a cargar el borrador"
+    assert len(espia.contenidos) == 1 and espia.senales == [], "el segundo toque volvió a cargar el borrador"
 
 
 def test_dos_presupuestos_DISTINTOS_tienen_borradores_distintos():
@@ -1010,6 +1030,20 @@ class _Cursor:
         self._cur.execute(sql, params)
 
 
+def _con_antes_del_update(factory, antes_del_update):
+    class _Conn:
+        def __init__(self):
+            self._conn = factory()
+
+        def cursor(self):
+            return _Cursor(self._conn.cursor(), antes_del_update)
+
+        def close(self):
+            self._conn.close()
+
+    return _Conn
+
+
 @necesita_pg
 def test_E1106_la_factura_que_entra_entre_la_lectura_y_la_escritura_tambien_frena(conn_de_tenant, facturable):
     _, cid, pid = facturable
@@ -1017,18 +1051,8 @@ def test_E1106_la_factura_que_entra_entre_la_lectura_y_la_escritura_tambien_fren
     def emitir(cur):
         cur.execute(_INSERT_COMPROBANTE, (cid, _CUIT, "emitida", None, _wf_id_factura(cid, f"presu-{pid}")))
 
-    class _Conn:
-        def __init__(self):
-            self._conn = conn_de_tenant(cid)()
-
-        def cursor(self):
-            return _Cursor(self._conn.cursor(), emitir)
-
-        def close(self):
-            self._conn.close()
-
     with pytest.raises(PresupuestoFacturado):
-        PresupuestoStore(_Conn, cid).cambiar_estado(pid, "desestimado")
+        PresupuestoStore(_con_antes_del_update(conn_de_tenant(cid), emitir), cid).cambiar_estado(pid, "desestimado")
     assert _leer(conn_de_tenant, cid, pid)["estado"] == "pendiente"
 
 
@@ -1045,7 +1069,7 @@ _DOS_ITEMS = {"concepto": "Obra", "receptor": _CONSUMIDOR,
                         {"descripcion": "Materiales", "cantidad": "1", "precio_unitario": "150"}]}
 
 
-def _borrador_tras(conn_de_tenant, cid, facturar, envolver_signal=lambda s: s):
+def _borrador_tras(conn_de_tenant, cid, facturar, envolver_abrir=lambda a: a, tocar=None):
     """Corre `facturar(cli_http, id)` contra Temporal y devuelve `(respuestas, items del borrador)`."""
     async def correr():
         async with await WorkflowEnvironment.start_time_skipping() as env:
@@ -1053,14 +1077,15 @@ def _borrador_tras(conn_de_tenant, cid, facturar, envolver_signal=lambda s: s):
                               activities=_actividades([])):
                 app = _app_real(
                     conn_de_tenant, cid,
-                    abrir_borrador=make_abrir_borrador_de_presupuesto(env.client, task_queue=COLA),
-                    signal_factura=envolver_signal(make_signal_factura(env.client)))
+                    abrir_borrador=envolver_abrir(
+                        make_abrir_borrador_de_presupuesto(env.client, task_queue=COLA)),
+                    signal_factura=make_signal_factura(env.client))
                 async with httpx.AsyncClient(
                         transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
                         base_url="http://t") as cli:
                     pid = (await cli.post("/presupuestos", json=_DOS_ITEMS)).json()["presupuesto"]["id"]
-                    respuestas = await facturar(cli, pid)
-                h = env.client.get_workflow_handle(_wf_id_factura(cid, f"presu-{pid}"))
+                    h = env.client.get_workflow_handle(_wf_id_factura(cid, f"presu-{pid}"))
+                    respuestas = await (facturar(cli, pid, h) if tocar else facturar(cli, pid))
                 estado = await h.query("estado")
                 return respuestas, [i["descripcion"] for i in estado["items"]]
 
@@ -1078,3 +1103,182 @@ def test_E1106_dos_facturar_a_la_vez_dejan_un_borrador_y_cada_item_una_vez(conn_
     assert sorted(r.json()["borrador_nuevo"] for r in respuestas) == [False, True]
     assert len({r.json()["factura_id"] for r in respuestas}) == 1
     assert items == ["Mano de obra", "Materiales"]
+
+
+def _corte(antes: bool):
+    """La red se corta una vez al abrir: `antes` de que Temporal reciba el pedido, o después."""
+    cortes = [1]
+
+    def envolver(abrir):
+        async def abrir_borrador(*args):
+            corta = bool(cortes) and cortes.pop()
+            if corta and antes:
+                raise ConnectionError("corte")
+            nuevo = await abrir(*args)
+            if corta:
+                raise ConnectionError("corte")
+            return nuevo
+        return abrir_borrador
+    return envolver
+
+
+@necesita_pg
+@pytest.mark.parametrize("antes", [True, False])
+def test_E1123_un_corte_al_abrir_y_reintentar_deja_el_borrador_entero(conn_de_tenant, tenant_real, antes):
+    async def cortar_y_reintentar(cli, pid):
+        return [await cli.post(f"/presupuestos/{pid}/facturar") for _ in range(2)]
+
+    respuestas, items = _borrador_tras(conn_de_tenant, tenant_real, cortar_y_reintentar, _corte(antes))
+
+    assert [r.status_code for r in respuestas] == [500, 200]
+    assert respuestas[1].json()["borrador_nuevo"] is antes
+    assert items == ["Mano de obra", "Materiales"]
+
+
+@necesita_pg
+def test_E1123_repetir_facturar_no_pisa_lo_que_la_persona_ya_cambio(conn_de_tenant, tenant_real):
+    async def cambiar_y_repetir(cli, pid, h):
+        primera = await cli.post(f"/presupuestos/{pid}/facturar")
+        await h.signal("quitar_item", 1)
+        await h.signal("cargar_cliente", {"nombre": "Otra persona", "tipo_doc": 99, "nro_doc": "0",
+                                          "condicion_iva": 5, "domicilio": ""})
+        segunda = await cli.post(f"/presupuestos/{pid}/facturar")
+        assert (await h.query("estado"))["receptor"]["nombre"] == "Otra persona"
+        return [primera, segunda]
+
+    respuestas, items = _borrador_tras(conn_de_tenant, tenant_real, cambiar_y_repetir, tocar=True)
+
+    assert [r.status_code for r in respuestas] == [200, 200]
+    assert items == ["Mano de obra"]
+
+
+@necesita_pg
+def test_E1123_cancelar_y_volver_a_facturar_con_un_corte_deja_el_borrador_entero(conn_de_tenant, tenant_real):
+    """El segundo borrador del mismo presupuesto: `factura_id` ya está puesto desde el primero."""
+    cortar = [False]
+
+    def envolver(abrir):
+        async def abrir_borrador(*args):
+            nuevo = await abrir(*args)
+            if cortar[0]:
+                cortar[0] = False
+                raise ConnectionError("corte")
+            return nuevo
+        return abrir_borrador
+
+    async def cancelar_y_repetir(cli, pid, h):
+        respuestas = [await cli.post(f"/presupuestos/{pid}/facturar")]
+        await h.signal("cancelar")
+        await h.result()
+        cortar[0] = True
+        return respuestas + [await cli.post(f"/presupuestos/{pid}/facturar") for _ in range(2)]
+
+    respuestas, items = _borrador_tras(conn_de_tenant, tenant_real, cancelar_y_repetir, envolver, tocar=True)
+
+    assert [r.status_code for r in respuestas] == [200, 500, 200]
+    assert items == ["Mano de obra", "Materiales"]
+
+
+@pytest.mark.asyncio
+async def test_E1123_una_correccion_que_llega_antes_que_el_worker_no_se_pierde():
+    contenido = {"cliente": {"nombre": "Juan", "tipo_doc": 99, "nro_doc": "0", "condicion_iva": 5,
+                             "domicilio": ""},
+                 "items": [dict(i, codigo="") for i in _ITEMS]}
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        assert await make_abrir_borrador_de_presupuesto(env.client, task_queue=COLA)(
+            "t1", "20111111112", "presu-1", contenido) is True
+        h = env.client.get_workflow_handle(_wf_id_factura("t1", "presu-1"))
+        await h.signal("quitar_item", 0)
+        await h.signal("cargar_cliente", dict(contenido["cliente"], nombre="Otra persona"))
+        await h.signal("agregar_item", {"descripcion": "Flete", "cantidad": "1", "precio_unitario": "10"})
+        async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
+                          activities=_actividades([])):
+            estado = await h.query("estado")
+    assert [i["descripcion"] for i in estado["items"]] == ["Materiales", "Flete"]
+    assert estado["receptor"]["nombre"] == "Otra persona"
+
+
+@necesita_pg
+@pytest.mark.parametrize("del_otro, espera", [("aprobado", "aprobado"), ("desestimado", None)])
+def test_E1123_dos_aprobados_a_la_vez_no_son_un_conflicto(conn_de_tenant, facturable, del_otro, espera):
+    """El otro pedido escribe entre la lectura y la escritura. Un cambio distinto sí es conflicto."""
+    _, cid, pid = facturable
+
+    def otro_pedido(cur):
+        cur.execute("UPDATE uc_factory.copiloto_presupuestos SET estado=%s WHERE id=%s", (del_otro, pid))
+
+    store = PresupuestoStore(_con_antes_del_update(conn_de_tenant(cid), otro_pedido), cid)
+    if espera is None:
+        with pytest.raises(TransicionInvalida):
+            store.cambiar_estado(pid, "aprobado")
+    else:
+        assert store.cambiar_estado(pid, "aprobado")["estado"] == espera
+    with conn_de_tenant(cid)() as conn, conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM uc_factory.copiloto_eventos WHERE cliente_id=%s AND "
+                    "evento='estado_cambiado'", (cid,))
+        assert cur.fetchone()[0] == 0, "sólo quien movió la fila anota el cambio"
+
+
+# --- E1.123: el borrador nace entero, y lo que se emite es lo presupuestado ----------------------
+
+_TRES_ITEMS = {"concepto": "Obra",
+               "receptor": {"nombre": "Juana", "doc_tipo": 96, "doc_nro": "30111222", "condicion_iva": 5},
+               "items": [{"descripcion": "Mano de obra", "cantidad": "1", "precio_unitario": "100"},
+                         {"descripcion": "Materiales", "cantidad": "2", "precio_unitario": "150"},
+                         {"descripcion": "Flete", "cantidad": "0.5", "precio_unitario": "30"}]}
+
+
+@necesita_pg
+@pytest.mark.asyncio
+async def test_E1123_se_emite_el_total_del_presupuesto_y_otro_igual_frena(conn_de_tenant, m):
+    """Tres ítems hasta ARCA simulado; el segundo presupuesto igual se frena por repetido (E1.118)."""
+    try:
+        async with mundo_temporal(m.cid) as abrir:
+            temporal = (await abrir()).env
+            app = _app_real(
+                conn_de_tenant, m.cid,
+                abrir_borrador=make_abrir_borrador_de_presupuesto(temporal.client, task_queue="e118"),
+                signal_factura=make_signal_factura(temporal.client))
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as cli:
+
+                async def facturar():
+                    creado = (await cli.post("/presupuestos", json=_TRES_ITEMS)).json()["presupuesto"]
+                    r = await cli.post(f"/presupuestos/{creado['id']}/facturar")
+                    assert r.status_code == 200, r.text
+                    h = temporal.client.get_workflow_handle(_wf_id_factura(m.cid, r.json()["factura_id"]))
+                    await h.signal("cargar_datos_venta",
+                                   {"fecha": HOY.isoformat(), "concepto": 1, "condicion_venta": "contado"})
+                    return creado, await Borrador(temporal, h).emitir()
+
+                creado, estado = await facturar()
+                assert estado["estado"] == "entregada", estado
+                assert [i["descripcion"] for i in estado["items"]] == ["Mano de obra", "Materiales", "Flete"]
+                [enviado] = m.arca["prod"].comprobantes.values()
+                assert creado["total"] == "415.00"
+                assert enviado["ImpTotal"] == 415.0
+
+                _, frenado = await facturar()
+                assert frenado["motivo_codigo"] == "factura_repetida" and frenado["repetida"], frenado
+                assert len(m.arca["prod"].comprobantes) == 1
+    finally:
+        with conn_de_tenant(m.cid)() as conn, conn.cursor() as cur:
+            for tabla in ("copiloto_presupuesto_items", "copiloto_presupuestos", "afip_comprobantes",
+                          "copiloto_eventos"):
+                cur.execute(f"DELETE FROM uc_factory.{tabla} WHERE cliente_id = %s", (m.cid,))
+
+
+@necesita_pg
+def test_E1123_adversarial_otra_cuenta_recibe_404_y_no_abre_nada(conn_de_tenant, tenant_real):
+    pid = TestClient(_app_real(conn_de_tenant, tenant_real)).post(
+        "/presupuestos", json=_TRES_ITEMS).json()["presupuesto"]["id"]
+    abiertos: list = []
+
+    async def abrir_borrador(*args):
+        abiertos.append(args)
+        return True
+
+    intrusa = TestClient(_app_real(conn_de_tenant, str(uuid.uuid4()), abrir_borrador=abrir_borrador,
+                                   signal_factura=lambda *a: abiertos.append(a)))
+
+    assert intrusa.post(f"/presupuestos/{pid}/facturar").status_code == 404
+    assert abiertos == []

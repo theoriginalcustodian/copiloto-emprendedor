@@ -408,12 +408,16 @@ class PresupuestoStore:
                     otro = cur.fetchone()
                     if nuevo == DESESTIMADO and otro and otro[1]:
                         raise PresupuestoFacturado(otro[0], nuevo)
-                    raise TransicionInvalida((otro[0] if otro else actual), nuevo)
-                # `ESTADO_PRESUPUESTO` cambió (§2.2): el derivador invalida la arista de estado anterior y
-                # crea la nueva. Se loggea sólo acá —después del UPDATE que sí movió una fila—: el camino
-                # idempotente `nuevo == actual` de arriba devolvió sin tocar nada y no es un cambio.
-                registrar_evento(cur, self._cid, entidad_tipo="presupuesto", entidad_id=presupuesto_id,
-                                 evento="estado_cambiado", campo="estado", valor_de=actual, valor_a=nuevo)
+                    # Si el otro pedido hizo ESTE cambio es la repetición de arriba, no un conflicto: un
+                    # doble toque en «Facturar» recibía 409 y cancelaba el borrador recién abierto.
+                    if not otro or otro[0] != nuevo:
+                        raise TransicionInvalida((otro[0] if otro else actual), nuevo)
+                else:
+                    # `ESTADO_PRESUPUESTO` cambió (§2.2): el derivador invalida la arista de estado anterior y
+                    # crea la nueva. Se loggea sólo acá —después del UPDATE que sí movió una fila—: el camino
+                    # idempotente `nuevo == actual` de arriba devolvió sin tocar nada y no es un cambio.
+                    registrar_evento(cur, self._cid, entidad_tipo="presupuesto", entidad_id=presupuesto_id,
+                                     evento="estado_cambiado", campo="estado", valor_de=actual, valor_a=nuevo)
         return self.detalle(presupuesto_id)
 
     # --- lectura -----------------------------------------------------------------
