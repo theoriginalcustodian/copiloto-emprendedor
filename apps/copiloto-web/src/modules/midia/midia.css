@@ -62,13 +62,17 @@
 
 /* ---------- Error de mutación ---------- */
 .midia-screen__error {
+  /* Pegado arriba: con una lista larga, quien borra la última tarjeta no ve un aviso que quedó al principio. */
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
   border-radius: 12px;
-  background: var(--danger-bg);
+  background: linear-gradient(var(--danger-bg), var(--danger-bg)), var(--bg);
   border: var(--danger-border);
   color: var(--danger-fg);
   font-family: var(--font-body);

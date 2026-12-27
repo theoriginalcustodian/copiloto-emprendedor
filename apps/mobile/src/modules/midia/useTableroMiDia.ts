@@ -2,7 +2,15 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 
-import { borrarTarjetaMiDia, leerTablero, type TableroMiDia } from '@copiloto/core';
+import {
+  borrarTarjetaMiDia,
+  cambiarEstadoTarjetaMiDia,
+  esResultadoIncierto,
+  esSesionCambiada,
+  leerTablero,
+  type IdSolapa,
+  type TableroMiDia,
+} from '@copiloto/core';
 
 export type EstadoLista = 'cargando' | 'ok' | 'no_disponible';
 
@@ -35,12 +43,43 @@ export function useTableroMiDia() {
   // además por swipe. Se relee el tablero: la tarjeta se va porque el backend confirmó, no porque se asumió.
   const borrar = useCallback(
     async (id: string) => {
-      const res = await borrarTarjetaMiDia(id);
-      if (res.status === 'ok') {
-        void cargar();
-        return;
+      try {
+        const res = await borrarTarjetaMiDia(id);
+        // `no_encontrado`: ya no está, que es lo que se pidió. Pasa al reintentar un borrado cuya respuesta se perdió.
+        if (res.status === 'ok' || res.status === 'no_encontrado') {
+          void cargar();
+          return;
+        }
+        Alert.alert('No se pudo borrar la tarjeta', 'Probá de nuevo en un momento.');
+      } catch (err) {
+        if (esSesionCambiada(err)) return;
+        if (esResultadoIncierto(err)) Alert.alert('No pudimos confirmar si se borró', 'Probá de nuevo.');
+        else Alert.alert('No se pudo borrar la tarjeta', 'Probá de nuevo en un momento.');
       }
-      Alert.alert('No se pudo borrar la tarjeta', 'Probá de nuevo en un momento.');
+    },
+    [cargar],
+  );
+
+  // El único lugar que cambia de estado una tarjeta: avanzar, «Realizado» y el cierre que vuelve del chat. Sin
+  // conexión el pedido LANZA: tiene que avisar igual que cualquier otra falla.
+  const mover = useCallback(
+    async (id: string, destino: IdSolapa, titulo: string, ayuda = 'Probá de nuevo en un momento.') => {
+      try {
+        const res = await cambiarEstadoTarjetaMiDia(id, destino);
+        if (res.status === 'ok') {
+          void cargar();
+          return;
+        }
+        if (res.status === 'no_encontrado') {
+          Alert.alert(titulo, 'Esa tarjeta ya no está.');
+          void cargar();
+          return;
+        }
+        Alert.alert(titulo, res.status === 'estado_invalido' ? res.motivo : ayuda);
+      } catch (err) {
+        if (esSesionCambiada(err)) return;
+        Alert.alert(esResultadoIncierto(err) ? 'No pudimos confirmar el cambio' : titulo, ayuda);
+      }
     },
     [cargar],
   );
@@ -55,5 +94,5 @@ export function useTableroMiDia() {
     }, [cargar]),
   );
 
-  return { estado, tablero, cargar, borrar };
+  return { estado, tablero, cargar, borrar, mover };
 }

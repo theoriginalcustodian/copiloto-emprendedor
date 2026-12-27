@@ -22,6 +22,7 @@ vi.mock('@copiloto/core', async (importOriginal) => {
 });
 
 import {
+  ApiError,
   CLAVE_DIAS_CALMA,
   borrarTarjetaMiDia,
   cambiarEstadoTarjetaMiDia,
@@ -492,3 +493,97 @@ describe('MidiaScreen — borrar pregunta antes (E1.129)', () => {
     expect(screen.getByTestId('midia-tarjeta-t9-borrar-si')).toBeInTheDocument();
   });
 });
+
+describe('MidiaScreen — cuando el pedido no llega (E1.135)', () => {
+  const tocar = (id: string) => fireEvent.click(screen.getByTestId(id));
+  async function borrarT1() {
+    tocar('midia-tarjeta-t1-borrar');
+    await acomodar();
+    tocar('midia-tarjeta-t1-borrar-si');
+  }
+  beforeEach(async () => {
+    render(<MidiaScreen />);
+    await screen.findByTestId('midia-tarjeta-t1');
+  });
+
+  it('borrar sin conexión avisa; al reintentar, el 404 cuenta como borrada y el aviso se va', async () => {
+    borrarMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await borrarT1();
+    expect(await screen.findByTestId('midia-error')).toHaveTextContent('No pudimos confirmar si se borró. Probá de nuevo.');
+    borrarMock.mockResolvedValueOnce({ status: 'no_encontrado' } as never);
+    const antes = leerMock.mock.calls.length;
+    await borrarT1();
+    await waitFor(() => expect(leerMock.mock.calls.length).toBe(antes + 1));
+    expect(screen.queryByTestId('midia-error')).not.toBeInTheDocument();
+  });
+
+  it('avanzar sin conexión avisa', async () => {
+    cambiarEstadoMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    tocar('midia-tarjeta-t1-avanzar');
+    expect(await screen.findByTestId('midia-error')).toHaveTextContent('No pudimos confirmar el cambio.');
+  });
+
+  const sinRed = () => new TypeError('Failed to fetch');
+  const otraCuenta = () => Object.assign(new Error('La sesión cambió'), { name: 'SesionCambiadaError' });
+  const aviso = async (texto: string) =>
+    expect((await screen.findByTestId('midia-error')).querySelector('p')).toHaveTextContent(texto, { normalizeWhitespace: true });
+
+  it('el aviso viejo se va al reintentar avanzar', async () => {
+    cambiarEstadoMock.mockRejectedValueOnce(sinRed());
+    tocar('midia-tarjeta-t1-avanzar');
+    await screen.findByTestId('midia-error');
+    tocar('midia-tarjeta-t1-avanzar');
+    await waitFor(() => expect(screen.queryByTestId('midia-error')).not.toBeInTheDocument());
+  });
+
+  it('el aviso viejo se va al reintentar borrar', async () => {
+    borrarMock.mockRejectedValueOnce(sinRed());
+    await borrarT1();
+    await screen.findByTestId('midia-error');
+    await borrarT1();
+    await waitFor(() => expect(screen.queryByTestId('midia-error')).not.toBeInTheDocument());
+  });
+
+  it('mover una tarjeta que ya no está lo dice y relee', async () => {
+    cambiarEstadoMock.mockResolvedValueOnce({ status: 'no_encontrado' } as never);
+    const antes = leerMock.mock.calls.length;
+    tocar('midia-tarjeta-t1-avanzar');
+    await aviso('Esa tarjeta ya no está.');
+    await waitFor(() => expect(leerMock.mock.calls.length).toBe(antes + 1));
+  });
+
+  it.each([
+    ['408', () => cambiarEstadoMock.mockRejectedValue(new ApiError(408)), 'No pudimos confirmar el cambio. Probá de nuevo en un momento.'],
+    ['500', () => cambiarEstadoMock.mockRejectedValue(new ApiError(500)), 'No pudimos confirmar el cambio. Probá de nuevo en un momento.'],
+    ['429', () => cambiarEstadoMock.mockRejectedValue(new ApiError(429)), 'No se pudo mover la tarjeta. Probá de nuevo en un momento.'],
+    ['503', () => cambiarEstadoMock.mockResolvedValue({ status: 'no_disponible' }), 'No se pudo mover la tarjeta. Probá de nuevo en un momento.'],
+    ['400', () => cambiarEstadoMock.mockResolvedValue({ status: 'estado_invalido', motivo: 'Ese estado no va.' }), 'Ese estado no va.'],
+  ])('avanzar con %s', async (_caso, preparar, texto) => {
+    preparar();
+    tocar('midia-tarjeta-t1-avanzar');
+    await aviso(texto);
+  });
+
+  it.each([
+    ['408', () => borrarMock.mockRejectedValue(new ApiError(408)), 'No pudimos confirmar si se borró. Probá de nuevo.'],
+    ['500', () => borrarMock.mockRejectedValue(new ApiError(500)), 'No pudimos confirmar si se borró. Probá de nuevo.'],
+    ['429', () => borrarMock.mockRejectedValue(new ApiError(429)), 'No se pudo borrar la tarjeta. Probá de nuevo en un momento.'],
+    ['503', () => borrarMock.mockResolvedValue({ status: 'no_disponible' }), 'No se pudo borrar la tarjeta. Probá de nuevo en un momento.'],
+  ])('borrar con %s', async (_caso, preparar, texto) => {
+    preparar();
+    await borrarT1();
+    await aviso(texto);
+  });
+
+  it('con la cuenta cambiada no avisa nada, ni al borrar ni al mover', async () => {
+    borrarMock.mockRejectedValue(otraCuenta());
+    cambiarEstadoMock.mockRejectedValue(otraCuenta());
+    tocar('midia-tarjeta-t1-avanzar');
+    await borrarT1();
+    await waitFor(() => expect(borrarMock).toHaveBeenCalled());
+    expect(cambiarEstadoMock).toHaveBeenCalled();
+    await act(async () => {});
+    expect(screen.queryByTestId('midia-error')).not.toBeInTheDocument();
+  });
+});
+

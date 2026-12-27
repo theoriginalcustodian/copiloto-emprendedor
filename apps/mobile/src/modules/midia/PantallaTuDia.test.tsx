@@ -59,6 +59,7 @@ import { Alert } from 'react-native';
 import { ACOMODAR_MS } from '../../theme/glass/campos/ScrollFormulario';
 
 import {
+  ApiError,
   borrarTarjetaMiDia,
   cambiarEstadoTarjetaMiDia,
   crearTarjetaMiDia,
@@ -1138,5 +1139,116 @@ describe('TarjetaMiDiaRow — el verbo «Borrar» también pregunta (E1.129)', (
     expect(onBorrar).not.toHaveBeenCalled();
     await confirmar('v');
     expect(onBorrar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PantallaTuDia — cuando el pedido no llega (E1.135)', () => {
+  const FALLA = 'Probá de nuevo en un momento.';
+  let alerta: jest.SpyInstance;
+  beforeEach(() => {
+    alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  async function montarUna() {
+    leerMock.mockResolvedValue({ status: 'ok', tablero: tableroCon([tarjetaDe('a', { regla: null })]) });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('midia-tarjeta-a')).toBeTruthy());
+    leerMock.mockClear();
+  }
+  async function borrarA() {
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a-borrar'));
+    await confirmar('a');
+  }
+
+  it('borrar sin conexión avisa que no se pudo confirmar y la tarjeta sigue', async () => {
+    borrarMock.mockRejectedValue(new TypeError('Network request failed'));
+    await montarUna();
+    await borrarA();
+    await waitFor(() => expect(alerta.mock.calls).toEqual([['No pudimos confirmar si se borró', 'Probá de nuevo.']]));
+    expect(screen.getByTestId('midia-tarjeta-a')).toBeTruthy();
+    expect(leerMock).not.toHaveBeenCalled();
+  });
+
+  it('reintentar un borrado que sí había llegado (404) relee y no avisa ningún error', async () => {
+    borrarMock.mockResolvedValue({ status: 'no_encontrado' } as never);
+    await montarUna();
+    await borrarA();
+    await waitFor(() => expect(leerMock).toHaveBeenCalledTimes(1));
+    expect(alerta).not.toHaveBeenCalled();
+  });
+
+  it('avanzar sin conexión avisa', async () => {
+    cambiarEstadoMock.mockRejectedValue(new TypeError('Network request failed'));
+    await montarUna();
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a-avanzar'));
+    await waitFor(() => expect(alerta.mock.calls).toEqual([['No pudimos confirmar el cambio', FALLA]]));
+  });
+
+  it('mover una tarjeta que ya no está lo dice y relee', async () => {
+    cambiarEstadoMock.mockResolvedValue({ status: 'no_encontrado' } as never);
+    await montarUna();
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a-avanzar'));
+    await waitFor(() => expect(alerta.mock.calls).toEqual([['No se pudo mover la tarjeta', 'Esa tarjeta ya no está.']]));
+    expect(leerMock).toHaveBeenCalledTimes(1);
+  });
+
+  const sinRed = () => new TypeError('Network request failed');
+  const otraCuenta = () => Object.assign(new Error('La sesión cambió'), { name: 'SesionCambiadaError' });
+  async function tocarAvanzar() {
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a-avanzar'));
+  }
+  async function tocarRealizado() {
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a'));
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a-realizado'));
+  }
+
+  it('«Realizado» sin conexión avisa', async () => {
+    cambiarEstadoMock.mockRejectedValue(sinRed());
+    await montarUna();
+    await tocarRealizado();
+    await waitFor(() => expect(alerta.mock.calls).toEqual([['No pudimos confirmar el cambio', FALLA]]));
+    expect(leerMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['408', () => cambiarEstadoMock.mockRejectedValue(new ApiError(408)), 'No pudimos confirmar el cambio'],
+    ['500', () => cambiarEstadoMock.mockRejectedValue(new ApiError(500)), 'No pudimos confirmar el cambio'],
+    ['429', () => cambiarEstadoMock.mockRejectedValue(new ApiError(429)), 'No se pudo mover la tarjeta'],
+    ['503', () => cambiarEstadoMock.mockResolvedValue({ status: 'no_disponible' }), 'No se pudo mover la tarjeta'],
+  ])('mover con %s: un solo aviso, con el título que corresponde', async (_caso, preparar, titulo) => {
+    preparar();
+    await montarUna();
+    await tocarAvanzar();
+    await waitFor(() => expect(alerta.mock.calls).toEqual([[titulo, FALLA]]));
+  });
+
+  it.each([
+    ['408', () => borrarMock.mockRejectedValue(new ApiError(408)), 'No pudimos confirmar si se borró', 'Probá de nuevo.'],
+    ['500', () => borrarMock.mockRejectedValue(new ApiError(500)), 'No pudimos confirmar si se borró', 'Probá de nuevo.'],
+    ['429', () => borrarMock.mockRejectedValue(new ApiError(429)), 'No se pudo borrar la tarjeta', FALLA],
+    ['503', () => borrarMock.mockResolvedValue({ status: 'no_disponible' }), 'No se pudo borrar la tarjeta', FALLA],
+  ])('borrar con %s: un solo aviso, con el título que corresponde', async (_caso, preparar, titulo, cuerpo) => {
+    preparar();
+    await montarUna();
+    await borrarA();
+    await waitFor(() => expect(alerta.mock.calls).toEqual([[titulo, cuerpo]]));
+  });
+
+  it('un 400 al mover muestra el motivo del servidor', async () => {
+    cambiarEstadoMock.mockResolvedValue({ status: 'estado_invalido', motivo: 'Ese estado no va.' });
+    await montarUna();
+    await tocarAvanzar();
+    await waitFor(() => expect(alerta.mock.calls).toEqual([['No se pudo mover la tarjeta', 'Ese estado no va.']]));
+  });
+
+  it('con la cuenta cambiada no avisa nada, ni al borrar ni al mover', async () => {
+    borrarMock.mockRejectedValue(otraCuenta());
+    cambiarEstadoMock.mockRejectedValue(otraCuenta());
+    await montarUna();
+    await tocarAvanzar();
+    await borrarA();
+    await waitFor(() => expect(borrarMock).toHaveBeenCalled());
+    expect(cambiarEstadoMock).toHaveBeenCalled();
+    await act(async () => {});
+    expect(alerta).not.toHaveBeenCalled();
   });
 });
