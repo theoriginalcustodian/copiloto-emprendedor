@@ -61,8 +61,17 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
   /** `null` = el formulario está en modo alta. Un id = se está editando ese concepto. */
   const [editando, setEditando] = useState<number | null>(null);
   const [guardando, setGuardando] = useState(false);
+  /** Lo que salió a guardarse y todavía no contestó. */
+  const [enviado, setEnviado] = useState<{ editando: number | null; nombre: string; precio: string } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const vivo = useRef(true);
+  /** Lo que hay ahora en el formulario, para compararlo con lo que se mandó cuando llegue la respuesta. */
+  const enPantalla = useRef({ editando, nombre, precio });
+  enPantalla.current = { editando, nombre, precio };
+  const cambioDesde = (envio: { editando: number | null; nombre: string; precio: string }) =>
+    enPantalla.current.editando !== envio.editando ||
+    enPantalla.current.nombre !== envio.nombre ||
+    enPantalla.current.precio !== envio.precio;
 
   const cargar = useCallback(async () => {
     try {
@@ -99,7 +108,8 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
     // Sin la lista no hay formulario a la vista: no se pregunta por algo que no se ve.
     activo: carga !== 'no_disponible' && (editando != null || nombre !== '' || precio !== ''),
     sucio: nombre !== (original?.nombre ?? '') || precio !== decimalParaEditar(original?.precioReferencia ?? ''),
-    ocupado: guardando,
+    // Lo escrito después de enviar no está viajando: salir lo perdería, así que se pregunta.
+    ocupado: enviado != null && !cambioDesde(enviado),
     alCerrar: limpiar,
   });
 
@@ -129,6 +139,8 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
       setAviso('Revisá el precio: escribilo como 1.500,50.');
       return;
     }
+    const envio = { editando, nombre, precio };
+    setEnviado(envio);
     setGuardando(true);
     setAviso(null);
     try {
@@ -139,7 +151,7 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
           : await crearConcepto({ nombre: limpio, ...(p !== undefined ? { precioReferencia: p } : {}) });
       if (!vivo.current) return;
       if (res.status === 'ok') {
-        limpiar();
+        if (!cambioDesde(envio)) limpiar();
         await cargar();
         return;
       }
@@ -158,7 +170,10 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
       // El backend explica el 400 mejor de lo que podríamos acá (nombre vacío, precio inválido).
       if (vivo.current) setAviso(textoDeFalloAlGuardar(err));
     } finally {
-      if (vivo.current) setGuardando(false);
+      if (vivo.current) {
+        setEnviado(null);
+        setGuardando(false);
+      }
     }
   }
 

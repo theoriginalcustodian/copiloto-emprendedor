@@ -69,7 +69,7 @@ describe('corte por tiempo', () => {
 
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(408);
-    expect((error as ApiError).detail).toBe('timeout');
+    expect((error as ApiError).detail).toBe('la conexión tardó demasiado; probá de nuevo');
   });
 
   it('control: un error de red que NO es aborto se repropaga tal cual', async () => {

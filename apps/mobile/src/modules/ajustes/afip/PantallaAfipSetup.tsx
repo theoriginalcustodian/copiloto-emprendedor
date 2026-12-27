@@ -233,6 +233,7 @@ export function PantallaAfipSetup() {
    *  estado propio (`CampoFecha`). Un contador y no el propio valor -- si fuera el valor, el campo se
    *  remontaría en medio del tipeo cada vez que la fecha queda incompleta y pasa por `''`. */
   const [semillaPerfil, setSemillaPerfil] = useState(0);
+  const [fechaAMedias, setFechaAMedias] = useState(false);
 
   // -- Bloque 4: copia en Drive. El valor vive en el perfil fiscal (`guardar_en_drive`).
   const [guardarEnDrive, setGuardarEnDrive] = useState(false);
@@ -674,6 +675,7 @@ export function PantallaAfipSetup() {
 
 
   const sucio =
+    fechaAMedias ||
     cuit !== base.cuit ||
     (Object.keys(CAMPOS_PERFIL_VACIOS) as (keyof CamposPerfil)[]).some((c) => camposPerfil[c] !== base.perfil[c]) ||
     (usuarioArca !== '' && usuarioArca !== base.usuario) ||
@@ -842,6 +844,7 @@ export function PantallaAfipSetup() {
                   etiqueta="Inicio de actividades"
                   valor={camposPerfil.inicioActividades}
                   onChange={(v) => actualizarCampoPerfil('inicioActividades', v)}
+                  onParcial={setFechaAMedias}
                   error={erroresPerfil.inicio_actividades}
                 />
                 <CampoNumero

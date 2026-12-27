@@ -15,7 +15,7 @@
  * pisar el tipeo a medio completar del usuario cada vez que el padre recibe el `''` intermedio, que es
  * exactamente el loop que este diseño evita.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   type NativeSyntheticEvent,
   StyleSheet,
@@ -35,6 +35,8 @@ export interface CampoFechaProps {
   /** ISO `YYYY-MM-DD`, o `''` si no hay fecha (o está incompleta/es inválida). */
   valor: string;
   onChange: (iso: string) => void;
+  /** Avisa si hay algo escrito que todavía no es una fecha (`onChange` sólo entrega `''`). */
+  onParcial?: (aMedias: boolean) => void;
   error?: string;
   testID?: string;
 }
@@ -79,7 +81,7 @@ function soloDigitos(texto: string, maximo: number): string {
   return texto.replace(/[^0-9]/g, '').slice(0, maximo);
 }
 
-export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-fecha' }: CampoFechaProps) {
+export function CampoFecha({ etiqueta, valor, onChange, onParcial, error, testID = 'campo-fecha' }: CampoFechaProps) {
   const tema = useTema();
   const iniciales = partesDeIso(valor);
   const [dia, setDia] = useState(iniciales.dia);
@@ -92,6 +94,14 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
   const refAnio = useRef<TextInput>(null);
   const aviso = error || problemaDe(dia, mes, anio);
   const hayError = aviso !== '';
+  // Se apaga al desmontarse: el campo que se arma de nuevo (otra `key`) ya no tiene lo escrito.
+  const aMedias = dia + mes + anio !== '' && fechaValidaIso(dia, mes, anio) === '';
+  const avisarParcial = useRef(onParcial);
+  avisarParcial.current = onParcial;
+  useEffect(() => {
+    avisarParcial.current?.(aMedias);
+    return () => avisarParcial.current?.(false);
+  }, [aMedias]);
   // La caja crece con la letra del sistema; con números fijos el texto se corta.
   const { fontScale } = useWindowDimensions();
 

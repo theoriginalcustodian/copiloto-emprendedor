@@ -1,25 +1,16 @@
-"""B4/C5 (lote higiene, 2026-08-12): el canario de acople-por-string ya protegía
-`presupuesto_store` <-> `web` (`test_presupuesto_derivados.py`, guard 1) pero dejaba afuera los DOS
-sitios de `trabajo_store.py` (`resolver()`, líneas ~116 y ~130) que duplican el MISMO formato
-`factura-{cliente_id}-{factura_id}` sin FK real -- para subir de comprobante a presupuesto y de
-presupuesto a comprobante. Son 5 sitios en total con el mismo string duplicado (`web.py:231`,
-`presupuesto_store.py:116/144`, `trabajo_store.py:116/130`); este archivo cierra la cobertura de
-los últimos 2, que hasta ahora podían divergir en silencio -- el cruce simplemente deja de encontrar
-filas y `resolver()`/`margen()` devuelven un trabajo incompleto sin ningún error visible.
+"""`trabajo_store`: el enlace comprobante ↔ presupuesto usa el nombre `factura-{cuenta}-{factura}` sin FK real.
 
-Control positivo (asentado en el `avance_`, no en este archivo): romper a mano cualquiera de los
-dos literales de abajo hace caer el test correspondiente -- verificado contra el gate del VPS antes
-de cerrar el lote."""
+Si ese nombre se separa del que arma `workflow_id_de_factura`, el cruce deja de encontrar filas y `resolver()` /
+`margen()` devuelven un trabajo incompleto sin ningún error. Las dos primeras pruebas lo comprueban contra la base,
+en los dos sentidos. La otra ataca `imputar()` desde otra cuenta."""
 from __future__ import annotations
 
-import inspect
 import os
 import uuid
 from decimal import Decimal
 
 import pytest
 
-import trabajo_store
 from gasto_store import GastoStore
 from presupuesto_store import PresupuestoStore, workflow_id_de_factura
 from trabajo_store import TrabajoStore
@@ -36,28 +27,39 @@ def tenants(conn_de_tenant):
         conn = conn_de_tenant(cid)()
         with conn.cursor() as cur:
             for t in ("copiloto_eventos", "copiloto_gastos",
-                      "copiloto_presupuesto_items", "copiloto_presupuestos"):
+                      "copiloto_presupuesto_items", "copiloto_presupuestos",
+                      "afip_comprobantes"):
                 cur.execute(f"DELETE FROM uc_factory.{t} WHERE cliente_id = %s", (cid,))
         conn.close()
 
 
-def test_trabajo_store_sube_de_comprobante_a_presupuesto_con_el_mismo_formato():
-    """`resolver()`, eslabón "comprobante": el SQL concatena `'factura-' || cliente_id || '-' ||
-    factura_id` a mano porque no puede llamar a Python -- tiene que seguir coincidiendo con
-    `workflow_id_de_factura`, la fuente de verdad del formato."""
-    fuente = inspect.getsource(trabajo_store.TrabajoStore.resolver)
-    assert "'factura-' || cliente_id::text || '-' || factura_id" in fuente
-    assert workflow_id_de_factura("X", "Y") == "factura-X-Y"
+def _trabajo_de_nombre_viejo(conn_de_tenant, cid):
+    """Presupuesto atado a una factura con un nombre que no es `presu-N`: el único enlace es el formato del
+    `workflow_id`, así que una divergencia con `workflow_id_de_factura` corta la cadena."""
+    p = PresupuestoStore(conn_de_tenant(cid), cid)
+    pid = p.crear(concepto="Pintura", receptor={"nombre": "Cliente A"},
+                  items=[{"descripcion": "Living", "cantidad": Decimal(1), "precio_unitario": Decimal("50000"),
+                          "codigo": ""}])["id"]
+    p.marcar_factura(pid, "abc123")
+    with conn_de_tenant(cid)() as conn, conn.cursor() as cur:
+        cur.execute("INSERT INTO uc_factory.afip_comprobantes (cliente_id, cuit, tipo_cbte, punto_venta, nro, cae, "
+                    "total, estado, workflow_id) VALUES (%s,'30712345678',11,1,1,'C-1',100,'emitida',%s) RETURNING id",
+                    (cid, workflow_id_de_factura(cid, "abc123")))
+        return pid, cur.fetchone()[0]
 
 
-def test_trabajo_store_baja_de_presupuesto_a_comprobante_con_el_mismo_formato():
-    """El otro sentido del mismo cruce: acá SÍ corre en Python, así que el f-string tiene que
-    producir exactamente lo mismo que `workflow_id_de_factura` -- comparado contra el valor real,
-    no leído a ojo."""
-    fuente = inspect.getsource(trabajo_store.TrabajoStore.resolver)
-    assert 'f"factura-{self._cid}-{fila[0]}"' in fuente
-    cid, factura_id = "cid-Z", "42"
-    assert f"factura-{cid}-{factura_id}" == workflow_id_de_factura(cid, factura_id)
+@necesita_pg
+def test_de_comprobante_a_presupuesto_con_el_formato_de_workflow_id_de_factura(conn_de_tenant, tenants):
+    a, _ = tenants
+    pid, comprobante = _trabajo_de_nombre_viejo(conn_de_tenant, a)
+    assert TrabajoStore(conn_de_tenant(a), a).resolver("comprobante", comprobante)["presupuesto"] == pid
+
+
+@necesita_pg
+def test_de_presupuesto_a_comprobante_con_el_formato_de_workflow_id_de_factura(conn_de_tenant, tenants):
+    a, _ = tenants
+    pid, comprobante = _trabajo_de_nombre_viejo(conn_de_tenant, a)
+    assert TrabajoStore(conn_de_tenant(a), a).resolver("presupuesto", pid)["comprobante"] == comprobante
 
 
 # ═══════════════════ C3 (auditoría, lote C) — adversarial de `imputar()` sobre el GASTO ═══════════════

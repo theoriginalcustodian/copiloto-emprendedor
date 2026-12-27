@@ -136,6 +136,9 @@ class _FakePresupuestoStore:
         if p:
             p.update({"doc_id": doc_id, "doc_link": doc_link})
 
+    def proxima_factura_id(self, presupuesto_id) -> str:
+        return f"presu-{presupuesto_id}"
+
     def marcar_factura(self, presupuesto_id, factura_id) -> bool:
         self.marcadas.append((presupuesto_id, factura_id))
         p = self._mios().get(presupuesto_id)
@@ -1025,7 +1028,7 @@ class _Cursor:
         return getattr(self._cur, nombre)
 
     def execute(self, sql, params=None):
-        if sql.startswith("UPDATE") and "SET estado=" in sql:
+        if "UPDATE" in sql and "SET estado=" in sql:
             self._antes(self._cur)
         self._cur.execute(sql, params)
 

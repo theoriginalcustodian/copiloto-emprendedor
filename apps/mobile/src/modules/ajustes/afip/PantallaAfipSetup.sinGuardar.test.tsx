@@ -15,7 +15,7 @@ jest.mock('@copiloto/core', () => ({
   estadoAfip: jest.fn(),
 }));
 
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import { conectarArca, estadoAfip, guardarPerfil, leerPerfil } from '@copiloto/core';
@@ -152,4 +152,47 @@ it('reintento del alta con el mismo usuario, en curso: «atrás» no corta', asy
   expect(await atras()).toBe(true);
   expect(preguntas()).toHaveLength(0);
   expect(volverRuta).not.toHaveBeenCalled();
+});
+
+describe('una fecha a medio escribir cuenta como sin guardar (E1.130)', () => {
+  const fecha = (parte: 'dia' | 'mes' | 'anio', v: string) =>
+    fireEvent.changeText(screen.getByTestId(`afip-perfil-inicio-actividades-${parte}`), v);
+  beforeEach(() => {
+    jest.mocked(leerPerfil).mockResolvedValue({ status: 'ok', perfil: { ...PERFIL, inicioActividades: '' } });
+  });
+
+  it('con un solo dígito pregunta; borrado, no', async () => {
+    await montar();
+    await razon();
+    await fecha('dia', '3');
+    await atras();
+    expect(preguntas()).toHaveLength(1);
+    await responder('Seguir cargando');
+    await fecha('dia', '');
+    expect(await atras()).toBe(false);
+  });
+
+  it('con una fecha que no existe pregunta', async () => {
+    await montar();
+    await razon();
+    await fecha('dia', '31');
+    await fecha('mes', '02');
+    await fecha('anio', '2026');
+    await atras();
+    expect(preguntas()).toHaveLength(1);
+  });
+});
+
+it('el perfil que llega rearma la fecha y deja de estar sucio (E1.130)', async () => {
+  let entregar: () => void = () => {};
+  jest.mocked(leerPerfil).mockReturnValue(
+    new Promise((r) => {
+      entregar = () => r({ status: 'ok', perfil: PERFIL });
+    }),
+  );
+  await montar();
+  await fireEvent.changeText(await screen.findByTestId('afip-perfil-inicio-actividades-dia'), '3');
+  await act(async () => entregar());
+  await razon();
+  expect(await atras()).toBe(false);
 });

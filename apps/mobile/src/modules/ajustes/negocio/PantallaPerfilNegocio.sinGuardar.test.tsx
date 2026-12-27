@@ -27,7 +27,10 @@ jest.mock('@copiloto/core', () => ({
   leerPerfilNegocio: jest.fn(),
   guardarPerfilNegocio: jest.fn(),
   leerEjemploDeTono: jest.fn().mockResolvedValue(null),
-  listarConceptos: jest.fn().mockResolvedValue({ status: 'ok', conceptos: [] }),
+  listarConceptos: jest.fn().mockResolvedValue({
+    status: 'ok', conceptos: [{ id: 1, nombre: 'Corte de pelo', precioReferencia: '8000.00', activo: true }],
+  }),
+  editarConcepto: jest.fn(),
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
@@ -35,7 +38,7 @@ import { router } from 'expo-router';
 import { StyleSheet } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 
-import { guardarPerfilNegocio, leerPerfilNegocio } from '@copiloto/core';
+import { editarConcepto, guardarPerfilNegocio, leerPerfilNegocio } from '@copiloto/core';
 
 import { atras, preguntas, responder, simularSalida } from '../../../navegacion/pruebaSinGuardar';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
@@ -168,9 +171,70 @@ it('«Volver a Mi negocio» de «Cómo hablarle» con cambios pregunta; «Descar
   expect(screen.getByTestId('pantalla-perfil-negocio')).toBeTruthy();
 });
 
+it('con «Antes de guardar» en curso, «Editar» no abre; al contestar, sí (E1.130)', async () => {
+  leer.mockResolvedValue({ status: 'ok', perfil: { ...PERFIL, modoCeremonia: 'automatico' } });
+  let contestar: (v: Awaited<ReturnType<typeof guardarPerfilNegocio>>) => void = () => {};
+  jest.mocked(guardarPerfilNegocio).mockReturnValue(new Promise((r) => { contestar = r; }));
+  await montar();
+  await tocar('perfil-negocio-modo-fila');
+  await tocar('perfil-negocio-volver-confirmacion');
+  await tocar('perfil-negocio-modo-volver');
+  await tocar('perfil-negocio-editar');
+  expect(screen.queryByTestId('perfil-negocio-que-vende-input')).toBeNull();
+  await act(async () => contestar({ status: 'ok', perfil: PERFIL }));
+  await tocar('perfil-negocio-editar');
+  expect(screen.getByTestId('perfil-negocio-que-vende-input')).toBeTruthy();
+});
+
+const nombreTrabajo = () => screen.getByTestId('perfil-negocio-catalogo-nombre-input');
+const aMedias = {
+  'un alta': async () => fireEvent.changeText(await screen.findByTestId('perfil-negocio-catalogo-nombre-input'), 'Barba'),
+  'una edición': async () => {
+    await tocar('perfil-negocio-catalogo-editar-1');
+    await fireEvent.changeText(nombreTrabajo(), 'Barba');
+  },
+};
+
+describe.each([
+  ['«Editar»', 'perfil-negocio-editar', 'perfil-negocio-que-vende-input'],
+  ['«Antes de guardar»', 'perfil-negocio-modo-fila', 'pantalla-modo'],
+  ['«Cómo te habla»', 'perfil-negocio-tono-fila', 'pantalla-tono'],
+])('%s con el catálogo (E1.130)', (_nombre, toque, destino) => {
+  it.each(Object.entries(aMedias))('con %s a medias pregunta', async (_caso, escribirTrabajo) => {
+    await montar();
+    await screen.findByTestId('perfil-negocio-catalogo-fila-1');
+    await escribirTrabajo();
+    await tocar(toque);
+    expect(preguntas()).toHaveLength(1);
+    await responder('Seguir cargando');
+    expect(nombreTrabajo().props.value).toBe('Barba');
+    await tocar(toque);
+    await responder('Descartar');
+    expect(screen.getByTestId(destino)).toBeTruthy();
+  });
+
+  it('sin nada escrito no pregunta', async () => {
+    await montar();
+    await screen.findByTestId('perfil-negocio-catalogo-fila-1');
+    await tocar(toque);
+    expect(preguntas()).toHaveLength(0);
+    expect(screen.getByTestId(destino)).toBeTruthy();
+  });
+});
+
+it('escribiendo mientras se guarda un trabajo, «Editar» pregunta (E1.130)', async () => {
+  jest.mocked(editarConcepto).mockReturnValue(new Promise(() => {}));
+  await montar();
+  await tocar('perfil-negocio-catalogo-editar-1');
+  await fireEvent.changeText(nombreTrabajo(), 'Barba');
+  await tocar('perfil-negocio-catalogo-guardar');
+  await fireEvent.changeText(nombreTrabajo(), 'Barba y bigote');
+  await tocar('perfil-negocio-editar');
+  expect(preguntas()).toHaveLength(1);
+});
+
 it.each([
   ['el tono', 'perfil-negocio-tono-fila', 'tono-guardar', 'tono-volver', { nombreCopiloto: 'Rulo' }, 'Rulo'],
-  ['el modo', 'perfil-negocio-modo-fila', 'perfil-negocio-volver-confirmacion', 'perfil-negocio-modo-volver', { modoCeremonia: 'confirmacion' as const }, 'tarjeta para revisar'],
 ])('la respuesta tardía de %s no pisa lo que se escribe en «Mi negocio»', async (_caso, fila, guardar, volver, cambio, visto) => {
   leer.mockResolvedValue({ status: 'ok', perfil: { ...PERFIL, modoCeremonia: 'automatico' } });
   let contestar: (v: Awaited<ReturnType<typeof guardarPerfilNegocio>>) => void = () => {};

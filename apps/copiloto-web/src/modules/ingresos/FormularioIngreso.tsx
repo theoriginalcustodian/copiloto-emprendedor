@@ -105,6 +105,23 @@ export function FormularioIngreso({
   const yaCreado = useRef<Ingreso | null>(null);
   const sinConfirmar = useRef(false);
   const releyendo = useRef(false);
+  /** Los campos que la persona tocó: en la tarjeta del chat, lo único que puede corregir la fila. */
+  const tocados = useRef(new Set<keyof CambiosIngreso>());
+  /** Los que salieron escritos desde acá: sólo ésos se pueden vaciar. */
+  const conTexto = useRef(new Set<keyof CambiosIngreso>());
+  function escribirCampo(campo: keyof CambiosIngreso, poner: (v: string) => void) {
+    return (v: string) => {
+      tocados.current.add(campo);
+      poner(v);
+    };
+  }
+  /** Lo que la persona no decidió se muestra como está guardado. */
+  function mostrarLoGuardado(fila: Ingreso, decididos: ReadonlySet<keyof CambiosIngreso>) {
+    if (!decididos.has('monto')) setMonto(decimalParaEditar(fila.monto ?? ''));
+    if (!decididos.has('clienteNombre')) setCliente(fila.clienteNombre ?? '');
+    if (!decididos.has('medio')) setMedio(fila.medio ?? '');
+    if (!decididos.has('concepto')) setConcepto(fila.concepto ?? '');
+  }
   const vivo = useRef(true);
   useEffect(() => {
     vivo.current = true;
@@ -213,6 +230,10 @@ export function FormularioIngreso({
       ...(iniciales?.fecha !== undefined ? { fecha: iniciales.fecha } : {}),
     };
     mandados.current.add(JSON.stringify(pedido));
+    const tocadosAlEnviar = new Set(tocados.current);
+    for (const campo of ['clienteNombre', 'medio', 'concepto'] as const) {
+      if (campo in pedido) conTexto.current.add(campo);
+    }
     try {
       const res = await registrarIngreso({
         ...pedido,
@@ -221,12 +242,23 @@ export function FormularioIngreso({
       });
       if (res.status === 'ok') {
         // Con el formulario cerrado no se escribe: quien escucha relee.
-        if (incierto.current && vivo.current && mandados.current.size > 1) {
+        // Con la clave derivada del mensaje se compara siempre: la tarjeta redibujada no sabe si ya mandó.
+        if (vivo.current && (mensajeId != null || (incierto.current && mandados.current.size > 1))) {
           const cambios = diferenciasDeIngreso(
             res.ingreso,
             { monto: crudo, medio, clienteNombre: cliente, concepto },
             dudas.current,
+            mensajeId != null ? { campos: tocadosAlEnviar, conTexto: conTexto.current } : undefined,
           );
+          // Una fila ya corregida no se pisa en pantalla con lo dictado.
+          if (mensajeId != null) {
+            // Vaciar sin haber mandado nunca ese dato no lo borra: se vuelve a mostrar el guardado.
+            const decididos = new Set(tocados.current);
+            for (const campo of tocadosAlEnviar) {
+              if (campo !== 'monto' && !(campo in pedido) && !conTexto.current.has(campo)) decididos.delete(campo);
+            }
+            mostrarLoGuardado(res.ingreso, decididos);
+          }
           if (Object.keys(cambios).length > 0) {
             await corregirAlta(res.ingreso, cambios);
             return;
@@ -275,6 +307,8 @@ export function FormularioIngreso({
   }
 
   const faltan = guardado?.falta ?? null;
+  /** Guardado y sin nada para completar: ya no hay botón que guarde lo que se escriba. */
+  const cerrado = guardado != null && (faltan == null || faltan.length === 0);
 
   return (
     <form ref={foco} className="formulario-ingreso" data-testid="formulario-ingreso" onSubmit={(e) => void guardar(e)}>
@@ -285,7 +319,7 @@ export function FormularioIngreso({
           type="text"
           inputMode="decimal"
           value={monto}
-          onChange={(e) => setMonto(e.target.value)}
+          onChange={(e) => escribirCampo('monto', setMonto)(e.target.value)}
           placeholder="85000"
           disabled={enviando || guardado != null}
         />
@@ -298,9 +332,9 @@ export function FormularioIngreso({
           type="text"
           maxLength={120}
           value={cliente}
-          onChange={(e) => setCliente(e.target.value)}
+          onChange={(e) => escribirCampo('clienteNombre', setCliente)(e.target.value)}
           placeholder="ej.: Panadería La Esquina"
-          disabled={enviando}
+          disabled={enviando || cerrado}
         />
       </label>
 
@@ -311,9 +345,9 @@ export function FormularioIngreso({
           type="text"
           maxLength={40}
           value={medio}
-          onChange={(e) => setMedio(e.target.value)}
+          onChange={(e) => escribirCampo('medio', setMedio)(e.target.value)}
           placeholder="ej.: efectivo"
-          disabled={enviando}
+          disabled={enviando || cerrado}
         />
       </label>
 
@@ -324,9 +358,9 @@ export function FormularioIngreso({
           type="text"
           maxLength={200}
           value={concepto}
-          onChange={(e) => setConcepto(e.target.value)}
+          onChange={(e) => escribirCampo('concepto', setConcepto)(e.target.value)}
           placeholder="ej.: pintura del local"
-          disabled={enviando}
+          disabled={enviando || cerrado}
         />
       </label>
 

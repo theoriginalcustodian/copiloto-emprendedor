@@ -2,13 +2,14 @@
 jest.mock('@copiloto/core', () => ({
   ...jest.requireActual('@copiloto/core'),
   listarConceptos: jest.fn(),
+  crearConcepto: jest.fn(),
   editarConcepto: jest.fn(),
   desactivarConcepto: jest.fn(),
 }));
 
-import { fireEvent, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, screen, within } from '@testing-library/react-native';
 
-import { desactivarConcepto, editarConcepto, listarConceptos } from '@copiloto/core';
+import { crearConcepto, desactivarConcepto, editarConcepto, listarConceptos } from '@copiloto/core';
 
 import { atras, montarEnMarco, preguntas, registrados, responder, simularSalida } from '../../../navegacion/pruebaSinGuardar';
 import { SeccionCatalogo } from './SeccionCatalogo';
@@ -115,4 +116,43 @@ it('si la relectura falla, el formulario que no se ve deja de estar registrado',
   await tocar('catalogo-alternar-2');
   await screen.findByTestId('catalogo-no-disponible');
   expect(registrados()).toBe(0);
+});
+
+/** Deja el guardado en el aire y devuelve cómo contestarlo. */
+function demorar(mock: jest.Mock) {
+  let contestar: () => Promise<void> = async () => {};
+  mock.mockReturnValue(new Promise((r) => { contestar = async () => { await act(async () => r({ status: 'ok', concepto: CORTE })); }; }));
+  return () => contestar();
+}
+
+describe.each([
+  ['el alta', crearConcepto, async () => {}, ''],
+  ['la edición', editarConcepto, () => tocar('catalogo-editar-1'), ''],
+])('lo escrito mientras se guarda %s (E1.130)', (_caso, mock, abrir, limpio) => {
+  async function guardando() {
+    const contestar = demorar(mock as unknown as jest.Mock);
+    await montar();
+    await abrir();
+    await fireEvent.changeText(nombre(), 'Barba');
+    await tocar('catalogo-guardar');
+    return contestar;
+  }
+
+  it('sin tocar nada, al contestar se limpia', async () => {
+    const contestar = await guardando();
+    await atras();
+    expect(preguntas()).toHaveLength(0);
+    await contestar();
+    expect(nombre().props.value).toBe(limpio);
+  });
+
+  it('escribiendo en el medio pregunta al salir, y al contestar queda', async () => {
+    const contestar = await guardando();
+    await fireEvent.changeText(nombre(), 'Barba y bigote');
+    await atras();
+    expect(preguntas()).toHaveLength(1);
+    await responder('Seguir cargando');
+    await contestar();
+    expect(nombre().props.value).toBe('Barba y bigote');
+  });
 });

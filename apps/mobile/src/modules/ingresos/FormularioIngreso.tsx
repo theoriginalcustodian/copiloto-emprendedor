@@ -162,14 +162,18 @@ export function FormularioIngreso({
   const sinCompletar = (escrito: string, alAnotar: string, enLaFila: string | null | undefined) =>
     escrito.trim() !== '' && escrito.trim() !== alAnotar.trim() && escrito.trim() !== (enLaFila ?? '').trim();
 
+  /** Guardado y sin nada para completar: ya no hay botón que guarde lo que se escriba. */
+  const cerrado = guardado != null && (guardado.falta == null || guardado.falta.length === 0);
+
   // El alta arranca vacía: cualquier dato (tipeado o dictado) es un cambio. Ya guardado, lo que se agregue.
   useSinGuardar({
     sucio:
       guardado == null
         ? monto !== '' || cliente !== '' || medio !== '' || concepto !== '' || iniciales?.fecha !== undefined
-        : sinCompletar(cliente, anotado.cliente, guardado.clienteNombre) ||
-          sinCompletar(medio, anotado.medio, guardado.medio) ||
-          sinCompletar(concepto, anotado.concepto, guardado.concepto),
+        : !cerrado &&
+          (sinCompletar(cliente, anotado.cliente, guardado.clienteNombre) ||
+            sinCompletar(medio, anotado.medio, guardado.medio) ||
+            sinCompletar(concepto, anotado.concepto, guardado.concepto)),
     ocupado: enviando,
     alCerrar: guardado != null ? (onListo ?? onCancelar) : () => void cancelar(),
   });
@@ -187,6 +191,23 @@ export function FormularioIngreso({
   const yaCreado = useRef<Ingreso | null>(null);
   const sinConfirmar = useRef(false);
   const releyendo = useRef(false);
+  /** Los campos que la persona tocó: en la tarjeta del chat, lo único que puede corregir la fila. */
+  const tocados = useRef(new Set<keyof CambiosIngreso>());
+  /** Los que salieron escritos desde acá: sólo ésos se pueden vaciar. */
+  const conTexto = useRef(new Set<keyof CambiosIngreso>());
+  function escribirCampo(campo: keyof CambiosIngreso, poner: (v: string) => void) {
+    return (v: string) => {
+      tocados.current.add(campo);
+      poner(v);
+    };
+  }
+  /** Lo que la persona no decidió se muestra como está guardado. */
+  function mostrarLoGuardado(fila: Ingreso, decididos: ReadonlySet<keyof CambiosIngreso>) {
+    if (!decididos.has('monto')) setMonto(decimalParaEditar(fila.monto ?? ''));
+    if (!decididos.has('clienteNombre')) setCliente(fila.clienteNombre ?? '');
+    if (!decididos.has('medio')) setMedio(fila.medio ?? '');
+    if (!decididos.has('concepto')) setConcepto(fila.concepto ?? '');
+  }
   const vivo = useRef(true);
   useEffect(() => {
     vivo.current = true;
@@ -299,6 +320,10 @@ export function FormularioIngreso({
       ...(iniciales?.fecha !== undefined ? { fecha: iniciales.fecha } : {}),
     };
     mandados.current.add(JSON.stringify(pedido));
+    const tocadosAlEnviar = new Set(tocados.current);
+    for (const campo of ['clienteNombre', 'medio', 'concepto'] as const) {
+      if (campo in pedido) conTexto.current.add(campo);
+    }
     try {
       const res = await registrarIngreso({
         ...pedido,
@@ -307,12 +332,23 @@ export function FormularioIngreso({
       });
       if (res.status === 'ok') {
         // Con el formulario cerrado no se escribe: quien escucha relee.
-        if (incierto.current && vivo.current && mandados.current.size > 1) {
+        // Con la clave derivada del mensaje se compara siempre: la tarjeta redibujada no sabe si ya mandó.
+        if (vivo.current && (mensajeId != null || (incierto.current && mandados.current.size > 1))) {
           const cambios = diferenciasDeIngreso(
             res.ingreso,
             { monto: crudo, medio, clienteNombre: cliente, concepto },
             dudas.current,
+            mensajeId != null ? { campos: tocadosAlEnviar, conTexto: conTexto.current } : undefined,
           );
+          // Una fila ya corregida no se pisa en pantalla con lo dictado.
+          if (mensajeId != null) {
+            // Vaciar sin haber mandado nunca ese dato no lo borra: se vuelve a mostrar el guardado.
+            const decididos = new Set(tocados.current);
+            for (const campo of tocadosAlEnviar) {
+              if (campo !== 'monto' && !(campo in pedido) && !conTexto.current.has(campo)) decididos.delete(campo);
+            }
+            mostrarLoGuardado(res.ingreso, decididos);
+          }
           if (Object.keys(cambios).length > 0) {
             await corregirAlta(res.ingreso, cambios);
             return;
@@ -449,9 +485,9 @@ export function FormularioIngreso({
   if (resumido) {
     const montoAbierto = abiertos.has('monto') || !esDecimalPositivo(monto);
     const datos: { campo: Exclude<CampoResumen, 'monto'>; rotulo: string; etiqueta: string; nombre: string; valor: string; set: (v: string) => void; placeholder: string }[] = [
-      { campo: 'cliente', rotulo: 'De quién', etiqueta: 'De quién', nombre: 'de quién', valor: cliente, set: setCliente, placeholder: 'ej.: Panadería La Esquina' },
-      { campo: 'medio', rotulo: 'Pago', etiqueta: 'Cómo te pagaron', nombre: 'cómo te pagaron', valor: medio, set: setMedio, placeholder: 'ej.: efectivo' },
-      { campo: 'concepto', rotulo: 'Trabajo', etiqueta: 'Por qué trabajo', nombre: 'por qué trabajo', valor: concepto, set: setConcepto, placeholder: 'ej.: pintura del local' },
+      { campo: 'cliente', rotulo: 'De quién', etiqueta: 'De quién', nombre: 'de quién', valor: cliente, set: escribirCampo('clienteNombre', setCliente), placeholder: 'ej.: Panadería La Esquina' },
+      { campo: 'medio', rotulo: 'Pago', etiqueta: 'Cómo te pagaron', nombre: 'cómo te pagaron', valor: medio, set: escribirCampo('medio', setMedio), placeholder: 'ej.: efectivo' },
+      { campo: 'concepto', rotulo: 'Trabajo', etiqueta: 'Por qué trabajo', nombre: 'por qué trabajo', valor: concepto, set: escribirCampo('concepto', setConcepto), placeholder: 'ej.: pintura del local' },
     ];
     const visibles = datos.filter((d) => d.valor.trim() !== '' || abiertos.has(d.campo));
     const ocultos = datos.filter((d) => !visibles.includes(d));
@@ -464,7 +500,7 @@ export function FormularioIngreso({
             <CampoTexto
               etiqueta="Cuánto te pagaron"
               valor={monto}
-              onChange={setMonto}
+              onChange={escribirCampo('monto', setMonto)}
               // Con un monto que no sirve queda abierto: si no, se cerraría a mitad de la corrección.
               onBlur={() => {
                 if (esDecimalPositivo(monto)) cerrar('monto');
@@ -532,7 +568,8 @@ export function FormularioIngreso({
       <CampoTexto
         etiqueta="Cuánto te pagaron"
         valor={monto}
-        onChange={setMonto}
+        onChange={escribirCampo('monto', setMonto)}
+        deshabilitado={enviando || cerrado}
         placeholder="ej.: 85000"
         keyboardType="decimal-pad"
         testID={`${testID}-monto`}
@@ -542,21 +579,24 @@ export function FormularioIngreso({
       <CampoTexto
         etiqueta="De quién (opcional)"
         valor={cliente}
-        onChange={setCliente}
+        onChange={escribirCampo('clienteNombre', setCliente)}
+        deshabilitado={enviando || cerrado}
         placeholder="ej.: Panadería La Esquina"
         testID={`${testID}-cliente`}
       />
       <CampoTexto
         etiqueta="Cómo te pagaron (opcional)"
         valor={medio}
-        onChange={setMedio}
+        onChange={escribirCampo('medio', setMedio)}
+        deshabilitado={enviando || cerrado}
         placeholder="ej.: efectivo"
         testID={`${testID}-medio`}
       />
       <CampoTexto
         etiqueta="Por qué trabajo (opcional)"
         valor={concepto}
-        onChange={setConcepto}
+        onChange={escribirCampo('concepto', setConcepto)}
+        deshabilitado={enviando || cerrado}
         placeholder="ej.: pintura del local"
         testID={`${testID}-concepto`}
       />

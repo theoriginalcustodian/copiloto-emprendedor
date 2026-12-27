@@ -356,6 +356,10 @@ def test_presupuesto_de_workflow_es_la_inversa_exacta():
     assert presupuesto_de_workflow(CID, wf) == 77
     assert presupuesto_de_workflow(CID, workflow_id_de_factura(CID, "abc123")) is None
     assert presupuesto_de_workflow(CID, None) is None
+    # la que sigue a una anulada lleva `-r{fila}`; nada más que eso
+    assert presupuesto_de_workflow(CID, workflow_id_de_factura(CID, factura_id_de_presupuesto(77, 5))) == 77
+    for no in ("presu-77-rx", "presu-77-r5-r6", "presu-77-r"):
+        assert presupuesto_de_workflow(CID, workflow_id_de_factura(CID, no)) is None
     # el workflow de OTRO tenant con el mismo presupuesto no se reconoce como propio
     assert presupuesto_de_workflow(CID, workflow_id_de_factura("otro", factura_id_de_presupuesto(77))) is None
 

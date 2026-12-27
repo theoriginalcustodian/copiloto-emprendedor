@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   ApiError,
@@ -111,7 +111,11 @@ export function PantallaPerfilNegocio({ onAbrirTono }: { onAbrirTono?: () => voi
     email: null,
   });
 
+  /** Hay algo escrito en «Mi negocio» que todavía no se guardó. */
+  const sinGuardar = useRef(false);
+
   function actualizar<K extends keyof Campos>(campo: K, valor: Campos[K]) {
+    sinGuardar.current = true;
     setCampos((prev) => ({ ...prev, [campo]: valor }));
     if (campo === 'telefono' || campo === 'email') {
       setErroresContacto((prev) => ({ ...prev, [campo]: null }));
@@ -177,6 +181,7 @@ export function PantallaPerfilNegocio({ onAbrirTono }: { onAbrirTono?: () => voi
         return;
       }
       setCampos(aCampos(res.perfil));
+      sinGuardar.current = false;
       setEstadoGuardado('ok');
     } catch (e) {
       setErrorGuardado(e instanceof ApiError ? (e.detail ?? e.message) : null);
@@ -202,8 +207,10 @@ export function PantallaPerfilNegocio({ onAbrirTono }: { onAbrirTono?: () => voi
         setEstadoGuardado('error');
         return;
       }
-      setCampos(aCampos(res.perfil));
-      setEstadoGuardado('ok');
+      // Sólo el modo: la respuesta no puede pisar lo que se está escribiendo, ni darlo por guardado.
+      const { modoCeremonia } = res.perfil;
+      setCampos((prev) => ({ ...prev, modoCeremonia }));
+      setEstadoGuardado(sinGuardar.current ? 'idle' : 'ok');
     } catch (e) {
       setErrorGuardado(e instanceof ApiError ? (e.detail ?? e.message) : null);
       setEstadoGuardado('error');

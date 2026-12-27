@@ -39,6 +39,9 @@ class StoreFalso:
             "items": [{"descripcion": "Servicio", "cantidad": "1", "precio_unitario": "100.00"}],
         }
 
+    def proxima_factura_id(self, presupuesto_id: int) -> str:
+        return f"presu-{presupuesto_id}"
+
     def marcar_factura(self, presupuesto_id: int, factura_id: str | None) -> bool:
         self.factura_id = factura_id
         return True

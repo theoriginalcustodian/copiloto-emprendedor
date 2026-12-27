@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import {
   esResultadoIncierto,
   esSesionCambiada,
+  ETIQUETA_EMITIR_OTRA,
+  ETIQUETA_ERA_LA_MISMA,
+  textoDeRepetida,
   formatearFechaLarga,
   formatearCantidad,
   formatearImporte,
@@ -90,6 +93,12 @@ export function PasoResumen({
   const [enviando, setEnviando] = useState(false);
   const [avisoNoOp, setAvisoNoOp] = useState<string | null>(null);
   const [eligiendoPaso, setEligiendoPaso] = useState(false);
+  /** Frenada por repetida: «Emitir» pasa a ser «Emitir otra igual» y «Cancelar», «No, era la misma». */
+  const pregunta = textoDeRepetida(estado);
+  // Si llega la pregunta, el aviso anterior («no sabemos si salió») ya no vale.
+  useEffect(() => {
+    if (pregunta != null) setAvisoNoOp(null);
+  }, [estado.repetida?.id]);
 
   useSalidaDelPaso(salida, { cambios: false, ocupado: enviando });
 
@@ -98,7 +107,8 @@ export function PasoResumen({
     setAvisoNoOp(null);
     try {
       const resultado = await onConfirmar();
-      if (!resultado.emitida) {
+      // La pregunta por repetida ya se muestra aparte: no se repite como aviso.
+      if (!resultado.emitida && (resultado.motivo == null || resultado.motivo !== textoDeRepetida(resultado.estado))) {
         setAvisoNoOp(resultado.motivo ?? 'los datos cambiaron, revisá el resumen antes de confirmar');
       }
     } finally {
@@ -213,6 +223,22 @@ export function PasoResumen({
         </Text>
       )}
 
+      {pregunta != null && (
+        <View
+          testID={`${testID}-repetida`}
+          accessibilityRole="alert"
+          style={{
+            backgroundColor: tema.color.superficieAlta,
+            borderColor: tema.color.borde,
+            borderWidth: 1,
+            borderRadius: tema.radio.sm,
+            padding: tema.espacio.sm,
+          }}
+        >
+          <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>{pregunta}</Text>
+        </View>
+      )}
+
       {avisoNoOp != null && (
         <Text testID={`${testID}-aviso-no-op`} accessibilityRole="alert" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
           {avisoNoOp}
@@ -238,7 +264,9 @@ export function PasoResumen({
               // realmente va a pasar.
               etiqueta: enviando
                 ? 'Emitiendo…'
-                : ambiente === 'prod'
+                : pregunta != null
+                  ? ETIQUETA_EMITIR_OTRA
+                  : ambiente === 'prod'
                   ? 'Emitir factura real'
                   : 'Confirmar y emitir',
               onPress: confirmar,
@@ -247,7 +275,7 @@ export function PasoResumen({
               testID: `${testID}-confirmar`,
             },
             {
-              etiqueta: 'Cancelar',
+              etiqueta: pregunta != null ? ETIQUETA_ERA_LA_MISMA : 'Cancelar',
               onPress: cancelar,
               variante: 'peligro',
               deshabilitado: enviando,
