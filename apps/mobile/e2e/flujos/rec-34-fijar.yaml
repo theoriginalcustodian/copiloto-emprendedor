@@ -1,0 +1,49 @@
+# Prueba de E1.96 (no mergear): que los controles de la grabación fijada aparezcan y se vayan.
+appId: app.copiloto.emprendedor.e2e
+name: rec-34
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: _rec-alta.yaml
+- runFlow: _rec-abrir-chat.yaml
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: v00-antes
+# Con el teclado abierto el micrófono está en y=1307; cerrado, en y=2218.
+- runScript:
+    file: ../scripts/ayuda.js
+    env:
+      QUE: fijar
+      TEXTO: "1307"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: v04-fijado
+- runFlow:
+    when:
+      notVisible:
+        id: voz-eliminar
+    commands:
+      - runScript:
+          file: ../scripts/ayuda.js
+          env:
+            QUE: fijar
+            TEXTO: "2218"
+      - runFlow:
+          file: _rec-espera.yaml
+          env:
+            MS: "3000"
+      - takeScreenshot: v04b-fijado
+- tapOn:
+    id: voz-eliminar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: v05-eliminado

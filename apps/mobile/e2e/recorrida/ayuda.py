@@ -5,6 +5,7 @@
 GET /arca?texto=rechazo|caida   (vacío = normal)      GET /voz?texto=<lo que se dictó>
 Sólo escucha en 127.0.0.1 y sólo escribe esos dos archivos. Lo llama Maestro, que corre en la máquina, no en el teléfono.
 """
+import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -21,6 +22,15 @@ class Pedido(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         texto = parse_qs(u.query).get("texto", [""])[0]
+        if u.path == "/fijar":
+            # Maestro no sostiene el dedo: se mantiene apretado el micrófono y se sube, para fijar la grabación.
+            y = int(texto)
+            pasos = f"input motionevent DOWN 958 {y}; sleep 1.5; input motionevent MOVE 958 {y - 150}; sleep 0.3; input motionevent MOVE 958 {y - 400}; sleep 0.3; input motionevent UP 958 {y - 400}"
+            subprocess.run(["adb", "shell", pasos], timeout=30, check=True)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+            return
         mal = u.path not in ARCHIVOS or (u.path == "/arca" and texto not in ("", "rechazo", "caida"))
         if not mal:
             archivo = DIR / ARCHIVOS[u.path]
