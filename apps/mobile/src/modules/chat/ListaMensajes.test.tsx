@@ -1,5 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import React from 'react';
 import { StyleSheet, Text } from 'react-native';
+import type { ScrollView } from 'react-native';
+import type { FlatList } from 'react-native-gesture-handler';
 
 // Jest (jest-expo) -- describe/it/expect/jest son globales, no se importan de vitest.
 
@@ -11,7 +14,7 @@ import { EJEMPLOS_CHAT, sanitizarHitlRespondido, type ChatMessage, type SendStat
 import type { ReactElement } from 'react';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
-import { ListaMensajes } from './ListaMensajes';
+import { ListaMensajes, siguePegado } from './ListaMensajes';
 
 // `render` de esta versión de @testing-library/react-native es `async` -- hay que awaitearlo.
 async function envolver(
@@ -1132,5 +1135,74 @@ describe('ListaMensajes — lo que no salió no se rotula «recibido» (F79)', (
       </ThemeProvider>,
     );
     expect(screen.queryByText(/recibido/)).toBeNull();
+  });
+});
+
+describe('siguePegado (E1.93)', () => {
+  const evento = (y: number) => ({ y, alto: 400, contenido: 1000 });
+
+  it('cerca del fondo pega, venga de donde venga', () => {
+    expect(siguePegado({ pegado: false, y: 600 }, evento(500))).toBe(true);
+    expect(siguePegado({ pegado: false, y: 0 }, evento(600))).toBe(true);
+  });
+
+  it('lejos y bajando en posición (la persona subió) despega', () => {
+    expect(siguePegado({ pegado: true, y: 600 }, evento(200))).toBe(false);
+  });
+
+  it('lejos pero avanzando hacia el fondo (animación, contenido que creció) conserva lo que había', () => {
+    expect(siguePegado({ pegado: true, y: 100 }, evento(200))).toBe(true);
+    expect(siguePegado({ pegado: true, y: 200 }, evento(200))).toBe(true);
+    expect(siguePegado({ pegado: false, y: 100 }, evento(200))).toBe(false);
+  });
+});
+
+describe('ListaMensajes — E1.93: lo último no queda detrás del campo', () => {
+  const uno: ChatMessage[] = [{ id: 'm1', role: 'user', text: 'hola' }];
+  const dos: ChatMessage[] = [...uno, { id: 'm2', role: 'assistant', text: 'buenas' }];
+  const scroll = (y: number) => ({
+    nativeEvent: {
+      contentOffset: { x: 0, y },
+      contentSize: { height: 2000, width: 360 },
+      layoutMeasurement: { height: 400, width: 360 },
+    },
+  });
+
+  async function montar(messages: ChatMessage[]) {
+    const ref = React.createRef<FlatList<ChatMessage>>();
+    const arbol = (m: ChatMessage[]) => (
+      <ThemeProvider>
+        <ListaMensajes ref={ref} messages={m} onChoice={jest.fn()} margenInferior={96} />
+      </ThemeProvider>
+    );
+    const { rerender } = await render(arbol(messages));
+    const delScroll = jest.spyOn(ref.current!.getScrollResponder() as unknown as ScrollView, 'scrollToEnd');
+    const deLaLista = jest.spyOn(ref.current!, 'scrollToEnd');
+    return { delScroll, deLaLista, cambiar: (m: ChatMessage[]) => rerender(arbol(m)), lista: screen.getByTestId('lista-mensajes') };
+  }
+
+  it('baja con el scroll de adentro, que cuenta el margen, y no con el de la lista', async () => {
+    const { delScroll, deLaLista, cambiar } = await montar(uno);
+    await cambiar(dos);
+    expect(delScroll).toHaveBeenCalledWith({ animated: true });
+    expect(deLaLista).not.toHaveBeenCalled();
+  });
+
+  it('con el hilo vacío no baja ante un cambio de alto', async () => {
+    const { delScroll, lista } = await montar([]);
+    await fireEvent(lista, 'contentSizeChange', 360, 900);
+    await fireEvent(lista, 'layout', { nativeEvent: { layout: { height: 300, width: 360 } } });
+    expect(delScroll).not.toHaveBeenCalled();
+  });
+
+  it('las posiciones intermedias hacia el fondo no despegan; subir sí', async () => {
+    const { delScroll, lista } = await montar(uno);
+    await fireEvent.scroll(lista, scroll(300));
+    await fireEvent.scroll(lista, scroll(900));
+    await fireEvent(lista, 'contentSizeChange', 360, 2000);
+    expect(delScroll).toHaveBeenCalledTimes(1);
+    await fireEvent.scroll(lista, scroll(500));
+    await fireEvent(lista, 'contentSizeChange', 360, 2100);
+    expect(delScroll).toHaveBeenCalledTimes(1);
   });
 });
