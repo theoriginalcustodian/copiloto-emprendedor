@@ -31,9 +31,19 @@ env:
           id: chat-composer-tocar
 - waitForAnimationToEnd
 - inputText: gasté ${MONTO} en nafta
+# Variante «espera»: cinco segundos entre escribir y tocar.
+- runFlow:
+    when:
+      true: ${E108_VARIANTE == 'espera'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: no-existe
+          timeout: 5000
+          optional: true
 - copyTextFrom:
     id: e108
-- evalScript: ${console.log('E108|camino|' + output.i + '|antes|' + maestro.copiedText)}
+- evalScript: ${console.log('E108|' + E108_NOMBRE + '|' + output.i + '|antes|' + maestro.copiedText)}
 - tapOn:
     id: chat-enviar
 - extendedWaitUntil:
@@ -43,11 +53,29 @@ env:
     optional: true
 - copyTextFrom:
     id: e108
-- evalScript: ${console.log('E108|camino|' + output.i + '|despues|' + maestro.copiedText)}
+- evalScript: ${console.log('E108|' + E108_NOMBRE + '|' + output.i + '|despues|' + maestro.copiedText)}
 - runFlow:
     when:
       notVisible:
         id: gasto-guardar
     commands:
-      - takeScreenshot: fallo-camino-${output.i}
-      - evalScript: ${console.log('E108|camino|' + output.i + '|fallo|' + maestro.copiedText)}
+      - evalScript: ${console.log('E108|' + E108_NOMBRE + '|' + output.i + '|fallo|' + maestro.copiedText)}
+      # Variante «retoque»: con la falla a la vista, un segundo toque.
+      - runFlow:
+          when:
+            true: ${E108_VARIANTE == 'retoque'}
+          commands:
+            - tapOn:
+                id: chat-enviar
+                optional: true
+            - extendedWaitUntil:
+                visible:
+                  id: gasto-guardar
+                timeout: 30000
+                optional: true
+            - copyTextFrom:
+                id: e108
+            - evalScript: ${console.log('E108|' + E108_NOMBRE + '|' + output.i + '|retoque|' + maestro.copiedText)}
+      # Se corta acá, con la pantalla como quedó, para que el guion de la máquina la describa.
+      - assertVisible:
+          id: e108-cortar-aca

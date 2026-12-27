@@ -14,7 +14,7 @@ def main(rutas):
     pares, vistos = {}, set()
     for ruta in rutas:
         for linea in open(ruta, encoding="utf-8", errors="replace"):
-            m = re.search(r"E108\|([\w-]+)\|([\w-]+)\|(antes|despues|fallo)\|(r=.*)", linea)
+            m = re.search(r"E108\|([\w-]+)\|([\w-]+)\|(antes|despues|fallo|retoque)\|(r=.*)", linea)
             if not m:
                 continue
             guion, vuelta, momento, datos = m.groups()
