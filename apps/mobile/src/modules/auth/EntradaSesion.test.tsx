@@ -3,8 +3,10 @@
  * ⚠️ Todo `fireEvent`/`render` va con `await` (RNTL 14).
  */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { BackHandler } from 'react-native';
+import { BackHandler, Platform, StyleSheet } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 
+import { MargenBarraSistema } from '../../theme/MargenBarraSistema';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { EntradaSesion } from './EntradaSesion';
 import { SessionContext, type UseSessionResult } from './useSession';
@@ -33,6 +35,38 @@ async function montar(valor: UseSessionResult) {
 }
 
 describe('EntradaSesion', () => {
+  const plataforma = Platform.OS;
+  afterEach(() => {
+    Platform.OS = plataforma;
+  });
+
+  it.each([48, 24, 0])('E1.119: el texto legal se abre en otra ventana y reserva él mismo los %i de la barra', async (margen) => {
+    Platform.OS = 'android'; // Jest corre como iPhone, donde no se reserva nada.
+    await render(
+      <SafeAreaInsetsContext.Provider value={{ top: 24, left: 0, right: 0, bottom: margen }}>
+        <ThemeProvider>
+          <MargenBarraSistema>
+            <SessionContext.Provider value={sesion({ primeraVez: true })}>
+              <EntradaSesion />
+            </SessionContext.Provider>
+          </MargenBarraSistema>
+        </ThemeProvider>
+      </SafeAreaInsetsContext.Provider>,
+    );
+    await fireEvent.press(screen.getByTestId('reveal-entrada-primario'));
+    await fireEvent.press(screen.getByTestId('metodo-ver-tos'));
+    let nodo = screen.getByTestId('legal-screen-tos', { includeHiddenElements: true }).parent;
+    const rellenos: number[] = [];
+    while (nodo != null) {
+      const r = (StyleSheet.flatten(nodo.props.style) as { paddingBottom?: number } | undefined)?.paddingBottom;
+      // Cada vista nativa aparece una vez como `string`; el compuesto que la envuelve repetiría su estilo.
+      if (r != null && typeof nodo.type === 'string') rellenos.push(r);
+      nodo = nodo.parent;
+    }
+    // En jest el `Modal` dibuja adentro del árbol: uno es el suyo y el otro el de la raíz (que en device no lo alcanza).
+    expect(rellenos).toEqual([margen, margen]);
+  });
+
   it('tras un logout a propósito aterriza en el reveal con «Entrar» y «Entrar con otra cuenta»', async () => {
     await montar(sesion({ cierreVoluntario: { email: 'ana@x.com' } }));
     expect(screen.getByTestId('reveal-entrada')).toBeTruthy();
