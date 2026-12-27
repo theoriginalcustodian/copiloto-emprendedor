@@ -75,6 +75,7 @@ jest.mock('@copiloto/core', () => {
     confirmarConTokenFresco: jest.fn(),
     cancelarFactura: jest.fn(),
     listarComprobantes: jest.fn(),
+    listarImpagos: jest.fn(actual.listarImpagos),
     // `ResumenFacturado`: sin portada no hay resumen. El default no tiene que pegarle a la red.
     leerPortada: jest.fn().mockResolvedValue({ status: 'no_disponible' }),
     anularComprobante: jest.fn(),
@@ -114,6 +115,7 @@ import {
   esperarEstadoEstable,
   leerPortada,
   listarComprobantes,
+  listarImpagos,
   MOTIVO_EN_DUDA,
   quitarItemYLeer,
   setCliente,
@@ -1575,5 +1577,134 @@ describe('PantallaFacturacion (mobile) — dice por qué no avanza (E1.90)', () 
       await fireEvent(screen.getByTestId(`facturacion-paso-datos-venta-fecha-${parte}`), 'focus');
       expect(mockRevelar).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+describe('PantallaFacturacion — las listas tras emitir (E1.107)', () => {
+  const CUIT_E = '20111111112';
+  const ITEM = { clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '30000.00', subtotal: '30000.00' };
+  const enResumen = () =>
+    estadoMock({ estado: 'esperando_confirmacion', items: [ITEM], total: '30000.00', tokenConfirmacion: 'tok' });
+  const resultado = {
+    ok: true, duplicado: false, cae: '74123456789012', caeVto: '2026-10-01', nro: 18,
+    tipoCbte: 11, puntoVenta: 6, id: null, alertaDobleEmision: false,
+  };
+  const conCae = (estado: 'emitida' | 'entregada', terminado: boolean) => estadoMock({ estado, terminado, resultado });
+  const FILA = 'facturacion-mis-comprobantes-fila-11-6-18';
+  const DEUDA = 'facturacion-me-deben-fila-99';
+
+  const mockLeer = jest.mocked(estadoFactura);
+  const avanzar = (ms = 0) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+  /** Lo que el servidor tiene en sus listas; `salioLaFactura` la suma. */
+  let emitida = false;
+  const salioLaFactura = () => {
+    emitida = true;
+  };
+  const tocar = async (id: string) => {
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(id));
+    });
+    await avanzar();
+  };
+  const emitir = async () => {
+    await montar({ facturaIdInicial: 'presu-12' });
+    await avanzar();
+    await avanzar();
+    await tocar('facturacion-paso-resumen-confirmar');
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    emitida = false;
+    jest.mocked(almacenClave.leer).mockReset().mockResolvedValue(null);
+    jest.mocked(estadoAfip).mockResolvedValue(estadoAfipMock({ cuit: CUIT_E }));
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ convergio: true, estado: enResumen() });
+    jest.mocked(confirmarConTokenFresco).mockReset().mockResolvedValue({ emitida: true });
+    mockLeer.mockReset().mockResolvedValue(estadoMock({ estado: 'emitiendo' }));
+    jest.mocked(listarComprobantes).mockReset().mockImplementation(async () => ({
+      status: 'ok',
+      comprobantes: emitida
+        ? [{
+            cuit: CUIT_E, tipoCbte: 11, puntoVenta: 6, nro: 18, cae: '74123456789012', caeVto: '2026-10-01',
+            fechaEmision: '2026-07-21T00:00:00Z', total: '30000.00', estado: 'emitida', pdfUrl: null,
+            cbteAsocNro: null, driveFileId: null, driveLink: null, receptorNombre: null, docTipo: null, docNro: null,
+          }]
+        : [],
+    }));
+    jest.mocked(listarImpagos).mockReset().mockImplementation(async () => ({
+      status: 'ok',
+      totalAdeudado: emitida ? '30000.00' : '0.00',
+      comprobantes: emitida
+        ? [{
+            id: 99, nro: 18, receptorNombre: null, fechaEmision: '2026-07-21T00:00:00Z', total: '30000.00',
+            cobrado: '0.00', saldo: '30000.00', estadoCobro: 'pendiente', dias: 0,
+          }]
+        : [],
+    }) as never);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('relee al salir y otra vez al terminar, y después no pregunta más', async () => {
+    await emitir();
+    await avanzar(1500);
+    expect(listarComprobantes).toHaveBeenCalledTimes(1);
+
+    salioLaFactura();
+    mockLeer.mockResolvedValue(conCae('entregada', false));
+    await avanzar(1500);
+    expect(listarComprobantes).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId(FILA)).toBeTruthy();
+
+    mockLeer.mockResolvedValue(conCae('entregada', true));
+    await avanzar(1500);
+    expect(listarComprobantes).toHaveBeenCalledTimes(3);
+
+    const consultas = mockLeer.mock.calls.length;
+    await avanzar(10000);
+    expect(mockLeer).toHaveBeenCalledTimes(consultas);
+    expect(listarComprobantes).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['emitida', 'entregada'] as const)(
+    '«Nueva factura» tocada en %s, sin terminar: la lista ya la tiene',
+    async (estado) => {
+      await emitir();
+      salioLaFactura();
+      mockLeer.mockResolvedValue(conCae(estado, false));
+      await avanzar(1500);
+      await tocar('facturacion-nueva-factura-pill');
+      expect(screen.getByTestId(FILA)).toBeTruthy();
+    },
+  );
+
+  it('«Te deben» la muestra apenas sale', async () => {
+    await emitir();
+    expect(screen.queryByTestId(DEUDA)).toBeNull();
+    salioLaFactura();
+    mockLeer.mockResolvedValue(conCae('entregada', false));
+    await avanzar(1500);
+    expect(screen.getByTestId(DEUDA)).toBeTruthy();
+  });
+
+  it('rechazada: termina y no pregunta más', async () => {
+    await emitir();
+    mockLeer.mockResolvedValue(estadoMock({ estado: 'rechazada', terminado: true, motivo: 'no' }));
+    await avanzar(1500);
+    const consultas = mockLeer.mock.calls.length;
+    await avanzar(10000);
+    expect(mockLeer).toHaveBeenCalledTimes(consultas);
+  });
+
+  it('un borrador que nace terminado no consulta el estado', async () => {
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({
+      convergio: true,
+      estado: estadoMock({ estado: 'rechazada', terminado: true, motivo: 'sin_certificado_afip' }),
+    });
+    await montar({ facturaIdInicial: 'presu-12' });
+    await avanzar(10000);
+    expect(mockLeer).not.toHaveBeenCalled();
   });
 });
