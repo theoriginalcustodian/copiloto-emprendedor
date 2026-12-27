@@ -62,7 +62,7 @@ export function ContadoresE108() {
     <Text
       testID="e108"
       pointerEvents="none"
-      style={{ position: 'absolute', top: 24, left: 4, right: 4, fontSize: 8, color: '#000', backgroundColor: '#ff0', zIndex: 99, elevation: 99 }}
+      style={{ position: 'absolute', top: 70, left: 4, right: 4, fontSize: 8, color: '#000', backgroundColor: '#ff0', zIndex: 99, elevation: 99 }}
     >
       {`r=${c.raiz} xy=${c.x},${c.y} ti=${c.ti} in=${c.in} out=${c.out} pr=${c.pr} env=${c.env} mic=${c.mic} asa=${c.asa} cu=${c.cuerpo} kbs=${c.kbs} kbh=${c.kbh} kbY=${c.kbY} b=${c.bx},${c.by}`}
     </Text>

@@ -22,7 +22,7 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 // `@copiloto/core`. Sin esto, cualquier llamada al backend sale sin transporte configurado. Es la
 // única vez que se ejecuta en toda la app.
 import '../src/adapters/plataforma';
-import { ContadoresE108, toqueEnLaRaiz } from '../src/modules/chat/e108';
+import { toqueEnLaRaiz } from '../src/modules/chat/e108';
 import { AvisoActualizacion } from '../src/modules/actualizacion/AvisoActualizacion';
 import { useVueltaMercadoPago } from '../src/modules/apps/vueltaMercadoPago';
 import { EntradaSesion, SessionProvider, useSession } from '../src/modules/auth';
@@ -255,7 +255,6 @@ export default function LayoutRaiz() {
             <AvisoActualizacion />
           </ThemeProvider>
         </SafeAreaProvider>
-        <ContadoresE108 />
         </View>
       </GestureHandlerRootView>
     </LimiteDeError>

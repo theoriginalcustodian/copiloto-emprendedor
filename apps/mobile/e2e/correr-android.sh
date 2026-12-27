@@ -198,6 +198,8 @@ contar_falla() { # contar_falla <carpeta>
   echo "Al frente, y si la app sigue viva:"
   adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|ResumedActivity:" | head -n 4 || true
   echo "proceso de la app: $(adb shell pidof "$PAQUETE" 2>/dev/null | tr -d '\r' || true)"
+  echo "Contador (E1.108):"
+  adb shell cat /data/local/tmp/ui.xml 2>/dev/null | grep -oE '<node[^>]*(e108|r=[0-9]+ xy=)[^>]*>' | head -n 3 || true
   echo "En pantalla:"
   adb shell cat /data/local/tmp/ui.xml 2>/dev/null |
     grep -oE '(resource-id|text|content-desc)="[^"]+"' | head -n 60 || true
