@@ -4,6 +4,7 @@ import {
   esResultadoIncierto,
   esSesionCambiada,
   formatearFechaLarga,
+  formatearCantidad,
   formatearImporte,
   type AmbienteAfip,
   type ConfirmarResultado,
@@ -149,7 +150,7 @@ export function PasoResumen({
           <div className="paso-resumen__fila" data-testid={`${testID}-item-${indice}`} key={`${item.descripcion}-${indice}`}>
             <p className="paso-resumen__fila-valor">{item.descripcion}</p>
             <p className="paso-resumen__fila-detalle">
-              {item.cantidad} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
+              {formatearCantidad(item.cantidad)} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
             </p>
           </div>
         ))}

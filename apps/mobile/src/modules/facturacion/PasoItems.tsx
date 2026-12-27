@@ -9,6 +9,7 @@ import {
   esDecimal,
   esResultadoIncierto,
   esSesionCambiada,
+  formatearCantidad,
   formatearImporte,
   itemEnLaLista,
   normalizarDecimal,
@@ -237,7 +238,7 @@ export function PasoItems({
                 {item.descripcion}
               </Text>
               <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
-                {item.cantidad} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
+                {formatearCantidad(item.cantidad)} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
               </Text>
             </View>
             {permiteEditar && item.clave !== null && (

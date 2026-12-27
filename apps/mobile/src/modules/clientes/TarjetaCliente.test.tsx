@@ -74,6 +74,13 @@ describe('TarjetaCliente — columna del monto (C-D1)', () => {
   });
 });
 
+describe('TarjetaCliente — nombre largo', () => {
+  it('el nombre admite dos renglones', async () => {
+    await montar(cliente({ nombre: 'Cliente de nombre muy largo 001' }));
+    expect(screen.getByTestId('cliente-1-nombre')).toHaveProp('numberOfLines', 2);
+  });
+});
+
 describe('TarjetaCliente — subtítulo', () => {
   it('con documento trae la condición IVA, como el prototipo', async () => {
     await montar(cliente());

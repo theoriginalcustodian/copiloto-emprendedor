@@ -442,3 +442,16 @@ describe('PasoItems (web) — qué frena y cómo se lee (E1.90)', () => {
     expect(screen.getByTestId('facturacion-paso-items-total').textContent).toBe('Total: $1.500,50');
   });
 });
+
+describe('PasoItems — la cantidad en la lista', () => {
+  it('se lee sin ceros de relleno', () => {
+    const estado = {
+      faltantes: [],
+      items: [{ clave: 'c-1', descripcion: 'Cable', cantidad: '2.00', precioUnitario: '10.00', subtotal: '20.00' }],
+      total: '20.00',
+    } as unknown as EstadoFacturaResp;
+    render(<PasoItems estado={estado} onAgregar={vi.fn()} onQuitar={vi.fn()} onActualizar={vi.fn()} />);
+    expect(screen.getByText(/^2 ×/)).toBeInTheDocument();
+    expect(screen.queryByText(/2\.00 ×/)).not.toBeInTheDocument();
+  });
+});

@@ -15,6 +15,7 @@ import {
   FACTURA_EMITIENDO,
   facturaSalio,
   firmaDeEstado,
+  formatearCantidad,
   formatearImporteSinCentavosCero,
   guardarItem,
   MOTIVO_CAMBIO,
@@ -498,7 +499,7 @@ export function TarjetaFacturaPropuesta({
                 valor={item.descripcion}
               >
                 <DetalleFila>
-                  {item.cantidad} × {plata(item.precioUnitario)}
+                  {formatearCantidad(item.cantidad)} × {plata(item.precioUnitario)}
                 </DetalleFila>
               </FilaResumen>
             ))}

@@ -64,3 +64,31 @@ describe('DetallePresupuesto — «Mandalo por mail» (K-07)', () => {
     expect(screen.queryByTestId('detalle-presupuesto-mandar-por-mail')).toBeNull();
   });
 });
+
+describe('DetallePresupuesto — lo que se lee', () => {
+  beforeEach(() => {
+    obtenerPresupuesto.mockReset();
+    obtenerPresupuesto.mockResolvedValue({ status: 'no_disponible' });
+  });
+
+  function montarCon(over: Partial<Presupuesto>) {
+    render(<DetallePresupuesto presupuesto={presupuesto(over)} onCerrar={() => {}} onFacturar={() => {}} onCorregir={() => {}} />);
+  }
+
+  it('la cantidad de cada ítem se lee sin ceros de relleno', async () => {
+    montarCon({ items: [{ orden: 1, descripcion: 'Horas', cantidad: '2.00', precioUnitario: '100.00', codigo: '' }] });
+    const item = await screen.findByTestId('detalle-presupuesto-item-1');
+    expect(item).toHaveTextContent('2 ×');
+    expect(item).not.toHaveTextContent('2.00');
+  });
+
+  it('el aviso de reemplazo no muestra el número interno de la base', async () => {
+    montarCon({ reemplazaA: 15, reemplazadoPor: 16 });
+    expect((await screen.findByTestId('detalle-presupuesto-reemplaza-a')).textContent).toBe(
+      'Reemplaza a un presupuesto anterior.',
+    );
+    expect(screen.getByTestId('detalle-presupuesto-reemplazado-por').textContent).toBe(
+      'Este presupuesto fue reemplazado por otro más nuevo. Ya no es el vigente.',
+    );
+  });
+});

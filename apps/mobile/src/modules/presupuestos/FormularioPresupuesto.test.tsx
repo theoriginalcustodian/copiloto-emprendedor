@@ -291,3 +291,16 @@ describe('FormularioPresupuesto — importes con punto de miles (E1.45)', () => 
     expect(crearMock.mock.calls[0]?.[0]?.items).toEqual(delServidor);
   });
 });
+
+describe('FormularioPresupuesto — la cantidad en el resumen', () => {
+  it('se lee sin ceros de relleno', async () => {
+    const iniciales = { concepto: 'Obra', receptor: { nombre: 'Juan' }, items: [{ descripcion: 'Cable', cantidad: '2.00', precioUnitario: '10.00' }] };
+    await render(
+      <ThemeProvider>
+        <FormularioPresupuesto resumido onCreado={() => {}} onCancelar={() => {}} iniciales={iniciales} />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText(/^2 ×/)).toBeTruthy();
+    expect(screen.queryByText(/2[.,]00 ×/)).toBeNull();
+  });
+});

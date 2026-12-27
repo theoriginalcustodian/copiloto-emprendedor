@@ -77,7 +77,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [total, setTotal] = useState(0);
   /**
-   * El tamaño de la cartera **entera**, congelado mientras se busca. «Le vendiste a N clientes» es
+   * El tamaño de la cartera **entera**, congelado mientras se busca. «En tu cartera: N clientes» es
    * el tamaño de TODA la cartera: si se recalculara con el resultado de una búsqueda, escribir tres
    * letras haría que el emprendedor "pierda" clientes de golpe.
    *
@@ -331,7 +331,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
               {!verArchivados && (
               <BloqueCifra
                 testID="clientes-resumen"
-                rotulo="Le vendiste a"
+                rotulo="En tu cartera"
                 cifra={`${carteraBase?.total ?? total} ${(carteraBase?.total ?? total) === 1 ? 'cliente' : 'clientes'}`}
                 chip={
                   carteraBase?.agregadosEsteMes == null

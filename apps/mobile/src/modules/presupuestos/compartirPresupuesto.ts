@@ -1,6 +1,6 @@
 import { Alert, Share } from 'react-native';
 
-import { formatearImporteSinCentavosCero, type Presupuesto } from '@copiloto/core';
+import { formatearCantidad, formatearImporteSinCentavosCero, type Presupuesto } from '@copiloto/core';
 
 /**
  * El presupuesto como TEXTO, para mandarlo por WhatsApp cuando no hay documento de Google (Martin 14/11).
@@ -16,7 +16,7 @@ export function textoPresupuesto(p: Presupuesto): string {
   if (p.items.length > 0) {
     lineas.push('');
     for (const it of p.items) {
-      lineas.push(`• ${it.descripcion} — ${it.cantidad} × ${formatearImporteSinCentavosCero(it.precioUnitario)}`);
+      lineas.push(`• ${it.descripcion} — ${formatearCantidad(it.cantidad)} × ${formatearImporteSinCentavosCero(it.precioUnitario)}`);
     }
   }
   lineas.push('');

@@ -5,6 +5,7 @@ import { Pressable } from 'react-native-gesture-handler';
 import {
   calcularTotalAproximado,
   crearPresupuesto,
+  formatearCantidad,
   formatearImporte,
   formatearImporteSinCentavosCero,
   listarConceptos,
@@ -531,7 +532,7 @@ export function FormularioPresupuesto({
                 onCambiar={() => setItemsAbiertos((a) => new Set([...a, i]))}
               >
                 <DetalleFila>
-                  {normalizarDecimal(it.cantidad) || '1'} ×{' '}
+                  {formatearCantidad(normalizarDecimal(it.cantidad) || '1')} ×{' '}
                   {formatearImporteSinCentavosCero(normalizarDecimal(it.precioUnitario) || '0')}
                 </DetalleFila>
               </FilaResumen>

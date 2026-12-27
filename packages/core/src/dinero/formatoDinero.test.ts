@@ -6,6 +6,7 @@ import {
   esDecimalPositivo,
   formatearFechaCorta,
   formatearFechaLarga,
+  formatearCantidad,
   formatearImporte,
   formatearImporteSinCentavosCero,
   formatearMesDePeriodo,
@@ -181,5 +182,23 @@ describe('normalizarDecimal (E1.45): el punto separa miles y la coma, centavos',
 
   it('decimalParaEditar no toca lo que no es dígitos, punto, dígitos', () => {
     for (const v of ['', '7', 'abc', '1.234.567', '1500,50']) expect(decimalParaEditar(v)).toBe(v);
+  });
+});
+
+describe('formatearCantidad', () => {
+  it.each([
+    ['2.00', '2'],
+    ['11500.00', '11.500'],
+    ['1.50', '1,5'],
+    ['0.25', '0,25'],
+    ['10', '10'],
+    ['100.00', '100'],
+    ['1000', '1.000'],
+    ['0.00', '0'],
+    ['1.2345', '1,2345'],
+    ['', ''],
+    ['dos', 'dos'],
+  ])('%s se lee %s', (valor, esperado) => {
+    expect(formatearCantidad(valor)).toBe(esperado);
   });
 });

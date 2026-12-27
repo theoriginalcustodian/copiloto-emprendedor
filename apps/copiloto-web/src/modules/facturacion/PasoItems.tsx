@@ -6,6 +6,7 @@ import {
   esDecimal,
   esResultadoIncierto,
   esSesionCambiada,
+  formatearCantidad,
   formatearImporte,
   normalizarDecimal,
   type EstadoFacturaResp,
@@ -210,7 +211,7 @@ export function PasoItems({
             <div className="paso-items__fila-textos">
               <p className="paso-items__fila-descripcion">{item.descripcion}</p>
               <p className="paso-items__fila-detalle">
-                {item.cantidad} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
+                {formatearCantidad(item.cantidad)} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
               </p>
             </div>
             <Button

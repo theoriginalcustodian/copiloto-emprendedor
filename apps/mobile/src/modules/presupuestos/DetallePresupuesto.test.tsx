@@ -181,3 +181,19 @@ describe('DetallePresupuesto — «Mandalo por mail» (K-07)', () => {
     expect(screen.getByTestId('detalle-presupuesto-ver-doc')).toBeTruthy();
   });
 });
+
+describe('DetallePresupuesto — lo que se lee', () => {
+  const items = [{ orden: 1, descripcion: 'Cable', cantidad: '11500.00', precioUnitario: '10.00', codigo: '' }];
+
+  it('la cantidad se lee sin ceros de relleno, en el detalle y en la vista previa', async () => {
+    await montar(presupuesto({ items }));
+    expect(screen.getByTestId('detalle-presupuesto-item-1')).toHaveTextContent('11.500 ×', { exact: false });
+    expect(screen.getByTestId('detalle-presupuesto-hoja')).toHaveTextContent('11.500', { exact: false });
+    expect(screen.queryByText(/11500\.00/)).toBeNull();
+  });
+
+  it('el aviso de reemplazo no muestra el número interno de la base', async () => {
+    await montar(presupuesto({ reemplazaA: 15 }));
+    expect(screen.getByTestId('detalle-presupuesto-reemplaza-a')).toHaveTextContent('Reemplaza a un presupuesto anterior.');
+  });
+});

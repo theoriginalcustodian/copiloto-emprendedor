@@ -551,3 +551,11 @@ describe('PasoItems — qué frena y cómo se lee (E1.90)', () => {
     expect(screen.getByText('Total: $1.500,50')).toBeTruthy();
   });
 });
+
+describe('PasoItems — la cantidad en la lista', () => {
+  it('se lee sin ceros de relleno', async () => {
+    await montar({ estado: { ...ESTADO, items: [{ ...ESTADO.items[0]!, cantidad: '2.00' }] } });
+    expect(screen.getByText(/^2 ×/)).toBeTruthy();
+    expect(screen.queryByText(/2\.00 ×/)).toBeNull();
+  });
+});

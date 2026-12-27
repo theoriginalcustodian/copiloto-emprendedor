@@ -4,6 +4,7 @@ import {
   cambiarEstadoPresupuesto,
   facturarPresupuesto,
   formatearFechaLarga,
+  formatearCantidad,
   formatearImporte,
   mailtoMandarPresupuesto,
   obtenerPresupuesto,
@@ -205,7 +206,7 @@ export function DetallePresupuesto({
             <div key={item.orden} className="detalle-presupuesto__item" data-testid={`detalle-presupuesto-item-${item.orden}`}>
               <span className="detalle-presupuesto__item-descripcion">{item.descripcion}</span>
               <span className="detalle-presupuesto__item-cantidad">
-                {item.cantidad} × {formatearImporte(item.precioUnitario)}
+                {formatearCantidad(item.cantidad)} × {formatearImporte(item.precioUnitario)}
               </span>
             </div>
           ))}
@@ -241,12 +242,12 @@ export function DetallePresupuesto({
 
         {p.reemplazaA != null && (
           <p className="detalle-presupuesto__aviso" data-testid="detalle-presupuesto-reemplaza-a">
-            Reemplaza al presupuesto anterior (N° {p.reemplazaA}).
+            Reemplaza a un presupuesto anterior.
           </p>
         )}
         {p.reemplazadoPor != null && (
           <p className="detalle-presupuesto__aviso" data-testid="detalle-presupuesto-reemplazado-por">
-            Este presupuesto fue reemplazado por otro más nuevo (N° {p.reemplazadoPor}). Ya no es el
+            Este presupuesto fue reemplazado por otro más nuevo. Ya no es el
             vigente.
           </p>
         )}
