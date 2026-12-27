@@ -233,6 +233,7 @@ if [ -n "${E112_MODO:-}" ]; then
   modo="$(adb shell settings get secure navigation_mode | tr -d '\r')"
   anotar "- E112 navegación pedida: $E112_MODO · navigation_mode=$modo"
   [ "$modo" = "$modo_esperado" ] || no_pude "el modo de navegación no cambió"
+  anotar "- E112 escalas de animación: $(for k in window_animation_scale transition_animation_scale animator_duration_scale; do printf '%s=%s ' "$k" "$(adb shell settings get global "$k" | tr -d '\r')"; done)"
 
   # El vigía corre adentro del Android y anota cada cambio de la barra, el teclado y el foco.
   cat >"$E/vigia.sh" <<'VIGIA'

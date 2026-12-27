@@ -72,8 +72,8 @@ jobs:
           - { maquina: 2, modo: botones }
           - { maquina: 3, modo: botones }
           - { maquina: 4, modo: botones }
-          - { maquina: 5, modo: gestos }
-          - { maquina: 6, modo: gestos }
+          - { maquina: 5, modo: botones }
+          - { maquina: 6, modo: botones }
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -114,6 +114,8 @@ jobs:
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
           E112_MODO: ${{ matrix.modo }}
+          E112_VUELTAS: '22'
+          E112_MIN: '33'
           E108_PY: ${{ runner.temp }}/pil/bin/python
         with:
           api-level: ${{ env.ANDROID_API }}
@@ -124,7 +126,7 @@ jobs:
           # Con 2 núcleos y 2 GB, como en android-arranque, había toques que la app no alcanzaba a tomar.
           cores: 4
           ram-size: 4096M
-          disable-animations: true
+          disable-animations: false
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -timezone America/Argentina/Buenos_Aires > salida/emulador.txt 2>&1
           script: bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"
