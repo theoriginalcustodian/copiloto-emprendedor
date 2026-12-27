@@ -7,6 +7,10 @@ appId: app.copiloto.emprendedor.e2e
       id: onboarding-perfil
     timeout: 30000
 - waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: onboarding-perfil-nombre-comercial-input
+    timeout: 30000
 - tapOn:
     id: onboarding-perfil-nombre-comercial-input
 - inputText: Prueba de recorrido

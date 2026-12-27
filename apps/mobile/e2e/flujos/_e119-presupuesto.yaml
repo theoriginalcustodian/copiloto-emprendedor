@@ -9,10 +9,16 @@ appId: app.copiloto.emprendedor.e2e
 - waitForAnimationToEnd
 - runScript:
     file: _e119-presu.js
-- runFlow:
-    file: _abrir_funcion.yaml
-    env:
-      FUNCION: presupuestos
+- tapOn:
+    id: panel-funciones-pestana
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: tile-presupuestos
+    timeout: 30000
+- tapOn:
+    id: tile-presupuestos
+- waitForAnimationToEnd
 - tapOn:
     id: presupuesto-card-${output.presu}-abrir
 - waitForAnimationToEnd
