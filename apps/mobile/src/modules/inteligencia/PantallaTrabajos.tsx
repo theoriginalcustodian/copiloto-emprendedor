@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { formatearImporte, leerGraficoMargenTrabajo, type TrabajoConMargen } from '@copiloto/core';
 
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { Tarjeta } from '../../theme/Tarjeta';
 import { ScrollFormulario } from '../../theme/glass/campos';
 import { conAlfa } from '../../theme/glass/conAlfa';
@@ -26,21 +27,29 @@ export function PantallaTrabajos() {
   const tema = useTema();
   const [estado, setEstado] = useState<Estado>({ fase: 'cargando' });
 
+  const vivo = useRef(true);
+
+  const cargar = useCallback(
+    () =>
+      leerGraficoMargenTrabajo()
+        .then((res) => {
+          if (!vivo.current) return;
+          if (res.status !== 'ok' || res.modo !== 'lista') return setEstado({ fase: 'error' });
+          setEstado({ fase: 'ok', trabajos: res.trabajos, sinIngreso: res.sinIngreso.length });
+        })
+        .catch(() => {
+          if (vivo.current) setEstado({ fase: 'error' });
+        }),
+    [],
+  );
+
   useEffect(() => {
-    let vivo = true;
-    leerGraficoMargenTrabajo()
-      .then((res) => {
-        if (!vivo) return;
-        if (res.status !== 'ok' || res.modo !== 'lista') return setEstado({ fase: 'error' });
-        setEstado({ fase: 'ok', trabajos: res.trabajos, sinIngreso: res.sinIngreso.length });
-      })
-      .catch(() => {
-        if (vivo) setEstado({ fase: 'error' });
-      });
+    vivo.current = true;
+    void cargar();
     return () => {
-      vivo = false;
+      vivo.current = false;
     };
-  }, []);
+  }, [cargar]);
 
   const tenue = { color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 };
   const filas =
@@ -53,9 +62,7 @@ export function PantallaTrabajos() {
       <ScrollFormulario testID="trabajos-contenido" contentContainerStyle={{ padding: tema.espacio.md, gap: 24, paddingBottom: tema.espacio.xl }}>
         {estado.fase === 'cargando' && <ActivityIndicator testID="trabajos-cargando" color={tema.color.acento} />}
         {estado.fase === 'error' && (
-          <Text testID="trabajos-error" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, lineHeight: 22 }}>
-            No pude traer los trabajos ahora. Probá de nuevo en un rato.
-          </Text>
+          <AvisoReintentar testID="trabajos-error" texto="No pudimos cargar tus trabajos." onReintentar={cargar} />
         )}
         {estado.fase === 'ok' && filas.length === 0 && (
           <Text testID="trabajos-vacio" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base, lineHeight: 22 }}>

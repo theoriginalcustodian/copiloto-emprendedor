@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Alert, BackHandler } from 'react-native';
+import { Alert, BackHandler, StyleSheet } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 
 /**
@@ -126,6 +126,20 @@ function gasto(over: Partial<Gasto> = {}): Gasto {
     ...over,
   };
 }
+
+describe('TarjetaGasto — nombre entero y año (E1.128)', () => {
+  it('no limita el nombre, deja bajar el importe y muestra el año si no es el actual', async () => {
+    mockListar.mockResolvedValue({ status: 'ok', gastos: [gasto({ fecha: '2030-10-26', proveedor: 'Distribuidora del Sur SRL' })], total: 1 });
+    mockResumen.mockResolvedValue({ status: 'no_disponible' });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('gasto-2-titulo')).toBeTruthy());
+    expect(screen.getByTestId('gasto-2-titulo').props.numberOfLines).toBeUndefined();
+    expect(screen.getByTestId('gasto-2-sub')).toHaveTextContent('26 oct 2030', { exact: false });
+    const importe = screen.getByTestId('gasto-2-monto');
+    expect(StyleSheet.flatten(importe.props.style).marginLeft).toBe('auto');
+    expect(StyleSheet.flatten(importe.parent?.props.style)).toMatchObject({ flexWrap: 'wrap', flex: 1 });
+  });
+});
 
 function resumen(over: Partial<ResumenGastos> = {}): ResumenGastos {
   return {

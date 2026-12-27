@@ -512,3 +512,69 @@ describe('PantallaInteligencia — no pudo cargar (E1.33a)', () => {
     expect(screen.queryByTestId('inteligencia-no-disponible')).toBeNull();
   });
 });
+
+describe('PantallaInteligencia — refrescar sin borrar lo bueno (E1.128)', () => {
+  const otra = (saldo: string) => ({ status: 'ok' as const, portada: { ...PORTADA, caja: { ...PORTADA.caja, saldo } } });
+  const tirar = () => act(async () => { screen.getByTestId('inteligencia-portada').props.refreshControl.props.onRefresh(); });
+  const AVISO = 'No pudimos actualizar estos números. Pueden faltar los últimos movimientos.';
+
+  it('una falla deja los números, avisa y no dice «Al día»; uno bueno saca el aviso y relee lo de abajo', async () => {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('inteligencia-caja')).toBeTruthy());
+    const graficos = categoriasMock.mock.calls.length;
+    const acumulado = jest.mocked(obtenerResumenContabilidad).mock.calls.length;
+
+    leerMock.mockResolvedValueOnce({ status: 'no_disponible' });
+    await tirar();
+    expect(screen.getByText('$184.000,00')).toBeTruthy();
+    expect(screen.getByTestId('inteligencia-sin-actualizar')).toHaveTextContent(AVISO);
+    expect(screen.queryByText(/Al día/)).toBeNull();
+    expect(categoriasMock.mock.calls.length).toBe(graficos);
+
+    leerMock.mockResolvedValueOnce(otra('200000.00'));
+    await fireEvent.press(screen.getByTestId('inteligencia-sin-actualizar-reintentar'));
+    expect(screen.queryByTestId('inteligencia-sin-actualizar')).toBeNull();
+    expect(screen.getByText('$200.000,00')).toBeTruthy();
+    expect(screen.getByText(/Al día/)).toBeTruthy();
+    expect(categoriasMock.mock.calls.length).toBe(graficos + 1);
+    expect(jest.mocked(obtenerResumenContabilidad).mock.calls.length).toBe(acumulado + 1);
+  });
+
+  it('dos refrescos que contestan al revés: vale el último pedido', async () => {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('inteligencia-caja')).toBeTruthy());
+    let primero: (v: ReturnType<typeof otra>) => void = () => undefined;
+    let segundo: (v: ReturnType<typeof otra>) => void = () => undefined;
+    leerMock
+      .mockImplementationOnce(() => new Promise((r) => { primero = r; }))
+      .mockImplementationOnce(() => new Promise((r) => { segundo = r; }));
+    await tirar();
+    await tirar();
+    await act(async () => segundo(otra('2.00')));
+    await act(async () => primero(otra('1.00')));
+    expect(screen.getByText('$2,00')).toBeTruthy();
+    expect(screen.queryByText('$1,00')).toBeNull();
+  });
+
+  it.each([null, '0', '0.00'])('vencido %s: no se muestra', async (vencido) => {
+    leerMock.mockResolvedValue({ status: 'ok', portada: { ...PORTADA, porCobrar: { total: '30000.00', vencido } } });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('inteligencia-por-cobrar')).toBeTruthy());
+    expect(screen.queryByTestId('inteligencia-vencido')).toBeNull();
+  });
+
+  it('vencido 10.50: se muestra', async () => {
+    leerMock.mockResolvedValue({ status: 'ok', portada: { ...PORTADA, porCobrar: { total: '30000.00', vencido: '10.50' } } });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('inteligencia-vencido')).toHaveTextContent('$10,50 vencido'));
+  });
+
+  it('el nombre del cliente va entero y el importe puede bajar', async () => {
+    await montar();
+    await waitFor(() => expect(screen.getByText('Panadería Los Tilos')).toBeTruthy());
+    expect(screen.getByText('Panadería Los Tilos').props.numberOfLines).toBeUndefined();
+    const importe = screen.getByText('$48.000,00');
+    expect(StyleSheet.flatten(importe.props.style).marginLeft).toBe('auto');
+    expect(StyleSheet.flatten(importe.parent?.props.style)).toMatchObject({ flexWrap: 'wrap', flex: 1 });
+  });
+});
