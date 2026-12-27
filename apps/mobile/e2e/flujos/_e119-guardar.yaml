@@ -1,0 +1,25 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: onboarding-despues
+- extendedWaitUntil:
+    visible:
+      id: onboarding-perfil
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn:
+    id: onboarding-perfil-nombre-comercial-input
+- inputText: Prueba de recorrido
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: onboarding-perfil-que-vende-input
+    direction: UP
+- tapOn:
+    id: onboarding-perfil-que-vende-input
+- inputText: Cosas de prueba
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: onboarding-perfil-guardar
+- waitForAnimationToEnd

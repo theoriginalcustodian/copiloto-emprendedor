@@ -204,6 +204,8 @@ contar_falla() { # contar_falla <carpeta>
   echo "::endgroup::"
 }
 
+if [ -n "${E119_QUE:-}" ]; then source "$AQUI/e119.sh"; fi
+
 corridos=0
 fallados=()
 repetidos=()

@@ -1,0 +1,14 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    when:
+      visible:
+        id: tutorial-saltar
+    commands:
+      - tapOn:
+          id: tutorial-saltar
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 30000
+- waitForAnimationToEnd

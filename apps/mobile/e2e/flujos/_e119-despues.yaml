@@ -1,0 +1,24 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- back
+- extendedWaitUntil:
+    visible:
+      id: metodo-mail
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: metodo-mail
+- tapOn:
+    id: registro-email
+- inputText: ${CORREO}
+- tapOn:
+    id: registro-password
+- inputText: ${CLAVE}
+- hideKeyboard
+- tapOn:
+    id: registro-submit
+- extendedWaitUntil:
+    visible:
+      id: onboarding-despues
+    timeout: 60000
+- waitForAnimationToEnd

@@ -1,0 +1,10 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- inputText: mandale un mail a prueba
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: sheet-requiere-conexion-ahora-no
+    timeout: 60000
+- waitForAnimationToEnd

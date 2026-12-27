@@ -1,0 +1,11 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: reveal-entrada-primario
+- tapOn:
+    id: metodo-ver-tos
+- extendedWaitUntil:
+    visible:
+      id: legal-screen-tos
+    timeout: 60000
+- waitForAnimationToEnd

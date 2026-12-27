@@ -1,0 +1,9 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: onboarding-perfil-guardar
+- extendedWaitUntil:
+    visible:
+      id: tutorial-saltar
+    timeout: 30000
+- waitForAnimationToEnd
