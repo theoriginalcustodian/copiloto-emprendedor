@@ -55,7 +55,7 @@ export function servidorRepetida() {
         repetida: REPETIDA,
       });
     },
-    http: null as unknown as HttpPort,
+    http: { enviar } as HttpPort,
   };
   let pendienteDeFrenar = false;
 
@@ -119,7 +119,6 @@ export function servidorRepetida() {
     return respuesta(404, {});
   }
 
-  s.http = { enviar };
   return s;
 }
 
