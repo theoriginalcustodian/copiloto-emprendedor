@@ -20,6 +20,7 @@ import {
   type TrabajoImputable,
 } from '@copiloto/core';
 
+import { useSinGuardar } from '../../navegacion/useSinGuardar';
 import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { CampoSelect, FilaBotones, ScrollFormulario } from '../../theme/glass/campos';
 import { useRevelarCampo } from '../../theme/glass/campos/ScrollFormulario';
@@ -359,8 +360,11 @@ export function DetalleGasto({ gasto, onCerrar, onCorregir, onBorrado, onReleer 
     accion();
   };
 
+  // Es una capa y no una ruta: sin esto «atrás» sale de toda la función.
+  useSinGuardar({ sucio: false, ocupado: false, alCerrar: () => salir(onCerrar) });
+
   return (
-    <View style={[styles.overlay, { backgroundColor: tema.color.fondo + 'F2' }]} testID="detalle-gasto">
+    <View style={[styles.overlay, { backgroundColor: tema.color.fondo }]} testID="detalle-gasto">
       <ScrollFormulario
         testID="detalle-gasto-scroll"
         contentContainerStyle={{

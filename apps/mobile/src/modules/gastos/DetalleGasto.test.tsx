@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 /**
  * Partial mock de `@copiloto/core`: sólo la red. `destinoDeImputacion` y `rotuloDeImputacion` quedan
@@ -417,5 +418,13 @@ describe('E1.33b · «Probar de nuevo» en el detalle', () => {
     await fireEvent.press(screen.getByTestId('detalle-gasto-trabajos-no-disponible-reintentar'));
 
     expect(await screen.findByTestId('detalle-gasto-trabajos')).toBeTruthy();
+  });
+});
+
+describe('E1.110 · el detalle del gasto es opaco', () => {
+  it('(f) el fondo no deja ver la pantalla de atrás', async () => {
+    await montar(gasto());
+    const fondo = StyleSheet.flatten(screen.getByTestId('detalle-gasto').props.style).backgroundColor;
+    expect(fondo).toMatch(/^#[0-9a-fA-F]{6}$/);
   });
 });
