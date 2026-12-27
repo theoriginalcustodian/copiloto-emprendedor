@@ -479,3 +479,56 @@ describe('FormularioGasto — sin respuesta y monto del ticket (E1.111)', () => 
     expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: $12.345,67 — tocá para usarlo');
   });
 });
+
+describe('FormularioGasto — un monto con signo no se guarda (E1.128)', () => {
+  beforeEach(() => crearMock.mockClear());
+
+  it.each([false, true].flatMap((resumido) => ['-50', '- 50', '5-0', '\u201050', '\u201150', '\u201250', '\u201350', '\u201450', '\u201550', '\u221250', '\uFE6350', '\uFF0D50'].map((texto) => [texto, resumido] as const)))(
+    '«%s» (resumido: %s): avisa al salir y no sale ningún pedido',
+    async (texto, resumido) => {
+      await render(
+        <ThemeProvider>
+          <FormularioGasto origen="manual" resumido={resumido} onCreado={jest.fn()} onCancelar={jest.fn()} />
+        </ThemeProvider>,
+      );
+      await fireEvent.changeText(screen.getByTestId('gasto-monto-input'), texto);
+      await fireEvent(screen.getByTestId('gasto-monto-input'), 'blur');
+      expect(screen.getByTestId('gasto-error')).toHaveTextContent('Revisá el monto', { exact: false });
+      expect(screen.getByTestId('gasto-monto-input').props.value).toBe(texto.replace(' ', ''));
+      await fireEvent.press(screen.getByTestId('gasto-guardar'));
+      expect(crearMock).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('FormularioGasto — fecha que todavía no llegó (E1.128)', () => {
+  const GASTO = {
+    id: 7, monto: '100.00', categoria: 'otros', origen: 'manual', fecha: '2026-12-10',
+    proveedor: null, medioPago: null, descripcion: null,
+  } as unknown as Gasto;
+
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-27T23:30:00-03:00') }));
+  afterEach(() => jest.useRealTimers());
+
+  async function conFecha(fecha: string) {
+    await render(
+      <ThemeProvider>
+        <FormularioGasto origen="manual" corrige={{ ...GASTO, fecha }} onCreado={jest.fn()} onCancelar={jest.fn()} />
+      </ThemeProvider>,
+    );
+    return screen.queryByTestId('gasto-fecha-futura');
+  }
+
+  it.each(['2026-12-26', '2026-12-27'])('%s no avisa', async (fecha) => {
+    expect(await conFecha(fecha)).toBeNull();
+  });
+
+  it.each([
+    ['2026-12-28', 'Esa fecha todavía no llegó.'],
+    ['2027-01-01', 'Esa fecha todavía no llegó: no va a contar en este mes.'],
+    ['2030-12-28', 'Esa fecha todavía no llegó: no va a contar en este mes.'],
+  ])('%s avisa y deja guardar', async (fecha, texto) => {
+    expect(await conFecha(fecha)).toHaveTextContent(texto, { exact: true });
+    expect(screen.getByTestId('gasto-guardar').props.accessibilityState?.disabled ?? false).toBe(false);
+  });
+});

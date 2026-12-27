@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { leerPortada } = vi.hoisted(() => ({ leerPortada: vi.fn() }));
@@ -89,5 +90,54 @@ describe('InteligenciaScreen — «Preguntar» es una SALIDA al chat (decisión 
     expect(resumen).toHaveAttribute('aria-current', 'page');
     expect(resumen.tagName).not.toBe('BUTTON');
     expect(onAbrirChat).not.toHaveBeenCalled();
+  });
+});
+
+describe('InteligenciaScreen — refrescar sin borrar lo bueno (E1.128)', () => {
+  const otra = (saldo: string) => ({ status: 'ok', portada: { ...PORTADA, caja: { ...PORTADA.caja, saldo } } });
+
+  beforeEach(() => {
+    leerPortada.mockReset();
+    leerPortada.mockResolvedValue({ status: 'ok', portada: PORTADA });
+  });
+
+  it('una falla deja los números, avisa y no dice «Al día»; uno bueno saca el aviso', async () => {
+    render(<InteligenciaScreen onAbrirChat={() => {}} />);
+    await screen.findByTestId('inteligencia-actualizar');
+    leerPortada.mockResolvedValueOnce({ status: 'no_disponible' });
+    await act(async () => void fireEvent.click(screen.getByTestId('inteligencia-actualizar')));
+    expect(screen.getByTestId('inteligencia-caja')).toHaveTextContent('$184.000,00');
+    expect(screen.getByTestId('inteligencia-sin-actualizar')).toHaveTextContent(
+      'No pudimos actualizar estos números. Pueden faltar los últimos movimientos.',
+    );
+    expect(screen.getByTestId('inteligencia-refresco-estado')).toHaveTextContent('');
+
+    leerPortada.mockResolvedValueOnce(otra('2.00'));
+    await act(async () => void fireEvent.click(screen.getByTestId('inteligencia-sin-actualizar-reintentar')));
+    expect(screen.queryByTestId('inteligencia-sin-actualizar')).toBeNull();
+    expect(screen.getByTestId('inteligencia-caja')).toHaveTextContent('$2,00');
+    expect(screen.getByTestId('inteligencia-refresco-estado')).toHaveTextContent('Al día');
+  });
+
+  it('dos cargas que contestan al revés: vale la última pedida', async () => {
+    const libres: ((v: unknown) => void)[] = [];
+    leerPortada.mockImplementation(() => new Promise((r) => { libres.push(r); }));
+    render(<InteligenciaScreen onAbrirChat={() => {}} />, { wrapper: StrictMode });
+    expect(libres).toHaveLength(2);
+    await act(async () => libres[1](otra('2.00')));
+    await act(async () => libres[0](otra('1.00')));
+    expect(screen.getByTestId('inteligencia-caja')).toHaveTextContent('$2,00');
+  });
+
+  it.each([
+    ['0', false],
+    ['0.00', false],
+    [null, false],
+    ['10.50', true],
+  ])('vencido %s: se muestra = %s', async (vencido, se) => {
+    leerPortada.mockResolvedValue({ status: 'ok', portada: { ...PORTADA, porCobrar: { total: '1', vencido } } });
+    render(<InteligenciaScreen onAbrirChat={() => {}} />);
+    await screen.findByTestId('inteligencia-por-cobrar');
+    expect(screen.queryByTestId('inteligencia-vencido') !== null).toBe(se);
   });
 });

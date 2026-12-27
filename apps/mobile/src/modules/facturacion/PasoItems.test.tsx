@@ -559,3 +559,23 @@ describe('PasoItems — la cantidad en la lista', () => {
     expect(screen.queryByText(/2\.00 ×/)).toBeNull();
   });
 });
+
+describe('PasoItems — un signo menos no se pierde (E1.128)', () => {
+  const textos = ['-50', '- 50', '5-0', '\u201050', '\u201150', '\u201250', '\u201350', '\u201450', '\u201550', '\u221250', '\uFE6350', '\uFF0D50'];
+
+  it.each(textos)('precio «%s»: avisa al agregar y no manda nada', async (texto) => {
+    const { onAgregar } = await montar();
+    await completar(texto);
+    await agregar();
+    expect(screen.getByTestId(`${ID}-error`)).toHaveTextContent('Revisá el precio', { exact: false });
+    expect(onAgregar).not.toHaveBeenCalled();
+  });
+
+  it.each(textos)('cantidad «%s»: avisa al agregar y no manda nada', async (texto) => {
+    const { onAgregar } = await montar();
+    await completar('100', texto);
+    await agregar();
+    expect(screen.getByTestId(`${ID}-error`)).toHaveTextContent('Revisá la cantidad', { exact: false });
+    expect(onAgregar).not.toHaveBeenCalled();
+  });
+});

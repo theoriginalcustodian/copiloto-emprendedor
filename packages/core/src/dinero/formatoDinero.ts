@@ -1,3 +1,5 @@
+import { diaArgentina } from '../chat/separadoresFecha';
+
 /**
  * Formateo de importes **desde string, sin pasar nunca por `number`**.
  *
@@ -197,4 +199,33 @@ export function formatearMesDePeriodo(iso: string): string {
   const p = partesDeFechaOPeriodo(iso);
   if (p === null) return '';
   return MESES_LARGOS[p.mes] ?? '';
+}
+
+/**
+ * `"2026-12"` → `"Diciembre"`; `"2026-08..2026-12"` → `"Agosto a diciembre"`; con dos años distintos,
+ * `"Agosto 2025 a julio 2026"`. Es el `periodo` de los gráficos y de los resúmenes: meses, nunca días.
+ * Vacío si algún extremo no se puede leer.
+ */
+export function formatearPeriodoDeMeses(periodo: string): string {
+  const extremos = periodo.split('..').map((parte) => {
+    const m = /^(\d{4})-(0[1-9]|1[0-2])(?:-\d{2})?$/.exec(parte);
+    return m === null ? null : { anio: m[1] as string, mes: MESES_LARGOS[Number(m[2]) - 1] as string };
+  });
+  const [desde, hasta = desde] = extremos;
+  if (extremos.length > 2 || desde == null || hasta == null) return '';
+  if (desde.anio !== hasta.anio) return `${desde.mes} ${desde.anio} a ${hasta.mes.toLowerCase()} ${hasta.anio}`;
+  return desde.mes === hasta.mes ? desde.mes : `${desde.mes} a ${hasta.mes.toLowerCase()}`;
+}
+
+/** Como `formatearFechaCorta`, con el año si no es el de `hoy` (`YYYY-MM-DD`): `"26 oct 2030"`. */
+export function formatearFechaDeLista(iso: string, hoy: string): string {
+  const corta = formatearFechaCorta(iso);
+  const p = corta === '' ? null : partesDeFechaOPeriodo(iso);
+  if (p === null) return '';
+  return String(p.anio) === hoy.slice(0, 4) ? corta : `${corta} ${p.anio}`;
+}
+
+/** El día de hoy en Argentina, `YYYY-MM-DD`, sin depender de la hora del teléfono. */
+export function hoyArgentinaISO(ahoraMs: number): string {
+  return new Date(diaArgentina(ahoraMs) * 86_400_000).toISOString().slice(0, 10);
 }

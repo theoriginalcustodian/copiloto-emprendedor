@@ -1,4 +1,4 @@
-import { ETIQUETA_CATEGORIA, formatearFechaCorta, formatearImporte, type Gasto } from '@copiloto/core';
+import { ETIQUETA_CATEGORIA, formatearFechaDeLista, formatearImporte, hoyArgentinaISO, type Gasto } from '@copiloto/core';
 
 import { Surface } from '../../design-system';
 
@@ -39,7 +39,7 @@ export function TarjetaGasto({ gasto, onSelect }: TarjetaGastoProps) {
         {/* H-A4-6: `gasto.fecha` llega "YYYY-MM-DD" (sin hora) del backend — ISO crudo si se pinta
             tal cual. */}
         <p className="tarjeta-gasto__sub" data-testid={`gasto-${gasto.id}-sub`}>
-          {ETIQUETA_CATEGORIA[gasto.categoria]} · {formatearFechaCorta(gasto.fecha)}
+          {ETIQUETA_CATEGORIA[gasto.categoria]} · {formatearFechaDeLista(gasto.fecha, hoyArgentinaISO(Date.now()))}
         </p>
       </div>
       <span className="tarjeta-gasto__monto" data-testid={`gasto-${gasto.id}-monto`}>
