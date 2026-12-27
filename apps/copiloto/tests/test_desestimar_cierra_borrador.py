@@ -249,6 +249,14 @@ def test_E1136_con_la_factura_en_duda_no_se_marca_y_se_dice_que_hacer(uno, codig
     assert asyncio.run(desestimar(s, duda, a, pid))["estado"] == "desestimado"      # repetir no es un conflicto
 
 
+def test_E1136_repetir_mientras_se_emite_no_contesta_que_salio_bien(uno):
+    s, pid, (a, _) = uno
+    s.cambiar_estado(pid, "desestimado")
+    with pytest.raises(PresupuestoFacturado) as e:
+        asyncio.run(desestimar(s, _cancelar({"aceptado": False, "motivo_codigo": MOTIVO_CODIGO_YA_EMITIDA}, []), a, pid))
+    assert e.value.motivo == PresupuestoFacturado.YA_QUEDO
+
+
 @pytest.mark.parametrize("en_el_medio", ["nada", "arca_sigue_caida", "se_corta_al_emitir"])
 def test_E1136_continuar_una_en_duda_corregida_a_mano_no_emite_otra(libre, conn_de_tenant, en_el_medio):  # noqa: F811
     temporal = {}
@@ -265,8 +273,9 @@ def test_E1136_continuar_una_en_duda_corregida_a_mano_no_emite_otra(libre, conn_
         fid, h, antes = await abrir()
         await h.signal("cargar_datos_venta", {"fecha": HOY.isoformat(), "concepto": 1, "condicion_venta": "contado"})
         await h.signal("agregar_item", {**antes["items"][0], "precio_unitario": "777", "codigo": "COD-9"})
+        await h.signal("cargar_cliente", {**antes["receptor"], "nombre": "Ana", "tipo_doc": 96, "nro_doc": "30111222"})
         corregida = await h.query("estado")
-        assert corregida["total"] != antes["total"]
+        assert corregida["total"] != antes["total"] and corregida["receptor"] != antes["receptor"]
         levantar = perder_y_caer(arca)
         if en_el_medio == "se_corta_al_emitir":
             await h.signal("confirmar", corregida["token_confirmacion"])
