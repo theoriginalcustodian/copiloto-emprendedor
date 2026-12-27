@@ -14,7 +14,7 @@ export const TEXTO_PIE_INGRESAR = 'Tus datos quedan guardados: al volver a entra
  * cuenta y salió. No son dos pantallas — sólo cambian las dos puertas.
  */
 export const TEXTOS_REVEAL = {
-  primeraVez: { primario: 'Arranquemos', secundario: 'Crear una nueva cuenta' },
+  primeraVez: { primario: 'Empecemos', secundario: 'Crear una nueva cuenta' },
   volver: { primario: 'Entrar', secundario: 'Entrar con otra cuenta' },
 } as const;
 
