@@ -1197,6 +1197,16 @@ describe('ListaMensajes — E1.93: lo último no queda detrás del campo', () =>
     expect(delScroll.mock.calls.every(([opciones]) => (opciones as { animated: boolean }).animated === false)).toBe(true);
   });
 
+  it('quien sube mientras el hilo guardado todavía carga no es arrastrado al fondo', async () => {
+    const { delScroll, lista, cambiar } = await montar([]);
+    await cambiar(dos);
+    await fireEvent.scroll(lista, scroll(1600));
+    await fireEvent.scroll(lista, scroll(500));
+    const antes = delScroll.mock.calls.length;
+    await fireEvent(lista, 'contentSizeChange', 360, 4000);
+    expect(delScroll).toHaveBeenCalledTimes(antes);
+  });
+
   it('con el hilo vacío no baja ante un cambio de alto', async () => {
     const { delScroll, lista } = await montar([]);
     await fireEvent(lista, 'contentSizeChange', 360, 900);
