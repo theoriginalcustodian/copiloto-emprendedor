@@ -1,8 +1,11 @@
 # Entra con una cuenta que ya existe, en una app limpia.
 appId: app.copiloto.emprendedor.e2e
 ---
-- launchApp:
-    clearState: true
+# Primero cerrar y esperar, después borrar: borrar con la app abierta hacía que Android matara la recién abierta.
+- stopApp
+- waitForAnimationToEnd
+- clearState
+- launchApp
 - extendedWaitUntil:
     visible:
       id: reveal-entrada-primario
