@@ -1274,6 +1274,7 @@ describe('ListaMensajes — aviso bajo el mensaje que falló', () => {
   it.each([
     ['en vuelo', {}, 'sending'],
     ['sólo `sinAcuse`', { sinAcuse: true }, 'idle'],
+    ['(h) envío en error sin marca, como en soporte', {}, 'error'],
   ] as const)('(g) %s: sin aviso', async (_n, extra, sendStatus) => {
     await render(lista([{ id: 'u1', role: 'user', text: 'uno', ...extra }], sendStatus));
     expect(screen.getByText('uno')).toBeTruthy();

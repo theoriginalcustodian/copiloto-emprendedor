@@ -1501,6 +1501,7 @@ describe('useChat — espera cada respuesta que falta, también al volver (E1.51
       await pasa(5000); // la pantalla nueva se entera en su consulta
       expect(estado(v).sendStatus).toBe('error');
       expect(estado(v).motivoFallo).toBe(noLlego ? 'servidor' : 'sin_confirmar');
+      expect(avisos(v)).toEqual([noLlego ? 'no_se_envio' : 'no_se_sabe']);
     }
     await manda(v, 'dos'); // guarda la lista de memoria
     await resolver(1, 'ok');
