@@ -15,6 +15,7 @@ jest.mock('@copiloto/core', () => {
     registrarIngreso: jest.fn(),
     completarIngreso: jest.fn(),
     borrarIngreso: jest.fn(),
+    listarActividad: jest.fn().mockResolvedValue({ status: 'ok', items: [], cursor: null }),
     transcribir: jest.fn(),
   };
 });
@@ -133,6 +134,17 @@ async function montar() {
   );
 }
 
+/** E1.94: borrar son dos toques, y los botones de la pregunta se habilitan cuando se acomodó. */
+async function preguntarBorrado(id: number) {
+  await fireEvent.press(screen.getByTestId(`ingresos-borrar-${id}`));
+  await waitFor(
+    () => expect(screen.getByTestId(`ingresos-borrar-${id}-si`).props.accessibilityState.disabled).toBe(false),
+    { timeout: 3000 },
+  );
+}
+const responder = async (id: number, boton: 'si' | 'no') =>
+  fireEvent.press(screen.getByTestId(`ingresos-borrar-${id}-${boton}`));
+
 async function tipear(testID: string, texto: string) {
   await fireEvent.changeText(screen.getByTestId(testID), texto);
   await waitFor(() => expect(screen.getByTestId(testID).props.value).toBe(texto));
@@ -210,7 +222,8 @@ describe('PantallaIngresos — el listado', () => {
     await montar();
     await waitFor(() => expect(screen.getByTestId('ingresos-borrar-1')).toBeTruthy());
 
-    await fireEvent.press(screen.getByTestId('ingresos-borrar-1'));
+    await preguntarBorrado(1);
+    await responder(1, 'si');
 
     await waitFor(() => expect(borrarMock).toHaveBeenCalledWith(1));
     // Sacarla de la lista local dejaría el total viejo al lado de la lista nueva.
@@ -613,7 +626,8 @@ describe('PantallaIngresos — «Cargar más» (E1.21a)', () => {
       );
       await refrescar();
       listarMock.mockResolvedValue(pagina([ing(3)]));
-      await tocar('ingresos-borrar-2');
+      await preguntarBorrado(2);
+      await tocar('ingresos-borrar-2-si');
       await act(async () => { soltar(); });
       expect(fila(3)).toBeTruthy();
       expect(fila(9)).toBeNull();
@@ -721,5 +735,149 @@ describe('E1.83 · una recarga que falla no borra lo que se está cargando', () 
     await tocar('ingreso-form-guardar');
     await waitFor(() => expect(listarMock).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId('ingreso-form-completo')).toBeTruthy();
+  });
+});
+
+describe('PantallaIngresos — borrar pregunta antes (E1.94)', () => {
+  const otro: Ingreso = { ...DICTADO, id: 3, monto: null, clienteNombre: 'Verdulería' };
+  const pagina = (ingresos: Ingreso[]) => ({ status: 'ok' as const, ingresos, total: '1.00' });
+  const fila = (id: number) => screen.queryByTestId(`ingresos-fila-${id}`);
+  const id = (testID: string) => screen.queryByTestId(testID);
+  const inhabilitado = (testID: string) => screen.getByTestId(testID).props.accessibilityState?.disabled;
+
+  beforeEach(() => listarMock.mockResolvedValue(pagina([DICTADO, otro])));
+
+  async function montada() {
+    await montar();
+    await waitFor(() => expect(fila(1)).toBeTruthy());
+  }
+
+  it('un toque en «Borrar» no borra: pregunta, con el monto', async () => {
+    await montada();
+    await fireEvent.press(screen.getByTestId('ingresos-borrar-1'));
+    expect(screen.getByTestId('ingresos-borrar-1-confirmar')).toHaveTextContent(
+      /¿Borramos este ingreso de \$85\.000,00\? No se puede deshacer\./,
+    );
+    expect(borrarMock).not.toHaveBeenCalled();
+  });
+
+  it('los botones no responden hasta que la pregunta se acomodó, ni el segundo toque sobre «Borrar»', async () => {
+    await montada();
+    await fireEvent.press(screen.getByTestId('ingresos-borrar-1'));
+    await fireEvent.press(screen.getByTestId('ingresos-borrar-1'));
+    await responder(1, 'si');
+    expect(inhabilitado('ingresos-borrar-1-si')).toBe(true);
+    expect(inhabilitado('ingresos-borrar-1-no')).toBe(true);
+    expect(borrarMock).not.toHaveBeenCalled();
+  });
+
+  it('«No» cierra la pregunta sin borrar', async () => {
+    await montada();
+    await preguntarBorrado(1);
+    await responder(1, 'no');
+    expect(id('ingresos-borrar-1-confirmar')).toBeNull();
+    expect(borrarMock).not.toHaveBeenCalled();
+  });
+
+  it('una sola pregunta a la vez, y sin monto no inventa uno', async () => {
+    await montada();
+    await preguntarBorrado(1);
+    await fireEvent.press(screen.getByTestId('ingresos-borrar-3'));
+    expect(id('ingresos-borrar-1-confirmar')).toBeNull();
+    expect(screen.getByTestId('ingresos-borrar-3-confirmar')).toHaveTextContent(/¿Borramos este ingreso\? No se puede/);
+  });
+
+  it('dos toques en «Sí, borrar» borran una vez, y con el borrado en marcha nada más responde', async () => {
+    let contestar: () => void = () => {};
+    borrarMock.mockImplementation(() => new Promise((ok) => { contestar = () => ok({ status: 'ok' }); }));
+    await montada();
+    await preguntarBorrado(1);
+    const si = screen.getByTestId('ingresos-borrar-1-si');
+    await act(async () => {
+      fireEvent.press(si);
+      fireEvent.press(si);
+    });
+    expect(borrarMock).toHaveBeenCalledTimes(1);
+    expect(inhabilitado('ingresos-borrar-1-si')).toBe(true);
+    await fireEvent.press(screen.getByTestId('ingresos-borrar-3'));
+    expect(id('ingresos-borrar-3-confirmar')).toBeNull();
+    expect(id('ingresos-borrar-1-confirmar')).toBeTruthy();
+    listarMock.mockResolvedValue(pagina([otro]));
+    await act(async () => { contestar(); });
+    await waitFor(() => expect(fila(1)).toBeNull());
+  });
+
+  it('si ya estaba borrado, se cierra y se relee, sin error', async () => {
+    borrarMock.mockResolvedValue({ status: 'no_encontrado' });
+    await montada();
+    await preguntarBorrado(1);
+    listarMock.mockResolvedValue(pagina([otro]));
+    await responder(1, 'si');
+    await waitFor(() => expect(fila(1)).toBeNull());
+    expect(id('ingresos-borrar-1-error')).toBeNull();
+    expect(id('ingresos-borrar-1-confirmar')).toBeNull();
+  });
+
+  it('sin red avisa que no se sabe, deja la pregunta y se puede reintentar', async () => {
+    borrarMock.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await montada();
+    await preguntarBorrado(1);
+    await responder(1, 'si');
+    await waitFor(() => expect(screen.getByTestId('ingresos-borrar-1-error')).toHaveTextContent(
+      'No pudimos confirmar si se borró. Probá de nuevo.',
+    ));
+    listarMock.mockResolvedValue(pagina([otro]));
+    await waitFor(() => expect(inhabilitado('ingresos-borrar-1-si')).toBe(false));
+    await responder(1, 'si');
+    await waitFor(() => expect(fila(1)).toBeNull());
+    expect(borrarMock).toHaveBeenCalledTimes(2);
+    expect(id('ingresos-borrar-1-error')).toBeNull();
+  });
+
+  it.each([
+    ['rechazada', () => listarMock.mockRejectedValue(new ApiError(500, 'x'))],
+    ['no disponible', () => listarMock.mockResolvedValue({ status: 'no_disponible' })],
+  ])('incierto y la relectura %s: quedan la lista y el aviso', async (_caso, romper) => {
+    borrarMock.mockRejectedValue(new TypeError('Network request failed'));
+    await montada();
+    await preguntarBorrado(1);
+    romper();
+    await responder(1, 'si');
+    await waitFor(() => expect(listarMock).toHaveBeenCalledTimes(2));
+    expect(fila(1)).toBeTruthy();
+    expect(screen.getByTestId('ingresos-borrar-1-error')).toBeTruthy();
+    expect(id('ingresos-no-disponible')).toBeNull();
+  });
+
+  it('incierto y la fila ya no está al releer: el aviso se ve igual', async () => {
+    borrarMock.mockRejectedValue(new TypeError('Network request failed'));
+    await montada();
+    await preguntarBorrado(1);
+    listarMock.mockResolvedValue(pagina([]));
+    await responder(1, 'si');
+    await waitFor(() => expect(fila(1)).toBeNull());
+    expect(screen.getByTestId('ingresos-borrar-1-error')).toHaveTextContent(/No pudimos confirmar/);
+  });
+
+  it.each([
+    ['un rechazo con motivo', () => borrarMock.mockRejectedValue(new ApiError(409, 'x', 'Ese cobro está en uso.')), 'Ese cobro está en uso.'],
+    ['la ruta que no está', () => borrarMock.mockResolvedValue({ status: 'no_disponible' }), 'Todavía no se puede borrar ingresos en tu copiloto.'],
+  ])('%s: lo dice en la fila y no relee', async (_caso, preparar, texto) => {
+    preparar();
+    await montada();
+    await preguntarBorrado(1);
+    await responder(1, 'si');
+    await waitFor(() => expect(screen.getByTestId('ingresos-borrar-1-error')).toHaveTextContent(texto));
+    expect(listarMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('buscar y volver deja la pregunta abierta', async () => {
+    await montada();
+    await preguntarBorrado(1);
+    await tipear('ingresos-busqueda-input', 'pan');
+    await waitFor(() => expect(id('ingresos-borrar-1-confirmar')).toBeNull(), { timeout: 3000 });
+    await tipear('ingresos-busqueda-input', '');
+    await waitFor(() => expect(id('ingresos-borrar-1-confirmar')).toBeTruthy(), { timeout: 3000 });
+    expect(borrarMock).not.toHaveBeenCalled();
   });
 });
