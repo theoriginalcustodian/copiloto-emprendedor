@@ -1,0 +1,71 @@
+# Sólo para las fotos de E1.130. Esta rama no se mergea.
+appId: app.copiloto.emprendedor.e2e
+name: negocio-fotos
+tags: [negocio]
+---
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
+- tapOn:
+    id: escritorio-avatar
+- waitForAnimationToEnd
+- tapOn:
+    id: ajuste-tile-perfilNegocio
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-editar
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: perfil-negocio-catalogo-nombre-input
+    timeout: 90000
+- tapOn:
+    id: perfil-negocio-catalogo-nombre-input
+- inputText: "Barba y bigote"
+- hideKeyboard
+- waitForAnimationToEnd
+- takeScreenshot: 01-catalogo-a-medias
+- scrollUntilVisible:
+    element:
+      id: perfil-negocio-editar
+    direction: UP
+    timeout: 90000
+- waitForAnimationToEnd
+- tapOn:
+    id: perfil-negocio-editar
+- extendedWaitUntil:
+    visible:
+      text: "¿Salir sin guardar.*"
+    timeout: 30000
+- takeScreenshot: 02-pregunta-al-editar
+- tapOn:
+    text: "Seguir cargando"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: perfil-negocio-catalogo-nombre-input
+    timeout: 90000
+- assertVisible:
+    id: perfil-negocio-catalogo-nombre-input
+    text: "Barba y bigote"
+- takeScreenshot: 03-sigue-escrito
+- scrollUntilVisible:
+    element:
+      id: perfil-negocio-editar
+    direction: UP
+    timeout: 90000
+- waitForAnimationToEnd
+- tapOn:
+    id: perfil-negocio-editar
+- extendedWaitUntil:
+    visible:
+      text: "¿Salir sin guardar.*"
+    timeout: 30000
+- tapOn:
+    text: "Descartar"
+- extendedWaitUntil:
+    visible:
+      id: perfil-negocio-que-vende-input
+    timeout: 30000
+- takeScreenshot: 04-editando
