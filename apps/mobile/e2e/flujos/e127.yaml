@@ -1,0 +1,93 @@
+# Sólo para las fotos de E1.127. Esta rama no se mergea.
+appId: app.copiloto.emprendedor.e2e
+name: e127
+tags: [fotos]
+---
+- runScript:
+    file: ../scripts/e127.js
+    env:
+      CORREO: completo@copiloto.test
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: facturacion
+# Abierto desde «Te deben».
+- scrollUntilVisible:
+    element:
+      id: facturacion-me-deben-abrir-${output.deudaId}
+    timeout: 90000
+    speed: 30
+- takeScreenshot: 01-te-deben
+- tapOn:
+    id: facturacion-me-deben-abrir-${output.deudaId}
+- extendedWaitUntil:
+    visible:
+      id: detalle-comprobante-cobro-estado
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 02-detalle-arriba
+# Arrastrando desde un texto.
+- swipe:
+    from:
+      id: detalle-comprobante-cae
+    direction: UP
+    duration: 600
+- waitForAnimationToEnd
+- takeScreenshot: 03-arrastre-desde-texto
+- scrollUntilVisible:
+    element:
+      id: detalle-comprobante-compartir
+    timeout: 60000
+    speed: 30
+- takeScreenshot: 04-detalle-abajo
+# Arrastrando desde un botón.
+- swipe:
+    from:
+      id: detalle-comprobante-guardar
+    direction: DOWN
+    duration: 600
+- waitForAnimationToEnd
+- takeScreenshot: 05-arrastre-desde-boton
+- assertVisible:
+    id: detalle-comprobante-cerrar
+- scrollUntilVisible:
+    element:
+      id: detalle-comprobante-cobro-deshacer-[0-9]+
+    centerElement: true
+    timeout: 60000
+    speed: 30
+- takeScreenshot: 06-fila-del-cobro
+- tapOn:
+    id: detalle-comprobante-cobro-deshacer-[0-9]+
+- waitForAnimationToEnd
+- takeScreenshot: 07-pregunta
+- scrollUntilVisible:
+    element:
+      id: detalle-comprobante-cobro-deshacer-[0-9]+-no
+    timeout: 60000
+    speed: 30
+- takeScreenshot: 08-pregunta-botones
+- tapOn:
+    id: detalle-comprobante-cerrar
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      text: .*Nota de crédito C.*
+    centerElement: true
+    timeout: 90000
+    speed: 30
+- takeScreenshot: 09-nota-de-credito
+- tapOn:
+    text: .*Nota de crédito C.*
+- waitForAnimationToEnd
+- takeScreenshot: 10-detalle-nota
