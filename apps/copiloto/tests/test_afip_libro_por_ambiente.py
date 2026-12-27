@@ -425,6 +425,25 @@ def test_k_un_intento_viejo_todavia_vivo_no_hace_emitir_de_mas(m, monkeypatch):
     assert [(f[1], f[4]) for f in m.filas()] == [(1, "Q"), (2, "P")]
 
 
+def test_E1139_si_registrar_levanta_la_conexion_vuelve_enseguida(m):
+    """Quien guarda la excepción (el registro de pytest, por ejemplo) no se queda con la conexión."""
+    m.fila_vieja(1, "CAE", clave="P", ambiente="prod")
+    with pytest.raises(ComprobanteDeOtroPedido) as guardada:
+        m.fila_vieja(1, "CAE", clave="Z", ambiente="prod")
+    assert m.libro.por_idem_key("Z", ambiente="prod") is None
+    del guardada
+
+
+def test_E1139_la_que_pierde_la_carrera_se_registra_con_una_sola_conexion(m):
+    """La segunda escritura sale mientras se atiende el error de la primera."""
+    m.fila_vieja(1, "CAE", clave="P", ambiente="prod")
+    _, alerta = act._registrar_con_defensa_idem(
+        m.libro, idem_key="P", workflow_id="P", cuit=CUIT, tipo_cbte=FACTURA, punto_venta=1, nro=2, cae="CAE-2",
+        cae_vto=None, fecha_emision=date(2026, 12, 20), doc_tipo=96, doc_nro="30111222", total=100, ambiente="prod")
+    assert alerta
+    assert [(f[1], f[3], f[4]) for f in m.filas()] == [(1, "CAE", "P"), (2, "CAE-2", None)]
+
+
 def test_k_una_fila_sin_clave_queda_del_primero_que_la_pide(m):
     a = m.fila_vieja(1, "CAE", ambiente="prod")
     assert m.fila_vieja(1, "CAE", clave="P", ambiente="prod") == a
