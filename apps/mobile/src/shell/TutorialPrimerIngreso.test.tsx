@@ -122,3 +122,25 @@ describe('tutorialPendiente', () => {
     expect(tomarTutorialPendiente()).toBe(false);
   });
 });
+
+describe('TutorialPrimerIngreso — «atrás» de Android (`senalAtras`)', () => {
+  const arbol = (senalAtras: number, onFin: () => void) => (
+    <ThemeProvider>
+      <TutorialPrimerIngreso onFin={onFin} senalAtras={senalAtras} muestraFunciones={<Text>Tus funciones</Text>} />
+    </ThemeProvider>
+  );
+
+  it('cada cambio vuelve un paso; en el primero cierra como «Saltar»; el montaje no cuenta', async () => {
+    const onFin = jest.fn();
+    const vista = await render(arbol(0, onFin));
+    await siguiente();
+    await siguiente();
+    await vista.rerender(arbol(1, onFin));
+    expect(screen.getByTestId('tutorial-titulo')).toHaveTextContent('Acá me hablás');
+    await vista.rerender(arbol(2, onFin));
+    expect(screen.getByTestId('tutorial-titulo')).toHaveTextContent('Esto es Mi día');
+    expect(onFin).not.toHaveBeenCalled();
+    await vista.rerender(arbol(3, onFin));
+    expect(onFin).toHaveBeenCalledTimes(1);
+  });
+});
