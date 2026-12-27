@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { formatearDuracion, segmentarNegrita } from '@copiloto/core';
+import { formatearDuracion, segmentarNegrita, TEXTO_AVISO_DE_ENVIO, type AvisoDeEnvio } from '@copiloto/core';
 
 import { elevacion } from '../../theme/BloqueCifra';
 import { useTema } from '../../theme/ThemeProvider';
@@ -23,6 +23,8 @@ export interface BurbujaProps {
   recibido?: boolean;
   /** La hora de la meta («9:12»). `null`/ausente = historial sin `creadoEn`: queda «✓✓ recibido» a secas. */
   hora?: string | null;
+  /** El envío falló: ocupa el lugar de «recibido». Sólo aplica a `role === 'user'`. */
+  aviso?: AvisoDeEnvio | null;
 }
 
 /**
@@ -51,7 +53,7 @@ export interface BurbujaProps {
  * auxiliares del acento", el mismo tono que UB2 a .4, distinta del nivel 1 neutro) porque es una
  * superficie de acento, no una card neutra. Ver `relieve.ts`.
  */
-export function Burbuja({ role, text, porVoz, recibido = false, hora = null }: BurbujaProps) {
+export function Burbuja({ role, text, porVoz, recibido = false, hora = null, aviso = null }: BurbujaProps) {
   const tema = useTema();
   const g = tema.glass;
   const esUsuario = role === 'user';
@@ -108,11 +110,17 @@ export function Burbuja({ role, text, porVoz, recibido = false, hora = null }: B
   return (
     <View style={[styles.fila, styles.filaUsuario]}>
       {cuerpo}
-      {recibido && (
-        // En tenue, no en verde: es una línea de estado, y el color queda para lo que se toca (Decisión B).
-        <Text testID="chat-bubble-recibido" style={[styles.meta, { color: tema.color.textoTenue }]}>
-          {hora != null ? `${hora} ✓✓ recibido` : '✓✓ recibido'}
+      {aviso ? (
+        <Text testID="chat-bubble-aviso" style={[styles.meta, { color: tema.color.peligro }]}>
+          {TEXTO_AVISO_DE_ENVIO[aviso]}
         </Text>
+      ) : (
+        recibido && (
+          // En tenue, no en verde: es una línea de estado, y el color queda para lo que se toca (Decisión B).
+          <Text testID="chat-bubble-recibido" style={[styles.meta, { color: tema.color.textoTenue }]}>
+            {hora != null ? `${hora} ✓✓ recibido` : '✓✓ recibido'}
+          </Text>
+        )
       )}
     </View>
   );

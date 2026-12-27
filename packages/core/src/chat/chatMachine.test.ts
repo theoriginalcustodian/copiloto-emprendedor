@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  avisosDeEnvio,
   construirEnvioClinico,
   estadoTrasConsulta,
   LIMITE_ESPERA_MS,
@@ -668,5 +669,39 @@ describe('E1.51 — qué respuestas faltan', () => {
     const evento = { tipo: 'respuestas_recibidas', replies: [{ id: 1, text: 'una' }], nextId: 1 } as const;
     expect(reducirChat(estado, { ...evento, replies: [...evento.replies] }).sendStatus).toBe('idle');
     expect(reducirChat(estado, { ...evento, replies: [...evento.replies], ahora: AHORA }).sendStatus).toBe('waiting');
+  });
+});
+
+describe('avisosDeEnvio', () => {
+  type M = Parameters<typeof avisosDeEnvio>[0][number];
+  const seguro: M = { id: 'u1', role: 'user', noEnviado: true, noLlego: true };
+  const duda: M = { id: 'u1', role: 'user', noEnviado: true };
+  const otro: M = { id: 'u2', role: 'user' };
+  const respuesta = (id: string): M => ({ id, role: 'assistant' });
+  const de = (...m: M[]) => [...avisosDeEnvio(m)];
+
+  it('vacío y sin fallos: nada', () => {
+    expect(de()).toEqual([]);
+    expect(de(otro, respuesta('a1'))).toEqual([]);
+  });
+
+  it('el que no llegó lo sigue diciendo aunque haya otro aceptado y contestado', () => {
+    expect(de(seguro, otro, respuesta('a1'))).toEqual([['u1', 'no_se_envio']]);
+  });
+
+  it('en duda: con su respuesta se calla; con la de otro, queda', () => {
+    expect(de(duda)).toEqual([['u1', 'no_se_sabe']]);
+    expect(de(duda, respuesta('a1'))).toEqual([]);
+    expect(de(duda, otro, respuesta('a1'))).toEqual([['u1', 'no_se_sabe']]);
+    expect(de(duda, otro, respuesta('a1'), respuesta('a2'))).toEqual([]);
+  });
+
+  it('uno que seguro no llegó no se cuenta como pendiente: la respuesta es del que está en duda', () => {
+    expect(de(seguro, { ...duda, id: 'u2' }, respuesta('a1'))).toEqual([['u1', 'no_se_envio']]);
+  });
+
+  it('la tarjeta de actividad registrada no cuenta como respuesta', () => {
+    const actividad: M = { id: 'a1', role: 'assistant', card: { kind: 'actividad_registrada' } as M['card'] };
+    expect(de(duda, actividad)).toEqual([['u1', 'no_se_sabe']]);
   });
 });

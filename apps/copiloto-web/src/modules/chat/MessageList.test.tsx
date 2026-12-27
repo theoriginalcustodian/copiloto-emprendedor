@@ -38,6 +38,69 @@ describe('MessageList', () => {
     expect(screen.getAllByTestId('chat-bubble-recibido')).toHaveLength(1);
   });
 
+  const avisos = () => screen.queryAllByTestId('chat-bubble-aviso').map((e) => e.textContent);
+  const lista = (messages: ChatMessage[], sendStatus?: 'error') => (
+    <MessageList messages={messages} sendStatus={sendStatus} onChoice={vi.fn()} />
+  );
+
+  it('cada fallo dice lo suyo, en el lugar de «recibido»', () => {
+    render(
+      lista([
+        { id: 'u1', role: 'user', text: 'no salió', noEnviado: true, noLlego: true },
+        { id: 'u2', role: 'user', text: 'guardado viejo', noEnviado: true, sinAcuse: true },
+      ]),
+    );
+    expect(avisos()).toEqual(['No se envió', 'No sabemos si se envió']);
+    expect(screen.queryByTestId('chat-bubble-recibido')).toBeNull();
+  });
+
+  it('en duda: al llegar su respuesta el aviso se va', () => {
+    const mio: ChatMessage = { id: 'u1', role: 'user', text: 'uno', noEnviado: true, sinAcuse: true };
+    const { rerender } = render(lista([mio]));
+    expect(avisos()).toEqual(['No sabemos si se envió']);
+    rerender(lista([mio, { id: 'assistant-1', role: 'assistant', text: 'anotado' }]));
+    expect(avisos()).toEqual([]);
+    expect(screen.queryByTestId('chat-bubble-recibido')).toBeNull();
+  });
+
+  it('en duda, otro aceptado y una sola respuesta: el aviso queda', () => {
+    render(
+      lista([
+        { id: 'u1', role: 'user', text: 'uno', noEnviado: true, sinAcuse: true },
+        { id: 'u2', role: 'user', text: 'dos' },
+        { id: 'assistant-1', role: 'assistant', text: 'una sola' },
+      ]),
+    );
+    expect(avisos()).toEqual(['No sabemos si se envió']);
+  });
+
+  it('falla la respuesta a una tarjeta: su burbuja lleva el aviso; la anterior, no', () => {
+    render(
+      lista([
+        { id: 'u1', role: 'user', text: 'cobrale' },
+        { id: 'assistant-1', role: 'assistant', text: '¿Confirmás?' },
+        { id: 'u2', role: 'user', text: 'Confirmar', noEnviado: true, noLlego: true },
+      ]),
+    );
+    expect(avisos()).toEqual(['No se envió']);
+    expect(screen.getByText('Confirmar').closest('.chat-row')).toContainElement(screen.getByTestId('chat-bubble-aviso'));
+  });
+
+  it('en vuelo o sólo `sinAcuse`: sin aviso', () => {
+    render(
+      lista([
+        { id: 'u1', role: 'user', text: 'no se sabe', sinAcuse: true },
+        { id: 'u2', role: 'user', text: 'en camino' },
+      ]),
+    );
+    expect(avisos()).toEqual([]);
+  });
+
+  it('soporte en `error` (sin marcas en el mensaje): sin aviso', () => {
+    render(lista([{ id: 'u1', role: 'user', text: 'ayuda' }], 'error'));
+    expect(avisos()).toEqual([]);
+  });
+
   it('muestra el mensaje de bienvenida cuando no hay mensajes', () => {
     render(<MessageList messages={[]} onChoice={vi.fn()} emptyHint="Contame qué necesitás." />);
     expect(screen.getByText('Contame qué necesitás.')).toBeInTheDocument();

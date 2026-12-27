@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiError, UnauthorizedError } from '../api/errors';
 import type { MotivoFallo } from './chatMachine';
-import { motivoDeError, textoDeMotivo } from './motivoFallo';
+import { motivoDeEnvio, motivoDeError, noLlegoAlServidor, textoDeMotivo } from './motivoFallo';
 
 describe('motivoDeError', () => {
   it('un 422 es "no se entendió el audio", NO un fallo de envío', () => {
@@ -121,5 +121,26 @@ describe('textoDeMotivo', () => {
     expect(textoDeMotivo('audio_no_entendido')).toMatch(/micrófono/i);
     expect(textoDeMotivo('sesion_vencida')).toMatch(/sesión|entrar/i);
     expect(textoDeMotivo('audio_no_entendido')).not.toBe(textoDeMotivo('servidor'));
+  });
+});
+
+describe('noLlegoAlServidor y motivoDeEnvio', () => {
+  it.each([
+    ['sin red', new TypeError('Network request failed'), true, 'red'],
+    ['400', new ApiError(400, 'x'), true, 'servidor'],
+    ['401', new UnauthorizedError('x'), true, 'sesion_vencida'],
+    ['403', new ApiError(403, 'x'), true, 'servidor'],
+    ['422', new ApiError(422, 'x'), true, 'audio_no_entendido'],
+    ['429', new ApiError(429, 'x'), true, 'servidor'],
+    ['un error de la web, con status y otra clase', Object.assign(new Error('x'), { status: 404 }), true, 'red'],
+    ['408', new ApiError(408, 'x'), false, 'sin_confirmar'],
+    ['499', new ApiError(499, 'x'), false, 'sin_confirmar'],
+    ['500', new ApiError(500, 'x'), false, 'sin_confirmar'],
+    ['502', new ApiError(502, 'x'), false, 'sin_confirmar'],
+    ['500 diferido', new ApiError(500, 'x', undefined, { diferido: true }), false, 'servidor_diferido'],
+    ['cuerpo ilegible', new SyntaxError('Unexpected token <'), false, 'sin_confirmar'],
+  ] as const)('%s', (_n, error, noLlego, motivo) => {
+    expect(noLlegoAlServidor(error)).toBe(noLlego);
+    expect(motivoDeEnvio(error)).toBe(motivo);
   });
 });

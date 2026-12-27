@@ -1233,3 +1233,51 @@ describe('ListaMensajes — E1.93: lo último no queda detrás del campo', () =>
     expect(delScroll).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ListaMensajes — aviso bajo el mensaje que falló', () => {
+  const lista = (messages: ChatMessage[], sendStatus: SendStatus = 'idle') => (
+    <ThemeProvider>
+      <ListaMensajes messages={messages} onChoice={() => {}} sendStatus={sendStatus} />
+    </ThemeProvider>
+  );
+  const duda: ChatMessage = { id: 'u1', role: 'user', text: 'uno', noEnviado: true };
+  const respuesta: ChatMessage = { id: 'a1', role: 'assistant', text: 'listo' };
+
+  it('seguro que no llegó: «No se envió»', async () => {
+    await render(lista([{ ...duda, noLlego: true }]));
+    expect(screen.getByTestId('chat-bubble-aviso')).toHaveTextContent('No se envió');
+  });
+
+  it('(c) guardado viejo con sólo `noEnviado`: «No sabemos si se envió»', async () => {
+    await render(lista([duda]));
+    expect(screen.getByTestId('chat-bubble-aviso')).toHaveTextContent('No sabemos si se envió');
+  });
+
+  it('no llegó y el siguiente sí: el aviso queda en el primero y «recibido» sólo en el segundo', async () => {
+    await render(lista([{ ...duda, noLlego: true }, { id: 'u2', role: 'user', text: 'dos' }, respuesta]));
+    expect(screen.getAllByTestId('chat-bubble-aviso')).toHaveLength(1);
+    expect(screen.getAllByTestId('chat-bubble-recibido')).toHaveLength(1);
+  });
+
+  it('(d) en duda y llega su respuesta: el aviso se va (la fila memo se repinta)', async () => {
+    await render(lista([duda]));
+    expect(screen.getByTestId('chat-bubble-aviso')).toBeTruthy();
+    await screen.rerender(lista([duda, respuesta]));
+    expect(screen.queryByTestId('chat-bubble-aviso')).toBeNull();
+  });
+
+  it('(e) en duda, otro mensaje aceptado y una sola respuesta: el aviso queda', async () => {
+    await render(lista([duda, { id: 'u2', role: 'user', text: 'dos' }, respuesta]));
+    expect(screen.getByTestId('chat-bubble-aviso')).toHaveTextContent('No sabemos si se envió');
+  });
+
+  it.each([
+    ['en vuelo', {}, 'sending'],
+    ['sólo `sinAcuse`', { sinAcuse: true }, 'idle'],
+    ['(h) envío en error sin marca, como en soporte', {}, 'error'],
+  ] as const)('(g) %s: sin aviso', async (_n, extra, sendStatus) => {
+    await render(lista([{ id: 'u1', role: 'user', text: 'uno', ...extra }], sendStatus));
+    expect(screen.getByText('uno')).toBeTruthy();
+    expect(screen.queryByTestId('chat-bubble-aviso')).toBeNull();
+  });
+});

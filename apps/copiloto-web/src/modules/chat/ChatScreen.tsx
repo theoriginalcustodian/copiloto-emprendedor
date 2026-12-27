@@ -59,6 +59,9 @@ export function ChatScreen({
 }: ChatScreenProps = {}) {
   const { messages, sendStatus, send, marcarConexionDescartada } = useChat();
   const isDesktop = variant === 'desktop';
+  const ultimoPropio = messages.filter((m) => m.role === 'user').pop();
+  // Por la marca y no por `avisosDeEnvio`: cuando llega la respuesta, el envío sigue en `error` y no debe invitar a repetir.
+  const envioEnDuda = ultimoPropio?.noEnviado === true && !ultimoPropio.noLlego;
   // K-11 / BL-J8: gate `requiere_conexion` → sheet en contexto; al volver de conectar se reenvía el
   // pedido. HOJA: `marcarConexionDescartada` persiste «Ahora no» en el mensaje (sobrevive a un reload).
   const conexion = useConexionRequerida(messages, send, undefined, marcarConexionDescartada);
@@ -95,7 +98,7 @@ export function ChatScreen({
         onAbrirCliente={onAbrirCliente}
         onFacturar={onFacturar}
       />
-      <Composer sendStatus={sendStatus} onSend={handleSend} />
+      <Composer sendStatus={sendStatus} onSend={handleSend} envioEnDuda={envioEnDuda} />
       <SheetRequiereConexion
         conexion={conexion.pendiente?.conexion ?? null}
         onConectar={conexion.conectar}

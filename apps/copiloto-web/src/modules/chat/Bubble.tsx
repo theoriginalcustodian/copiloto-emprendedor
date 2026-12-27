@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import { formatearDuracion, segmentarNegrita } from '@copiloto/core';
+import { TEXTO_AVISO_DE_ENVIO, type AvisoDeEnvio, formatearDuracion, segmentarNegrita } from '@copiloto/core';
 
 import { Surface } from '../../design-system';
 import { Marca } from '../../design-system/Marca';
@@ -22,6 +22,8 @@ export interface BubbleProps {
   porVoz?: { duracionSeg: number };
   /** `false` si el mensaje propio no se envió: no se puede dar por recibido. */
   recibido?: boolean;
+  /** El mensaje propio falló: qué se dice en el lugar de «recibido». */
+  aviso?: AvisoDeEnvio;
 }
 
 // Detecta URLs sueltas en el texto plano (Task 17) — el LLM NO debería narrarlas (el artifact ya es
@@ -64,7 +66,7 @@ function linkifyText(text: string): ReactNode {
  * pixel del `.quien` (38 blanco con sombra); en web esa rima ES el set de tokens. Ver
  * `.chat-asistente__avatar` en `chat.css`.
  */
-export function Bubble({ role, text, card, porVoz, recibido = true }: BubbleProps) {
+export function Bubble({ role, text, card, porVoz, recibido = true, aviso }: BubbleProps) {
   if (role === 'user') {
     return (
       <div className="chat-row chat-row--user">
@@ -76,10 +78,16 @@ export function Bubble({ role, text, card, porVoz, recibido = true }: BubbleProp
             </span>
           )}
         </div>
-        {recibido && (
-          <span className="chat-bubble__receipt" data-testid="chat-bubble-recibido">
-            ✓✓ recibido
+        {aviso ? (
+          <span className="chat-bubble__aviso" data-testid="chat-bubble-aviso">
+            {TEXTO_AVISO_DE_ENVIO[aviso]}
           </span>
+        ) : (
+          recibido && (
+            <span className="chat-bubble__receipt" data-testid="chat-bubble-recibido">
+              ✓✓ recibido
+            </span>
+          )
         )}
       </div>
     );

@@ -115,3 +115,17 @@ describe('Burbuja — SM-N43: colores del prototipo', () => {
     expect(estilo.some((e: any) => e && e.color === claro.tintaMio)).toBe(true);
   });
 });
+
+describe('Burbuja — aviso de envío', () => {
+  it('ocupa el lugar de «recibido», en color de peligro y del tamaño de la meta', async () => {
+    await render(
+      <ThemeProvider>
+        <Burbuja role="user" text="uno" recibido hora="9:12" aviso="no_se_envio" />
+      </ThemeProvider>,
+    );
+    const aviso = screen.getByTestId('chat-bubble-aviso');
+    expect(aviso).toHaveTextContent('No se envió');
+    expect(aviso).toHaveStyle({ color: SKINS.claro.color.peligro, fontSize: 11 });
+    expect(screen.queryByTestId('chat-bubble-recibido')).toBeNull();
+  });
+});
