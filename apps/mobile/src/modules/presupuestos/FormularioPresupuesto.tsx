@@ -19,6 +19,7 @@ import {
   textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
+import { useSinGuardar } from '../../navegacion/useSinGuardar';
 import {
   CampoSelect,
   CampoTexto,
@@ -206,6 +207,33 @@ export function FormularioPresupuesto({
   ]);
   /** Los ítems abiertos, por índice. Quitar un ítem corre los índices, así que ahí se vacía. */
   const [itemsAbiertos, setItemsAbiertos] = useState<ReadonlySet<number>>(() => new Set());
+
+  const firma = (textos: string[], filas: readonly FilaItem[]) =>
+    JSON.stringify([textos, filas.map((i) => [i.descripcion, i.cantidad, i.precioUnitario])]);
+  // Foto de lo que había al montar SIN dictado: lo que trajo el dictado ya cuenta como cambio.
+  const [foto] = useState(() =>
+    firma(
+      [
+        corrige?.concepto ?? '',
+        corrige?.receptor.nombre ?? '',
+        String(corrige?.receptor.docTipo ?? 99),
+        corrige?.receptor.docNro ?? '',
+        corrige?.receptor.contacto ?? '',
+      ],
+      corrige != null && corrige.items.length > 0
+        ? corrige.items.map((i) => ({
+            descripcion: i.descripcion,
+            cantidad: decimalParaEditar(i.cantidad),
+            precioUnitario: decimalParaEditar(i.precioUnitario),
+          }))
+        : [FILA_VACIA],
+    ),
+  );
+  useSinGuardar({
+    sucio: firma([concepto, nombre, docTipo, docNro, contacto], items) !== foto,
+    ocupado: enviando,
+    alCerrar: onCancelar,
+  });
 
   useEffect(() => {
     let vivo = true;

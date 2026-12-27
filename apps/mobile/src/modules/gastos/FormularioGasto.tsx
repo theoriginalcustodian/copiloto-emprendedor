@@ -21,6 +21,7 @@ import {
   type OrigenGasto,
 } from '@copiloto/core';
 
+import { useSinGuardar } from '../../navegacion/useSinGuardar';
 import { CampoFecha, CampoNumero, CampoSelect, CampoTexto, FilaBotones } from '../../theme/glass/campos';
 import { generarId } from '../../util/id';
 import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
@@ -183,6 +184,28 @@ export function FormularioGasto({
     if (yaCreado.current != null) onCreado(yaCreado.current, true);
     else onCancelar();
   }
+
+  // Foto de lo que había al montar SIN dictado ni foto: lo que ellos trajeron ya cuenta como cambio.
+  const [foto] = useState(() =>
+    JSON.stringify([
+      decimalParaEditar(corrige?.monto ?? ''),
+      corrige?.categoria ?? 'otros',
+      corrige?.proveedor ?? '',
+      corrige?.medioPago ?? '',
+      corrige?.descripcion ?? '',
+      corrige?.fecha ?? '',
+    ]),
+  );
+  useSinGuardar({
+    sucio:
+      JSON.stringify([monto, categoria, proveedor, medioPago, descripcion, fecha]) !== foto ||
+      // Sin campo propio en el alta: también los trajo el dictado o la foto.
+      iniciales?.fecha !== undefined ||
+      iniciales?.montoSugerido !== undefined,
+    ocupado: guardando,
+    // `cancelar` y no `onCancelar`: relee un gasto de resultado incierto.
+    alCerrar: cancelar,
+  });
 
   /** Lo escrito, con la forma que compara `cambiosDeGasto`. */
   const escrito = (fechaEscrita: string) =>

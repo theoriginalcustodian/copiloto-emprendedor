@@ -69,6 +69,7 @@ import {
 
 import { PantallaTuDia } from './PantallaTuDia';
 import { ThemeProvider } from '../../theme/ThemeProvider';
+import { atras, preguntas, registrados, responder, simularSalida } from '../../navegacion/pruebaSinGuardar';
 
 const leerMock = leerTablero as jest.MockedFunction<typeof leerTablero>;
 const cambiarEstadoMock = cambiarEstadoTarjetaMiDia as jest.MockedFunction<typeof cambiarEstadoTarjetaMiDia>;
@@ -962,5 +963,96 @@ describe('PantallaTuDia — no pudo cargar (E1.33a)', () => {
     await waitFor(() => expect(screen.getByText('El trabajo de la panadería te dejó $8.000 en contra.')).toBeTruthy());
     expect(screen.queryByTestId('midia-no-disponible')).toBeNull();
     expect(leerMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('PantallaTuDia — la nota sin guardar y el banner del certificado (E1.85)', () => {
+  simularSalida();
+
+  async function abrirNota() {
+    leerMock.mockResolvedValue({ status: 'ok', tablero: TABLERO } as never);
+    await render(
+      <ThemeProvider>
+        <PantallaTuDia />
+      </ThemeProvider>,
+    );
+    await fireEvent.press(screen.getByTestId('midia-alta-abrir'));
+  }
+
+  it('cerrada no registra «atrás»; escrita, pregunta, conserva y descarta', async () => {
+    leerMock.mockResolvedValue({ status: 'ok', tablero: TABLERO } as never);
+    await render(
+      <ThemeProvider>
+        <PantallaTuDia />
+      </ThemeProvider>,
+    );
+    expect(registrados()).toBe(0);
+    await fireEvent.press(screen.getByTestId('midia-alta-abrir'));
+    await fireEvent.changeText(screen.getByTestId('midia-alta-texto-input'), 'Llamar');
+
+    await atras();
+    await responder('Seguir cargando');
+    expect(screen.getByTestId('midia-alta-texto-input').props.value).toBe('Llamar');
+
+    await atras();
+    await responder('Descartar');
+    expect(preguntas()).toHaveLength(2);
+    expect(screen.queryByTestId('midia-alta-texto-input')).toBeNull();
+    expect(registrados()).toBe(0);
+  });
+
+  it('abierta y vacía: atrás hace lo de «Cancelar», sin preguntar', async () => {
+    await abrirNota();
+    await atras();
+    expect(screen.queryByTestId('midia-alta-texto-input')).toBeNull();
+    expect(preguntas()).toHaveLength(0);
+  });
+
+  it('guardando: atrás se ignora', async () => {
+    crearMock.mockReturnValue(new Promise(() => {}));
+    await abrirNota();
+    await fireEvent.changeText(screen.getByTestId('midia-alta-texto-input'), 'Llamar');
+    await fireEvent.press(screen.getByTestId('midia-alta-enviar'));
+    expect(await atras()).toBe(true);
+    expect(preguntas()).toHaveLength(0);
+    expect(screen.getByTestId('midia-alta-texto-input')).toBeTruthy();
+  });
+
+  it('el fallo del alta dice «Probá»', async () => {
+    crearMock.mockRejectedValue(new Error('red'));
+    await abrirNota();
+    await fireEvent.changeText(screen.getByTestId('midia-alta-texto-input'), 'Llamar');
+    await fireEvent.press(screen.getByTestId('midia-alta-enviar'));
+    expect(preguntas().at(-1)?.[1]).toBe('Probá de nuevo en un momento.');
+  });
+
+  it('el banner del certificado va a ARCA con el destino de `presentacion`', async () => {
+    const onDestino = jest.fn();
+    const onAjustes = jest.fn();
+    const critica = {
+      ...TABLERO.solapas[0].tarjetas[0],
+      id: 'cert',
+      criticidad: 'critico',
+      verbo: 'Renovarlo',
+      destino: undefined,
+      presentacion: {
+        prosa: null,
+        kv: [],
+        accion: { verbo: 'Renovarlo', destino: { tipo: 'certificado', id: '1:homologacion', connectPath: null } },
+      },
+    };
+    leerMock.mockResolvedValue({
+      status: 'ok',
+      tablero: { ...TABLERO, solapas: [{ ...TABLERO.solapas[0], tarjetas: [critica] }] },
+    } as never);
+    await render(
+      <ThemeProvider>
+        <PantallaTuDia onDestino={onDestino} onAjustes={onAjustes} />
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('midia-alerta-cert-accion')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('midia-alerta-cert-accion'));
+    expect(onDestino).toHaveBeenCalledWith({ tipo: 'certificado' });
+    expect(onAjustes).not.toHaveBeenCalled();
   });
 });
