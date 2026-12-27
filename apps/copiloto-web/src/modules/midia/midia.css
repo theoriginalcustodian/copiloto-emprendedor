@@ -231,6 +231,13 @@
   gap: 8px;
 }
 
+/* La pregunta antes de borrar, dentro de la tarjeta. */
+.midia-tarjeta__pregunta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* ---------- Portada del negocio (BL-W8) ---------- */
 .midia-portada__rotulo {
   margin: 0;

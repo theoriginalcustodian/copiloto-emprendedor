@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -12,7 +12,8 @@ import { TileCategoria } from './TileCategoria';
 import { useSalidaCuidada } from '../../navegacion/useSinGuardar';
 import { Glifo } from '../../theme/glass/Glifo';
 import { Row } from '../../theme/glass/Row';
-import { conAlfa } from '../../theme/glass/conAlfa';
+import { FilaBotones } from '../../theme/glass/campos';
+import { ACOMODAR_MS, useRevelarCampo } from '../../theme/glass/campos/ScrollFormulario';
 import { pressableStyle } from '../../theme/glass/presion';
 import { useTema } from '../../theme/ThemeProvider';
 
@@ -38,78 +39,56 @@ export interface GestionTarjeta {
   onBorrar: () => void;
 }
 
-/** Las dos acciones de una tarjeta manual que el servidor ya permite. «Editar» todavía no tiene con qué guardar. */
+/** Las dos acciones de una tarjeta manual. No hay «Editar»: el servidor todavía no permite guardar el cambio. */
 export interface AccionesManual {
-  /** Ausente en «Hechas»: ahí ya está realizada y sólo queda editar o borrar. */
+  /** Ausente en «Hechas»: ahí ya está realizada y sólo queda borrar. */
   onRealizado?: () => void;
   onBorrar: () => void;
 }
 
 /**
- * ⚠️ El editor de una tarjeta manual: texto, y fecha y hora. **Se ve pero no guarda**: el servidor todavía no
- * permite cambiar el texto de una tarjeta ni tiene dónde guardar su fecha (pedido a David, 15/11). Está para
- * decidir el diseño; «Guardar» queda apagado y lo dice. Cuando exista el endpoint, se cablea acá.
+ * Una sola pregunta de borrado abierta a la vez: preguntar por una tarjeta cierra la anterior. Vive acá, y no
+ * en cada pantalla, porque la tarjeta es la que borra y la usan Mi día y Tu día.
  */
-function EdicionManual({ tarjeta, onCancelar }: { tarjeta: TarjetaMiDia; onCancelar: () => void }) {
+let preguntaAbierta: string | null = null;
+const oyentes = new Set<() => void>();
+
+function abrirPregunta(clave: string | null): void {
+  preguntaAbierta = clave;
+  oyentes.forEach((avisar) => avisar());
+}
+
+function suscribir(oyente: () => void): () => void {
+  oyentes.add(oyente);
+  return () => oyentes.delete(oyente);
+}
+
+/** La pregunta antes de borrar, dentro de la tarjeta. Los botones esperan a que termine de acomodarse. */
+function PreguntaBorrar({ id, onSi, onNo }: { id: string; onSi: () => void; onNo: () => void }) {
   const tema = useTema();
-  const [texto, setTexto] = useState(tarjeta.texto);
-  const [cuando, setCuando] = useState('');
-  const linea = conAlfa(tema.color.texto, 0.12);
-  const campo = [styles.campoManual, { borderColor: linea, color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: tema.fuente.ui }];
-  const rotulo = { color: tema.color.textoTenue, fontSize: tema.tipo.chico };
+  const revelar = useRevelarCampo();
+  const caja = useRef<View>(null);
+  const [quieta, setQuieta] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => clearTimeout(t);
+  }, []);
   return (
-    <View testID={`midia-tarjeta-${tarjeta.id}-edicion`} style={styles.edicionManual}>
-      <View style={styles.grupoCampo}>
-        <Text style={rotulo}>Qué hay que hacer</Text>
-        <TextInput
-          testID={`midia-tarjeta-${tarjeta.id}-edicion-texto`}
-          value={texto}
-          onChangeText={setTexto}
-          multiline
-          style={campo}
-          placeholderTextColor={tema.color.textoTenue}
-        />
-      </View>
-      <View style={styles.grupoCampo}>
-        <Text style={rotulo}>Fecha y hora</Text>
-        <TextInput
-          testID={`midia-tarjeta-${tarjeta.id}-edicion-cuando`}
-          value={cuando}
-          onChangeText={setCuando}
-          placeholder="Mañana a las 9"
-          style={campo}
-          placeholderTextColor={tema.color.textoTenue}
-        />
-      </View>
-      <Text testID={`midia-tarjeta-${tarjeta.id}-edicion-aviso`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>
-        Editar todavía no guarda: falta habilitarlo del lado del servidor.
+    <View
+      ref={caja}
+      testID={`midia-tarjeta-${id}-borrar-confirmar`}
+      onLayout={() => caja.current != null && revelar(caja.current)}
+      style={styles.pregunta}
+    >
+      <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+        ¿Borramos esta tarjeta? No se puede deshacer.
       </Text>
-      <View style={styles.accionesManual}>
-        <View
-          testID={`midia-tarjeta-${tarjeta.id}-edicion-guardar`}
-          accessibilityRole="button"
-          accessibilityLabel="Guardar"
-          accessibilityState={{ disabled: true }}
-          style={[
-            styles.accionFila,
-            styles.accionManual,
-            styles.apagado,
-            { backgroundColor: tema.color.acentoSuperficie, borderColor: tema.color.acentoSuperficie, borderRadius: tema.radio.completo },
-          ]}
-        >
-          <Text style={{ color: tema.color.acentoTexto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.chico }}>Guardar</Text>
-        </View>
-        <Pressable
-          testID={`midia-tarjeta-${tarjeta.id}-edicion-cancelar`}
-          accessibilityRole="button"
-          accessibilityLabel="Cancelar"
-          onPress={onCancelar}
-          hitSlop={12}
-          style={pressableStyle(styles.accionTexto)}
-        >
-          <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.chico }}>Cancelar</Text>
-        </Pressable>
-      </View>
+      <FilaBotones
+        botones={[
+          { etiqueta: 'Sí, borrar', onPress: onSi, variante: 'peligro', deshabilitado: !quieta, testID: `midia-tarjeta-${id}-borrar-si` },
+          { etiqueta: 'No', onPress: onNo, deshabilitado: !quieta, testID: `midia-tarjeta-${id}-borrar-no` },
+        ]}
+      />
     </View>
   );
 }
@@ -146,15 +125,31 @@ export function TarjetaMiDiaRow({
   enGrupo?: boolean;
   /**
    * Lo que se puede hacer con una tarjeta que anotó el emprendedor (Martin 15/11): al desplegarla ofrece
-   * «Realizado», «Editar» y «Borrar». Sólo aplica a tarjetas sin `regla`; las del detector se cierran solas.
+   * «Realizado» y «Borrar». Sólo aplica a tarjetas sin `regla`; las del detector se cierran solas.
    */
   manual?: AccionesManual;
 }) {
   const tema = useTema();
   // Ir al chat cierra «Tu día»: con la nota a medio escribir, pregunta.
   const salir = useSalidaCuidada();
-  const [editando, setEditando] = useState(false);
   const esManual = manual != null && tarjeta.regla == null;
+  // Todas las entradas (deslizar, botón y verbo) preguntan; sólo «Sí» borra.
+  const borrarTarjeta = gestion?.onBorrar ?? (esManual ? manual.onBorrar : onBorrar);
+  const yo = useId();
+  const preguntando = useSyncExternalStore(suscribir, () => preguntaAbierta === yo);
+  useEffect(
+    () => () => {
+      if (preguntaAbierta === yo) abrirPregunta(null);
+    },
+    [yo],
+  );
+  const preguntar = () => abrirPregunta(yo);
+  function confirmarBorrado() {
+    // Se cierra antes de borrar: un segundo toque en el mismo turno no hace otro pedido.
+    if (preguntaAbierta !== yo) return;
+    abrirPregunta(null);
+    borrarTarjeta?.();
+  }
   const swipeableRef = useRef<SwipeableMethods>(null);
   // Filas clave/valor como los `.kv` del prototipo (pantalla `#tablero`, `index.html:2493-2495`: «Monto ·
   // $180.000», «Enviado · 18 de julio»). El rótulo y el valor los decide la REGLA y llegan ya formateados en
@@ -223,7 +218,7 @@ export function TarjetaMiDiaRow({
         accessibilityLabel="Borrar"
         onPress={() => {
           swipeableRef.current?.close();
-          gestion?.onBorrar();
+          preguntar();
         }}
         style={pressableStyle([styles.botonSwipe, { backgroundColor: tema.color.peligro }])}
       >
@@ -239,8 +234,7 @@ export function TarjetaMiDiaRow({
         gestual
         plana={plana}
         desnuda={enGrupo}
-        // Con el editor abierto la fila no se cierra al tocarla: el toque es del campo.
-        onPress={editando ? undefined : onPress}
+        onPress={onPress}
         testID={`midia-tarjeta-${tarjeta.id}`}
         accessibilityLabel={expandida ? `${tarjeta.texto}, contraer` : `${tarjeta.texto}, expandir`}
       >
@@ -338,7 +332,7 @@ export function TarjetaMiDiaRow({
                 </Text>
               </Pressable>
             )}
-            {expandida && esManual && !editando && (
+            {expandida && esManual && (
               <View testID={`midia-tarjeta-${tarjeta.id}-manual`} style={styles.accionesManual}>
                 {manual.onRealizado != null && (
                 <Pressable
@@ -357,20 +351,10 @@ export function TarjetaMiDiaRow({
                 </Pressable>
                 )}
                 <Pressable
-                  testID={`midia-tarjeta-${tarjeta.id}-editar`}
-                  accessibilityRole="button"
-                  accessibilityLabel="Editar"
-                  onPress={() => setEditando(true)}
-                  hitSlop={12}
-                  style={pressableStyle(styles.accionTexto)}
-                >
-                  <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.chico }}>Editar</Text>
-                </Pressable>
-                <Pressable
                   testID={`midia-tarjeta-${tarjeta.id}-borrar-manual`}
                   accessibilityRole="button"
                   accessibilityLabel="Borrar"
-                  onPress={manual.onBorrar}
+                  onPress={preguntar}
                   hitSlop={12}
                   style={pressableStyle(styles.accionTexto)}
                 >
@@ -378,15 +362,12 @@ export function TarjetaMiDiaRow({
                 </Pressable>
               </View>
             )}
-            {expandida && esManual && editando && (
-              <EdicionManual tarjeta={tarjeta} onCancelar={() => setEditando(false)} />
-            )}
             {expandida && !esManual && accion == null && tarjeta.verbo != null && aviso == null && tarjeta.regla == null && onBorrar != null && (
               <Pressable
                 testID={`midia-tarjeta-${tarjeta.id}-verbo`}
                 accessibilityRole="button"
                 accessibilityLabel={tarjeta.verbo}
-                onPress={onBorrar}
+                onPress={preguntar}
                 hitSlop={10}
                 style={pressableStyle([
                   styles.accionFila,
@@ -417,6 +398,9 @@ export function TarjetaMiDiaRow({
                   </View>
                 ))}
               </View>
+            )}
+            {preguntando && borrarTarjeta != null && (
+              <PreguntaBorrar id={tarjeta.id} onSi={confirmarBorrado} onNo={() => abrirPregunta(null)} />
             )}
           </View>
           {/* La flecha es la afordancia de «se abre para ver el detalle»: baja cerrada, sube abierta. */}
@@ -459,16 +443,13 @@ const styles = StyleSheet.create({
   chipPresentacion: { alignSelf: 'flex-start', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 2 },
   accionFila: { alignSelf: 'flex-start', borderWidth: 1, paddingHorizontal: 14, paddingVertical: 7, marginTop: 6 },
   flecha: { height: 21, justifyContent: 'center' },
-  // Las acciones de una tarjeta manual: la principal llena a la izquierda y las otras dos como texto, al lado.
+  // Las acciones de una tarjeta manual: la principal llena a la izquierda y la otra como texto, al lado.
   accionesManual: { flexDirection: 'row', alignItems: 'center', gap: 20, paddingTop: 8 },
   // `accionFila` se ancla arriba (`alignSelf: flex-start`): acá va centrada con los textos de al lado.
   accionManual: { marginTop: 0, alignSelf: 'center' },
-  // Mismo alto que la pastilla (7 + borde de 1), para que los tres compartan la línea de base.
+  // Mismo alto que la pastilla (7 + borde de 1), para que los dos compartan la línea de base.
   accionTexto: { paddingVertical: 8 },
-  edicionManual: { gap: 12, paddingTop: 8 },
-  grupoCampo: { gap: 4 },
-  campoManual: { borderBottomWidth: 1, paddingVertical: 6, paddingHorizontal: 0 },
-  apagado: { opacity: 0.4 },
+  pregunta: { gap: 8, paddingTop: 8 },
   filaKv: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   accionesSwipe: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 4 },
   botonSwipe: {

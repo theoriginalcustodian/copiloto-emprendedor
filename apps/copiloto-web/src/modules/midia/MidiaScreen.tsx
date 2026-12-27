@@ -27,6 +27,7 @@ import {
 import { Button, Skeleton } from '../../design-system';
 import { EstadoVacio } from '../../design-system/EstadoVacio';
 import { BannerCritico, ChipsCategoria, ContadorTablero } from './ChipsCategoria';
+import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
 import { AgendaScreen } from './AgendaScreen';
 import { PortadaNegocio } from './PortadaNegocio';
 import './midia.css';
@@ -150,6 +151,9 @@ export function MidiaScreen({ avatar, onAbrirChat }: { avatar?: ReactNode; onAbr
   const [solapaActiva, setSolapaActiva] = useState<IdSolapa>('para_hoy');
   const [expandida, setExpandida] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // La tarjeta por la que se está preguntando antes de borrar: una sola. La referencia corta el segundo «Sí».
+  const [preguntando, setPreguntando] = useState<string | null>(null);
+  const preguntaActual = useRef<string | null>(null);
   const [estadoCalendario, setEstadoCalendario] = useState<EstadoLista>('cargando');
   const [calendario, setCalendario] = useState<CalendarioMiDia | null>(null);
   // BL-W11: `/mi-dia/calendario` sólo trae `conectado: boolean` — no distingue "nunca conectada" de
@@ -262,6 +266,17 @@ export function MidiaScreen({ avatar, onAbrirChat }: { avatar?: ReactNode; onAbr
     setError('No se pudo borrar la tarjeta. Probá de nuevo en un momento.');
   }
 
+  function preguntar(id: string | null) {
+    preguntaActual.current = id;
+    setPreguntando(id);
+  }
+
+  function confirmarBorrado(t: TarjetaMiDia) {
+    if (preguntaActual.current !== t.id) return;
+    preguntar(null);
+    void borrar(t);
+  }
+
   if (verAgenda && onAbrirChat != null) {
     return <AgendaScreen onVolver={() => setVerAgenda(false)} onAbrirChat={onAbrirChat} />;
   }
@@ -307,7 +322,10 @@ export function MidiaScreen({ avatar, onAbrirChat }: { avatar?: ReactNode; onAbr
               className={`midia-screen__solapa${seleccionada ? ' midia-screen__solapa--activa' : ''}`}
               data-testid={`midia-solapa-${o.valor}`}
               aria-pressed={seleccionada}
-              onClick={() => setSolapaActiva(o.valor)}
+              onClick={() => {
+                preguntar(null);
+                setSolapaActiva(o.valor);
+              }}
             >
               {o.etiqueta}
             </button>
@@ -315,7 +333,14 @@ export function MidiaScreen({ avatar, onAbrirChat }: { avatar?: ReactNode; onAbr
         })}
       </div>
 
-      <ChipsCategoria activa={categoria} onCambiar={setCategoria} tablero={tablero} />
+      <ChipsCategoria
+        activa={categoria}
+        onCambiar={(c) => {
+          preguntar(null);
+          setCategoria(c);
+        }}
+        tablero={tablero}
+      />
 
       {/* SM-E3: anotar a mano. Va arriba de la lista, no al final: lo que se anota se anota antes
           de repasar el dia, y al final de una lista larga nadie lo encuentra. */}
@@ -387,7 +412,10 @@ export function MidiaScreen({ avatar, onAbrirChat }: { avatar?: ReactNode; onAbr
                   etiquetaAvanzar={SIGUIENTE[solapaActiva]?.etiqueta ?? null}
                   onPress={() => setExpandida((prev) => (prev === t.id ? null : t.id))}
                   onAvanzar={() => void avanzar(t)}
-                  onBorrar={() => void borrar(t)}
+                  preguntando={preguntando === t.id}
+                  onBorrar={() => preguntar(t.id)}
+                  onConfirmarBorrado={() => confirmarBorrado(t)}
+                  onNoBorrar={() => preguntar(null)}
                 />
               ))}
               {/* `.nota-sub` del prototipo (`index.html:2497`): cierra la lista y dice qué se mueve solo.
@@ -465,7 +493,10 @@ function TarjetaMiDiaRow({
   etiquetaAvanzar,
   onPress,
   onAvanzar,
+  preguntando,
   onBorrar,
+  onConfirmarBorrado,
+  onNoBorrar,
 }: {
   tarjeta: TarjetaMiDia;
   expandida: boolean;
@@ -473,7 +504,11 @@ function TarjetaMiDiaRow({
   etiquetaAvanzar: string | null;
   onPress: () => void;
   onAvanzar: () => void;
+  preguntando: boolean;
+  /** Sólo pregunta: el que borra es `onConfirmarBorrado`. */
   onBorrar: () => void;
+  onConfirmarBorrado: () => void;
+  onNoBorrar: () => void;
 }) {
   // H12/DETALLEKV: la fecha y el importe los decide la regla y llegan ya formateados en `presentacion`
   // (`prosa` + `kv`); esta tarjeta ya no lee `monto`/`fecha` (ninguna regla los escribía). «Cliente» se queda
@@ -519,6 +554,29 @@ function TarjetaMiDiaRow({
         )}
         <Button variant="danger" onClick={onBorrar} data-testid={`midia-tarjeta-${tarjeta.id}-borrar`}>
           Borrar
+        </Button>
+      </div>
+      {preguntando && <PreguntaBorrar id={tarjeta.id} onSi={onConfirmarBorrado} onNo={onNoBorrar} />}
+    </div>
+  );
+}
+
+/** La pregunta antes de borrar, dentro de la tarjeta. Los botones esperan, contra el doble clic. */
+function PreguntaBorrar({ id, onSi, onNo }: { id: string; onSi: () => void; onNo: () => void }) {
+  const [quieta, setQuieta] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div className="midia-tarjeta__pregunta" data-testid={`midia-tarjeta-${id}-borrar-confirmar`}>
+      <p className="midia-tarjeta__frase">¿Borramos esta tarjeta? No se puede deshacer.</p>
+      <div className="midia-tarjeta__acciones">
+        <Button variant="danger" onClick={onSi} disabled={!quieta} data-testid={`midia-tarjeta-${id}-borrar-si`}>
+          Sí, borrar
+        </Button>
+        <Button variant="ghost" onClick={onNo} disabled={!quieta} data-testid={`midia-tarjeta-${id}-borrar-no`}>
+          No
         </Button>
       </div>
     </div>

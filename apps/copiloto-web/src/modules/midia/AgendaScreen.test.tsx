@@ -71,13 +71,15 @@ describe('AgendaScreen — vencimientos del negocio (SM-P20 punto 2)', () => {
         { tipo: 'cae', id: 'f1', titulo: 'CAE factura 0001-00000012', fecha: '2026-11-05', dias: -2, vencido: true },
         { tipo: 'cae', id: 'f2', titulo: 'CAE factura 0001-00000013', fecha: '2026-11-08', dias: 1, vencido: false },
         { tipo: 'certificado', id: 'c1', titulo: 'Certificado ARCA', fecha: null, dias: null, vencido: false },
+        { tipo: 'cae', id: 'f3', titulo: 'CAE principio de mes', fecha: '2027-01-01', dias: 5, vencido: false },
       ],
     });
     montar();
     await waitFor(() => expect(screen.getByTestId('agenda-vencimientos')).toBeInTheDocument());
-    expect(screen.getByTestId('agenda-vencimiento-cae-f1')).toHaveTextContent('Venció hace 2 días · 2026-11-05');
-    expect(screen.getByTestId('agenda-vencimiento-cae-f2')).toHaveTextContent('Vence mañana · 2026-11-08');
+    expect(screen.getByTestId('agenda-vencimiento-cae-f1')).toHaveTextContent('Venció hace 2 días · 5 nov 2026');
+    expect(screen.getByTestId('agenda-vencimiento-cae-f2')).toHaveTextContent('Vence mañana · 8 nov 2026');
     expect(screen.getByTestId('agenda-vencimiento-certificado-c1')).toHaveTextContent('Sin fecha legible');
+    expect(screen.getByTestId('agenda-vencimiento-cae-f3')).toHaveTextContent('1 ene 2027');
     expect(screen.getByTestId('agenda-vencimiento-certificado-c1')).not.toHaveTextContent(/\d{4}-\d{2}-\d{2}/);
   });
 

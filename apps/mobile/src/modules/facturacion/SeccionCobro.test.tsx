@@ -15,10 +15,11 @@ jest.mock('@copiloto/core', () => {
   };
 });
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { borrarCobro, listarCobros, registrarCobro } from '@copiloto/core';
 
+import { ACOMODAR_MS } from '../../theme/glass/campos/ScrollFormulario';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { SeccionCobro } from './SeccionCobro';
 
@@ -166,10 +167,72 @@ describe('SeccionCobro', () => {
     await montar();
     await waitFor(() => expect(screen.getByTestId('cobro-deshacer-4')).toBeTruthy());
 
-    fireEvent.press(screen.getByTestId('cobro-deshacer-4'));
+    await fireEvent.press(screen.getByTestId('cobro-deshacer-4'));
+    await acomodar();
+    await fireEvent.press(screen.getByTestId('cobro-deshacer-4-si'));
 
     await waitFor(() => expect(borrarMock).toHaveBeenCalledWith(9, 4));
     // Se re-pregunta en vez de asumir el efecto: el estado lo deriva el backend.
     await waitFor(() => expect(listarMock).toHaveBeenCalledTimes(2));
+  });
+});
+
+/** Lo que tardan los botones de una pregunta en habilitarse. */
+async function acomodar() {
+  await act(() => new Promise<void>((listo) => setTimeout(listo, ACOMODAR_MS + 50)));
+}
+
+describe('SeccionCobro — deshacer pregunta antes (E1.129)', () => {
+  beforeEach(() => {
+    listarMock.mockResolvedValue({
+      status: 'ok',
+      cobros: [
+        { id: 4, monto: '1000.00', medio: null, fecha: '', creadoEn: '' },
+        { id: 5, monto: '2000.00', medio: null, fecha: '', creadoEn: '' },
+      ],
+      comprobante: estado({ estadoCobro: 'parcial' }),
+    });
+  });
+
+  async function preguntar(id: number) {
+    await fireEvent.press(screen.getByTestId(`cobro-deshacer-${id}`));
+  }
+
+  it('el primer toque no deshace, y «No» tampoco', async () => {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('cobro-deshacer-4')).toBeTruthy());
+    await preguntar(4);
+    expect(screen.getByText('¿Deshacemos este cobro de $1.000,00? Deja de contar como cobrado.')).toBeTruthy();
+    await acomodar();
+    await fireEvent.press(screen.getByTestId('cobro-deshacer-4-no'));
+    expect(screen.queryByTestId('cobro-deshacer-4-si')).toBeNull();
+    expect(borrarMock).not.toHaveBeenCalled();
+  });
+
+  it('uno solo preguntado a la vez; «Sí» enseguida no hace nada, después deshace ese y se cierra', async () => {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('cobro-deshacer-4')).toBeTruthy());
+    await preguntar(4);
+    await preguntar(5);
+    expect(screen.queryByTestId('cobro-deshacer-4-si')).toBeNull();
+    await fireEvent.press(screen.getByTestId('cobro-deshacer-5-si'));
+    expect(borrarMock).not.toHaveBeenCalled();
+    await acomodar();
+    await fireEvent.press(screen.getByTestId('cobro-deshacer-5-si'));
+    expect(borrarMock.mock.calls).toEqual([[9, 5]]);
+    expect(screen.queryByTestId('cobro-deshacer-5-si')).toBeNull();
+  });
+
+  it('si falla se ve el error y se puede volver a intentar', async () => {
+    borrarMock.mockRejectedValue(new Error('sin red'));
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('cobro-deshacer-4')).toBeTruthy());
+    for (const veces of [1, 2]) {
+      await preguntar(4);
+      await acomodar();
+      await fireEvent.press(screen.getByTestId('cobro-deshacer-4-si'));
+      await waitFor(() => expect(screen.getByTestId('cobro-error')).toBeTruthy());
+      expect(borrarMock).toHaveBeenCalledTimes(veces);
+    }
   });
 });

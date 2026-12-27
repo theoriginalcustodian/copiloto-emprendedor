@@ -11,6 +11,7 @@ import {
 } from '@copiloto/core';
 
 import { Button } from '../../design-system';
+import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
 
 /**
  * `SeccionCobro` — **¿esta factura la cobré?**, dentro de la card de comprobante emitido.
@@ -66,6 +67,36 @@ export interface SeccionCobroProps {
 
 type Consulta = 'cargando' | 'ok' | 'sin_dato' | 'no_encontrado';
 
+/** La pregunta antes de deshacer un cobro, debajo de su fila. Los botones esperan, contra el doble clic. */
+function PreguntaDeshacer({ testID, monto, enviando, onSi, onNo }: {
+  testID: string;
+  monto: string;
+  enviando: boolean;
+  onSi: () => void;
+  onNo: () => void;
+}) {
+  const [quieta, setQuieta] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div className="seccion-cobro__pregunta" data-testid={`${testID}-confirmar`}>
+      <p className="seccion-cobro__pregunta-texto">
+        ¿Deshacemos este cobro de {formatearImporte(monto)}? Deja de contar como cobrado.
+      </p>
+      <div className="seccion-cobro__botones">
+        <Button variant="danger" onClick={onSi} disabled={!quieta || enviando} data-testid={`${testID}-si`}>
+          Sí, deshacer
+        </Button>
+        <Button variant="ghost" onClick={onNo} disabled={!quieta || enviando} data-testid={`${testID}-no`}>
+          No
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** Clave de idempotencia por gesto — `crypto.randomUUID()` es equivalente web del `generarId()` de
  *  mobile: un id opaco, único por intento, no un dato de negocio. */
 function generarId(): string {
@@ -78,6 +109,9 @@ export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobr
   const [cobros, setCobros] = useState<readonly Cobro[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // El cobro por el que se está preguntando: uno solo. La referencia corta el segundo «Sí» del mismo turno.
+  const [preguntando, setPreguntando] = useState<number | null>(null);
+  const preguntaActual = useRef<number | null>(null);
   const vivo = useRef(true);
 
   /**
@@ -166,6 +200,17 @@ export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobr
     }
   }
 
+  function preguntar(cobroId: number | null) {
+    preguntaActual.current = cobroId;
+    setPreguntando(cobroId);
+  }
+
+  function confirmarDeshacer(cobroId: number) {
+    if (preguntaActual.current !== cobroId) return;
+    preguntar(null);
+    void deshacer(cobroId);
+  }
+
   if (!cobrable) return null;
 
   const estadoCobro = estado?.estadoCobro ?? null;
@@ -205,22 +250,34 @@ export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobr
       {cobros.length > 0 && (
         <div className="seccion-cobro__lista" data-testid={`${testID}-lista`}>
           {cobros.map((c) => (
-            <div key={c.id} className="seccion-cobro__fila-cobro" data-testid={`${testID}-item-${c.id}`}>
-              <span className="seccion-cobro__texto-tenue">
-                {formatearImporte(c.monto)}
-                {c.fecha !== '' ? ` · ${c.fecha}` : ''}
-                {c.medio != null ? ` · ${c.medio}` : ''}
-              </span>
-              {/* Existe porque alguien se equivoca. Sin esto, el único arreglo sería tocar la base. */}
-              <button
-                type="button"
-                className="seccion-cobro__deshacer"
-                data-testid={`${testID}-deshacer-${c.id}`}
-                onClick={() => void deshacer(c.id)}
-                disabled={enviando}
-              >
-                Deshacer
-              </button>
+            <div key={c.id}>
+              <div className="seccion-cobro__fila-cobro" data-testid={`${testID}-item-${c.id}`}>
+                <span className="seccion-cobro__texto-tenue">
+                  {formatearImporte(c.monto)}
+                  {c.fecha !== '' ? ` · ${c.fecha}` : ''}
+                  {c.medio != null ? ` · ${c.medio}` : ''}
+                </span>
+                {/* Existe porque alguien se equivoca. Sin esto, el único arreglo sería tocar la base. */}
+                <button
+                  type="button"
+                  className="seccion-cobro__deshacer"
+                  data-testid={`${testID}-deshacer-${c.id}`}
+                  onClick={() => preguntar(c.id)}
+                  disabled={enviando}
+                >
+                  Deshacer
+                </button>
+              </div>
+              {preguntando === c.id && (
+                <PreguntaDeshacer
+                  key={c.id}
+                  testID={`${testID}-deshacer-${c.id}`}
+                  monto={c.monto}
+                  enviando={enviando}
+                  onSi={() => confirmarDeshacer(c.id)}
+                  onNo={() => preguntar(null)}
+                />
+              )}
             </div>
           ))}
         </div>

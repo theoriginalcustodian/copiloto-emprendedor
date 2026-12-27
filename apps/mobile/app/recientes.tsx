@@ -1,4 +1,8 @@
+import { useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
+
 import { PantallaRecientes } from '../src/modules/recientes/PantallaRecientes';
+import { reabrirNavegacion } from '../src/navegacion/empujarUnaVez';
 
 /**
  * Ruta de "Recientes" — mismo patrón que `app/apps.tsx`. `PantallaRecientes` ya trae su propio
@@ -7,5 +11,10 @@ import { PantallaRecientes } from '../src/modules/recientes/PantallaRecientes';
  * `MarcoGlass`, nunca sola.
  */
 export default function PantallaRecientesRoute() {
+  useFocusEffect(
+    useCallback(() => {
+      reabrirNavegacion('/recientes');
+    }, []),
+  );
   return <PantallaRecientes />;
 }

@@ -57,6 +57,7 @@ import {
 
 import { cuandoEs, horaCorta, PantallaMiDia } from './PantallaMiDia';
 import { ThemeProvider } from '../../theme/ThemeProvider';
+import { ACOMODAR_MS } from '../../theme/glass/campos/ScrollFormulario';
 
 const leerMock = leerTablero as jest.MockedFunction<typeof leerTablero>;
 const cambiarEstadoMock = cambiarEstadoTarjetaMiDia as jest.MockedFunction<typeof cambiarEstadoTarjetaMiDia>;
@@ -574,10 +575,9 @@ describe('PantallaMiDia — la tarjeta anotada a mano se resuelve acá (Martin 1
     await waitFor(() => expect(screen.getByTestId('midia-tarjeta-m-manual')).toBeTruthy());
   }
 
-  it('desplegada ofrece Realizado, Editar y Borrar; una del detector no', async () => {
+  it('desplegada ofrece Realizado y Borrar; una del detector no', async () => {
     await abrirManual();
     expect(screen.getByTestId('midia-tarjeta-m-realizado')).toBeTruthy();
-    expect(screen.getByTestId('midia-tarjeta-m-editar')).toBeTruthy();
     expect(screen.getByTestId('midia-tarjeta-m-borrar-manual')).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId('midia-tarjeta-d'));
@@ -592,23 +592,36 @@ describe('PantallaMiDia — la tarjeta anotada a mano se resuelve acá (Martin 1
     await waitFor(() => expect(leerMock.mock.calls.length).toBeGreaterThan(lecturas));
   });
 
-  it('«Borrar» la borra en el servidor', async () => {
+  it('«Borrar» pregunta antes, y «Sí» la borra en el servidor', async () => {
     await abrirManual();
     await fireEvent.press(screen.getByTestId('midia-tarjeta-m-borrar-manual'));
-    await waitFor(() => expect(borrarMock).toHaveBeenCalledWith('m'));
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-m-borrar-si'));
+    expect(borrarMock).not.toHaveBeenCalled();
+    await act(() => new Promise<void>((listo) => setTimeout(listo, ACOMODAR_MS + 50)));
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-m-borrar-si'));
+    await waitFor(() => expect(borrarMock.mock.calls).toEqual([['m']]));
   });
 
-  it('⚠️ «Editar» muestra texto y fecha y hora, pero todavía no guarda y lo dice', async () => {
-    await abrirManual();
-    await fireEvent.press(screen.getByTestId('midia-tarjeta-m-editar'));
-    expect(screen.getByTestId('midia-tarjeta-m-edicion-texto').props.value).toBe('Comprar cinta aisladora');
-    expect(screen.getByTestId('midia-tarjeta-m-edicion-cuando')).toBeTruthy();
-    expect(screen.getByTestId('midia-tarjeta-m-edicion-aviso')).toHaveTextContent(/todavía no guarda/);
-    expect(screen.getByTestId('midia-tarjeta-m-edicion-guardar').props.accessibilityState).toEqual({ disabled: true });
+  it('dos anotadas: preguntar por una cierra la otra', async () => {
+    leerMock.mockResolvedValue({
+      status: 'ok',
+      tablero: tableroCon([tarjetaDe('m', { regla: null }), tarjetaDe('n', { regla: null })]),
+    });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('midia-tarjeta-m-manual')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-m-borrar-manual'));
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-n'));
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-n-borrar-manual'));
+    expect(screen.queryByTestId('midia-tarjeta-m-borrar-si')).toBeNull();
+    expect(screen.getByTestId('midia-tarjeta-n-borrar-si')).toBeTruthy();
+    expect(borrarMock).not.toHaveBeenCalled();
+  });
 
-    await fireEvent.press(screen.getByTestId('midia-tarjeta-m-edicion-cancelar'));
+  it('no ofrece «Editar»: el formulario no guardaba', async () => {
+    await abrirManual();
+    expect(screen.queryByTestId('midia-tarjeta-m-editar')).toBeNull();
     expect(screen.queryByTestId('midia-tarjeta-m-edicion')).toBeNull();
-    expect(screen.getByTestId('midia-tarjeta-m-realizado')).toBeTruthy();
+    expect(screen.queryByText('Editar')).toBeNull();
   });
 });
 

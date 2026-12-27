@@ -11,6 +11,7 @@ import {
   leerAgenda,
   leerVencimientos,
   listarCatalogo,
+  formatearFechaLarga,
   plazoVencimiento,
   rangoAgenda,
   type AgendaMiDia,
@@ -332,7 +333,7 @@ export function PantallaAgenda() {
                   testID={`agenda-vencimiento-${v.tipo}-${v.id}`}
                   marca={v.tipo === 'cae' ? 'CAE' : 'ARCA'}
                   titulo={v.titulo}
-                  detalle={v.fecha != null ? `${plazoVencimiento(v)} · ${v.fecha}` : plazoVencimiento(v)}
+                  detalle={[plazoVencimiento(v), formatearFechaLarga(v.fecha ?? '')].filter(Boolean).join(' · ')}
                   // Lo vencido o que vence hoy/mañana se dice en el color de la urgencia, como en «Para hoy».
                   colorDetalle={v.vencido || (v.dias != null && v.dias <= 1) ? tema.color.peligro : undefined}
                   conDivisor={i > 0}

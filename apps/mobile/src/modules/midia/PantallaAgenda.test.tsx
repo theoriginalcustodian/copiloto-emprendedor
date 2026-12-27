@@ -93,8 +93,10 @@ describe('PantallaAgenda (BL-J13)', () => {
       await montar();
       await waitFor(() => expect(screen.getByTestId('agenda-vencimientos')).toBeTruthy());
       expect(screen.getByTestId('agenda-vencimiento-cae-7')).toHaveTextContent(/Venció hace 6 días/);
-      expect(screen.getByTestId('agenda-vencimiento-cae-12')).toHaveTextContent(/Vence en 2 días · 2026-11-09/);
+      expect(screen.getByTestId('agenda-vencimiento-cae-12')).toHaveTextContent(/Vence en 2 días · 9 nov 2026/);
       expect(screen.getByTestId('agenda-vencimiento-certificado-20111111112')).toHaveTextContent(/Sin fecha legible/);
+      // Principio de mes: no se corre al mes anterior por el huso.
+      expect(screen.getByTestId('agenda-vencimiento-cae-7')).toHaveTextContent(/· 1 nov 2026/);
     });
 
     it('sin vencimientos la sección no aparece', async () => {

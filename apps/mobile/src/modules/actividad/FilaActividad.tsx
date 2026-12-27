@@ -127,7 +127,7 @@ export function FilaActividad({ item, onPress, testID, enBloque = false, ultima 
           <GlassIcon name={icono} size={22} color={tema.color.tileFuncion.tinta} />
         </View>
         <View style={[styles.cuerpoTarjeta, !primera && { borderTopWidth: 1, borderTopColor: conAlfa(tema.color.texto, 0.12) }]}>
-          <View style={styles.texto}>
+          <View style={styles.textoTarjeta}>
             <Text
               // Dos renglones: con el importe al lado, «Factura C 0001-00000045» no entra en uno.
               numberOfLines={2}
@@ -138,7 +138,8 @@ export function FilaActividad({ item, onPress, testID, enBloque = false, ultima 
             </Text>
             {item.detalle !== '' && (
               <Text
-                numberOfLines={1}
+                // El nombre del cliente va acá: con letra grande no entra en un renglón.
+                numberOfLines={2}
                 style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, marginTop: 3 }}
                 testID={`actividad-${item.id}-detalle`}
               >
@@ -148,7 +149,7 @@ export function FilaActividad({ item, onPress, testID, enBloque = false, ultima 
           </View>
           {item.monto != null && (
             <Text
-              style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.base }}
+              style={[styles.montoTarjeta, { color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.base }]}
               testID={`actividad-${item.id}-monto`}
             >
               {item.signo === 'sale' ? '−' : ''}
@@ -204,8 +205,11 @@ const styles = StyleSheet.create({
   filaBloque: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 12 },
   filaTarjeta: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   casilla: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  cuerpoTarjeta: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingRight: 16 },
+  cuerpoTarjeta: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingRight: 16 },
   texto: { flex: 1 },
+  // Si al lado del importe quedan menos de 120, el importe baja debajo del texto (letra grande).
+  textoTarjeta: { flex: 1, minWidth: 120 },
+  montoTarjeta: { marginLeft: 'auto' },
   titulo: { fontSize: 13 },
   detalle: { fontSize: 11, marginTop: 2 },
   monto: { fontSize: 12, fontWeight: '600' },

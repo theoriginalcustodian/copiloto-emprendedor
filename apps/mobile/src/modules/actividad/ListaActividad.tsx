@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } f
 
 import { type ActividadItem, type ActividadResult } from '@copiloto/core';
 
+import { destinoDe } from './destinoActividad';
 import { FilaActividad } from './FilaActividad';
 import { elevacion } from '../../theme/BloqueCifra';
 import { AvisoReintentar } from '../../theme/AvisoReintentar';
@@ -47,7 +48,7 @@ export interface ListaActividadProps {
    * `recientes-gastos`, …) para que dos listas en la misma pantalla no colisionen.
    */
   testIDBase: string;
-  /** Tocar una fila. Ausente = las filas no son tocables (ver `FilaActividad`). */
+  /** Tocar una fila. Ausente, o un ítem sin destino (`destinoDe`) = esa fila no es tocable (ver `FilaActividad`). */
   onAbrirItem?: (item: ActividadItem) => void;
   /** El vacío HONESTO — nunca datos de nadie. Cada función pone el suyo ("Todavía no hay gastos"). */
   textoVacio?: string;
@@ -155,7 +156,7 @@ export function ListaActividad({
           </Text>
           <View style={[styles.tarjeta, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}>
             {dia.items.map((it, i) => (
-              <FilaActividad key={it.id} item={it} onPress={onAbrirItem} enTarjeta primera={i === 0} />
+              <FilaActividad key={it.id} item={it} onPress={destinoDe(it) != null ? onAbrirItem : undefined} enTarjeta primera={i === 0} />
             ))}
           </View>
         </View>
