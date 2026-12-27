@@ -54,6 +54,7 @@ from importes import CANTIDAD_MAXIMA, MONTO_MAXIMO, decimal_exacto  # noqa: E402
 # literal acá y un rename allá se descubren en producción, cuando el copiloto marca y no pasa nada.
 from cobro_store import COBRADA, ORIGEN_MANUAL  # noqa: E402
 from mi_dia_tarjeta_store import HACIENDO, HECHA, PARA_HOY, EstadoInvalido  # noqa: E402
+from presupuesto_desestimar import desestimar  # noqa: E402
 from presupuesto_sugerencias import sugerencia_de_aprobacion  # noqa: E402
 from presupuesto_store import (APROBADO, DESESTIMADO, TRANSICIONES,  # noqa: E402
                                PresupuestoFacturado, TransicionInvalida)
@@ -1562,7 +1563,7 @@ def _run_marcar_factura_cobrada(arguments, ctx, idem_key, now_iso_provider, cobr
                                 + _aviso_de_fecha_literal(fecha_ok, arguments.get("fecha_raw")))})
 
 
-def _run_marcar_presupuesto(arguments, ctx, idem_key, presupuesto_store_factory):
+def _run_marcar_presupuesto(arguments, ctx, idem_key, presupuesto_store_factory, cancelar_factura=None):
     """*«Me aprobaron el presupuesto de la panadería»* / *«ese no va»* → mueve el estado.
 
     El estado del presupuesto es lo único de la cadena que **nadie descubre solo**: la factura se
@@ -1619,7 +1620,8 @@ def _run_marcar_presupuesto(arguments, ctx, idem_key, presupuesto_store_factory)
                                                        "receptor": p["receptor"]["nombre"]}
                                                       for p in candidatos[:6]]})
     try:
-        actualizado = store.cambiar_estado(presupuesto["id"], nuevo)
+        actualizado = (asyncio.run(desestimar(store, cancelar_factura, ctx.cliente_id, presupuesto["id"]))
+                       if nuevo == DESESTIMADO else store.cambiar_estado(presupuesto["id"], nuevo))
     except PresupuestoFacturado:
         return motivo
     except TransicionInvalida:
@@ -2142,7 +2144,8 @@ def make_tool_executor(gateway, *, now_iso_provider, mp_dedup_factory=None, llm=
                 return _run_marcar_factura_cobrada(arguments, ctx, idem_key, now_iso_provider,
                                                    cobro_store_factory)
             if kind == "presupuesto_estado":
-                return _run_marcar_presupuesto(arguments, ctx, idem_key, presupuesto_store_factory)
+                return _run_marcar_presupuesto(arguments, ctx, idem_key, presupuesto_store_factory,
+                                               cancelar_factura_dictado)
             # ── 1ra clase: hito P — presupuesto por voz (PROPONE, no persiste → sin gate) ───────────
             if kind == "presupuesto":
                 return _run_registrar_presupuesto(arguments, ctx, idem_key)

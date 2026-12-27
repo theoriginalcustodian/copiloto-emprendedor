@@ -50,7 +50,8 @@ def con(m, conn_de_tenant, guion):  # noqa: F811
                 app = _app_real(conn_de_tenant, m.cid,
                                 abrir_borrador=web.make_abrir_borrador_de_presupuesto(env.client, task_queue="e125"),
                                 consultar_factura=web.make_consultar_factura(env.client),
-                                signal_factura=web.make_signal_factura(env.client))
+                                signal_factura=web.make_signal_factura(env.client),
+                                cancelar_factura=web.make_cancelar_factura(env.client))
                 async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as cli:
                     pid = (await cli.post("/presupuestos", json=_BODY)).json()["presupuesto"]["id"]
 

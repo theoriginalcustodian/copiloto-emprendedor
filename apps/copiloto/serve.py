@@ -214,6 +214,7 @@ async def _serve() -> None:
         abrir_borrador=make_abrir_borrador_de_presupuesto(client),
         consultar_factura=make_consultar_factura(client),
         signal_factura=make_signal_factura(client),
+        cancelar_factura=make_cancelar_factura(client),
         generar_doc=_generar_doc,
         # D2: el fallo del Doc se atrapa y degrada DENTRO del endpoint (nunca llega a la costura C2
         # global), así que necesita su propia fábrica de DLQ — misma `conn_factory` que usa C2.
