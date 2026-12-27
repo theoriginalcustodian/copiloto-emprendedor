@@ -110,6 +110,36 @@ def test_contrasena_nueva_debil_o_igual_es_422_contrasena_invalida(nueva, espera
     assert r.json()["detail"]["mensaje"]
 
 
+@pytest.mark.parametrize("nueva,status", [("1234567", 422), ("12345678", 200)])
+def test_minimo_8_en_la_nueva_y_ninguno_en_la_actual(nueva, status):
+    """La cuenta anterior con 6 caracteres puede cambiarla; con 7 se rechaza acá, sin llegar a GoTrue (que acepta 6)."""
+    sim = _GoTrueSim()
+    sim.cuentas["TOKEN-A"]["password"] = "corta1"
+    r = _cliente(sim).post("/auth/cambiar-contrasena",
+                           json={"contrasena_actual": "corta1", "contrasena_nueva": nueva})
+    assert r.status_code == status
+    if status == 422:
+        assert r.json()["detail"] == {"codigo": "contrasena_invalida",
+                                      "mensaje": "La contraseña nueva necesita al menos 8 caracteres."}
+        assert sim.puts == [] and sim.cuentas["TOKEN-A"]["password"] == "corta1"
+    else:
+        assert sim.cuentas["TOKEN-A"]["password"] == nueva
+
+
+def test_weak_password_de_gotrue_sigue_siendo_422_sin_hablar_de_largo():
+    """Con 8 o más, GoTrue todavía puede rechazar por débil (política suya): el aviso ya no menciona «6»."""
+    class _Estricto(_GoTrueSim):
+        def handler(self, request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/auth/v1/user":
+                return httpx.Response(422, json={"error_code": "weak_password", "msg": "weak"})
+            return super().handler(request)
+
+    r = _cliente(_Estricto()).post("/auth/cambiar-contrasena",
+                                   json={"contrasena_actual": "clave-de-A", "contrasena_nueva": "12345678"})
+    assert r.status_code == 422 and _codigo(r) == "contrasena_invalida"
+    assert r.json()["detail"]["mensaje"] == "La contraseña nueva es muy débil: probá con otra más larga."
+
+
 def test_cambiar_contrasena_sin_token_es_401():
     sim = _GoTrueSim()
     gotrue = GoTrueAdmin(base_url="http://gotrue.test", service_role_key="srk",

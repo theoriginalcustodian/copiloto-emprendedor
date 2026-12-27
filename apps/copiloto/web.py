@@ -844,6 +844,11 @@ def _es_cuenta_google(claims: dict) -> bool:
     return "google" in proveedores
 
 
+# Largo mínimo de una contraseña nueva: el mismo que piden la app y la web.
+# Es más alto que el de GoTrue. No se aplica a la contraseña actual ni al login: hay cuentas anteriores con menos.
+MINIMO_CONTRASENA = 8
+
+
 class CambiarContrasenaIn(BaseModel):
     contrasena_actual: str
     contrasena_nueva: str
@@ -1631,6 +1636,10 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
             if not email:
                 raise HTTPException(status_code=400, detail={
                     "codigo": "cuenta_sin_email", "mensaje": "Esta cuenta no tiene un email asociado."})
+            if len(body.contrasena_nueva) < MINIMO_CONTRASENA:
+                raise HTTPException(status_code=422, detail={
+                    "codigo": "contrasena_invalida",
+                    "mensaje": f"La contraseña nueva necesita al menos {MINIMO_CONTRASENA} caracteres."})
             try:
                 gotrue.password_grant(email, body.contrasena_actual)
             except InvalidCredentials:
@@ -1643,7 +1652,7 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
                 if e.codigo == "same_password":
                     mensaje = "La contraseña nueva tiene que ser distinta de la actual."
                 elif e.codigo == "weak_password":
-                    mensaje = "La contraseña nueva es muy débil: usá al menos 6 caracteres."
+                    mensaje = "La contraseña nueva es muy débil: probá con otra más larga."
                 else:
                     raise HTTPException(status_code=502, detail={
                         "codigo": "no_se_pudo_cambiar", "mensaje": "No pudimos cambiar la contraseña ahora."})
