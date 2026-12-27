@@ -113,7 +113,13 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -timezone America/Argentina/Buenos_Aires > salida/emulador.txt 2>&1
+          pre-emulator-launch-script: nohup adb -s emulator-5554 wait-for-device logcat > salida/logcat-arranque.txt 2>&1 &
           script: bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"
+      - name: Opción en el registro
+        if: always()
+        run: |
+          grep -E ' E199 *:' salida/logcat-arranque.txt | head -20 || echo 'sin líneas E199'
+          grep -cE 'Fatal signal' salida/logcat-arranque.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

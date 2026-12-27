@@ -1,0 +1,40 @@
+# Prueba de E1.99 (no mergear): tocar y corregir los campos de fecha muchas veces.
+appId: app.copiloto.emprendedor.e2e
+name: campos
+tags: [factura]
+---
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: facturacion
+- extendedWaitUntil:
+    visible:
+      id: facturacion-nueva-factura-pill
+    timeout: 60000
+- tapOn:
+    id: facturacion-nueva-factura-pill
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-datos-venta-fecha-dia
+    timeout: 60000
+- repeat:
+    times: 25
+    commands:
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-dia
+      - eraseText: 2
+      - inputText: ${DIA}
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-mes
+      - eraseText: 2
+      - inputText: ${MES}
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-anio
+      - eraseText: 4
+      - inputText: ${ANIO}
+      - hideKeyboard
+- takeScreenshot: campos-fin
