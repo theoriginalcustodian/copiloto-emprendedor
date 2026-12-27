@@ -575,15 +575,20 @@ describe('MidiaScreen — cuando el pedido no llega (E1.135)', () => {
     await aviso(texto);
   });
 
-  it('con la cuenta cambiada no avisa nada, ni al borrar ni al mover', async () => {
-    borrarMock.mockRejectedValue(otraCuenta());
+  // Separados: borrar limpia el aviso, así que juntos taparía uno que hubiera quedado al mover.
+  it('con la cuenta cambiada no avisa nada al mover', async () => {
     cambiarEstadoMock.mockRejectedValue(otraCuenta());
     tocar('midia-tarjeta-t1-avanzar');
+    await waitFor(() => expect(cambiarEstadoMock).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId('midia-error')).not.toBeInTheDocument();
+  });
+
+  it('con la cuenta cambiada no avisa nada al borrar', async () => {
+    borrarMock.mockRejectedValue(otraCuenta());
     await borrarT1();
     await waitFor(() => expect(borrarMock).toHaveBeenCalled());
-    expect(cambiarEstadoMock).toHaveBeenCalled();
     await act(async () => {});
     expect(screen.queryByTestId('midia-error')).not.toBeInTheDocument();
   });
 });
-
