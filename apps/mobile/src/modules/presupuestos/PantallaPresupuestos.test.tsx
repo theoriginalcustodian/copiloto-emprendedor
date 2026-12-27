@@ -401,15 +401,16 @@ describe('PantallaPresupuestos', () => {
     });
 
     /**
-     * 🔴 Medido contra el servicio vivo el 2026-07-21: un segundo `POST .../facturar` devuelve 200
-     * con un `factura_id` NUEVO, no el 409 del contrato. Sin esta defensa, cada toque acumula
-     * borradores y el emprendedor puede emitir dos facturas del mismo trabajo. Este test es rojo si
+     * Con un borrador vivo el servidor devuelve ése; si se canceló, venció o se rechazó, abre otro. La app no
+     * sabe cuál de las dos pasó, así que pregunta una vez y abre lo que le contestan. Este test es rojo si
      * alguien vuelve a colgar el botón sólo de `facturado`.
      */
-    it('con un borrador pendiente CONTINÚA ese, en vez de pedir otro', async () => {
+    it('con un borrador pendiente el servidor dice cuál sigue, y se abre ése una sola vez', async () => {
       const conBorrador = presupuesto({ facturaId: 'afip-factura-borrador', facturado: false });
       mockListar.mockResolvedValue({ status: 'ok', presupuestos: [conBorrador] });
       mockObtener.mockResolvedValue({ status: 'ok', presupuesto: conBorrador });
+
+      mockFacturar.mockResolvedValue({ status: 'ok', facturaId: 'afip-factura-borrador', borradorNuevo: false });
 
       await montar();
       await waitFor(() => expect(screen.getByTestId('presupuesto-card-12-abrir')).toBeTruthy());
@@ -418,9 +419,8 @@ describe('PantallaPresupuestos', () => {
 
       fireEvent.press(screen.getByTestId('detalle-presupuesto-continuar-factura'));
 
-      expect(onFacturar).toHaveBeenCalledWith('afip-factura-borrador');
-      // Y lo que importa: NO se pidió un borrador nuevo.
-      expect(mockFacturar).not.toHaveBeenCalled();
+      await waitFor(() => expect(onFacturar.mock.calls).toEqual([['afip-factura-borrador']]));
+      expect(mockFacturar.mock.calls).toEqual([[12]]);
       expect(screen.queryByTestId('detalle-presupuesto-facturar')).toBeNull();
     });
 
