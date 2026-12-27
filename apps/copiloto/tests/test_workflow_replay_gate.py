@@ -55,6 +55,9 @@ FIXTURES: dict[str, tuple[str, str]] = {
     # E1.105: confirmada y entregada con un DNI de tres cifras, con la regla anterior a `documento-del-receptor`.
     "apps/copiloto/tests/fixtures/history_factura_dni_corto_confirmada.json": (
         "afip_factura_workflow", "FacturaWorkflow"),
+    # E1.122: la misma factura con la marca `documento-del-receptor` puesta. Si se mueve o se saca, diverge.
+    "apps/copiloto/tests/fixtures/history_factura_documento_estricto.json": (
+        "afip_factura_workflow", "FacturaWorkflow"),
     "motor/backend/agent/fixtures/history_conv_en_vuelo_con_narra_guardrail.json": (
         "backend.agent.conversation_workflow", "ConversationWorkflow"),
     # H-A3-4 (Ola 3): history que atraviesa la rama del CONFIRM-REENTRY cuando la conexión se cae

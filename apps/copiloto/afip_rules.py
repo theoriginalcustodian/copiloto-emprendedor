@@ -433,17 +433,18 @@ def validar_cuit(cuit: str) -> bool:
 
 
 def _documento_imposible(receptor: Receptor) -> str | None:
-    """Por qué ese DNI o CUIL no puede existir, o `None`. No verifica que exista."""
+    """Por qué ese documento no puede existir, o `None`. No verifica que exista."""
     numero = receptor.nro_doc.strip()
+    # Se mira lo que va a ARCA, `int(numero)`: «0000123» es el «123» y once ceros, el «0».
+    enviado = int(numero)
     if receptor.tipo_doc is TipoDoc.DNI:
         largos = LARGOS_DE_DOC[TipoDoc.DNI]
-        # Sin los ceros de adelante: a ARCA va `int(numero)`, y «0000123» es el «123».
-        if len(numero) not in largos or len(numero.lstrip("0")) < min(largos):
+        if len(numero) not in largos or len(str(enviado)) < min(largos):
             return "El DNI del cliente tiene que tener 7 u 8 números."
-    elif receptor.tipo_doc is TipoDoc.CUIL:
-        # Once ceros pasan el dígito verificador.
-        if not numero.strip("0") or not validar_cuit(numero):
-            return "El CUIL del cliente no es válido."
+    elif receptor.tipo_doc in (TipoDoc.CUIT, TipoDoc.CUIL) and (
+            len(str(enviado)) not in LARGOS_DE_DOC[receptor.tipo_doc] or not validar_cuit(numero)):
+        # Con ceros adelante el dígito verificador puede dar bien.
+        return f"El {receptor.tipo_doc.name} del cliente no es válido."
     return None
 
 

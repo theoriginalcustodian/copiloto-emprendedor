@@ -477,13 +477,14 @@ async def test_un_documento_que_no_se_puede_convertir_no_traba_la_factura(tipo, 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tipo,documento", [(96, "123"), (96, "123456789"), (96, "00000000"),
-                                            (86, "123"), (86, "20111111113")])
+                                            (86, "123"), (86, "20111111113"), (80, "00000000000")])
 async def test_un_documento_imposible_no_se_emite(tipo, documento):
     emisiones: list = []
     async with await WorkflowEnvironment.start_time_skipping() as env:
         async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
                           activities=_actividades(emisiones)):
-            h, estado = await _factura(env, cliente={"tipo_doc": tipo, "nro_doc": documento})
+            h, estado = await _factura(env, cliente={
+                "tipo_doc": tipo, "nro_doc": documento, "condicion_iva": 6 if tipo == 80 else 5})
             assert estado["estado"] == "items_ok" and estado["token_confirmacion"] is None
             assert [(f["codigo"], f["campo"]) for f in estado["faltantes"]] == [
                 ("documento_receptor_invalido", "receptor.nro_doc")]
@@ -513,7 +514,7 @@ async def test_un_borrador_abierto_con_la_regla_anterior_se_confirma_y_emite(mon
                           lambda marca: False if marca == "documento-del-receptor" else real(marca))
             async with worker(env):
                 h, estado = await _factura(env, cliente={"tipo_doc": 96, "nro_doc": "123"})
-                assert estado["estado"] == "esperando_confirmacion"
+                assert estado["estado"] == "esperando_confirmacion" and estado["faltantes"] == []
         async with worker(env):
             r = await asyncio.wait_for(h.execute_update("confirmar", estado["token_confirmacion"]), 30)
             assert r["aceptado"] is True, r

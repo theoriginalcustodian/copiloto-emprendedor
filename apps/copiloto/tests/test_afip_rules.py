@@ -974,3 +974,17 @@ def test_el_importe_del_aviso_del_tope_sale_con_formato():
                                total=Decimal("2000000000.00"))
 
     assert errores[0].mensaje.startswith("Por el monto ($2.000.000.000) hay que")
+
+
+# E1.122: se mira lo que va a ARCA, también con otra numeración Unicode.
+@pytest.mark.parametrize("tipo,numero", [
+    (TipoDoc.CUIT, "0" * 11), (TipoDoc.CUIT, "00000000019"), (TipoDoc.CUIL, "00000000019"),
+    (TipoDoc.CUIT, "\u0660" * 11), (TipoDoc.CUIL, "\u0660" * 11),
+    (TipoDoc.DNI, "\u0660" * 7), (TipoDoc.DNI, "\u0660" * 4 + "123"),
+])
+def test_un_documento_que_iria_en_cero_no_llega_a_confirmarse(tipo, numero):
+    borrador = borrador_valido(receptor=Receptor(condicion_iva=CondicionIVA.MONOTRIBUTO, tipo_doc=tipo, nro_doc=numero))
+    perfil = perfil_monotributo()
+    errores = validar_factura_completa(perfil, borrador, hoy=HOY)
+    assert [(e.codigo, e.campo) for e in errores] == [("documento_receptor_invalido", "receptor.nro_doc")]
+    assert siguiente_estado(EstadoFactura.BORRADOR, perfil=perfil, borrador=borrador, hoy=HOY) is EstadoFactura.ITEMS_OK
