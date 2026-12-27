@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
 import { Pressable } from 'react-native-gesture-handler';
 
 import {
@@ -20,6 +21,7 @@ import {
 } from '@copiloto/core';
 
 import { guardarCuitCacheado, leerCuitCacheado } from '../../afip/cuitCache';
+import { SinGuardar } from '../../../navegacion/useSinGuardar';
 import {
   CampoFecha,
   CampoNumero,
@@ -237,6 +239,15 @@ export function PantallaAfipSetup() {
   const [guardandoAjuste, setGuardandoAjuste] = useState(false);
   const [errorAjuste, setErrorAjuste] = useState<'sin_perfil' | 'error' | null>(null);
 
+  /** Lo cargado o guardado (o ya enviado a ARCA): contra esto se mira si hay algo sin guardar. */
+  const [base, setBase] = useState({ cuit: '', perfil: CAMPOS_PERFIL_VACIOS, usuario: '' });
+
+  /** El CUIT que llega de la caché o del servidor (no el que se escribe). */
+  function fijarCuit(valor: string) {
+    setCuit(valor);
+    setBase((prev) => ({ ...prev, cuit: valor }));
+  }
+
   function actualizarCampoPerfil<K extends keyof CamposPerfil>(campo: K, valor: CamposPerfil[K]) {
     setCamposPerfil((prev) => ({ ...prev, [campo]: valor }));
   }
@@ -251,7 +262,7 @@ export function PantallaAfipSetup() {
         return true;
       }
       if (res.perfil) {
-        setCamposPerfil({
+        const perfil: CamposPerfil = {
           razonSocial: res.perfil.razonSocial,
           domicilioComercial: res.perfil.domicilioComercial,
           condicionIva: res.perfil.condicionIva,
@@ -259,7 +270,9 @@ export function PantallaAfipSetup() {
           inicioActividades: res.perfil.inicioActividades,
           puntoVenta: String(res.perfil.puntoVenta),
           categoriaMonotributo: res.perfil.categoriaMonotributo ?? '',
-        });
+        };
+        setCamposPerfil(perfil);
+        setBase((prev) => ({ ...prev, perfil }));
         // 🔴 Remonta `CampoFecha`. Es semi-controlado a propósito (sostiene sus 3 segmentos en estado
         // local y los siembra UNA vez al montar), así que su propio docstring pide una `key` nueva
         // para resembrarlo. Sin esto el campo se monta ANTES de que llegue el perfil y muestra
@@ -312,6 +325,7 @@ export function PantallaAfipSetup() {
       }
       setEstadoPerfil('ok');
       setCuitBloqueado(true);
+      setBase((prev) => ({ ...prev, cuit, perfil: camposPerfil }));
       void guardarCuitCacheado(cuit);
       void refrescarEstadoGeneral(cuit);
     } catch (e) {
@@ -374,7 +388,7 @@ export function PantallaAfipSetup() {
 
   /** Devuelve `true` si alguna lectura falló. */
   async function cargarConCuit(cacheado: string): Promise<boolean> {
-    setCuit(cacheado);
+    fijarCuit(cacheado);
     if (!(await precargarPerfil(cacheado))) return true;
     const r = await refrescarEstadoGeneral(cacheado);
     if (r.estado === null) return !r.noDisponible;
@@ -383,7 +397,7 @@ export function PantallaAfipSetup() {
     const vinculado = r.estado.cuitVinculado;
     if (!vinculado || vinculado === cacheado) return false;
     void guardarCuitCacheado(vinculado);
-    setCuit(vinculado);
+    fijarCuit(vinculado);
     if (!(await precargarPerfil(vinculado))) return true;
     const corregido = await refrescarEstadoGeneral(vinculado);
     return corregido.estado === null && !corregido.noDisponible;
@@ -396,7 +410,7 @@ export function PantallaAfipSetup() {
     if (r.estado === null) return !r.noDisponible;
     const deLaCuenta = r.estado.cuit;
     if (!deLaCuenta) return false;
-    setCuit(deLaCuenta);
+    fijarCuit(deLaCuenta);
     if (!(await precargarPerfil(deLaCuenta))) return true;
     // Se guarda recién con el perfil leído: si fallara, el reintento vuelve a preguntar por la cuenta.
     if (vivo.current && r.estado.conectado) void guardarCuitCacheado(deLaCuenta);
@@ -555,6 +569,7 @@ export function PantallaAfipSetup() {
         return;
       }
       void guardarCuitCacheado(cuit);
+      setBase((prev) => ({ ...prev, cuit, usuario: usuarioArca }));
       setPoleando(true);
       setPollTardando(false);
     } catch (e) {
@@ -658,6 +673,12 @@ export function PantallaAfipSetup() {
   const ambienteDestino: AmbienteAfip | null = ambienteObjetivo ?? ambientePendiente ?? (esAdmin ? null : 'prod');
 
 
+  const sucio =
+    cuit !== base.cuit ||
+    (Object.keys(CAMPOS_PERFIL_VACIOS) as (keyof CamposPerfil)[]).some((c) => camposPerfil[c] !== base.perfil[c]) ||
+    (usuarioArca !== '' && usuarioArca !== base.usuario) ||
+    claveArca !== '';
+
   // -------------------------------------------------------------------------------------------
   // Render.
   // -------------------------------------------------------------------------------------------
@@ -682,6 +703,13 @@ export function PantallaAfipSetup() {
         </Text>
       }
     >
+      {/* Limpio no se registra: «atrás» lo resuelve Android. */}
+      <SinGuardar
+        activo={sucio}
+        sucio={sucio}
+        ocupado={estadoPerfil === 'enviando' || enviandoArca}
+        alCerrar={() => router.back()}
+      />
       <ScrollFormulario
         style={styles.scroll}
         testID="afip-setup-scroll"
@@ -836,6 +864,12 @@ export function PantallaAfipSetup() {
                 {estadoPerfil === 'error' && (
                   <Text testID="afip-perfil-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
                     No pudimos guardar tu perfil. Revisá los datos e intentá de nuevo.
+                  </Text>
+                )}
+
+                {cuit.length !== 11 && (
+                  <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+                    Para guardar, escribí los 11 números del CUIT.
                   </Text>
                 )}
 
@@ -1000,6 +1034,11 @@ export function PantallaAfipSetup() {
                           keyboardType="number-pad"
                           maxLength={11}
                         />
+                        {cuit.length !== 11 && (
+                          <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+                            Para continuar, escribí los 11 números del CUIT.
+                          </Text>
+                        )}
                         <FilaBotones
                           testID="afip-arca-paso-1-botones"
                           botones={[

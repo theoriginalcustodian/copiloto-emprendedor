@@ -12,6 +12,7 @@ import {
   type PerfilNegocio,
 } from '@copiloto/core';
 
+import { SinGuardar } from '../../../navegacion/useSinGuardar';
 import { CampoSelect, CampoTexto, FilaBotones, ScrollFormulario, type OpcionSelect } from '../../../theme/glass/campos';
 import { MarcoGlass } from '../../../theme/glass/MarcoGlass';
 import { AvisoReintentar } from '../../../theme/AvisoReintentar';
@@ -57,6 +58,12 @@ export function PantallaTono({ onVolver, onGuardado }: PantallaTonoProps) {
   const [enviando, setEnviando] = useState(false);
   const [guardado, setGuardado] = useState(false);
   const [errorGuardado, setErrorGuardado] = useState<string | null>(null);
+  /** Lo último cargado o guardado. */
+  const [base, setBase] = useState<{ formalidad: FormalidadCopiloto; largo: LargoRespuesta; nombre: string }>({
+    formalidad: 'cercano',
+    largo: 'breve',
+    nombre: '',
+  });
 
   const vivo = useRef(true);
 
@@ -70,6 +77,7 @@ export function PantallaTono({ onVolver, onGuardado }: PantallaTonoProps) {
         setFormalidad(res.perfil.formalidad);
         setLargo(res.perfil.largoRespuesta);
         setNombre(res.perfil.nombreCopiloto);
+        setBase({ formalidad: res.perfil.formalidad, largo: res.perfil.largoRespuesta, nombre: res.perfil.nombreCopiloto });
       }
       setEstadoCarga('ok');
     } catch {
@@ -107,6 +115,7 @@ export function PantallaTono({ onVolver, onGuardado }: PantallaTonoProps) {
       if (res.status === 'no_disponible') return setErrorGuardado('No pudimos guardar los cambios. Probá de nuevo.');
       if (res.status === 'modo_no_disponible') return setErrorGuardado(res.mensaje);
       setGuardado(true);
+      setBase({ formalidad, largo, nombre });
       onGuardado?.(res.perfil);
     } catch (e) {
       setErrorGuardado(e instanceof ApiError ? (e.detail ?? e.message) : 'No pudimos guardar los cambios. Probá de nuevo.');
@@ -116,7 +125,12 @@ export function PantallaTono({ onVolver, onGuardado }: PantallaTonoProps) {
   }
 
   return (
-    <MarcoGlass titulo="Cómo hablarle" icono="miNegocio" sinIcono testID="pantalla-tono">
+    <MarcoGlass titulo="Cómo hablarle" icono="miNegocio" sinIcono testID="pantalla-tono" onVolver={onVolver}>
+      <SinGuardar
+        sucio={formalidad !== base.formalidad || largo !== base.largo || nombre !== base.nombre}
+        ocupado={enviando}
+        alCerrar={onVolver}
+      />
       {estadoCarga === 'cargando' && (
         <View style={styles.centro}>
           <ActivityIndicator testID="tono-cargando" color={tema.color.acento} />
