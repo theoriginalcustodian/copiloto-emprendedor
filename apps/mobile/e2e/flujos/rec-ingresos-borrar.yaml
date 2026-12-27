@@ -1,0 +1,72 @@
+# Recorrida E1.94: dos toques rápidos en «Borrar» no borran, la pregunta se ve entera y «Sí, borrar» borra uno.
+appId: app.copiloto.emprendedor.e2e
+name: rec-ingresos-borrar
+tags: [recorrida]
+---
+- runFlow:
+    file: _alta.yaml
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: ingresos_sembrar
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: ingresos
+- extendedWaitUntil:
+    visible:
+      id: ingresos-borrar-${output.primera}
+    timeout: 60000
+# Primera fila
+- scrollUntilVisible:
+    element:
+      id: ingresos-borrar-${output.primera}
+    centerElement: true
+- takeScreenshot: 01-primera-antes
+- doubleTapOn:
+    id: ingresos-borrar-${output.primera}
+- waitForAnimationToEnd
+- takeScreenshot: 02-primera-pregunta
+- assertVisible:
+    id: ingresos-borrar-${output.primera}-si
+- assertVisible:
+    id: ingresos-borrar-${output.primera}-no
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: ingresos_cuantos
+      CUANTOS: "8"
+- tapOn:
+    id: ingresos-borrar-${output.primera}-no
+- assertNotVisible:
+    id: ingresos-borrar-${output.primera}-confirmar
+# Última fila: se llega desplazando y queda abajo, donde la pregunta obliga a acomodar la vista.
+- scrollUntilVisible:
+    element:
+      id: ingresos-borrar-${output.ultima}
+- takeScreenshot: 03-ultima-antes
+- doubleTapOn:
+    id: ingresos-borrar-${output.ultima}
+- waitForAnimationToEnd
+- takeScreenshot: 04-ultima-pregunta
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: ingresos_cuantos
+      CUANTOS: "8"
+- assertVisible:
+    id: ingresos-borrar-${output.ultima}-si
+- assertVisible:
+    id: ingresos-borrar-${output.ultima}-no
+- tapOn:
+    id: ingresos-borrar-${output.ultima}-si
+- extendedWaitUntil:
+    notVisible:
+      id: ingresos-borrar-${output.ultima}-confirmar
+    timeout: 60000
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: ingresos_cuantos
+      CUANTOS: "7"
+- takeScreenshot: 05-borrado

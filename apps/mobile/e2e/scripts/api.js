@@ -145,7 +145,24 @@ function prepararListas() {
   }
 }
 
+// Recorrida E1.94: ocho cobros en una cuenta nueva. El último creado queda arriba.
+function sembrarIngresos() {
+  const s = sesionUnica();
+  const ids = [];
+  for (let n = 1; n <= 8; n++) {
+    ids.push(s.mandar('/ingresos', { monto: String(1000 * n), concepto: 'Cobro ' + n, idem_key: 'e2e-borrar-' + CORREO + n, confirmar_duplicado: true }).ingreso.id);
+  }
+  output.primera = String(ids[ids.length - 1]);
+  output.ultima = String(ids[0]);
+}
+
 const ACCIONES = {
+  ingresos_sembrar: sembrarIngresos,
+  ingresos_cuantos: () => {
+    pausar(2000);
+    const hay = pedir('/ingresos?limit=50').ingresos.length;
+    exigir(hay === Number(CUANTOS), 'hay ' + hay + ' ingresos y tenían que ser ' + CUANTOS);
+  },
   terminos: () => hasta(() => pedir('/me'), (m) => m.legal_aceptado === true, 'la cuenta no tiene los términos aceptados'),
   total_antes: () => {
     output.totalAntes = pedir('/gastos/resumen').total;
