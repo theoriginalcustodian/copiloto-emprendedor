@@ -316,18 +316,20 @@ export function ChatView({ avisoEntrante = null, onVolverAlTablero, audioEntrant
         scrollRef={scrollRef}
       />
       </View>
-      </View>
 
-      {/* ÚLTIMO hijo a propósito: el sheet es `position:absolute` y el composer + el botón de voz son hermanos
-          en flujo — pintan DESPUÉS de lo que va antes y lo tapaban (medido en device 2026-10-15: «Conectar» /
-          «Ahora no» quedaban bajo el composer y el toque lo agarraba el campo de texto). */}
+      {/* ÚLTIMO hijo de `chat-area` a propósito. Último: el sheet es `position:absolute` y lo que va después lo tapa
+          (medido en device 2026-10-15: «Conectar» / «Ahora no» quedaban bajo el composer). Adentro de `chat-area`: el
+          relleno del `KeyboardAvoidingView` no mueve a un hijo absoluto, y con el teclado abierto quedaba detrás (E1.121). */}
       <SheetRequiereConexion
         conexion={conexion.pendiente?.conexion ?? null}
         onConectar={conexion.conectar}
         onAhoraNo={conexion.ahoraNo}
         ocupado={conexion.ocupado}
         error={conexion.error}
+        margenSuperior={avisoEntrante != null ? 0 : margenSuperior}
       />
+      </View>
+
     </KeyboardAvoidingView>
   );
 }

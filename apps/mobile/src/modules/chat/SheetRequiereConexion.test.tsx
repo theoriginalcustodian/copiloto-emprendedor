@@ -1,7 +1,8 @@
 /**
  * K-11 / BL-J8 — el sheet «conectá X» en contexto. ⚠️ Todo `fireEvent`/`render` va con `await` (RNTL 14).
  */
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import type { RequiereConexion } from '@copiloto/core';
 
@@ -148,5 +149,44 @@ describe('SheetRequiereConexion', () => {
   it('muestra el error de «Conectar» si lo hay', async () => {
     await montar({ error: 'No pudimos pedir el link de Gmail. Probá de nuevo.' });
     expect(screen.getByTestId('sheet-requiere-conexion-error')).toBeTruthy();
+  });
+});
+
+// E1.121 — con el teclado abierto queda poco alto. Jest no calcula layout: se afirman el árbol y los estilos que
+// deciden quién se encoge.
+describe('SheetRequiereConexion — tope de alto', () => {
+  type Nodo = { type: string; props: { style?: object; testID?: string }; parent: Nodo | null; children: Nodo[] };
+  const nodo = (id: string) => screen.getByTestId(id) as unknown as Nodo;
+  const estilo = (n: Nodo) => StyleSheet.flatten(n.props.style) as Record<string, unknown>;
+  /** El `ScrollView` que contiene al nodo, o `null`. */
+  const desplazableDe = (n: Nodo | null): Nodo | null => (n == null || /ScrollView/.test(n.type) ? n : desplazableDe(n.parent));
+  const titulo = () => screen.getByText('Conectá Gmail') as unknown as Nodo;
+  const completa = { conexion: { ...CONEXION, pendiente: 'cuánto entró esta semana' }, error: 'No pudimos pedir el link.' };
+
+  it('🔴 el texto se desplaza; el error y los botones quedan afuera, siempre a la vista', async () => {
+    await montar(completa);
+    expect(desplazableDe(titulo())).not.toBeNull();
+    expect(desplazableDe(screen.getByText('Enviar mails') as unknown as Nodo)).not.toBeNull();
+    expect(desplazableDe(nodo('sheet-requiere-conexion-pendiente'))).not.toBeNull();
+    for (const id of ['sheet-requiere-conexion-error', 'sheet-requiere-conexion-conectar', 'sheet-requiere-conexion-ahora-no']) {
+      expect(desplazableDe(nodo(id))).toBeNull();
+    }
+  });
+
+  it('🔴 el ancla va del margen de arriba al borde de abajo, y la hoja y su texto pueden encogerse', async () => {
+    await montar({ margenSuperior: 48 });
+    expect(estilo(nodo('sheet-requiere-conexion-ancla'))).toMatchObject({ position: 'absolute', top: 48, bottom: 0, justifyContent: 'flex-end' });
+    expect(estilo(nodo('sheet-requiere-conexion'))).toMatchObject({ flexShrink: 1 });
+    expect(estilo(desplazableDe(titulo())!)).toMatchObject({ flexShrink: 1, flexGrow: 0 });
+    const cuerpo = nodo('sheet-requiere-conexion').children[0]!;
+    expect(estilo(cuerpo)).toMatchObject({ flexShrink: 1 });
+    expect(estilo(cuerpo)).not.toHaveProperty('flex');
+    // El pie no se encoge: es el que tiene que verse entero.
+    expect(estilo(nodo('sheet-requiere-conexion-botones').parent!)).not.toHaveProperty('flexShrink');
+  });
+
+  it('sin margen, el ancla llega hasta arriba del área', async () => {
+    await montar();
+    expect(estilo(nodo('sheet-requiere-conexion-ancla'))).toMatchObject({ top: 0 });
   });
 });

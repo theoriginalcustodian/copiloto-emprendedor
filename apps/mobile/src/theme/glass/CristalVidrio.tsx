@@ -139,6 +139,7 @@ export function CristalVidrio({ nivel = 'conversacion', style, alturaAuto = fals
 const styles = StyleSheet.create({
   externo: { backgroundColor: 'transparent' },
   interno: { flex: 1, overflow: 'hidden' },
-  internoAuto: { overflow: 'hidden' },
+  // `flexShrink`: si el externo tiene tope de alto, el cuerpo se encoge con él (RN no encoge por defecto).
+  internoAuto: { overflow: 'hidden', flexShrink: 1 },
   luzSuperior: { position: 'absolute', top: 0, left: 0, right: 0, height: 1.5, opacity: 0.9 },
 });
