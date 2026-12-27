@@ -4,11 +4,12 @@ jest.mock('@copiloto/core', () => {
   return { ...actual, crearCliente: jest.fn() };
 });
 
-import { fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { crearCliente, type Cliente } from '@copiloto/core';
 
 import { atras, montarEnMarco, preguntas, responder, simularSalida } from '../../navegacion/pruebaSinGuardar';
+import { ThemeProvider } from '../../theme/ThemeProvider';
 import { FormularioCliente, type FormularioClienteProps } from './FormularioCliente';
 
 const crearMock = crearCliente as jest.MockedFunction<typeof crearCliente>;
@@ -68,4 +69,25 @@ it('guardando: atrás se ignora', async () => {
   expect(await atras()).toBe(true);
   expect(preguntas()).toHaveLength(0);
   expect(onCancelar).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['dentro del marco pregunta antes', true],
+  ['fuera del marco (chat) va directo', false],
+])('«Abrir ese»: %s', async (_caso, conMarco) => {
+  const dueno = { id: 7, nombre: 'Ana' } as unknown as Cliente;
+  crearMock.mockResolvedValue({ status: 'duplicado', duplicado: { por: 'nombre', dueno } as never });
+  const onAbrirCliente = jest.fn();
+  const form = <FormularioCliente onGuardado={jest.fn()} onDuplicado={jest.fn()} onAbrirCliente={onAbrirCliente} onCancelar={jest.fn()} />;
+  if (conMarco) await montarEnMarco(form);
+  else await render(<ThemeProvider>{form}</ThemeProvider>);
+  await escribir('Ana');
+  await fireEvent.press(screen.getByTestId('formulario-cliente-guardar'));
+  await fireEvent.press(screen.getByTestId('formulario-cliente-homonimo-abrir'));
+  expect(preguntas()).toHaveLength(conMarco ? 1 : 0);
+  if (conMarco) {
+    expect(onAbrirCliente).not.toHaveBeenCalled();
+    await responder('Descartar');
+  }
+  expect(onAbrirCliente).toHaveBeenCalledWith(dueno);
 });

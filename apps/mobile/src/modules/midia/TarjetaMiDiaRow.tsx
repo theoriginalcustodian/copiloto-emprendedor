@@ -9,6 +9,7 @@ import { avisoAlChat, type AvisoAlChat, type TarjetaMiDia } from '@copiloto/core
 
 import { llevaAlChat, rutaDeDestino, type RutaDestino } from './destinoTarjeta';
 import { TileCategoria } from './TileCategoria';
+import { useSalidaCuidada } from '../../navegacion/useSinGuardar';
 import { Glifo } from '../../theme/glass/Glifo';
 import { Row } from '../../theme/glass/Row';
 import { conAlfa } from '../../theme/glass/conAlfa';
@@ -150,6 +151,8 @@ export function TarjetaMiDiaRow({
   manual?: AccionesManual;
 }) {
   const tema = useTema();
+  // Ir al chat cierra «Tu día»: con la nota a medio escribir, pregunta.
+  const salir = useSalidaCuidada();
   const [editando, setEditando] = useState(false);
   const esManual = manual != null && tarjeta.regla == null;
   const swipeableRef = useRef<SwipeableMethods>(null);
@@ -300,7 +303,7 @@ export function TarjetaMiDiaRow({
                 disabled={!accionViva}
                 onPress={() => {
                   if (accionAlChat) {
-                    if (avisoDeAccion != null) onAviso?.(avisoDeAccion);
+                    if (avisoDeAccion != null) salir(() => onAviso?.(avisoDeAccion));
                     return;
                   }
                   if (rutaAccion != null) onAccion?.(rutaAccion);
@@ -323,7 +326,7 @@ export function TarjetaMiDiaRow({
                 testID={`midia-tarjeta-${tarjeta.id}-verbo`}
                 accessibilityRole="button"
                 accessibilityLabel={tarjeta.verbo}
-                onPress={() => onAviso?.(aviso)}
+                onPress={() => salir(() => onAviso?.(aviso))}
                 hitSlop={10}
                 style={pressableStyle([
                   styles.accionFila,
