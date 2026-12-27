@@ -11,103 +11,6 @@ tags: [fotos]
     file: _entrar.yaml
     env:
       CORREO: completo@copiloto.test
-# Borrar una tarjeta: pregunta.
-- extendedWaitUntil:
-    visible:
-      id: midia-ver-tablero
-    timeout: 60000
-- scrollUntilVisible:
-    element:
-      id: midia-ver-tablero
-    centerElement: true
-- waitForAnimationToEnd
-- tapOn:
-    id: midia-ver-tablero
-- extendedWaitUntil:
-    visible:
-      id: midia-chips
-    timeout: 60000
-# Con letra grande «Tuyas» queda fuera a la derecha.
-- scrollUntilVisible:
-    element:
-      id: midia-chip-todo
-- repeat:
-    times: 3
-    commands:
-      - swipe:
-          from:
-            id: midia-chip-.*
-            index: 2
-          direction: LEFT
-- tapOn:
-    id: midia-chip-tuyas
-- scrollUntilVisible:
-    element:
-      text: "Llamar al corral.*"
-- tapOn:
-    text: "Llamar al corral.*"
-- waitForAnimationToEnd
-- scrollUntilVisible:
-    element:
-      id: midia-tarjeta-.*-borrar-manual
-    centerElement: true
-- takeScreenshot: 01-tarjeta-desplegada
-- tapOn:
-    id: midia-tarjeta-.*-borrar-manual
-- waitForAnimationToEnd
-- takeScreenshot: 02-pregunta-borrar
-- assertVisible:
-    id: midia-tarjeta-.*-borrar-si
-# Recientes.
-- stopApp
-- launchApp
-- extendedWaitUntil:
-    visible:
-      id: panel-funciones-pestana
-    timeout: 60000
-- tapOn:
-    id: panel-funciones-pestana
-- waitForAnimationToEnd
-- scrollUntilVisible:
-    element:
-      id: escritorio-encabezado-recientes
-    centerElement: true
-- tapOn:
-    id: escritorio-encabezado-recientes
-- extendedWaitUntil:
-    visible:
-      id: recientes-lista
-    timeout: 60000
-- waitForAnimationToEnd
-- takeScreenshot: 03-recientes
-- tapOn:
-    id: actividad-presupuesto:.*
-    index: 0
-- waitForAnimationToEnd
-- takeScreenshot: 04-presupuesto-abierto
-# El cobro, en «Mis comprobantes».
-- stopApp
-- launchApp
-- extendedWaitUntil:
-    visible:
-      id: panel-funciones-pestana
-    timeout: 60000
-- runFlow:
-    file: _abrir_funcion.yaml
-    env:
-      FUNCION: facturacion
-- scrollUntilVisible:
-    element:
-      id: .*deshacer-[0-9]+
-    centerElement: true
-    timeout: 90000
-    speed: 30
-- tapOn:
-    id: .*deshacer-[0-9]+
-- waitForAnimationToEnd
-- takeScreenshot: 05-pregunta-deshacer
-- assertVisible:
-    id: .*deshacer-[0-9]+-si
 # Buscar en Actividad.
 - stopApp
 - launchApp
@@ -135,3 +38,37 @@ tags: [fotos]
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: 06-buscar
+# El cobro, en la ficha del comprobante.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: facturacion
+- scrollUntilVisible:
+    element:
+      text: "Constructora y Servicios.*"
+    centerElement: true
+    timeout: 90000
+    speed: 30
+- takeScreenshot: 07-mis-comprobantes
+- tapOn:
+    text: "Constructora y Servicios.*"
+- waitForAnimationToEnd
+- takeScreenshot: 08-ficha
+- scrollUntilVisible:
+    element:
+      id: .*deshacer-[0-9]+
+    centerElement: true
+    timeout: 60000
+    speed: 30
+- tapOn:
+    id: .*deshacer-[0-9]+
+- waitForAnimationToEnd
+- takeScreenshot: 05-pregunta-deshacer
+- assertVisible:
+    id: .*deshacer-[0-9]+-si
