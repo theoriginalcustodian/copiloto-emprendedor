@@ -1,0 +1,9 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: feedback-texto-error
+    timeout: 90000
+- waitForAnimationToEnd

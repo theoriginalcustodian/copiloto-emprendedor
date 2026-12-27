@@ -1,0 +1,4 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: chat-composer-tocar

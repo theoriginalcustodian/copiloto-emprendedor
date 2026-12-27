@@ -1,0 +1,19 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: panel-funciones-pestana
+- waitForAnimationToEnd
+- tapOn:
+    id: escritorio-avatar
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Contanos qué tal"
+    timeout: 30000
+- tapOn: "Contanos qué tal"
+- extendedWaitUntil:
+    visible:
+      id: pantalla-feedback
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn:
+    id: chat-composer
