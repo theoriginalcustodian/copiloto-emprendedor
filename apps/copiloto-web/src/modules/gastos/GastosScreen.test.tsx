@@ -155,7 +155,7 @@ describe('GastosScreen — BL-J7 3er ítem del DoD (foto del ticket sin chat, co
     await elegirFoto();
 
     expect(await screen.findByTestId('gasto-monto')).toHaveValue('');
-    expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('4590.00');
+    expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('$4.590,00');
     expect(screen.getByTestId('gasto-origen')).toHaveAttribute('data-origen', 'foto');
     expect(mockCrear).not.toHaveBeenCalled();
   });

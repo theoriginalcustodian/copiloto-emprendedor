@@ -5,6 +5,9 @@ import { Pressable } from 'react-native-gesture-handler';
 import {
   calcularTotalAproximado,
   crearPresupuesto,
+  presupuestoVigente,
+  esResultadoIncierto,
+  sePuedeReemplazar,
   formatearCantidad,
   formatearImporte,
   formatearImporteSinCentavosCero,
@@ -186,6 +189,54 @@ export function FormularioPresupuesto({
   const idemKey = useRef(mensajeId != null ? `presupuesto:${mensajeId}` : generarId());
   const [error, setError] = useState<string | null>(null);
   /**
+   * E1.111 — tras un resultado incierto el reintento lleva la misma clave y el servidor devuelve el
+   * presupuesto del primer intento sin compararlo: si no es lo escrito, se reemplaza.
+   */
+  const incierto = useRef(false);
+  /** Lo que se mandó con la clave de hoy: si siempre fue lo mismo, no hay nada que comparar. */
+  const mandados = useRef(new Set<string>());
+  /** A quién reemplaza el alta. Cambia junto con la clave y los dos quedan fijos para los reintentos. */
+  const reemplaza = useRef(corrige?.id);
+  /** El que ya está guardado y todavía no es lo escrito. */
+  const yaCreado = useRef<{ presupuesto: Presupuesto; sugerencias: SugerenciasPresupuesto | null } | null>(null);
+  const sinConfirmar = useRef(false);
+  /** Quedó el del primer intento y no se puede reemplazar: se avisa antes de abrirlo. */
+  const [sinReemplazar, setSinReemplazar] = useState<Presupuesto | null>(null);
+  const vivo = useRef(true);
+  useEffect(() => {
+    vivo.current = true;
+    return () => { vivo.current = false; };
+  }, []);
+
+  /** Cancelar cuando ya se sabe que quedó guardado avisa lo que quedó. */
+  async function cancelar() {
+    const creado = yaCreado.current;
+    if (creado == null) {
+      onCancelar();
+      return;
+    }
+    // Con un reemplazo sin confirmar, el que se sabía guardado puede ya no ser el vigente.
+    if (!sinConfirmar.current) {
+      onCreado(creado.presupuesto, creado.sugerencias);
+      return;
+    }
+    if (enviandoRef.current) return;
+    enviandoRef.current = true;
+    const vigente = await presupuestoVigente(creado.presupuesto.id);
+    enviandoRef.current = false;
+    if (vigente !== undefined) {
+      onCreado(vigente, vigente.id === creado.presupuesto.id ? creado.sugerencias : null);
+      return;
+    }
+    // La card deja escrito lo que se le avise; la pantalla sólo vuelve a la lista.
+    if (mensajeId == null) {
+      if (vivo.current) onCancelar();
+      return;
+    }
+    setError('No pudimos confirmar qué quedó guardado. Probá de nuevo.');
+  }
+
+  /**
    * El catálogo de lo que vende, para armar el presupuesto **eligiendo** en vez de tipear lo mismo
    * cada vez (contrato §3).
    *
@@ -232,7 +283,7 @@ export function FormularioPresupuesto({
   useSinGuardar({
     sucio: firma([concepto, nombre, docTipo, docNro, contacto], items) !== foto,
     ocupado: enviando,
-    alCerrar: onCancelar,
+    alCerrar: () => void cancelar(),
   });
 
   useEffect(() => {
@@ -310,6 +361,10 @@ export function FormularioPresupuesto({
     // Guard SÍNCRONO: `enviando` (estado) recién se actualiza en el próximo render, así que dos toques
     // rápidos pasaban los dos. La ref lo cierra en el mismo tick; `idemKey` cubre el reintento de red.
     if (enviandoRef.current) return;
+    if (sinReemplazar != null) {
+      cancelar();
+      return;
+    }
     const aviso = avisoDeItems(items);
     if (aviso != null) {
       setError(aviso);
@@ -318,25 +373,64 @@ export function FormularioPresupuesto({
     enviandoRef.current = true;
     setEnviando(true);
     setError(null);
-    try {
-      const res = await crearPresupuesto({
-        concepto: concepto.trim(),
-        receptor: {
-          nombre: nombre.trim(),
-          docTipo: Number(docTipo),
-          docNro: docNro.trim(),
-          contacto: contacto.trim(),
-        },
-        items: itemsValidos,
-        ...(corrige != null ? { reemplazaA: corrige.id } : {}),
+    const pedido = {
+      concepto: concepto.trim(),
+      receptor: {
+        nombre: nombre.trim(),
+        docTipo: Number(docTipo),
+        docNro: docNro.trim(),
+        contacto: contacto.trim(),
+      },
+      items: itemsValidos,
+    };
+    const mandar = () => {
+      mandados.current.add(JSON.stringify(pedido));
+      return crearPresupuesto({
+        ...pedido,
+        ...(reemplaza.current !== undefined ? { reemplazaA: reemplaza.current } : {}),
         idemKey: idemKey.current,
       });
+    };
+    try {
+      let res = await mandar();
+      // Con el formulario cerrado no se escribe: quien escucha relee.
+      if (
+        res.status === 'ok' &&
+        incierto.current &&
+        vivo.current &&
+        // El servidor devolvió la fila de un intento anterior y con esta clave salió algo distinto de lo
+        // escrito ahora. No se compara la respuesta: el servidor recorta los decimales.
+        res.repetido === true &&
+        mandados.current.size > 1
+      ) {
+        yaCreado.current = { presupuesto: res.presupuesto, sugerencias: res.sugerencias ?? null };
+        sinConfirmar.current = false;
+        if (!sePuedeReemplazar(res.presupuesto)) {
+          setSinReemplazar(res.presupuesto);
+          setError(
+            `Quedó guardado lo del primer intento, como N° ${res.presupuesto.numero}, y no lo que está escrito ahora. ` +
+              'No lo reemplazamos porque ya cambió de estado o tiene factura.',
+          );
+          return;
+        }
+        reemplaza.current = res.presupuesto.id;
+        idemKey.current = generarId();
+        mandados.current.clear();
+        sinConfirmar.current = true;
+        try {
+          res = await mandar();
+        } catch (e) {
+          if (!esResultadoIncierto(e)) sinConfirmar.current = false;
+          throw e;
+        }
+      }
       if (res.status === 'no_disponible') {
         setError('Los presupuestos todavía no están disponibles en tu copiloto.');
         return;
       }
       onCreado(res.presupuesto, res.sugerencias ?? null);
     } catch (e) {
+      if (esResultadoIncierto(e)) incierto.current = true;
       setError(textoDeFalloAlGuardar(e));
     } finally {
       enviandoRef.current = false;
@@ -588,10 +682,10 @@ export function FormularioPresupuesto({
           testID={`${testID}-botones`}
           testIDGuardar={`${testID}-guardar`}
           testIDCancelar={`${testID}-cancelar`}
-          etiquetaGuardar={enviando ? 'Guardando…' : 'Guardar el presupuesto'}
-          deshabilitado={!puedeGuardar || enviando}
+          etiquetaGuardar={sinReemplazar != null ? `Ver el N° ${sinReemplazar.numero}` : enviando ? 'Guardando…' : 'Guardar el presupuesto'}
+          deshabilitado={(!puedeGuardar && sinReemplazar == null) || enviando}
           onGuardar={() => void guardar()}
-          onCancelar={onCancelar}
+          onCancelar={cancelar}
           etiquetaCancelar={etiquetaCancelar}
         />
       </ResumenTarjeta>
@@ -678,13 +772,13 @@ export function FormularioPresupuesto({
         testID={`${testID}-botones`}
         botones={[
           {
-            etiqueta: enviando ? 'Guardando…' : 'Guardar el presupuesto',
+            etiqueta: sinReemplazar != null ? `Ver el N° ${sinReemplazar.numero}` : enviando ? 'Guardando…' : 'Guardar el presupuesto',
             onPress: () => void guardar(),
             variante: 'primario',
-            deshabilitado: !puedeGuardar || enviando,
+            deshabilitado: (!puedeGuardar && sinReemplazar == null) || enviando,
             testID: `${testID}-guardar`,
           },
-          { etiqueta: etiquetaCancelar, onPress: onCancelar, testID: `${testID}-cancelar` },
+          { etiqueta: etiquetaCancelar, onPress: cancelar, testID: `${testID}-cancelar` },
         ]}
       />
     </View>

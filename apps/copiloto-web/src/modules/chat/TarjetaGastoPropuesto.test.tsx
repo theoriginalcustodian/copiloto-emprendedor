@@ -91,7 +91,7 @@ describe('TarjetaGastoPropuesto', () => {
 
     expect(await screen.findByTestId('gasto-monto')).toHaveValue('');
     const sugerido = screen.getByTestId('gasto-monto-sugerido');
-    expect(sugerido).toHaveTextContent('8500');
+    expect(sugerido).toHaveTextContent('$8.500');
 
     fireEvent.click(sugerido);
 

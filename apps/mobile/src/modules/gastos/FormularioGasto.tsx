@@ -320,8 +320,10 @@ export function FormularioGasto({
       // string NO cubre (dos causas del mismo status distinguibles por la presencia de un campo,
       // como los dos 409 de facturar), no para leer un texto que ya viene desempaquetado.
       const detalle = err instanceof ApiError ? err.detail : null;
-      liberar(detalle != null && detalle !== '' ? detalle : 'No pudimos guardar el gasto.');
-      if (esResultadoIncierto(err)) {
+      // Sin respuesta no se sabe si quedó: el detalle del error no puede decir que falló.
+      const sinRespuesta = esResultadoIncierto(err);
+      liberar(sinRespuesta ? 'No pudimos confirmar si se guardó. Probá de nuevo.' : detalle || 'No pudimos guardar el gasto.');
+      if (sinRespuesta) {
         incierto.current = true;
         if (!vivo.current) onReleer?.();
       }
@@ -372,7 +374,7 @@ export function FormularioGasto({
               hitSlop={8}
             >
               <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, textDecorationLine: 'underline' }}>
-                Del ticket leímos: {iniciales.montoSugerido} — tocá para usarlo
+                Del ticket leímos: {formatearImporte(iniciales.montoSugerido)} — tocá para usarlo
               </Text>
             </Pressable>
           )}
@@ -502,7 +504,7 @@ export function FormularioGasto({
           hitSlop={8}
         >
           <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, textDecorationLine: 'underline' }}>
-            Del ticket leímos: {iniciales.montoSugerido} — tocá para usarlo
+            Del ticket leímos: {formatearImporte(iniciales.montoSugerido)} — tocá para usarlo
           </Text>
         </Pressable>
       )}

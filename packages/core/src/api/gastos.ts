@@ -550,7 +550,7 @@ export type CambiosGasto = Partial<{
 }>;
 
 /** «1500», «1500,00» y «1500.00» son el mismo importe. Se compara como texto, nunca con `Number`. */
-function importeComparable(n: string): string {
+export function importeComparable(n: string): string {
   return n.includes('.') ? n.replace(/0+$/, '').replace(/\.$/, '') : n;
 }
 

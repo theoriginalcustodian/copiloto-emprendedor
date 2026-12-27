@@ -14,6 +14,9 @@ import {
   listadoTruncado,
   listarPresupuestos,
   obtenerPresupuesto,
+  presupuestoVigente,
+  sePuedeReemplazar,
+  type Presupuesto,
 } from './presupuestos';
 
 /** Molde: `catalogo.test.ts` — `HttpPort` FAKE, sin `fetch` real. */
@@ -638,4 +641,39 @@ describe('listarPresupuestos por páginas (E1.21a)', () => {
       expect(pedidos[0]!.path).toBe('/presupuestos');
     },
   );
+});
+
+describe('cuándo se puede reemplazar (E1.111)', () => {
+  const devuelto = {
+    id: 4, concepto: 'Pintura',
+    receptor: { nombre: 'Ana', docTipo: 99, docNro: '', contacto: '', condicionIva: 5, domicilio: 'x' },
+    items: [{ orden: 0, descripcion: 'Pared', cantidad: '1.23', precioUnitario: '100.00', codigo: '' }],
+    estado: 'pendiente', facturado: false, facturaId: null, reemplazadoPor: null,
+  } as unknown as Presupuesto;
+  it('sólo se reemplaza uno pendiente, sin factura y sin reemplazo', () => {
+    expect(sePuedeReemplazar(devuelto)).toBe(true);
+    for (const cambio of [{ estado: 'aprobado' }, { estado: null }, { facturado: true }, { facturaId: 'f1' }, { reemplazadoPor: 9 }]) {
+      expect(sePuedeReemplazar({ ...devuelto, ...cambio } as Presupuesto)).toBe(false);
+    }
+  });
+});
+
+describe('presupuestoVigente (E1.111)', () => {
+  let responder: (p: PeticionHttp) => RespuestaHttp;
+  beforeEach(() => {
+    const http: HttpPort = { async enviar(p) { return responder(p); } };
+    configurarApi({ http, tokens: crearTokensFake() });
+  });
+  const fila = (id: number, reemplazadoPor: number | null) =>
+    ({ presupuesto: { id, numero: id, reemplazado_por: reemplazadoPor } });
+
+  it('sigue los reemplazos hasta el vigente', async () => {
+    responder = (p) => respuesta(200, p.path.endsWith('/4') ? fila(4, 5) : fila(5, null));
+    expect((await presupuestoVigente(4))?.id).toBe(5);
+  });
+
+  it('no afirma nada si no se puede leer', async () => {
+    responder = (p) => (p.path.endsWith('/4') ? respuesta(200, fila(4, 5)) : respuesta(500, {}));
+    expect(await presupuestoVigente(4)).toBeUndefined();
+  });
 });

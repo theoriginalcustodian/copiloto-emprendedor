@@ -173,7 +173,7 @@ describe('TarjetaGastoPropuesto', () => {
       const p = propuesta({ origen: 'foto', monto: '', monto_sugerido: '1076.21' });
       await montar(p);
 
-      expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: 1076.21 — tocá para usarlo');
+      expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: $1.076,21 — tocá para usarlo');
       expect(screen.getByTestId('gasto-monto-input').props.value).toBe('');
     });
 
