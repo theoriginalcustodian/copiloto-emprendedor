@@ -171,6 +171,21 @@ it('todo APK, el real y el de prueba, sale con GWP-ASan apagado (E1.95)', async 
   expect(manifiesto.modResults.manifest.application[0].$['android:gwpAsanMode']).toBe('never');
 });
 
+it('todo APK busca el campo siguiente sin leer memoria liberada (E1.99)', async () => {
+  expect(leerJson('app.json').expo.plugins).toContain('./plugins/busquedaDeCampoSegura');
+  const config = require('../../plugins/busquedaDeCampoSegura')({ name: 'x', slug: 'x' });
+  const aplicar = (contents: string) =>
+    config.mods.android.mainApplication({
+      ...config,
+      modRequest: { nextMod: (c: unknown) => c },
+      modResults: { path: 'MainApplication.kt', language: 'kt', contents },
+    });
+  const una = (await aplicar('  fun onCreate() {\n    loadReactNative(this)\n    otra()\n  }\n')).modResults.contents;
+  expect(una).toMatch(/loadReactNative\(this\)\n[\s\S]*fixFindShadowNodeByTagRaceCondition\(\): Boolean = true[\s\S]*otra\(\)/);
+  expect((await aplicar(una)).modResults.contents).toBe(una);
+  await expect(aplicar('  fun onCreate() {}\n')).rejects.toThrow('loadReactNative');
+});
+
 describe('comprobar-direccion.sh', () => {
   const ESPERADA = 'http://10.0.2.2:18099';
   const PRODUCCION = new URL(API_PRODUCCION).host;
