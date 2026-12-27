@@ -670,7 +670,7 @@ describe('PantallaGastos — BL-J7 3er ítem del DoD (foto del ticket sin chat, 
 
     await waitFor(() => expect(screen.getByTestId('gasto-monto-input')).toBeTruthy());
     expect(screen.getByTestId('gasto-monto-input').props.value).toBe('');
-    expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: 4590.00 — tocá para usarlo');
+    expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: $4.590,00 — tocá para usarlo');
     expect(screen.getByTestId('gasto-origen')).toHaveTextContent('Salió de una foto');
     expect(mockCrear).not.toHaveBeenCalled();
   });

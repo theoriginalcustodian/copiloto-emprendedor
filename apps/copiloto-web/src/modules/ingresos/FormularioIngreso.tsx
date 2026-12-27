@@ -1,7 +1,10 @@
-import { type FormEvent, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import {
   completarIngreso,
+  diferenciasDeIngreso,
+  esResultadoIncierto,
+  type CambiosIngreso,
   formatearFechaCorta,
   formatearImporte,
   decimalParaEditar,
@@ -88,6 +91,61 @@ export function FormularioIngreso({
   /** Misma clave por gesto que el mobile: conservada entre reintentos, descartada sólo al guardar. */
   const claveGesto = useRef<string | null>(null);
 
+  /**
+   * E1.111 — tras un resultado incierto el reintento lleva la misma clave y el servidor devuelve la
+   * fila del primer intento sin compararla: se corrige antes de decir que se anotó.
+   */
+  const incierto = useRef(false);
+  /** Lo que se mandó con esta clave: si siempre fue lo mismo, no hay nada que comparar. */
+  const mandados = useRef(new Set<string>());
+  /** Campos de una corrección que salió y no se sabe cómo terminó. */
+  const dudas = useRef(new Set<keyof CambiosIngreso>());
+  /** La fila que ya está guardada y todavía no se terminó de corregir. */
+  const yaCreado = useRef<Ingreso | null>(null);
+  const vivo = useRef(true);
+  useEffect(() => {
+    vivo.current = true;
+    return () => { vivo.current = false; };
+  }, []);
+
+  function confirmado(ingreso: Ingreso) {
+    claveGesto.current = null;
+    yaCreado.current = null;
+    incierto.current = false;
+    mandados.current.clear();
+    dudas.current.clear();
+    setDuplicado(null);
+    setGuardado(ingreso);
+    onGuardado(ingreso);
+  }
+
+  /** Cancelar cuando ya se sabe que quedó guardado avisa lo que quedó, no que no se anotó. */
+  function cancelar() {
+    if (yaCreado.current == null) {
+      onCancelar();
+      return;
+    }
+    onGuardado(yaCreado.current);
+    (onListo ?? onCancelar)();
+  }
+
+  async function corregirAlta(creado: Ingreso, cambios: CambiosIngreso) {
+    yaCreado.current = creado;
+    for (const campo of Object.keys(cambios)) dudas.current.add(campo as keyof CambiosIngreso);
+    setDuplicado(null);
+    const res = await completarIngreso(creado.id, cambios);
+    if (res.status === 'ok') {
+      confirmado(res.ingreso);
+      return;
+    }
+    if (res.status === 'no_encontrado') {
+      yaCreado.current = null;
+      setError('No pudimos anotarlo. Probá de nuevo.');
+      return;
+    }
+    setError('No pudimos confirmar si se guardó. Probá de nuevo.');
+  }
+
   async function guardar(event: FormEvent | null, confirmarDuplicado = false) {
     event?.preventDefault();
     if (enviando) return;
@@ -105,24 +163,39 @@ export function FormularioIngreso({
     setError(null);
     const clave = claveGesto.current ?? (mensajeId != null ? `ingreso:${mensajeId}` : generarId());
     claveGesto.current = clave;
+    const pedido = {
+      monto: importe,
+      ...(origen !== undefined ? { origen } : {}),
+      ...(cliente.trim() !== '' ? { clienteNombre: cliente.trim() } : {}),
+      ...(medio.trim() !== '' ? { medio: medio.trim() } : {}),
+      ...(concepto.trim() !== '' ? { concepto: concepto.trim() } : {}),
+      ...(iniciales?.fecha !== undefined ? { fecha: iniciales.fecha } : {}),
+    };
+    mandados.current.add(JSON.stringify(pedido));
     try {
       const res = await registrarIngreso({
-        monto: importe,
+        ...pedido,
         idemKey: clave,
-        ...(origen !== undefined ? { origen } : {}),
-        ...(cliente.trim() !== '' ? { clienteNombre: cliente.trim() } : {}),
-        ...(medio.trim() !== '' ? { medio: medio.trim() } : {}),
-        ...(concepto.trim() !== '' ? { concepto: concepto.trim() } : {}),
-        ...(iniciales?.fecha !== undefined ? { fecha: iniciales.fecha } : {}),
         ...(confirmarDuplicado ? { confirmarDuplicado: true } : {}),
       });
       if (res.status === 'ok') {
-        claveGesto.current = null;
-        setDuplicado(null);
-        setGuardado(res.ingreso);
-        onGuardado(res.ingreso);
+        // Con el formulario cerrado no se escribe: quien escucha relee.
+        if (incierto.current && vivo.current && mandados.current.size > 1) {
+          const cambios = diferenciasDeIngreso(
+            res.ingreso,
+            { monto: crudo, medio, clienteNombre: cliente, concepto },
+            dudas.current,
+          );
+          if (Object.keys(cambios).length > 0) {
+            await corregirAlta(res.ingreso, cambios);
+            return;
+          }
+        }
+        confirmado(res.ingreso);
         return;
       }
+      // Tras un alta, `core` convierte en `no_disponible` una respuesta ilegible: pudo haber guardado.
+      if (res.status === 'no_disponible') incierto.current = true;
       if (res.status === 'posible_duplicado') {
         setDuplicado({ mensaje: res.mensaje, candidato: res.candidato });
         return;
@@ -130,6 +203,7 @@ export function FormularioIngreso({
       if (res.status === 'rechazado') setError(res.motivo);
       else setError('No pudimos anotarlo. Probá de nuevo.');
     } catch (e) {
+      if (esResultadoIncierto(e)) incierto.current = true;
       setError(textoDeFalloAlGuardar(e));
     } finally {
       setEnviando(false);
@@ -234,7 +308,7 @@ export function FormularioIngreso({
             >
               Es otro cobro, anotalo
             </Button>
-            <Button variant="cancel" onClick={onCancelar} data-testid="ingreso-descartar-duplicado">
+            <Button variant="cancel" onClick={cancelar} data-testid="ingreso-descartar-duplicado">
               Es el mismo
             </Button>
           </div>
@@ -272,7 +346,7 @@ export function FormularioIngreso({
 
       {guardado == null && duplicado == null && (
         <div className="formulario-ingreso__acciones" data-testid="ingreso-acciones">
-          <Button type="button" variant="cancel" onClick={onCancelar} data-testid="ingreso-cancelar">
+          <Button type="button" variant="cancel" onClick={cancelar} data-testid="ingreso-cancelar">
             Cancelar
           </Button>
           <Button type="submit" disabled={enviando} data-testid="ingreso-guardar">

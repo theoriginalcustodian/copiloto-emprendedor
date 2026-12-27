@@ -433,3 +433,19 @@ describe('FormularioGasto — monto sugerido por la foto (E1.45)', () => {
     expect(screen.getByTestId('gasto-monto')).toHaveValue('1,500');
   });
 });
+
+describe('FormularioGasto — sin respuesta y monto del ticket (E1.111)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('sin respuesta no afirma que falló, aunque el error traiga detalle', async () => {
+    mockCrear.mockRejectedValue(new ApiError(500, 'error interno', 'error interno'));
+    render(<FormularioGasto origen="manual" iniciales={{ monto: '100' }} onCreado={vi.fn()} onCancelar={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('gasto-guardar'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No pudimos confirmar si se guardó. Probá de nuevo.'));
+  });
+
+  it('el monto leído del ticket se muestra con formato', () => {
+    render(<FormularioGasto origen="foto" iniciales={{ montoSugerido: '12345.67' }} onCreado={vi.fn()} onCancelar={vi.fn()} />);
+    expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: $12.345,67 — tocá para usarlo');
+  });
+});

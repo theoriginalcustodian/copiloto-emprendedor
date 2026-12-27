@@ -2,6 +2,7 @@ import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
 import { ApiError, codigoDeConflicto, mensajeDeConflicto, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
+import { calcularTotalAproximado } from '../dinero/totalAproximado';
 
 /**
  * `/presupuestos` — los presupuestos del emprendedor: alta, listado, detalle y el atajo a facturar.
@@ -734,4 +735,44 @@ function presupuestoDeLaRespuesta(raw: unknown): PresupuestoCrudo | null {
   const envuelto = (raw as { presupuesto?: unknown }).presupuesto;
   const candidato = (typeof envuelto === 'object' && envuelto !== null ? envuelto : raw) as PresupuestoCrudo;
   return typeof candidato.id === 'number' ? candidato : null;
+}
+
+/**
+ * A dos decimales, como los devuelve el servidor: el total de una fila de precio 1 es la cantidad
+ * redondeada. Con coma, porque acá el punto ya es el decimal y `normalizarDecimal` lo leería como miles.
+ */
+function aDosDecimales(valor: string): string {
+  const escrito = valor.replace('.', ',');
+  return calcularTotalAproximado([{ descripcion: '-', cantidad: escrito, precioUnitario: '1' }]) ?? valor;
+}
+
+/**
+ * Qué difiere entre el presupuesto que devolvió el servidor y lo que está escrito. `[]` = nada.
+ * La condición de IVA y el domicilio no se comparan: el formulario no los manda.
+ */
+export function diferenciasDePresupuesto(
+  devuelto: Presupuesto,
+  escrito: CrearPresupuestoRequest,
+): ('concepto' | 'receptor' | 'items')[] {
+  const difiere: ('concepto' | 'receptor' | 'items')[] = [];
+  if (escrito.concepto.trim() !== devuelto.concepto.trim()) difiere.push('concepto');
+  const r = escrito.receptor;
+  const d = devuelto.receptor;
+  if (
+    r.nombre.trim() !== d.nombre.trim() ||
+    (r.docTipo ?? null) !== d.docTipo ||
+    (r.docNro ?? '').trim() !== d.docNro.trim() ||
+    (r.contacto ?? '').trim() !== d.contacto.trim()
+  ) {
+    difiere.push('receptor');
+  }
+  const fila = (i: NuevoItemPresupuesto) =>
+    [i.descripcion.trim(), aDosDecimales(i.cantidad), aDosDecimales(i.precioUnitario)];
+  if (JSON.stringify(escrito.items.map(fila)) !== JSON.stringify(devuelto.items.map(fila))) difiere.push('items');
+  return difiere;
+}
+
+/** Reemplazar uno aprobado, facturado o ya reemplazado dejaría dos documentos en juego. */
+export function sePuedeReemplazar(p: Presupuesto): boolean {
+  return p.estado === 'pendiente' && !p.facturado && p.facturaId === null && p.reemplazadoPor === null;
 }

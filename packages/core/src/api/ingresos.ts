@@ -1,6 +1,8 @@
 import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
 import { ApiError, esRespuestaIlegible } from './errors';
+import { importeComparable } from './gastos';
+import { normalizarDecimal } from '../dinero/formatoDinero';
 import type { ConDisponibilidad } from './afip';
 
 /**
@@ -265,9 +267,10 @@ export async function registrarIngreso(datos: RegistrarIngresoRequest): Promise<
  */
 export async function completarIngreso(
   id: number,
-  datos: Pick<RegistrarIngresoRequest, 'medio' | 'clienteRef' | 'clienteNombre' | 'concepto' | 'fecha'>,
+  datos: Partial<Pick<RegistrarIngresoRequest, 'monto' | 'medio' | 'clienteRef' | 'clienteNombre' | 'concepto' | 'fecha'>>,
 ): Promise<ResultadoIngreso | { status: 'no_encontrado' }> {
   const wire: Record<string, unknown> = {};
+  if (datos.monto !== undefined) wire.monto = datos.monto;
   if (datos.medio !== undefined) wire.medio = datos.medio;
   if (datos.fecha !== undefined) wire.fecha = datos.fecha;
   if (datos.clienteRef !== undefined) wire.cliente_ref = datos.clienteRef;
@@ -282,6 +285,28 @@ export async function completarIngreso(
     if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
+}
+
+/** Lo que un reintento puede tener que corregir sobre la fila ya guardada. `''` vacía el dato. */
+export type CambiosIngreso = Partial<Pick<RegistrarIngresoRequest, 'monto' | 'medio' | 'clienteNombre' | 'concepto'>>;
+
+/**
+ * Qué difiere entre el ingreso que devolvió el servidor y lo que está escrito. `{}` = nada.
+ * `siempre` son los campos de una corrección que salió y no se sabe cómo terminó.
+ */
+export function diferenciasDeIngreso(
+  devuelto: Ingreso,
+  escrito: { monto: string; medio: string; clienteNombre: string; concepto: string },
+  siempre: ReadonlySet<keyof CambiosIngreso> = new Set(),
+): CambiosIngreso {
+  const cambios: CambiosIngreso = {};
+  const monto = normalizarDecimal(escrito.monto);
+  if (siempre.has('monto') || importeComparable(monto) !== importeComparable(devuelto.monto ?? '')) cambios.monto = monto;
+  for (const campo of ['medio', 'clienteNombre', 'concepto'] as const) {
+    const nuevo = escrito[campo].trim();
+    if (siempre.has(campo) || nuevo !== (devuelto[campo] ?? '')) cambios[campo] = nuevo;
+  }
+  return cambios;
 }
 
 /**

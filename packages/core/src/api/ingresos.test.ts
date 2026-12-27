@@ -8,6 +8,7 @@ import {
   listarIngresos,
   obtenerResumenIngresos,
   registrarIngreso,
+  diferenciasDeIngreso,
 } from './ingresos';
 import type { AlmacenTokens } from './tokens';
 import { esResultadoIncierto } from './errors';
@@ -355,4 +356,38 @@ describe('listarIngresos por páginas (E1.21a)', () => {
       expect(pedidos[0]!.path).toBe('/ingresos');
     },
   );
+});
+
+describe('corregir el monto tras un corte (E1.111)', () => {
+  const FILA = {
+    id: 7, monto: '1000.00', medio: 'efectivo', cliente_nombre: 'Ana', concepto: '',
+    fecha: '2026-12-27', origen: 'manual',
+  };
+  async function devuelto() {
+    responder = () => respuesta(200, { ingreso: FILA });
+    const res = await registrarIngreso({ monto: '1000' });
+    if (res.status !== 'ok') throw new Error(res.status);
+    return res.ingreso;
+  }
+  const escrito = { monto: '1000', medio: 'efectivo', clienteNombre: 'Ana', concepto: '' };
+
+  it('completarIngreso manda el monto, y lo vaciado como cadena vacía', async () => {
+    responder = () => respuesta(200, { ingreso: FILA });
+    await completarIngreso(7, { monto: '1500', medio: '' });
+    expect(peticiones[0]?.metodo).toBe('PATCH');
+    expect(peticiones[0]?.cuerpoJson).toEqual({ monto: '1500', medio: '' });
+  });
+
+  it('lo mismo escrito de otra forma no difiere', async () => {
+    expect(diferenciasDeIngreso(await devuelto(), { ...escrito, monto: '1.000,00' })).toEqual({});
+  });
+
+  it('dice el monto nuevo y el campo vaciado', async () => {
+    expect(diferenciasDeIngreso(await devuelto(), { ...escrito, monto: '1.500,50', medio: ' ' }))
+      .toEqual({ monto: '1500.50', medio: '' });
+  });
+
+  it('un campo en duda va aunque coincida', async () => {
+    expect(diferenciasDeIngreso(await devuelto(), escrito, new Set(['monto'] as const))).toEqual({ monto: '1000' });
+  });
 });

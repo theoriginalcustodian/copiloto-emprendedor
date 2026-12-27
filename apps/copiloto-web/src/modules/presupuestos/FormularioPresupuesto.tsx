@@ -3,6 +3,9 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import {
   calcularTotalAproximado,
   crearPresupuesto,
+  diferenciasDePresupuesto,
+  esResultadoIncierto,
+  sePuedeReemplazar,
   formatearImporte,
   listarConceptos,
   decimalParaEditar,
@@ -136,6 +139,31 @@ export function FormularioPresupuesto({
   // reintentos del mismo submit (comportamiento previo).
   const idemKey = useRef(mensajeId != null ? `presupuesto:${mensajeId}` : generarId());
   const [error, setError] = useState<string | null>(null);
+  /**
+   * E1.111 — tras un resultado incierto el reintento lleva la misma clave y el servidor devuelve el
+   * presupuesto del primer intento sin compararlo: si no es lo escrito, se reemplaza.
+   */
+  const incierto = useRef(false);
+  /** Lo que se mandó con la clave de hoy: si siempre fue lo mismo, no hay nada que comparar. */
+  const mandados = useRef(new Set<string>());
+  /** A quién reemplaza el alta. Cambia junto con la clave y los dos quedan fijos para los reintentos. */
+  const reemplaza = useRef(corrige?.id);
+  /** El que ya está guardado y todavía no es lo escrito. */
+  const yaCreado = useRef<{ presupuesto: Presupuesto; sugerencias: SugerenciasPresupuesto | null } | null>(null);
+  /** Quedó el del primer intento y no se puede reemplazar: se avisa antes de abrirlo. */
+  const [sinReemplazar, setSinReemplazar] = useState<Presupuesto | null>(null);
+  const vivo = useRef(true);
+  useEffect(() => {
+    vivo.current = true;
+    return () => { vivo.current = false; };
+  }, []);
+
+  /** Cancelar cuando ya se sabe que quedó guardado avisa lo que quedó. */
+  function cancelar() {
+    if (yaCreado.current != null) onCreado(yaCreado.current.presupuesto, yaCreado.current.sugerencias);
+    else onCancelar();
+  }
+
   const [conceptos, setConceptos] = useState<readonly Concepto[]>([]);
 
   useEffect(() => {
@@ -193,6 +221,10 @@ export function FormularioPresupuesto({
   async function guardar() {
     // Guard SÍNCRONO (ver mobile): `enviando` recién cambia en el próximo render y dos clicks rápidos pasaban.
     if (enviandoRef.current) return;
+    if (sinReemplazar != null) {
+      cancelar();
+      return;
+    }
     const aviso = avisoDeItems(items);
     if (aviso != null) {
       setError(aviso);
@@ -201,25 +233,55 @@ export function FormularioPresupuesto({
     enviandoRef.current = true;
     setEnviando(true);
     setError(null);
-    try {
-      const res = await crearPresupuesto({
-        concepto: concepto.trim(),
-        receptor: {
-          nombre: nombre.trim(),
-          docTipo: Number(docTipo),
-          docNro: docNro.trim(),
-          contacto: contacto.trim(),
-        },
-        items: itemsValidos,
-        ...(corrige != null ? { reemplazaA: corrige.id } : {}),
+    const pedido = {
+      concepto: concepto.trim(),
+      receptor: {
+        nombre: nombre.trim(),
+        docTipo: Number(docTipo),
+        docNro: docNro.trim(),
+        contacto: contacto.trim(),
+      },
+      items: itemsValidos,
+    };
+    const mandar = () => {
+      mandados.current.add(JSON.stringify(pedido));
+      return crearPresupuesto({
+        ...pedido,
+        ...(reemplaza.current !== undefined ? { reemplazaA: reemplaza.current } : {}),
         idemKey: idemKey.current,
       });
+    };
+    try {
+      let res = await mandar();
+      // Con el formulario cerrado no se escribe: quien escucha relee.
+      if (
+        res.status === 'ok' &&
+        incierto.current &&
+        vivo.current &&
+        mandados.current.size > 1 &&
+        diferenciasDePresupuesto(res.presupuesto, pedido).length > 0
+      ) {
+        yaCreado.current = { presupuesto: res.presupuesto, sugerencias: res.sugerencias ?? null };
+        if (!sePuedeReemplazar(res.presupuesto)) {
+          setSinReemplazar(res.presupuesto);
+          setError(
+            `Quedó guardado lo del primer intento, como N° ${res.presupuesto.numero}, y no lo que está escrito ahora. ` +
+              'No lo reemplazamos porque ya cambió de estado o tiene factura.',
+          );
+          return;
+        }
+        reemplaza.current = res.presupuesto.id;
+        idemKey.current = generarId();
+        mandados.current.clear();
+        res = await mandar();
+      }
       if (res.status === 'no_disponible') {
         setError('Los presupuestos todavía no están disponibles en tu copiloto.');
         return;
       }
       onCreado(res.presupuesto, res.sugerencias ?? null);
     } catch (e) {
+      if (esResultadoIncierto(e)) incierto.current = true;
       setError(textoDeFalloAlGuardar(e));
     } finally {
       enviandoRef.current = false;
@@ -229,7 +291,7 @@ export function FormularioPresupuesto({
 
   function alSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!puedeGuardar) return;
+    if (!puedeGuardar && sinReemplazar == null) return;
     void guardar();
   }
 
@@ -409,11 +471,11 @@ export function FormularioPresupuesto({
       )}
 
       <div className="formulario-presupuesto__acciones" data-testid="presupuesto-acciones">
-        <Button type="button" variant="cancel" onClick={onCancelar} data-testid="presupuesto-cancelar">
+        <Button type="button" variant="cancel" onClick={cancelar} data-testid="presupuesto-cancelar">
           Cancelar
         </Button>
-        <Button type="submit" disabled={!puedeGuardar} data-testid="presupuesto-guardar">
-          {enviando ? 'Guardando…' : 'Guardar el presupuesto'}
+        <Button type="submit" disabled={!puedeGuardar && sinReemplazar == null} data-testid="presupuesto-guardar">
+          {sinReemplazar != null ? `Ver el N° ${sinReemplazar.numero}` : enviando ? 'Guardando…' : 'Guardar el presupuesto'}
         </Button>
       </div>
     </form>

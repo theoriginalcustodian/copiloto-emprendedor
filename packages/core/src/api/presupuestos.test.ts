@@ -14,6 +14,9 @@ import {
   listadoTruncado,
   listarPresupuestos,
   obtenerPresupuesto,
+  diferenciasDePresupuesto,
+  sePuedeReemplazar,
+  type Presupuesto,
 } from './presupuestos';
 
 /** Molde: `catalogo.test.ts` — `HttpPort` FAKE, sin `fetch` real. */
@@ -638,4 +641,37 @@ describe('listarPresupuestos por páginas (E1.21a)', () => {
       expect(pedidos[0]!.path).toBe('/presupuestos');
     },
   );
+});
+
+describe('qué difiere y cuándo se puede reemplazar (E1.111)', () => {
+  const devuelto = {
+    id: 4, concepto: 'Pintura',
+    receptor: { nombre: 'Ana', docTipo: 99, docNro: '', contacto: '', condicionIva: 5, domicilio: 'x' },
+    items: [{ orden: 0, descripcion: 'Pared', cantidad: '1.23', precioUnitario: '100.00', codigo: '' }],
+    estado: 'pendiente', facturado: false, facturaId: null, reemplazadoPor: null,
+  } as unknown as Presupuesto;
+  const escrito = {
+    concepto: 'Pintura',
+    receptor: { nombre: 'Ana', docTipo: 99, docNro: '', contacto: '' },
+    items: [{ descripcion: 'Pared', cantidad: '1.234', precioUnitario: '100' }],
+  };
+
+  it('compara cantidad y precio a dos decimales, y no mira IVA ni domicilio', () => {
+    expect(diferenciasDePresupuesto(devuelto, escrito)).toEqual([]);
+  });
+
+  it('nombra lo que cambió', () => {
+    expect(diferenciasDePresupuesto(devuelto, {
+      concepto: 'Otra',
+      receptor: { ...escrito.receptor, contacto: 'ana@mail.com' },
+      items: [{ descripcion: 'Pared', cantidad: '1.234', precioUnitario: '120' }],
+    })).toEqual(['concepto', 'receptor', 'items']);
+  });
+
+  it('sólo se reemplaza uno pendiente, sin factura y sin reemplazo', () => {
+    expect(sePuedeReemplazar(devuelto)).toBe(true);
+    for (const cambio of [{ estado: 'aprobado' }, { estado: null }, { facturado: true }, { facturaId: 'f1' }, { reemplazadoPor: 9 }]) {
+      expect(sePuedeReemplazar({ ...devuelto, ...cambio } as Presupuesto)).toBe(false);
+    }
+  });
 });
