@@ -27,6 +27,7 @@ import {
   obtenerComprobante,
   type Comprobante,
   esRechazoDeArca,
+  facturaSalio,
   tituloDeFacturaNoEmitida,
   type ConfirmarResultado,
   type DatosVentaInput,
@@ -456,7 +457,8 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
    */
   useEffect(() => {
     if (!facturaId) return;
-    const emitiendo = estadoFacturaActual?.estado === 'emitiendo' || estadoFacturaActual?.estado === 'emitida';
+    // `entregada` también: llega con el PDF y antes de `terminado` (falta archivar la copia).
+    const emitiendo = estadoFacturaActual !== null && confirmacionTomada(estadoFacturaActual);
     const mirandoDuda =
       enDuda &&
       estadoFacturaActual !== null &&
@@ -491,17 +493,23 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
    * tengo ninguna factura 18, solo veo hasta la 15"), y el control por HTTP confirmó que el backend
    * sí las tenía: las 24 filas estaban, la 18 primera.
    *
-   * Corta por `terminado` y no por `estado === 'emitida'`, por la misma razón que el poll de arriba:
-   * entre el CAE y el PDF hay una ventana, y releer en el medio trae el comprobante a medio hacer.
-   * `terminado` cubre además `rechazada`/`cancelada` — releer ahí no agrega un comprobante, pero
-   * tampoco molesta, y evita enumerar estados que el backend puede ampliar.
+   * Se relee dos veces: cuando la factura sale, para que esté aunque la persona toque «Nueva factura»
+   * antes del final, y al terminar, que es cuando la fila ya tiene su PDF. `terminado` cubre además
+   * `rechazada`/`cancelada`: releer ahí no agrega un comprobante y tampoco molesta.
    */
+  const salio = facturaSalio(estadoFacturaActual);
+  const termino = estadoFacturaActual?.terminado === true;
   useEffect(() => {
-    if (estadoFacturaActual?.terminado !== true) return;
+    if (!salio && !termino) return;
     void refComprobantes.current?.recargar();
     // «Facturado este mes» cambia con el comprobante recién emitido (o anulado): misma razón.
     void refResumen.current?.recargar();
-  }, [estadoFacturaActual?.terminado, estadoFacturaActual?.estado]);
+  }, [facturaId, salio, termino]);
+
+  // La factura recién emitida se debe. Una sola vez: cobrarla después ya tiene su propio aviso.
+  useEffect(() => {
+    if (salio) void refMeDeben.current?.recargar();
+  }, [facturaId, salio]);
 
   /**
    * El tirón-para-actualizar. Es el ÚNICO camino que cubre lo que cambió **fuera** de esta app —otro
