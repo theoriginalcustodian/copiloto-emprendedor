@@ -53,7 +53,7 @@ class StoreFalso:
 
 
 def _app(store: StoreFalso, abiertos: list, señales: list) -> FastAPI:
-    async def abrir_borrador(cliente_id, cuit, factura_id):
+    async def abrir_borrador(cliente_id, cuit, factura_id, contenido):
         abiertos.append(factura_id)
         return True
 
@@ -102,7 +102,7 @@ def test_control_un_presupuesto_pendiente_se_factura_normal():
     assert abiertos == [r.json()["factura_id"]]
     assert store.factura_id == r.json()["factura_id"]
     assert store.estado == "aprobado"
-    assert "cargar_cliente" in señales and "agregar_item" in señales
+    assert señales == [], "el contenido viaja en el arranque, no en señales"
 
 
 def test_control_un_presupuesto_ya_aprobado_se_puede_facturar():

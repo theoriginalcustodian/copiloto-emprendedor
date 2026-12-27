@@ -1813,7 +1813,10 @@ def _run_emitir_factura(arguments, ctx, idem_key, now_iso_provider,
             previo = await consultar_factura_dictado(ctx.cliente_id, factura_id)
             if previo and (previo.get("resultado") or {}).get("cae"):
                 return "ya_emitida", None, continuando, factura_id
-            await abrir_borrador_dictado(ctx.cliente_id, cuit, factura_id)
+            if not await abrir_borrador_dictado(ctx.cliente_id, cuit, factura_id):
+                # Ya estaba abierto (un reintento que la búsqueda todavía no ve): lo cargado se compara
+                # abajo. Sin esto los mismos ítems se sumaban otra vez.
+                estado_previo = await consultar_factura_dictado(ctx.cliente_id, factura_id)
 
         await signal_factura_dictado(ctx.cliente_id, factura_id, "cargar_datos_venta", {
             "fecha": borrador.datos_venta.fecha.isoformat(),
