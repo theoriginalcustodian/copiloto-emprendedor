@@ -67,14 +67,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "6000"
-- scrollUntilVisible:
-    element:
-      id: facturacion-mis-comprobantes-anulacion-${output.clave}
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-mis-comprobantes-anulacion-${output.clave}
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -114,14 +110,10 @@ onFlowComplete:
       id: facturacion-mis-comprobantes-anulacion-${output.clave}-confirmar
     timeout: 60000
     optional: true
-- scrollUntilVisible:
-    element:
-      id: facturacion-mis-comprobantes-anulacion-${output.clave}
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-mis-comprobantes-anulacion-${output.clave}
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -135,14 +127,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "8000"
-- scrollUntilVisible:
-    element:
-      id: facturacion-mis-comprobantes-anulacion-${output.clave}
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-mis-comprobantes-anulacion-${output.clave}
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -177,14 +165,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "3000"
-- scrollUntilVisible:
-    element:
-      id: facturacion-mis-comprobantes-anulacion-${output.clave}
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-mis-comprobantes-anulacion-${output.clave}
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -219,14 +203,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "6000"
-- scrollUntilVisible:
-    element:
-      id: facturacion-mis-comprobantes-anulacion-${output.clave}
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-mis-comprobantes-anulacion-${output.clave}
 - runFlow:
     file: _rec-espera.yaml
     env:

@@ -70,12 +70,13 @@ jobs:
           path: apk-recorrida/app-prueba.apk
           retention-days: 1
   recorrer:
-    name: recorrer (letra ${{ matrix.letra }})
+    name: recorrer (letra ${{ matrix.letra }}, ${{ matrix.grupo }})
     needs: compilar
     strategy:
       fail-fast: false
       matrix:
         letra: ['1.0', '1.3']
+        grupo: [uno, dos]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -93,9 +94,13 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle
           test -w /dev/kvm || { echo "::error::no hay KVM"; exit 1; }
-      # Sólo en la recorrida: que ARCA de mentira rechace la clave «mala» al vincular. No toca el repo.
-      - name: Clave mala en ARCA de mentira
+      # Sólo en la recorrida (no se mergea): el ARCA de MENTIRA rechaza la clave «mala», y además atiende
+      # las cuentas en ambiente «prod», que es donde arranca una cuenta nueva. Sigue sin salir a la red.
+      - name: Ajustar ARCA de mentira
         run: |
+          sed -i 's/^    if gw._production:$/    if False:/' scripts/entorno-prueba/fingidos.py
+          sed -i "s/CHECK (ambiente = 'dev')/CHECK (ambiente IN ('dev','prod'))/" scripts/entorno-prueba/entorno.sh
+          grep -q '^    if False:$' scripts/entorno-prueba/fingidos.py && grep -q "IN ('dev','prod')" scripts/entorno-prueba/entorno.sh
           sed -i 's/^    def createCert(self, usuario, clave, alias):$/&\n        if clave == "mala":\n            raise Exception("clave o usuario incorrecto (fingido)")/' scripts/entorno-prueba/fingidos.py
           grep -q 'clave == "mala"' scripts/entorno-prueba/fingidos.py
       - name: Levantar el servidor de prueba
@@ -120,7 +125,7 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           APK: ${{ runner.temp }}/app-prueba.apk
-          ETIQUETA: ${{ inputs.etiqueta || 'uno' }}
+          ETIQUETA: ${{ inputs.etiqueta || matrix.grupo }}
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
         with:
@@ -146,6 +151,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-recorridos-${{ matrix.letra }}
+          name: android-recorridos-${{ matrix.letra }}-${{ matrix.grupo }}
           path: salida
           retention-days: 7

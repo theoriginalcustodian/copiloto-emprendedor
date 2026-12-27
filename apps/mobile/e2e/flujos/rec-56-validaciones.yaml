@@ -97,14 +97,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "3000"
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-cliente-motivo
-    direction: UP
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-cliente-motivo
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -128,14 +124,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "3000"
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-cliente-motivo
-    direction: UP
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-cliente-motivo
 - runFlow:
     file: _rec-espera.yaml
     env:

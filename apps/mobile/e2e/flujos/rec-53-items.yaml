@@ -14,7 +14,6 @@ onFlowComplete:
     file: _rec-fact.yaml
 - runFlow:
     file: _rec-paso1.yaml
-- evalScript: ${output.monto = String(100000 + (Math.floor(Date.now() / 1000) % 800000))}
 - runFlow:
     file: _rec-item.yaml
     env:
@@ -29,89 +28,48 @@ onFlowComplete:
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-cliente-condicion-iva-opcion-5
+      ID: "facturacion-paso-cliente-condicion-iva-opcion-5"
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-cliente-tipo-doc-opcion-96
+      ID: "facturacion-paso-cliente-tipo-doc-opcion-96"
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-cliente-nro-doc-input
+      ID: "facturacion-paso-cliente-nro-doc-input"
 - inputText: "123"
 - hideKeyboard
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-cliente-continuar
-- runFlow:
-    file: _rec-espera.yaml
-    env:
-      MS: "3000"
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-cliente-motivo
-    direction: UP
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
-- runFlow:
-    file: _rec-espera.yaml
-    env:
-      MS: "1500"
-- takeScreenshot: 01-dni-mal
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: facturacion-paso-cliente-nro-doc-input
-- eraseText: 15
-- inputText: "30111222"
-- hideKeyboard
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: facturacion-paso-cliente-continuar
+      ID: "facturacion-paso-cliente-continuar"
 - extendedWaitUntil:
     visible:
       id: facturacion-paso-resumen-confirmar
     timeout: 60000
     optional: true
 - runFlow:
-    file: _rec-espera.yaml
+    file: _rec-ver.yaml
     env:
-      MS: "1500"
-- takeScreenshot: 02-resumen-dni
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-resumen-cliente
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
-- runFlow:
-    file: _rec-espera.yaml
-    env:
-      MS: "1500"
-- takeScreenshot: 03-resumen-dni-cliente
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: facturacion-paso-resumen-editar
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: facturacion-paso-resumen-editar-items
+      ID: facturacion-paso-resumen-cliente
 - runFlow:
     file: _rec-espera.yaml
     env:
       MS: "2000"
+- takeScreenshot: 01-dni-123
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: "facturacion-paso-resumen-editar"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: "facturacion-paso-resumen-editar-items"
 - runFlow:
     file: _rec-espera.yaml
     env:
-      MS: "1500"
-- takeScreenshot: 04-volver-a-items
+      MS: "2000"
+- takeScreenshot: 02-volver-a-items
 - runFlow:
     file: _rec-item.yaml
     env:
@@ -119,119 +77,80 @@ onFlowComplete:
       CANT: "3"
       PRECIO: "1500,50"
 - runFlow:
-    file: _rec-espera.yaml
+    file: _rec-ver.yaml
     env:
-      MS: "3000"
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-items-fila-0
-    direction: UP
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+      ID: facturacion-paso-items-fila-0
 - runFlow:
     file: _rec-espera.yaml
     env:
-      MS: "1500"
-- takeScreenshot: 05-dos-items
+      MS: "2000"
+- takeScreenshot: 03-dos-items
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-items-editar-1
-- runFlow:
-    file: _rec-espera.yaml
-    env:
-      MS: "1500"
-- runFlow:
-    file: _rec-espera.yaml
-    env:
-      MS: "1500"
-- takeScreenshot: 06-editando
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: facturacion-paso-items-cantidad-input
-- eraseText: 6
-- inputText: "4"
-- hideKeyboard
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: facturacion-paso-items-agregar
+      ID: "facturacion-paso-items-eliminar-1"
 - runFlow:
     file: _rec-espera.yaml
     env:
       MS: "3000"
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-items-fila-0
-    direction: UP
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-item.yaml
+    env:
+      DESC: "Segundo corregido"
+      CANT: "4"
+      PRECIO: "1500,50"
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-items-fila-0
 - runFlow:
     file: _rec-espera.yaml
     env:
-      MS: "1500"
-- takeScreenshot: 07-corregido
+      MS: "2000"
+- takeScreenshot: 04-corregido
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-items-eliminar-0
+      ID: "facturacion-paso-items-eliminar-0"
 - runFlow:
     file: _rec-espera.yaml
     env:
       MS: "3000"
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-items-total
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-items-total
 - runFlow:
     file: _rec-espera.yaml
     env:
-      MS: "1500"
-- takeScreenshot: 08-quitado
+      MS: "2000"
+- takeScreenshot: 05-quitado
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-items-volver
+      ID: "facturacion-paso-items-volver"
 - extendedWaitUntil:
     visible:
       id: facturacion-paso-resumen-confirmar
     timeout: 60000
     optional: true
 - runFlow:
-    file: _rec-espera.yaml
+    file: _rec-ver.yaml
     env:
-      MS: "1500"
-- takeScreenshot: 09-resumen
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-resumen-total
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+      ID: facturacion-paso-resumen-total
 - runFlow:
     file: _rec-espera.yaml
     env:
-      MS: "1500"
-- takeScreenshot: 10-resumen-total
+      MS: "2000"
+- takeScreenshot: 06-resumen-total
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-resumen-editar
+      ID: "facturacion-paso-resumen-editar"
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-resumen-editar-cliente
+      ID: "facturacion-paso-resumen-editar-cliente"
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -239,51 +158,84 @@ onFlowComplete:
 - runFlow:
     file: _rec-espera.yaml
     env:
-      MS: "1500"
-- takeScreenshot: 11-editar-cliente
+      MS: "2000"
+- takeScreenshot: 07-editar-cliente
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-cliente-condicion-iva-opcion-5
+      ID: "facturacion-paso-cliente-tipo-doc-opcion-96"
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-cliente-tipo-doc-opcion-86
+      ID: "facturacion-paso-cliente-nro-doc-input"
+- eraseText: 15
+- inputText: "30111222"
+- hideKeyboard
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-cliente-nro-doc-input
+      ID: "facturacion-paso-cliente-continuar"
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-resumen-confirmar
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-resumen-cliente
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- takeScreenshot: 08-resumen-dni
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: "facturacion-paso-resumen-editar"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: "facturacion-paso-resumen-editar-cliente"
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "2000"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: "facturacion-paso-cliente-tipo-doc-opcion-86"
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: "facturacion-paso-cliente-nro-doc-input"
 - eraseText: 15
 - inputText: "20111111112"
 - hideKeyboard
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-cliente-continuar
+      ID: "facturacion-paso-cliente-continuar"
 - extendedWaitUntil:
     visible:
       id: facturacion-paso-resumen-confirmar
     timeout: 60000
     optional: true
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-resumen-cliente
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-resumen-cliente
 - runFlow:
     file: _rec-espera.yaml
     env:
-      MS: "1500"
-- takeScreenshot: 12-resumen-cuil
+      MS: "2000"
+- takeScreenshot: 09-resumen-cuil
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: facturacion-paso-resumen-cancelar
+      ID: "facturacion-paso-resumen-cancelar"
 - runFlow:
     file: _rec-espera.yaml
     env:
       MS: "3000"
-- takeScreenshot: 13-cancelada
+- takeScreenshot: 10-cancelada

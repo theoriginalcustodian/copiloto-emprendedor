@@ -75,14 +75,10 @@ onFlowComplete:
     env:
       MS: "1500"
 - takeScreenshot: 02-perfil-mal
-- scrollUntilVisible:
-    element:
-      id: afip-perfil-cuit
-    direction: UP
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: afip-perfil-cuit
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -110,14 +106,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "3000"
-- scrollUntilVisible:
-    element:
-      id: afip-bloque-arca
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: afip-bloque-arca
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -164,14 +156,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "8000"
-- scrollUntilVisible:
-    element:
-      id: afip-bloque-arca
-    direction: UP
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: afip-bloque-arca
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -187,17 +175,22 @@ onFlowComplete:
     env:
       ID: afip-arca-rehacer
 - runFlow:
+    when:
+      visible:
+        id: afip-arca-paso-1-continuar
+    commands:
+      - tapOn:
+          id: afip-arca-paso-1-continuar
+      - tapOn:
+          id: afip-arca-paso-2-confirmar
+- runFlow:
     file: _rec-espera.yaml
     env:
       MS: "2000"
-- scrollUntilVisible:
-    element:
-      id: afip-bloque-arca
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: afip-bloque-arca
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -235,13 +228,6 @@ onFlowComplete:
 - runFlow:
     when:
       visible:
-        id: panel-funciones-pestana
-    file: _abrir_funcion.yaml
-    env:
-      FUNCION: facturacion
-- runFlow:
-    when:
-      visible:
         id: tile-facturacion
     commands:
       - tapOn:
@@ -258,14 +244,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "3000"
-- scrollUntilVisible:
-    element:
-      id: afip-bloque-arca
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: afip-bloque-arca
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -294,14 +276,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "3000"
-- scrollUntilVisible:
-    element:
-      id: afip-bloque-arca
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: afip-bloque-arca
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -344,14 +322,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "10000"
-- scrollUntilVisible:
-    element:
-      id: afip-bloque-arca
-    direction: UP
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: afip-bloque-arca
 - runFlow:
     file: _rec-espera.yaml
     env:

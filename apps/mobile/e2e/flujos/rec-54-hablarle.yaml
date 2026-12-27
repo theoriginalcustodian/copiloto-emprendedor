@@ -38,14 +38,10 @@ onFlowComplete:
     env:
       MS: "1500"
 - takeScreenshot: 02-propuesta
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-resumen-total
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-resumen-total
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -118,14 +114,10 @@ onFlowComplete:
     env:
       MS: "1500"
 - takeScreenshot: 07-dictado
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-resumen-total
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-resumen-total
 - runFlow:
     file: _rec-espera.yaml
     env:

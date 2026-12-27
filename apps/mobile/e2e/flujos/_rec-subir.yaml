@@ -1,0 +1,9 @@
+# Sube un poco el contenido, para que lo de abajo no quede tapado por el campo que flota.
+appId: app.copiloto.emprendedor.e2e
+---
+- swipe:
+    start: 50%, 60%
+    end: 50%, 40%
+    duration: 700
+- waitForAnimationToEnd:
+    timeout: 3000

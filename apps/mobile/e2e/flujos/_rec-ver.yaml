@@ -1,0 +1,23 @@
+# Acerca ID a la vista con deslizamientos cortos, sin tocarlo.
+appId: app.copiloto.emprendedor.e2e
+---
+- repeat:
+    times: 14
+    while:
+      notVisible:
+        id: ${ID}
+    commands:
+      - swipe:
+          start: 50%, 42%
+          end: 50%, 62%
+          duration: 600
+- repeat:
+    times: 14
+    while:
+      notVisible:
+        id: ${ID}
+    commands:
+      - swipe:
+          start: 50%, 60%
+          end: 50%, 42%
+          duration: 600

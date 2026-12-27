@@ -1,27 +1,27 @@
-# Lleva un elemento al centro (con letra grande queda fuera de vista) y lo toca.
+# Acerca ID con deslizamientos cortos (sin salir del medio de la pantalla) y lo toca.
+# Con `scrollUntilVisible` se pasaba de largo en Facturación y terminaba abriendo las notificaciones.
 appId: app.copiloto.emprendedor.e2e
 ---
-- scrollUntilVisible:
-    element:
-      id: ${ID}
-    direction: DOWN
-    speed: 60
-    timeout: 3000
-    centerElement: true
-    optional: true
-- runFlow:
-    when:
+- repeat:
+    times: 8
+    while:
       notVisible:
         id: ${ID}
     commands:
-      - scrollUntilVisible:
-          element:
-            id: ${ID}
-          direction: UP
-          speed: 60
-          timeout: 6000
-          centerElement: true
-          optional: true
+      - swipe:
+          start: 50%, 60%
+          end: 50%, 42%
+          duration: 600
+- repeat:
+    times: 14
+    while:
+      notVisible:
+        id: ${ID}
+    commands:
+      - swipe:
+          start: 50%, 42%
+          end: 50%, 62%
+          duration: 600
 - tapOn:
     id: ${ID}
     optional: true

@@ -37,14 +37,10 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "1500"
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-datos-venta-fechas-servicio
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fechas-servicio
 - runFlow:
     file: _rec-espera.yaml
     env:
@@ -63,6 +59,8 @@ onFlowComplete:
     env:
       ID: facturacion-paso-datos-venta-condicion-venta-opcion-contado
 - runFlow:
+    file: _rec-subir.yaml
+- runFlow:
     file: _rec-tocar.yaml
     env:
       ID: facturacion-paso-datos-venta-continuar
@@ -70,19 +68,17 @@ onFlowComplete:
     file: _rec-espera.yaml
     env:
       MS: "3000"
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-datos-venta-fechas-servicio
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-datos-venta-fechas-servicio
 - runFlow:
     file: _rec-espera.yaml
     env:
       MS: "1500"
 - takeScreenshot: 02-faltan-dos-fechas
+- runFlow:
+    file: _rec-subir.yaml
 - runFlow:
     file: _rec-tocar.yaml
     env:
@@ -92,6 +88,8 @@ onFlowComplete:
 - inputText: "${ANIO}"
 - hideKeyboard
 - runFlow:
+    file: _rec-subir.yaml
+- runFlow:
     file: _rec-tocar.yaml
     env:
       ID: facturacion-paso-datos-venta-vto-pago-dia
@@ -99,19 +97,17 @@ onFlowComplete:
 - inputText: "${MES}"
 - inputText: "${ANIO}"
 - hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-datos-venta-servicio-desde
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-datos-venta-servicio-desde
 - runFlow:
     file: _rec-espera.yaml
     env:
       MS: "1500"
 - takeScreenshot: 03-tres-fechas
+- runFlow:
+    file: _rec-subir.yaml
 - runFlow:
     file: _rec-tocar.yaml
     env:
@@ -140,14 +136,10 @@ onFlowComplete:
     env:
       MS: "1500"
 - takeScreenshot: 05-resumen
-- scrollUntilVisible:
-    element:
-      id: facturacion-paso-resumen-total
-    direction: DOWN
-    speed: 80
-    timeout: 10000
-    centerElement: true
-    optional: true
+- runFlow:
+    file: _rec-ver.yaml
+    env:
+      ID: facturacion-paso-resumen-total
 - runFlow:
     file: _rec-espera.yaml
     env:
