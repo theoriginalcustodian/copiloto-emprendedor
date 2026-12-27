@@ -107,6 +107,8 @@ class FacturaWorkflow:
         self._ultima_clave_srv = 0
         self._estado = EstadoFactura.BORRADOR
         self._errores: list[dict] = []
+        # La regla del DNI y el CUIL con la que valida esta ejecución; la fija `_recalcular`.
+        self._documento_estricto = True
         self._cancelado = False
         self._confirmado = False
         self._resultado: dict | None = None
@@ -170,6 +172,8 @@ class FacturaWorkflow:
         except (KeyError, ValueError, TypeError, OverflowError) as exc:
             self._motivo = f"datos de venta inválidos: {exc}"
             self._motivo_codigo = "datos_venta_invalidos"
+        else:
+            self._borrar_aviso("datos_venta_invalidos")
         self._recalcular()
 
     @workflow.signal
@@ -191,6 +195,7 @@ class FacturaWorkflow:
             self._motivo_codigo = "item_invalido"
         else:
             self._poner_item(item, clave)
+            self._borrar_aviso("item_invalido")
         self._recalcular()
 
     @workflow.signal
@@ -221,6 +226,8 @@ class FacturaWorkflow:
         except (ValueError, TypeError, OverflowError) as exc:
             self._motivo = f"datos del cliente inválidos: {exc}"
             self._motivo_codigo = "cliente_invalido"
+        else:
+            self._borrar_aviso("cliente_invalido")
         self._recalcular()
 
     @workflow.signal
@@ -356,7 +363,8 @@ class FacturaWorkflow:
 
         self._estado = EstadoFactura.EMITIENDO
         hoy = self._hoy()
-        payload = armar_payload_wsfe(self._perfil, self._borrador, hoy=hoy)
+        payload = armar_payload_wsfe(self._perfil, self._borrador, hoy=hoy,
+                                     documento_estricto=self._documento_estricto)
 
         # El nombre del receptor viaja aparte del payload: el WSFE no lo pide, así que si no
         # se pasa explícitamente no queda registrado en ningún lado y el detalle de una
@@ -484,6 +492,11 @@ class FacturaWorkflow:
             return hoy_del_negocio(workflow.now())
         return workflow.now().date()
 
+    def _borrar_aviso(self, codigo: str) -> None:
+        """El dato llegó bien: el aviso de cuando llegó mal ya no vale. Los de otros datos quedan."""
+        if self._motivo_codigo == codigo:
+            self._motivo = self._motivo_codigo = None
+
     def _poner_item(self, item: Item, clave: str) -> None:
         items = self._borrador.items
         if not clave:
@@ -514,12 +527,16 @@ class FacturaWorkflow:
                             EstadoFactura.CANCELADA):
             return
         hoy = self._hoy()
+        # `patched`: una factura confirmada con la regla vieja tiene que poder volver a leerse y emitirse.
+        self._documento_estricto = workflow.patched("documento-del-receptor")
         self._errores = [
             {"codigo": e.codigo, "campo": e.campo, "mensaje": e.mensaje}
-            for e in validar_factura_completa(self._perfil, self._borrador, hoy=hoy)
+            for e in validar_factura_completa(self._perfil, self._borrador, hoy=hoy,
+                                              documento_estricto=self._documento_estricto)
         ]
         self._estado = siguiente_estado(
-            self._estado, perfil=self._perfil, borrador=self._borrador, hoy=hoy)
+            self._estado, perfil=self._perfil, borrador=self._borrador, hoy=hoy,
+            documento_estricto=self._documento_estricto)
 
     def _token(self) -> str:
         """Huella determinística del contenido confirmable. Cambia si cambia cualquier dato."""

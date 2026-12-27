@@ -25,6 +25,8 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import Enum
 from typing import Iterable
 
+from importes import plata_corta
+
 # ---------------------------------------------------------------------------
 # Códigos de AFIP. No son "constantes mágicas": son la tabla oficial del organismo.
 # ---------------------------------------------------------------------------
@@ -100,6 +102,13 @@ class TipoDoc(int, Enum):
     CUIL = 86
     DNI = 96
     CONSUMIDOR_FINAL = 99
+
+
+# Cuántos dígitos tiene cada tipo de documento. Sólo los que conocemos: un tipo que no está acá
+# **pasa sin chequear**, a propósito. La postura es rechazar únicamente lo IMPOSIBLE, no lo
+# desconocido — si mañana entra un pasaporte, que falle en AFIP con el error de AFIP y no acá con una
+# regla mía que se quedó vieja.
+LARGOS_DE_DOC = {TipoDoc.CUIT: (11,), TipoDoc.CUIL: (11,), TipoDoc.DNI: (7, 8)}
 
 
 class CondicionIVA(int, Enum):
@@ -423,6 +432,21 @@ def validar_cuit(cuit: str) -> bool:
     return verificador == int(cuit[10])
 
 
+def _documento_imposible(receptor: Receptor) -> str | None:
+    """Por qué ese DNI o CUIL no puede existir, o `None`. No verifica que exista."""
+    numero = receptor.nro_doc.strip()
+    if receptor.tipo_doc is TipoDoc.DNI:
+        largos = LARGOS_DE_DOC[TipoDoc.DNI]
+        # Sin los ceros de adelante: a ARCA va `int(numero)`, y «0000123» es el «123».
+        if len(numero) not in largos or len(numero.lstrip("0")) < min(largos):
+            return "El DNI del cliente tiene que tener 7 u 8 números."
+    elif receptor.tipo_doc is TipoDoc.CUIL:
+        # Once ceros pasan el dígito verificador.
+        if not numero.strip("0") or not validar_cuit(numero):
+            return "El CUIL del cliente no es válido."
+    return None
+
+
 def validar_perfil(perfil: PerfilFiscal | None) -> list[ErrorValidacion]:
     """R7 — sin perfil fiscal completo no se emite. Fail-closed.
 
@@ -551,6 +575,7 @@ def validar_receptor(
     *,
     total: Decimal,
     tope_sin_identificar: Decimal = TOPE_CONSUMIDOR_FINAL_SIN_IDENTIFICAR,
+    documento_estricto: bool = True,
 ) -> list[ErrorValidacion]:
     """R1 (coherencia doc/condición) y R5 (tope de consumidor final sin identificar)."""
     if receptor is None:
@@ -574,7 +599,7 @@ def validar_receptor(
                 ErrorValidacion(
                     "supera_tope_sin_identificar",
                     "receptor.nro_doc",
-                    f"Por el monto (${total}) hay que identificar al cliente con CUIT, CUIL o DNI.",
+                    f"Por el monto ({plata_corta(str(total))}) hay que identificar al cliente con CUIT, CUIL o DNI.",
                 )
             )
         # R1: no es un error del usuario — se corrige solo en `normalizar_condicion_iva_receptor`.
@@ -592,6 +617,8 @@ def validar_receptor(
             errores.append(
                 ErrorValidacion("cuit_receptor_invalido", "receptor.nro_doc", "El CUIT del cliente no es válido.")
             )
+        elif documento_estricto and (mensaje := _documento_imposible(receptor)):
+            errores.append(ErrorValidacion("documento_receptor_invalido", "receptor.nro_doc", mensaje))
         if receptor.condicion_iva is CondicionIVA.CONSUMIDOR_FINAL and receptor.tipo_doc is TipoDoc.CUIT:
             # No es ilegal, pero casi siempre es un error de carga: si tiene CUIT, rara vez es CF.
             errores.append(
@@ -605,7 +632,7 @@ def validar_receptor(
 
 
 def validar_factura_completa(
-    perfil: PerfilFiscal | None, borrador: BorradorFactura, *, hoy: date
+    perfil: PerfilFiscal | None, borrador: BorradorFactura, *, hoy: date, documento_estricto: bool = True
 ) -> list[ErrorValidacion]:
     """Todas las reglas juntas. Devuelve TODO lo que falta, no el primer error."""
     errores: list[ErrorValidacion] = []
@@ -614,7 +641,7 @@ def validar_factura_completa(
     errores.extend(validar_items(borrador.items))
 
     total = _redondear(sum((i.subtotal for i in borrador.items), Decimal("0")))
-    errores.extend(validar_receptor(borrador.receptor, total=total))
+    errores.extend(validar_receptor(borrador.receptor, total=total, documento_estricto=documento_estricto))
     return errores
 
 
@@ -629,6 +656,7 @@ def siguiente_estado(
     perfil: PerfilFiscal | None,
     borrador: BorradorFactura,
     hoy: date,
+    documento_estricto: bool = True,
 ) -> EstadoFactura:
     """Calcula el estado que corresponde a los slots cargados. Función pura y total.
 
@@ -648,7 +676,7 @@ def siguiente_estado(
         return EstadoFactura.DATOS_VENTA_OK
 
     total = _redondear(sum((i.subtotal for i in borrador.items), Decimal("0")))
-    if validar_receptor(borrador.receptor, total=total):
+    if validar_receptor(borrador.receptor, total=total, documento_estricto=documento_estricto):
         return EstadoFactura.ITEMS_OK
     if validar_perfil(perfil):
         # El perfil incompleto frena antes de la confirmación: no tiene sentido mostrarle un resumen
@@ -669,14 +697,14 @@ def puede_emitir(estado: EstadoFactura) -> bool:
 
 
 def armar_payload_wsfe(
-    perfil: PerfilFiscal, borrador: BorradorFactura, *, hoy: date
+    perfil: PerfilFiscal, borrador: BorradorFactura, *, hoy: date, documento_estricto: bool = True
 ) -> dict:
     """Construye el payload de `createNextVoucher`. Falla si la factura no es válida.
 
     ⚠️ En Factura C la clave `Iva` se **omite** (no se manda lista vacía) — verificado en el spike del
     2026-07-21: la emisión pasó así. `ImpNeto` es el total y `ImpIVA` es 0.
     """
-    errores = validar_factura_completa(perfil, borrador, hoy=hoy)
+    errores = validar_factura_completa(perfil, borrador, hoy=hoy, documento_estricto=documento_estricto)
     if errores:
         raise ValueError(f"factura inválida, no se arma payload: {[str(e) for e in errores]}")
 
