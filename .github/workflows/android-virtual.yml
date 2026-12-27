@@ -34,7 +34,7 @@ jobs:
       matrix:
         include:
           - { apk: cambio, ref: '' }
-          - { apk: main, ref: f5ecee5c }
+          - { apk: main, ref: f5ecee5c6825ddde1c438230fca8f3dfb48da24a }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
