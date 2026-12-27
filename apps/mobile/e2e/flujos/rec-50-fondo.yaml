@@ -1,4 +1,4 @@
-# Prueba de E1.93 (no mergear): que lo último se vea entero con el teclado abierto y en un hilo largo.
+# Prueba de E1.93 (no mergear): abrir la app con 300 mensajes guardados y mirar cuánto tarda en llegar al final.
 appId: app.copiloto.emprendedor.e2e
 name: rec-50
 tags: [recorrida]
@@ -9,38 +9,20 @@ onFlowComplete:
 ---
 - runFlow: _rec-alta.yaml
 - runFlow: _rec-abrir-chat.yaml
-- repeat:
-    times: 8
-    commands:
-      - runFlow:
-          file: _rec-decir.yaml
-          env:
-            TEXTO: "un mensaje de relleno bastante largo para que la charla crezca mucho mas que la pantalla"
-      - runFlow:
-          file: _rec-espera.yaml
-          env:
-            MS: "3000"
-- takeScreenshot: h1-hilo-largo
-- launchApp:
-    stopApp: true
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "hola"
+- extendedWaitUntil:
+    visible:
+      id: chat-burbuja-odobi
+    timeout: 60000
+- runScript:
+    file: ../scripts/ayuda.js
+    env:
+      QUE: hilo
+      TEXTO: ""
 - runFlow:
     file: _rec-espera.yaml
     env:
-      MS: "8000"
-- takeScreenshot: h2-reabierta
-# Si abre en Mi día, se sube la charla arrastrando.
-- runFlow:
-    when:
-      visible:
-        id: chat-composer-tocar
-    commands:
-      - swipe:
-          start: 50%, 82%
-          end: 50%, 10%
-          duration: 400
-- takeScreenshot: h3-al-subir
-- runFlow:
-    file: _rec-espera.yaml
-    env:
-      MS: "3000"
-- takeScreenshot: h4-a-los-3s
+      MS: "60000"
