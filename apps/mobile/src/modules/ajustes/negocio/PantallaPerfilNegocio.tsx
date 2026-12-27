@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
 
 import {
   ApiError,
@@ -18,6 +19,7 @@ import {
   type PerfilNegocio,
 } from '@copiloto/core';
 
+import { SinGuardar } from '../../../navegacion/useSinGuardar';
 import {
   CampoSelect,
   CampoTexto,
@@ -420,8 +422,10 @@ export function PantallaPerfilNegocio() {
         setEstadoGuardado('error');
         return;
       }
-      setCampos(aCampos(res.perfil));
-      setGuardados(aCampos(res.perfil));
+      // Sólo el modo: la respuesta puede llegar con «Mi negocio» ya a medio editar.
+      const { modoCeremonia } = res.perfil;
+      setCampos((prev) => ({ ...prev, modoCeremonia }));
+      setGuardados((prev) => ({ ...prev, modoCeremonia }));
       setEstadoGuardado('ok');
     } catch (e) {
       setErrorGuardado(e instanceof ApiError ? (e.detail ?? e.message) : null);
@@ -433,13 +437,37 @@ export function PantallaPerfilNegocio() {
 
   const enviando = estadoGuardado === 'enviando';
 
+  // Estables: `MarcoGlass` rearma su gesto si `onVolver` cambia.
+  const volverDeTono = useCallback(() => setVerTono(false), []);
+  const volverDeModo = useCallback(() => setVerModo(false), []);
+
+  // Sin nada guardado no hay ficha a la que volver.
+  const sinFicha = sinDatosDeNegocio(guardados);
+  const sucio = (['queVende', 'aQuien', 'nombreComercial', 'horarioAtencion', 'telefono', 'email'] as const).some(
+    (c) => campos[c] !== guardados[c],
+  );
+  function cancelarEdicion() {
+    setCampos(guardados);
+    setErroresContacto({ telefono: null, email: null });
+    setAvisoQueVende(null);
+    setEstadoGuardado('idle');
+    setErrorGuardado(null);
+    setEditando(false);
+  }
+
   if (verTono) {
     return (
       <PantallaTono
-        onVolver={() => setVerTono(false)}
+        onVolver={volverDeTono}
+        // La respuesta puede llegar tarde, con «Mi negocio» ya a medio editar: actualiza sólo el tono.
         onGuardado={(perfil) => {
-          setCampos(aCampos(perfil));
-          setGuardados(aCampos(perfil));
+          const tono = {
+            formalidad: perfil.formalidad,
+            largoRespuesta: perfil.largoRespuesta,
+            nombreCopiloto: perfil.nombreCopiloto,
+          };
+          setCampos((prev) => ({ ...prev, ...tono }));
+          setGuardados((prev) => ({ ...prev, ...tono }));
         }}
       />
     );
@@ -468,7 +496,9 @@ export function PantallaPerfilNegocio() {
   // a confirmación, y sólo estando en automático.
   if (verModo) {
     return (
-      <MarcoGlass titulo="Antes de guardar" icono="miNegocio" sinIcono testID="pantalla-modo">
+      // `key`: sin ella React reusa este marco para «Mi negocio» y tras un arrastre queda abajo.
+      <MarcoGlass key="modo" titulo="Antes de guardar" icono="miNegocio" sinIcono testID="pantalla-modo" onVolver={volverDeModo}>
+        <SinGuardar sucio={false} ocupado={enviando} alCerrar={volverDeModo} />
         <ScrollFormulario contentContainerStyle={{ padding: tema.espacio.md, gap: tema.espacio.lg }}>
           <View testID="perfil-negocio-seccion-modo" style={{ gap: tema.espacio.sm }}>
             <Text
@@ -499,7 +529,7 @@ export function PantallaPerfilNegocio() {
                     },
                   ]
                 : []),
-              { etiqueta: 'Volver a Mi negocio', onPress: () => setVerModo(false), testID: 'perfil-negocio-modo-volver' },
+              { etiqueta: 'Volver a Mi negocio', onPress: volverDeModo, testID: 'perfil-negocio-modo-volver' },
             ]}
           />
           {mensajes}
@@ -511,7 +541,7 @@ export function PantallaPerfilNegocio() {
   // `icono="miNegocio"`: el set de 21 tiene un glifo propio con este mismo nombre (local/vidriera),
   // así que ya no hace falta pedir prestado `chat` del catálogo viejo.
   return (
-    <MarcoGlass titulo="Mi negocio" icono="miNegocio" sinIcono testID="pantalla-perfil-negocio">
+    <MarcoGlass key="negocio" titulo="Mi negocio" icono="miNegocio" sinIcono testID="pantalla-perfil-negocio">
       {estadoCarga === 'cargando' && (
         <View style={styles.centro}>
           <ActivityIndicator testID="perfil-negocio-cargando" color={tema.color.acento} />
@@ -538,6 +568,12 @@ export function PantallaPerfilNegocio() {
         <ScrollFormulario contentContainerStyle={{ padding: tema.espacio.md, gap: tema.espacio.lg }}>
           {editando ? (
           <Seccion titulo="Tu negocio" testID="perfil-negocio-seccion-negocio">
+            <SinGuardar
+              activo={!sinFicha || sucio}
+              sucio={sucio}
+              ocupado={enviando}
+              alCerrar={sinFicha ? () => router.back() : cancelarEdicion}
+            />
             <CampoTexto
               testID="perfil-negocio-que-vende"
               etiqueta="Qué vendés"
@@ -603,23 +639,9 @@ export function PantallaPerfilNegocio() {
                   deshabilitado: enviando,
                   testID: 'perfil-negocio-guardar-negocio',
                 },
-                // Sin nada guardado no hay ficha a la que volver.
-                ...(sinDatosDeNegocio(guardados)
+                ...(sinFicha
                   ? []
-                  : [
-                      {
-                        etiqueta: 'Cancelar',
-                        onPress: () => {
-                          setCampos(guardados);
-                          setErroresContacto({ telefono: null, email: null });
-                          setAvisoQueVende(null);
-                          setEstadoGuardado('idle');
-                          setErrorGuardado(null);
-                          setEditando(false);
-                        },
-                        testID: 'perfil-negocio-cancelar',
-                      },
-                    ]),
+                  : [{ etiqueta: 'Cancelar', onPress: cancelarEdicion, testID: 'perfil-negocio-cancelar' }]),
               ]}
             />
             {mensajes}

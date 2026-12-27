@@ -36,16 +36,17 @@ import { Text } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 
 import { atras, enMarco, montarEnMarco, preguntas, registrados, responder, simularSalida } from './pruebaSinGuardar';
-import { useSinGuardar } from './useSinGuardar';
+import { useSalidaCuidada, useSinGuardar } from './useSinGuardar';
 
 interface Props {
   sucio?: boolean;
+  sucioAlSalir?: boolean;
   ocupado?: boolean;
   alCerrar?: () => void;
 }
 
-function Formulario({ sucio = false, ocupado = false, alCerrar = () => {} }: Props) {
-  useSinGuardar({ sucio, ocupado, alCerrar });
+function Formulario({ sucio = false, sucioAlSalir, ocupado = false, alCerrar = () => {} }: Props) {
+  useSinGuardar({ sucio, sucioAlSalir, ocupado, alCerrar });
   return <Text>formulario</Text>;
 }
 
@@ -182,4 +183,49 @@ it('el gesto no se rearma al ensuciarse, y el mismo gesto ya pregunta', async ()
   expect(pan.mock.calls.length).toBe(armados);
   await arrastrar();
   expect(preguntas()).toHaveLength(1);
+});
+
+describe('sucioAlSalir (con `sucio` falso)', () => {
+  it.each([
+    ['«‹ Volver»', volver],
+    ['arrastre', arrastrar],
+  ])('%s pregunta', async (_nombre, salirPor) => {
+    const { salir } = await montar({ sucioAlSalir: true });
+    await salirPor();
+    expect(preguntas()).toHaveLength(1);
+    expect(salir).not.toHaveBeenCalled();
+    await responder('Descartar');
+    expect(salir).toHaveBeenCalledTimes(1);
+  });
+
+  it('`useSalidaCuidada` pregunta; guardando, no', async () => {
+    const accion = jest.fn();
+    function Boton() {
+      const salir = useSalidaCuidada();
+      return <Text onPress={() => salir(accion)}>ir</Text>;
+    }
+    const arbol = (ocupado: boolean) =>
+      enMarco(
+        <>
+          <Formulario sucioAlSalir ocupado={ocupado} />
+          <Boton />
+        </>,
+      );
+    const vista = await render(arbol(false));
+    await fireEvent.press(screen.getByText('ir'));
+    expect(preguntas()).toHaveLength(1);
+    expect(accion).not.toHaveBeenCalled();
+    await responder('Seguir cargando');
+    await vista.rerender(arbol(true));
+    await fireEvent.press(screen.getByText('ir'));
+    expect(preguntas()).toHaveLength(1);
+    expect(accion).toHaveBeenCalledTimes(1);
+  });
+
+  it('«atrás» no pregunta: cierra el formulario', async () => {
+    const { alCerrar } = await montar({ sucioAlSalir: true });
+    expect(await atras()).toBe(true);
+    expect(preguntas()).toHaveLength(0);
+    expect(alCerrar).toHaveBeenCalledTimes(1);
+  });
 });

@@ -38,6 +38,7 @@ import {
   textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
+import { useSalidaCuidada, useSinGuardar } from '../../../navegacion/useSinGuardar';
 import { CampoTexto, FilaBotones } from '../../../theme/glass/campos';
 import { AvisoReintentar } from '../../../theme/AvisoReintentar';
 import { PRESS_FADE, pressableStyle } from '../../../theme/glass/presion';
@@ -52,6 +53,7 @@ export interface SeccionCatalogoProps {
 
 export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
   const tema = useTema();
+  const salir = useSalidaCuidada();
   const [carga, setCarga] = useState<EstadoCarga>('cargando');
   const [conceptos, setConceptos] = useState<readonly Concepto[]>([]);
   const [nombre, setNombre] = useState('');
@@ -89,7 +91,17 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
     setNombre('');
     setPrecio('');
     setEditando(null);
+    setAviso(null);
   }
+
+  const original = conceptos.find((c) => c.id === editando);
+  useSinGuardar({
+    // Sin la lista no hay formulario a la vista: no se pregunta por algo que no se ve.
+    activo: carga !== 'no_disponible' && (editando != null || nombre !== '' || precio !== ''),
+    sucio: nombre !== (original?.nombre ?? '') || precio !== decimalParaEditar(original?.precioReferencia ?? ''),
+    ocupado: guardando,
+    alCerrar: limpiar,
+  });
 
   /**
    * El precio va **tal cual lo tipeó**, sin `Number()` ni redondeo.
@@ -175,6 +187,60 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
     setAviso(null);
   }
 
+  function escribir(poner: (v: string) => void) {
+    return (v: string) => {
+      poner(v);
+      setAviso(null);
+    };
+  }
+
+  const formulario = (
+    <View style={styles.formulario}>
+      <CampoTexto
+        etiqueta={editando != null ? 'Editando' : 'Agregar un trabajo'}
+        valor={nombre}
+        onChange={escribir(setNombre)}
+        placeholder="ej.: Corte de pelo"
+        testID={`${testID}-nombre`}
+      />
+      <CampoTexto
+        etiqueta="Precio de referencia (opcional)"
+        valor={precio}
+        onChange={escribir(setPrecio)}
+        placeholder="ej.: 8000"
+        keyboardType="decimal-pad"
+        testID={`${testID}-precio`}
+      />
+      <FilaBotones
+        testID={`${testID}-botones`}
+        botones={[
+          {
+            etiqueta: guardando ? 'Guardando…' : editando != null ? 'Guardar cambios' : 'Agregar',
+            onPress: () => void guardar(),
+            variante: 'primario',
+            deshabilitado: guardando,
+            testID: `${testID}-guardar`,
+          },
+          ...(editando != null
+            ? [
+                {
+                  etiqueta: 'Cancelar',
+                  onPress: limpiar,
+                  variante: 'secundario' as const,
+                  testID: `${testID}-cancelar`,
+                },
+              ]
+            : []),
+        ]}
+      />
+      {aviso != null && (
+        <Text testID={`${testID}-aviso`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+          {aviso}
+        </Text>
+      )}
+    </View>
+  );
+
   return (
     <View testID={testID} style={styles.seccion}>
       <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.grande }}>
@@ -205,9 +271,13 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
         <GrupoFilas>
           {conceptos.map((c, i) => (
           <FilaGrupo key={c.id} primera={i === 0} testID={`${testID}-fila-${c.id}`}>
+            {c.id === editando ? formulario : (
+            <>
             <Pressable
               testID={`${testID}-editar-${c.id}`}
-              onPress={() => editar(c)}
+              onPress={() => salir(() => editar(c))}
+              // Guardando, cambiar de fila perdería lo escrito si el guardado falla.
+              disabled={guardando}
               accessibilityRole="button"
               accessibilityLabel={`Editar ${c.nombre}`}
               style={pressableStyle(styles.textos)}
@@ -238,58 +308,15 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
                 {c.activo ? 'Ya no lo ofrezco' : 'Volver a ofrecerlo'}
               </Text>
             </Pressable>
+            </>
+            )}
           </FilaGrupo>
           ))}
         </GrupoFilas>
       )}
 
-      {carga !== 'no_disponible' && (
-        <>
-          <CampoTexto
-            etiqueta={editando != null ? 'Editando' : 'Agregar un trabajo'}
-            valor={nombre}
-            onChange={setNombre}
-            placeholder="ej.: Corte de pelo"
-            testID={`${testID}-nombre`}
-          />
-          <CampoTexto
-            etiqueta="Precio de referencia (opcional)"
-            valor={precio}
-            onChange={setPrecio}
-            placeholder="ej.: 8000"
-            keyboardType="decimal-pad"
-            testID={`${testID}-precio`}
-          />
-          <FilaBotones
-            testID={`${testID}-botones`}
-            botones={[
-              {
-                etiqueta: guardando ? 'Guardando…' : editando != null ? 'Guardar cambios' : 'Agregar',
-                onPress: () => void guardar(),
-                variante: 'primario',
-                deshabilitado: guardando,
-                testID: `${testID}-guardar`,
-              },
-              ...(editando != null
-                ? [
-                    {
-                      etiqueta: 'Cancelar',
-                      onPress: limpiar,
-                      variante: 'secundario' as const,
-                      testID: `${testID}-cancelar`,
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        </>
-      )}
-
-      {aviso != null && (
-        <Text testID={`${testID}-aviso`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
-          {aviso}
-        </Text>
-      )}
+      {/* El alta va al final; editando, el formulario está en la fila tocada. */}
+      {carga !== 'no_disponible' && original == null && formulario}
     </View>
   );
 }
@@ -297,4 +324,5 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
 const styles = StyleSheet.create({
   seccion: { gap: 10 },
   textos: { flex: 1, gap: 2 },
+  formulario: { flex: 1, gap: 10 },
 });

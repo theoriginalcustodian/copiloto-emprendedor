@@ -12,7 +12,7 @@ import {
   textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
-import { useSinGuardar } from '../../navegacion/useSinGuardar';
+import { useSalidaCuidada, useSinGuardar } from '../../navegacion/useSinGuardar';
 import { CampoSelect, CampoTexto, FilaBotones, type OpcionSelect } from '../../theme/glass/campos';
 import {
   AccionesResumen,
@@ -133,6 +133,7 @@ export function FormularioCliente({
   testID = 'formulario-cliente',
 }: FormularioClienteProps) {
   const tema = useTema();
+  const salir = useSalidaCuidada();
   // `edita` manda si está; si no, los `iniciales` del dictado; si no, vacío.
   const base = edita ?? iniciales;
   const [nombre, setNombre] = useState(base?.nombre ?? '');
@@ -365,7 +366,7 @@ export function FormularioCliente({
                 ? [
                     {
                       etiqueta: 'Abrir ese',
-                      onPress: () => onAbrirCliente(homonimo.dueno as Cliente),
+                      onPress: () => salir(() => onAbrirCliente(homonimo.dueno as Cliente)),
                       testID: `${testID}-homonimo-abrir`,
                     },
                   ]
