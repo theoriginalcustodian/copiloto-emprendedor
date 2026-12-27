@@ -34,6 +34,7 @@ from typing import Callable
 
 from evento_store import registrar_evento
 from gasto_store import dos_decimales, hoy_del_negocio, imputacion_de
+from presupuesto_store import comprobantes_de_presupuesto, presupuesto_de_workflow, workflow_id_de_factura
 from trabajo_etiqueta import etiquetas_de_trabajo
 
 _SCHEMA = "uc_factory"
@@ -80,10 +81,15 @@ class TrabajoStore:
         Es la pieza que hace que imputar al presupuesto o a su factura dé el mismo margen. Sube y baja
         por los enlaces que ya existen:
 
-        - `presupuesto.factura_id` → `afip_comprobantes.workflow_id` (`factura-{cliente}-{factura_id}`)
+        - las facturas nacidas del presupuesto (`comprobantes_de_presupuesto`): puede haber varias si alguna
+          se anuló; `comprobante` es la vigente o, si no hay, la última
         - `cobro.comprobante_id`   → el comprobante
         - `cobro.presupuesto_ref`  → el presupuesto, para el trabajo que **nunca se facturó**
         """
+        return self._cadena(eslabon, ref)[0]
+
+    def _cadena(self, eslabon: str, ref: int) -> tuple[dict, list[int]]:
+        """`(cadena, facturas)`: lo de `resolver` más los ids de TODAS las facturas del trabajo."""
         if eslabon not in ESLABONES:
             raise ValueError(f"eslabón desconocido: {eslabon!r}")
         with self._conn_factory() as conn, conn.cursor() as cur:
@@ -99,7 +105,7 @@ class TrabajoStore:
                 if comprobante is None and presupuesto is None:
                     # Un cobro suelto sin trabajo ES su propio trabajo: entra a la caja igual. Que no
                     # tenga margen calculable no lo hace inválido.
-                    return {"presupuesto": None, "comprobante": None, "cobros": [ref]}
+                    return {"presupuesto": None, "comprobante": None, "cobros": [ref]}, []
                 eslabon = "presupuesto" if presupuesto is not None else "comprobante"
                 ref = presupuesto if presupuesto is not None else comprobante
 
@@ -110,35 +116,36 @@ class TrabajoStore:
                 if fila is None:
                     raise TrabajoInexistente()
                 comprobante = ref
-                # Subir de la factura a su presupuesto: el `workflow_id` guarda `factura-{cid}-{fid}`
-                # y el presupuesto guarda el `factura_id` corto. Es el MISMO cruce que usa `facturado`
-                # en `presupuesto_store._DERIVADOS`; si el formato cambiara allá, acá también.
-                cur.execute(f"SELECT id FROM {_PRESUPUESTOS} WHERE cliente_id=%s AND factura_id IS NOT NULL "
-                            f"AND 'factura-' || cliente_id::text || '-' || factura_id = %s",
-                            (self._cid, fila[0] or ""))
+                # Subir de la factura a su presupuesto, por los dos caminos: el nombre del workflow (vale
+                # también para la anulada, que ya no es la atada) y la atada (nombres anteriores a `presu-`).
+                cur.execute(f"SELECT id FROM {_PRESUPUESTOS} WHERE cliente_id=%s "
+                            f"AND (id = %s OR %s || factura_id = %s) ORDER BY (id = %s) DESC LIMIT 1",
+                            (self._cid, presupuesto_de_workflow(self._cid, fila[0]),
+                             workflow_id_de_factura(self._cid, ""), fila[0] or "",
+                             presupuesto_de_workflow(self._cid, fila[0])))
                 arriba = cur.fetchone()
                 presupuesto = arriba[0] if arriba else None
 
             elif eslabon == "presupuesto":
-                cur.execute(f"SELECT factura_id FROM {_PRESUPUESTOS} WHERE cliente_id=%s AND id=%s",
+                cur.execute(f"SELECT id FROM {_PRESUPUESTOS} WHERE cliente_id=%s AND id=%s",
                             (self._cid, ref))
-                fila = cur.fetchone()
-                if fila is None:
+                if cur.fetchone() is None:
                     raise TrabajoInexistente()
                 presupuesto = ref
-                if fila[0]:
-                    cur.execute(f"SELECT id FROM {_COMPROBANTES} WHERE cliente_id=%s AND workflow_id=%s",
-                                (self._cid, f"factura-{self._cid}-{fila[0]}"))
-                    abajo = cur.fetchone()
-                    comprobante = abajo[0] if abajo else None
 
-            # Los cobros del trabajo: los del comprobante MÁS los sueltos que apuntan al presupuesto.
+            facturas = [] if comprobante is None else [comprobante]
+            if presupuesto is not None:
+                del_presupuesto = comprobantes_de_presupuesto(cur, self._cid, presupuesto)
+                if del_presupuesto:
+                    facturas = [i for i, _ in del_presupuesto]
+                    comprobante = next((i for i, vigente in reversed(del_presupuesto) if vigente), facturas[-1])
+
+            # Los cobros del trabajo: los de sus facturas MÁS los sueltos que apuntan al presupuesto.
             cur.execute(f"SELECT id FROM {_COBROS} WHERE cliente_id=%s "
-                        f"AND ((%s IS NOT NULL AND comprobante_id = %s) "
-                        f"  OR (%s IS NOT NULL AND presupuesto_ref = %s))",
-                        (self._cid, comprobante, comprobante, presupuesto, presupuesto))
+                        f"AND (comprobante_id = ANY(%s) OR (%s IS NOT NULL AND presupuesto_ref = %s))",
+                        (self._cid, facturas or [0], presupuesto, presupuesto))
             cobros = [f[0] for f in cur.fetchall()]
-            return {"presupuesto": presupuesto, "comprobante": comprobante, "cobros": cobros}
+            return {"presupuesto": presupuesto, "comprobante": comprobante, "cobros": cobros}, facturas
 
     # ── el margen ────────────────────────────────────────────────────────────────────────────────
 
@@ -148,7 +155,7 @@ class TrabajoStore:
         El ingreso es lo **cobrado**, no lo facturado: una factura emitida y no cobrada todavía no
         dejó nada, y contarla como ingreso convertiría el margen en una promesa.
         """
-        cadena = self.resolver(eslabon, ref)
+        cadena, facturas = self._cadena(eslabon, ref)
         hoy = hoy_del_negocio()
         with self._conn_factory() as conn, conn.cursor() as cur:
             # El día del negocio menos `max(fecha)` — mismo patrón que `CobroStore.impagos()` (`dias` en
@@ -169,10 +176,10 @@ class TrabajoStore:
                 SELECT count(*), coalesce(sum(monto), 0), (%s::date - max(fecha)) FROM {_GASTOS}
                  WHERE cliente_id = %s
                    AND ( (%s IS NOT NULL AND presupuesto_ref = %s)
-                      OR (%s IS NOT NULL AND comprobante_ref = %s)
+                      OR (comprobante_ref = ANY(%s))
                       OR (cobro_ref = ANY(%s)) )
             """, (hoy, self._cid, cadena["presupuesto"], cadena["presupuesto"],
-                  cadena["comprobante"], cadena["comprobante"], cadena["cobros"] or [0]))
+                  facturas or [0], cadena["cobros"] or [0]))
             cuantos, gastado, dias_desde_gasto = cur.fetchone()
 
             dias_desde_ultimo_movimiento = _dias_desde_ultimo_movimiento(dias_desde_cobro, dias_desde_gasto)

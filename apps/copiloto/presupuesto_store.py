@@ -6,9 +6,9 @@ viven estructurados acá y no sólo dentro de un documento que habría que re-pa
 
 Dos propiedades se DERIVAN en SQL, no se guardan:
 
-- `facturado`  = existe un comprobante con CAE cuyo `workflow_id` es el `factura_id` de este
-  presupuesto. Guardarlo como flag exigiría que alguien lo actualice al emitir, y un borrador
-  cancelado dejaría el flag mal puesto para siempre.
+- `facturado`  = alguna factura nacida de este presupuesto está VIGENTE: tiene CAE, no está anulada y es
+  de producción o del ambiente activo de la cuenta. Guardarlo como flag exigiría que alguien lo actualice al
+  emitir, y un borrador cancelado dejaría el flag mal puesto para siempre.
 - `reemplazado_por` = quién me referencia con `reemplaza_a`. Calcularlo del lado del cliente sería
   correcto sólo si toda la cadena entró en la página pedida (hallazgo de la sesión frontend).
 
@@ -17,6 +17,7 @@ de `DATABASE_URL`, que BYPASSA la policy RLS.
 """
 from __future__ import annotations
 
+import re
 import datetime
 import os
 from contextlib import closing, contextmanager
@@ -25,7 +26,7 @@ from typing import Callable
 
 import psycopg2.errors
 
-from afip_rules import facturado_filtro_sql
+from afip_rules import del_ambiente_sql
 from evento_store import registrar_evento
 from importes import decimal_exacto
 from paginado import cursor_siguiente
@@ -93,6 +94,10 @@ TRANSICIONES = {PENDIENTE: (APROBADO, DESESTIMADO),
                 APROBADO: (DESESTIMADO,),
                 DESESTIMADO: ()}
 
+# Cuántas veces se reintenta un alta que chocó por el número correlativo con otra simultánea de la cuenta.
+REINTENTOS_DE_NUMERO = 3
+_UK_NUMERO = "copiloto_presupuestos_cliente_numero_uk"
+
 # `sin_respuesta` es un MATIZ de "pendiente", no un cuarto estado, y **se calcula** — no se guarda.
 # Guardarlo obligaría a correr algo todas las noches para mantenerlo al día, y un estado que depende
 # de que alguien se acuerde de actualizarlo miente apenas nadie lo corre. Derivarlo del tiempo no
@@ -129,7 +134,7 @@ def workflow_id_de_factura(cliente_id: str, factura_id: str) -> str:
     return f"factura-{cliente_id}-{factura_id}"
 
 
-def factura_id_de_presupuesto(presupuesto_id: int) -> str:
+def factura_id_de_presupuesto(presupuesto_id: int, despues_de: int | None = None) -> str:
     """El `factura_id` del borrador que nace de ESTE presupuesto — DETERMINÍSTICO, no un uuid.
 
     🔴 Es lo que impide que "facturar" dos veces cree dos borradores del mismo trabajo, y de ahí dos
@@ -144,8 +149,11 @@ def factura_id_de_presupuesto(presupuesto_id: int) -> str:
 
     Y no bloquea el reintento: si el borrador anterior se cerró (cancelado, rechazado), el mismo id
     vuelve a arrancar como run nuevo — verificado contra el Temporal real, no deducido.
+
+    `despues_de`: el comprobante (`id` de fila) que ya no vale, anulado o de prueba. Sin él, la factura
+    nueva tendría la clave de la anulada y la emisión devolvería ésa en vez de emitir otra.
     """
-    return f"presu-{presupuesto_id}"
+    return f"presu-{presupuesto_id}" + (f"-r{despues_de}" if despues_de else "")
 
 
 def presupuesto_de_workflow(cliente_id: str, workflow_id: str | None) -> int | None:
@@ -155,25 +163,40 @@ def presupuesto_de_workflow(cliente_id: str, workflow_id: str | None) -> int | N
     prefijo = workflow_id_de_factura(cliente_id, factura_id_de_presupuesto(0))[:-1]
     if not workflow_id or not workflow_id.startswith(prefijo):
         return None
-    resto = workflow_id[len(prefijo):]
-    return int(resto) if resto.isdigit() else None
+    resto = re.fullmatch(r"(\d+)(?:-r\d+)?", workflow_id[len(prefijo):])
+    return int(resto[1]) if resto else None
 
 
 # `facturado` cruza contra el comprobante REAL (el que tiene CAE), no contra el borrador. El link no
 # necesitó ninguna columna nueva ni tocar el workflow de facturación: `afip_comprobantes.workflow_id`
-# ya existía. Se arma en SQL el mismo id que construye `workflow_id_de_factura`.
-_DE_ESTE_PRESUPUESTO = ("c.cliente_id = p.cliente_id "
-                        "AND c.workflow_id = 'factura-' || p.cliente_id::text || '-' || p.factura_id")
+# ya existía. Las facturas de un presupuesto son la ATADA (`factura_id`, con cualquier nombre) y todas las
+# `presu-N` / `presu-N-r{fila}`: tras una anulada, la atada ya es el borrador que sigue.
+_WF_ATADA = "'factura-' || p.cliente_id::text || '-' || p.factura_id"
+_LA_ATADA = f"c.cliente_id = p.cliente_id AND c.workflow_id = {_WF_ATADA}"
 
-# Factura VIGENTE: la que impide desestimar. Es más estricta que `facturado`: una anulada o una de prueba con la
-# cuenta en producción dejan el presupuesto libre.
-_FACTURA_VIGENTE = (f"EXISTS (SELECT 1 FROM {_COMPROBANTES} c WHERE {_DE_ESTE_PRESUPUESTO} "
-                    f"AND c.estado <> 'anulada' AND {facturado_filtro_sql('c')})")
+# Factura VIGENTE: la que impide facturar otra vez y desestimar. No cuentan la anulada ni la de prueba con
+# la cuenta en producción; una de producción cuenta siempre.
+_VIGENTE = f"c.estado <> 'anulada' AND c.cae IS NOT NULL AND (c.ambiente = 'prod' OR {del_ambiente_sql('c')})"
+
+# Las facturas vigentes de la cuenta, leídas UNA vez por consulta y no una por presupuesto: el nombre no se
+# puede buscar por índice, y con la subconsulta del ambiente repetida por presupuesto el costo estimado
+# dispara la compilación JIT (1 s con 2.000 comprobantes). Va delante de toda consulta que use
+# `_FACTURA_VIGENTE`, y suma un parámetro al principio: el `cliente_id`.
+_CON_VIGENTES = f"""WITH vigentes AS MATERIALIZED (
+    SELECT c.workflow_id AS wf,
+           CASE WHEN starts_with(c.workflow_id, 'factura-' || c.cliente_id::text || '-presu-')
+                THEN substring(c.workflow_id FROM '-presu-([0-9]+)(?:-r[0-9]+)?$') END AS presupuesto
+      FROM {_COMPROBANTES} c
+     WHERE c.cliente_id = %s AND {_VIGENTE}
+) """
+# `coalesce`: sin borrador atado la comparación da NULL, y `NOT NULL` dejaría afuera la fila.
+_ATADA_VIGENTE = f"coalesce({_WF_ATADA} IN (SELECT wf FROM vigentes WHERE wf IS NOT NULL), false)"
+_FACTURA_VIGENTE = (f"({_ATADA_VIGENTE} "
+                    f"OR p.id::text IN (SELECT presupuesto FROM vigentes WHERE presupuesto IS NOT NULL))")
 
 _DERIVADOS = f"""
-    EXISTS (SELECT 1 FROM {_COMPROBANTES} c
-             WHERE {_DE_ESTE_PRESUPUESTO})
-        AS facturado,
+    {_FACTURA_VIGENTE} AS facturado,
+    (NOT {_ATADA_VIGENTE} AND EXISTS (SELECT 1 FROM {_COMPROBANTES} c WHERE {_LA_ATADA})) AS factura_sin_valor,
     (SELECT r.id FROM {_TABLE} r
       WHERE r.cliente_id = p.cliente_id AND r.reemplaza_a = p.id
       ORDER BY r.id DESC LIMIT 1) AS reemplazado_por,
@@ -187,9 +210,9 @@ _DERIVADOS = f"""
 # ejecución — sumarlo como parámetro obligaría a tocar todas. Es seguro porque `DIAS_SIN_RESPUESTA`
 # pasó por `int()` al leerse del entorno: no puede llevar comillas ni un `;`.
 
-_SELECT = (f"SELECT {', '.join('p.' + c for c in _COLS)}, {_DERIVADOS} FROM {_TABLE} p")
+_SELECT = (f"{_CON_VIGENTES}SELECT {', '.join('p.' + c for c in _COLS)}, {_DERIVADOS} FROM {_TABLE} p")
 
-_CAMPOS_SALIDA = _COLS + ("facturado", "reemplazado_por", "cantidad_items", "sin_respuesta")
+_CAMPOS_SALIDA = _COLS + ("facturado", "factura_sin_valor", "reemplazado_por", "cantidad_items", "sin_respuesta")
 
 
 def dos_decimales(valor) -> str:
@@ -223,7 +246,8 @@ def _fila_a_dict(fila: tuple) -> dict:
         "doc_link": d["doc_link"],
         "reemplaza_a": d["reemplaza_a"],
         "reemplazado_por": d["reemplazado_por"],
-        "factura_id": d["factura_id"],
+        # La anulada no es un borrador por continuar: sin esto la pantalla ofrecería seguirla.
+        "factura_id": None if d["factura_sin_valor"] else d["factura_id"],
         "facturado": bool(d["facturado"]),
         "cantidad_items": int(d["cantidad_items"] or 0),
         "estado": d["estado"] or PENDIENTE,
@@ -232,6 +256,24 @@ def _fila_a_dict(fila: tuple) -> dict:
         # la app pueda destacarlo sin sacarlo del grupo "no sé".
         "sin_respuesta": bool(d["sin_respuesta"]),
     }
+
+
+def comprobantes_de_presupuesto(cur, cliente_id: str, presupuesto_id: int) -> list[tuple[int, bool]]:
+    """`[(id, vigente)]` de TODAS las facturas que nacieron de un presupuesto, de la más vieja a la más nueva."""
+    cur.execute(f"SELECT factura_id FROM {_TABLE} WHERE cliente_id=%s AND id=%s", (cliente_id, presupuesto_id))
+    fila = cur.fetchone()
+    if fila is None:
+        return []
+    propio = factura_id_de_presupuesto(presupuesto_id)
+    nombres = [workflow_id_de_factura(cliente_id, f) for f in (propio, fila[0]) if f]
+    # El rango entre `-r0` y `-r999…` entra por el índice `(cliente_id, workflow_id)` y contiene todos los `-r{fila}`
+    # con cualquier collation (comparten el prefijo y siguen con un dígito); `starts_with` descarta lo que sobre.
+    sigue = workflow_id_de_factura(cliente_id, propio) + "-r"
+    cur.execute(f"SELECT c.id, ({_VIGENTE}) FROM {_COMPROBANTES} c WHERE c.cliente_id=%s "
+                f"AND (c.workflow_id = ANY(%s) "
+                f"     OR (c.workflow_id BETWEEN %s AND %s AND starts_with(c.workflow_id, %s))) ORDER BY c.id",
+                (cliente_id, nombres, sigue + "0", sigue + "9" * 20, sigue))
+    return [(i, bool(vigente)) for i, vigente in cur.fetchall()]
 
 
 class PresupuestoStore:
@@ -261,19 +303,22 @@ class PresupuestoStore:
             previo = self._por_idem_key(idem_key)
             if previo:
                 return previo, True
-        try:
-            return self._insertar(concepto=concepto, receptor=receptor, items=items, moneda=moneda,
-                                  reemplaza_a=reemplaza_a, idem_key=idem_key), False
-        except psycopg2.errors.UniqueViolation:
-            # En la carrera, la perdedora suele chocar PRIMERO contra `(cliente_id, numero)` (las dos
-            # calcularon el mismo `max+1`), no contra la clave. Por eso no se mira QUÉ índice saltó:
-            # con clave, se relee por ella — si la fila del ganador ya está, es "repetido"; si no, la
-            # colisión es sólo de número y sigue siendo un error que el caller reintenta.
-            if idem_key:
-                previo = self._por_idem_key(idem_key)
-                if previo:
-                    return previo, True
-            raise
+        for intento in range(REINTENTOS_DE_NUMERO + 1):
+            try:
+                return self._insertar(concepto=concepto, receptor=receptor, items=items, moneda=moneda,
+                                      reemplaza_a=reemplaza_a, idem_key=idem_key), False
+            except psycopg2.errors.UniqueViolation as exc:
+                # En la carrera, la perdedora suele chocar PRIMERO contra `(cliente_id, numero)` (las dos
+                # calcularon el mismo `max+1`), no contra la clave. Con clave, se relee por ella: si la fila
+                # del ganador ya está, es "repetido".
+                if idem_key:
+                    previo = self._por_idem_key(idem_key)
+                    if previo:
+                        return previo, True
+                # Sólo el choque de número se arregla volviendo a calcularlo. `_insertar` es una transacción
+                # entera: no queda nada del intento que falló.
+                if exc.diag.constraint_name != _UK_NUMERO or intento == REINTENTOS_DE_NUMERO:
+                    raise
 
     def _por_idem_key(self, idem_key: str) -> dict | None:
         with closing(self._conn_factory()) as conn, conn.cursor() as cur:
@@ -292,8 +337,8 @@ class PresupuestoStore:
 
         El correlativo (`numero`) es por tenant y se calcula con `max(numero)+1` dentro de la misma
         transacción. Dos creaciones simultáneas pueden calcular el mismo número; el índice único
-        (cliente_id, numero) hace fallar a la segunda en vez de duplicar el número en silencio, y el
-        caller reintenta. Preferí eso a un lock: la colisión es rarísima (un solo usuario por tenant
+        (cliente_id, numero) hace fallar a la segunda en vez de duplicar el número en silencio, y
+        `crear_idem` la reintenta. Preferí eso a un lock: la colisión es rarísima (un solo usuario por tenant
         creando presupuestos) y un lock por tenant costaría en todas las altas para cubrir un caso que
         casi no pasa.
         """
@@ -370,6 +415,21 @@ class PresupuestoStore:
                         (factura_id, self._cid, presupuesto_id))
             return cur.rowcount > 0
 
+    def proxima_factura_id(self, presupuesto_id: int) -> str:
+        """El `factura_id` del borrador que toca abrir. El mismo en cada llamada mientras no se emita otra."""
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
+            sin_valor = [i for i, vigente in comprobantes_de_presupuesto(cur, self._cid, presupuesto_id)
+                         if not vigente]
+            cur.execute(f"SELECT factura_id FROM {_TABLE} WHERE cliente_id=%s AND id=%s",
+                        (self._cid, presupuesto_id))
+            fila = cur.fetchone()
+        # El `-r` ya atado cuenta: si el comprobante que lo originó tenía otro nombre (anterior a `presu-`),
+        # al atar el borrador nuevo deja de verse desde acá y sin esto el segundo toque abriría otro.
+        atado = re.fullmatch(rf"presu-{presupuesto_id}-r([0-9]+)", (fila and fila[0]) or "")
+        if atado:
+            sin_valor.append(int(atado[1]))
+        return factura_id_de_presupuesto(presupuesto_id, max(sin_valor, default=None))
+
     def cambiar_estado(self, presupuesto_id: int, nuevo: str) -> dict | None:
         """`pendiente → aprobado | desestimado`, con las transiciones prohibidas del contrato §2.2.
 
@@ -396,15 +456,17 @@ class PresupuestoStore:
             if nuevo != actual:      # idempotente: re-marcar lo mismo no es error y no toca nada
                 if nuevo not in TRANSICIONES.get(actual, ()):
                     raise TransicionInvalida(actual, nuevo)
-                sin_factura = f" AND NOT {_FACTURA_VIGENTE}" if nuevo == DESESTIMADO else ""
-                cur.execute(f"UPDATE {_TABLE} p SET estado=%s, estado_actualizado_en=now() "
+                con, sin_factura, cuenta = "", "", ()
+                if nuevo == DESESTIMADO:
+                    con, sin_factura, cuenta = _CON_VIGENTES, f" AND NOT {_FACTURA_VIGENTE}", (self._cid,)
+                cur.execute(f"{con}UPDATE {_TABLE} p SET estado=%s, estado_actualizado_en=now() "
                             f"WHERE p.cliente_id=%s AND p.id=%s AND p.estado=%s{sin_factura}",
-                            (nuevo, self._cid, presupuesto_id, actual))
+                            (*cuenta, nuevo, self._cid, presupuesto_id, actual))
                 if cur.rowcount == 0:
                     # Alguien lo movió entre el SELECT y el UPDATE, o tiene factura. Se relee y se decide con el
                     # valor real en vez de responder un éxito que no ocurrió.
-                    cur.execute(f"SELECT p.estado, {_FACTURA_VIGENTE} FROM {_TABLE} p "
-                                f"WHERE p.cliente_id=%s AND p.id=%s", (self._cid, presupuesto_id))
+                    cur.execute(f"{_CON_VIGENTES}SELECT p.estado, {_FACTURA_VIGENTE} FROM {_TABLE} p "
+                                f"WHERE p.cliente_id=%s AND p.id=%s", (self._cid, self._cid, presupuesto_id))
                     otro = cur.fetchone()
                     if nuevo == DESESTIMADO and otro and otro[1]:
                         raise PresupuestoFacturado(otro[0], nuevo)
@@ -426,7 +488,8 @@ class PresupuestoStore:
         """Los presupuestos que no se pueden desestimar."""
         conn = self._conn_factory()
         with conn.cursor() as cur:
-            cur.execute(f"SELECT p.id FROM {_TABLE} p WHERE p.cliente_id=%s AND {_FACTURA_VIGENTE}", (self._cid,))
+            cur.execute(f"{_CON_VIGENTES}SELECT p.id FROM {_TABLE} p WHERE p.cliente_id=%s AND {_FACTURA_VIGENTE}",
+                        (self._cid, self._cid))
             return {fila[0] for fila in cur.fetchall()}
 
     def _where(self, incluir_reemplazados: bool, estado: str | None = None) -> tuple[str, list]:
@@ -470,7 +533,7 @@ class PresupuestoStore:
             params.append(limit)
         conn = self._conn_factory()
         with conn.cursor() as cur:
-            cur.execute(sql, params)
+            cur.execute(sql, [self._cid, *params])          # el primero es de `_CON_VIGENTES`
             filas = cur.fetchall()
         return [_fila_a_dict(f) for f in filas]
 
@@ -502,7 +565,7 @@ class PresupuestoStore:
         """
         conn = self._conn_factory()
         with conn.cursor() as cur:
-            cur.execute(f"{_SELECT} WHERE p.cliente_id=%s AND p.id=%s", (self._cid, presupuesto_id))
+            cur.execute(f"{_SELECT} WHERE p.cliente_id=%s AND p.id=%s", (self._cid, self._cid, presupuesto_id))
             fila = cur.fetchone()
             if not fila:
                 return None

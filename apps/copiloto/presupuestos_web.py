@@ -38,7 +38,7 @@ from errores_web import (CONCEPTO_DUPLICADO, FALTA_CUIT,
                          PRESUPUESTO_YA_FACTURADO, TRANSICION_INVALIDA, conflicto)
 from log_estructurado import log_error
 from presupuesto_store import (APROBADO, ESTADOS, PENDIENTE, TRANSICIONES, PresupuestoFacturado,
-                               TransicionInvalida, factura_id_de_presupuesto)
+                               TransicionInvalida)
 
 _log = logging.getLogger(__name__)
 
@@ -410,7 +410,7 @@ def create_presupuestos_app(
         if not cuit:
             raise conflicto(FALTA_CUIT, "falta el perfil fiscal (CUIT)")
 
-        factura_id = factura_id_de_presupuesto(presupuesto_id)
+        factura_id = await asyncio.to_thread(store.proxima_factura_id, presupuesto_id)
 
         # Segunda red, para el hueco que `facturado` no ve: si el borrador anterior EMITIÓ pero su
         # comprobante no llegó a `afip_comprobantes` (falló el guardado), `facturado` sigue en false y
