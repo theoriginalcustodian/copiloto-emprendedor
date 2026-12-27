@@ -61,9 +61,15 @@ def hilo_largo():
         destino.mkdir(parents=True, exist_ok=True)
         inicio = time.monotonic()
         adb("shell", "monkey", "-p", PAQUETE, "-c", "android.intent.category.LAUNCHER", "1")
-        while (t := time.monotonic() - inicio) < 25:
+        toque = None
+        while (t := time.monotonic() - inicio) < 24:
+            if toque is None and t >= 8:
+                adb("shell", "input", "tap", "400", "2218")
+                toque = time.monotonic() - inicio
+                print("hilo: toque en el campo a los ms", int(toque * 1000), flush=True)
+                continue
             (destino / f"t{int(t * 1000):05d}.png").write_bytes(adb("exec-out", "screencap", "-p"))
-            time.sleep(0.4 if t < 14 else 3)
+            time.sleep(3 if toque and t - toque > 5 else 0.3 if t > 7 else 1.5)
         adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
         print("hilo: listo", flush=True)
     except Exception as e:
