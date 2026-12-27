@@ -230,6 +230,17 @@ def partir_contacto(texto: str) -> tuple[str, str]:
     return con_arroba[0], resto.strip()
 
 
+def _digitos_que_cuentan(doc_tipo: int, numero: str) -> int:
+    """Cuántos dígitos tiene `numero` (ya normalizado) como documento de ese tipo. ARCA recibe
+    `int(numero)`: en un DNI que sin los ceros de adelante queda corto, cuentan sólo los que quedan
+    («0999999» son 6). Es el criterio de la factura (`afip_rules`), para que la ficha no acepte lo que
+    ella rechaza (E1.126). CUIT y CUIL se cuentan como están escritos."""
+    sin_ceros = len(numero.lstrip("0"))
+    if doc_tipo == DOC_DNI and sin_ceros < min(LARGOS_DE_DOC[DOC_DNI]):
+        return sin_ceros
+    return len(numero)
+
+
 def inferir_doc_tipo(doc_nro: str) -> int | None:
     """El tipo desde el largo del número, cuando el que carga no lo dijo. 11 dígitos = CUIT,
     7 u 8 = DNI, cualquier otra cosa = None (y el handler responde 400).
@@ -239,10 +250,10 @@ def inferir_doc_tipo(doc_nro: str) -> int | None:
     —exigir `doc_tipo` cada vez que viene un número— traba el caso más común (el que escribe el CUIT
     y nada más) por un dato que el propio número ya contiene.
     """
-    largo = len(normalizar_documento(doc_nro))
-    if largo == 11:
+    numero = normalizar_documento(doc_nro)
+    if len(numero) == 11:
         return DOC_CUIT
-    if largo in (7, 8):
+    if _digitos_que_cuentan(DOC_DNI, numero) in LARGOS_DE_DOC[DOC_DNI]:
         return DOC_DNI
     return None
 
@@ -264,12 +275,14 @@ def documento_incoherente(doc_tipo, doc_nro) -> str | None:
     largos = LARGOS_DE_DOC.get(int(doc_tipo))
     if largos is None:
         return None
-    digitos = len(normalizar_documento(doc_nro))
-    if digitos == 0 or digitos in largos:
+    numero = normalizar_documento(doc_nro)
+    digitos = _digitos_que_cuentan(int(doc_tipo), numero)
+    if not numero or digitos in largos:
         return None
     nombre = {DOC_CUIT: "un CUIT", 86: "un CUIL", DOC_DNI: "un DNI"}[int(doc_tipo)]
     cuantos = " o ".join(str(x) for x in largos)
-    return f"{nombre} tiene {cuantos} dígitos y ese número tiene {digitos}"
+    sin_ceros = ", sin los ceros de adelante," if digitos < len(numero) else ""
+    return f"{nombre} tiene {cuantos} dígitos y ese número{sin_ceros} tiene {digitos}"
 
 
 def es_consumidor_final(doc_tipo) -> bool:
