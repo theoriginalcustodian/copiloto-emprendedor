@@ -4,7 +4,7 @@ jest.mock('@copiloto/core', () => {
   return { ...actual, registrarIngreso: jest.fn(), completarIngreso: jest.fn() };
 });
 
-import { fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 
 import { completarIngreso, registrarIngreso, type Ingreso } from '@copiloto/core';
 
@@ -127,14 +127,21 @@ it('completando, «Así está bien» no sale', async () => {
 });
 
 it('ya completo no pregunta y los campos quedan apagados (E1.130)', async () => {
-  registrarMock.mockResolvedValue({ status: 'ok', ingreso: { id: 1, monto: '100', falta: [] } as unknown as Ingreso });
+  let contestar: () => void = () => {};
+  registrarMock.mockReturnValue(
+    new Promise((r) => {
+      contestar = () => r({ status: 'ok', ingreso: { id: 1, monto: '100', falta: [] } as unknown as Ingreso });
+    }),
+  );
   const { onListo } = await montar();
   await escribir('100');
   await fireEvent.press(screen.getByTestId('ingreso-form-guardar'));
+  // Escrito con el envío en curso: ya completo, no hay botón que lo guarde.
+  await fireEvent.changeText(screen.getByTestId('ingreso-form-cliente-input'), 'Ana');
+  await act(async () => contestar());
   for (const campo of ['monto', 'cliente', 'medio', 'concepto']) {
     expect(screen.getByTestId(`ingreso-form-${campo}-input`).props.editable).toBe(false);
   }
-  await fireEvent.changeText(screen.getByTestId('ingreso-form-cliente-input'), 'Ana');
   await atras();
   expect(preguntas()).toHaveLength(0);
   expect(onListo).toHaveBeenCalledTimes(1);
