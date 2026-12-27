@@ -92,19 +92,36 @@ export function PantallaInteligencia() {
   const pedido = useRef(0);
   const hayDatos = useRef(false);
   const [sinActualizar, setSinActualizar] = useState(false);
-  // Sube en cada refresco bueno: los gráficos y el acumulado se vuelven a montar y releen lo suyo.
+  // El número del último refresco bueno: los gráficos y el acumulado releen lo suyo sin borrar lo que muestran.
   const [relectura, setRelectura] = useState(0);
+  // La portada pudo salir bien y un gráfico no: lo que se ve de él quedó viejo y no se dice «Al día».
+  const lecturas = useRef<Promise<boolean>[]>([]);
+  const alLeer = useCallback((l: Promise<boolean>) => void lecturas.current.push(l), []);
+  // Los efectos de los hijos corren antes que éste: acá ya están las lecturas de esta vuelta.
+  useEffect(() => {
+    if (relectura === 0) return;
+    void Promise.all(lecturas.current).then((bien) => {
+      // Ya salió otro pedido: esta vuelta no toca nada, aunque falte redibujar.
+      if (!vivo.current || pedido.current !== relectura) return;
+      setRefrescando(false);
+      if (bien.includes(false)) return setSinActualizar(true);
+      setSinActualizar(false);
+      // Confirmación textual de que terminó (WCAG 1.4.1), no sólo el indicador que se va.
+      setAlDia(true);
+      timerAlDia.current = setTimeout(() => setAlDia(false), MS_AL_DIA);
+    });
+  }, [relectura]);
 
   const cargar = useCallback(async (): Promise<Carga> => {
     const n = ++pedido.current;
     const res = await leerPortada();
     if (!vivo.current || n !== pedido.current) return 'viejo';
     if (res.status === 'ok') {
-      if (hayDatos.current) setRelectura((r) => r + 1);
+      lecturas.current = [];
+      if (hayDatos.current) setRelectura(n);
       hayDatos.current = true;
       setPortada(res.portada);
       setEstado('ok');
-      setSinActualizar(false);
       return 'ok';
     }
     // Una falla no borra los números que ya están a la vista: se avisa que quedaron viejos.
@@ -128,13 +145,7 @@ export function PantallaInteligencia() {
     if (timerAlDia.current != null) clearTimeout(timerAlDia.current);
     const carga = await cargar();
     if (carga === 'viejo') return;
-    setRefrescando(false);
-    if (carga !== 'ok') return;
-    // «Al día · recién» es la confirmación textual de que terminó (WCAG 1.4.1: no sólo el spinner).
-    setAlDia(true);
-    timerAlDia.current = setTimeout(() => {
-      if (vivo.current) setAlDia(false);
-    }, MS_AL_DIA);
+    if (carga === 'fallo') setRefrescando(false);
   }
 
   /** Un importe para un KPI: «—» si no vino, nunca «$0». */
@@ -235,7 +246,8 @@ export function PantallaInteligencia() {
             // sin dato el chip no se dibuja — nunca una fecha fabricada.
             chip={chipDeCaja(portada.caja) ?? undefined}
           >
-            <View style={styles.filaEntre}>
+            {/* Con doce cifras los dos importes se tocaban. */}
+            <View style={[styles.filaEntre, { columnGap: 16 }]}>
               {(
                 [
                   ['Entró', portada.mes.ingresos],
@@ -245,6 +257,8 @@ export function PantallaInteligencia() {
                 <View key={etiqueta} style={styles.bloqueCelda} testID={`inteligencia-caja-${etiqueta.toLowerCase()}`}>
                   <Text style={{ color: tema.color.bloqueApoyo, fontSize: tema.tipo.chico }}>{etiqueta}</Text>
                   <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
                     style={{ color: tema.color.bloqueTexto, fontFamily: tema.fuente.uiMedium, fontSize: tema.tipo.grande }}
                   >
                     {kpi(valor)}
@@ -329,7 +343,7 @@ export function PantallaInteligencia() {
           {/* ACUMULADO DEL AÑO + tope de monotributo — llegó de Contabilidad al fundirse las dos
               pantallas (Ola 4). Va DESPUÉS del mes y antes de lo por cobrar: es la lectura larga del
               mismo eje (cuánto facturaste), y lo por cobrar ya es otra pregunta. */}
-          <AcumuladoAnual key={`acumulado-${relectura}`} />
+          <AcumuladoAnual relectura={relectura} alLeer={alLeer} />
 
           {/* POR COBRAR — con lo vencido resaltado, que es lo accionable. */}
           <Tarjeta testID="inteligencia-por-cobrar" rotulo="Por cobrar">
@@ -385,7 +399,7 @@ export function PantallaInteligencia() {
 
           {/* LOS 4 GRÁFICOS — cada uno con su propia carga, endpoints independientes de la portada. */}
           <View testID="inteligencia-graficos-seccion" style={{ marginTop: tema.espacio.md }}>
-            <GraficosInteligencia key={`graficos-${relectura}`} />
+            <GraficosInteligencia relectura={relectura} alLeer={alLeer} />
           </View>
         </ScrollFormulario>
         </>

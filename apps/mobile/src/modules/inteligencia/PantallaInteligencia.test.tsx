@@ -578,3 +578,201 @@ describe('PantallaInteligencia — refrescar sin borrar lo bueno (E1.128)', () =
     expect(StyleSheet.flatten(importe.parent?.props.style)).toMatchObject({ flexWrap: 'wrap', flex: 1 });
   });
 });
+
+describe('PantallaInteligencia — «Al día» espera a los gráficos y al acumulado (E1.131)', () => {
+  const otra = (saldo: string) => ({ status: 'ok' as const, portada: { ...PORTADA, caja: { ...PORTADA.caja, saldo } } });
+  const tirar = () => act(async () => { screen.getByTestId('inteligencia-portada').props.refreshControl.props.onRefresh(); });
+  const refrescando = () => screen.getByTestId('inteligencia-portada').props.refreshControl.props.refreshing as boolean;
+  const aviso = () => screen.queryByTestId('inteligencia-sin-actualizar');
+  const alDia = () => screen.queryByText(/Al día/);
+
+  const categorias = (total: string) => ({ status: 'ok' as const, modo: 'serie' as const, tipo: 'torta' as const, periodo: '2026-07', serie: [{ categoria: 'servicios', total }] });
+  const margen = (etiqueta: string) => ({
+    status: 'ok' as const, modo: 'lista' as const, tipo: 'barras' as const, sinIngreso: [],
+    trabajos: [{ eslabon: 'comprobante' as const, ref: 1, etiqueta, cobrado: '30000.00', gastado: '10000.00', margen: '20000.00', gastosImputados: 2 }],
+  });
+  const acumulado = (doceMeses: string) => ({ status: 'ok' as const, resumen: { facturado: { periodo: '1000', doceMeses, tope: null } } });
+  const acumuladoMock = () => jest.mocked(obtenerResumenContabilidad);
+
+  type Parte = {
+    mock: () => jest.Mock;
+    caido: unknown;
+    antes: unknown;
+    despues: unknown;
+    viejo: string;
+    nuevo: string;
+  };
+  const PARTES: Record<string, Parte> = {
+    categorias: { mock: () => categoriasMock as jest.Mock, caido: { status: 'no_disponible' }, antes: categorias('18000.00'), despues: categorias('27000.00'), viejo: '$18.000,00', nuevo: '$27.000,00' },
+    margen: { mock: () => margenTrabajoMock as jest.Mock, caido: { status: 'no_disponible' }, antes: margen('Trabajo viejo'), despues: margen('Trabajo nuevo'), viejo: 'Trabajo viejo', nuevo: 'Trabajo nuevo' },
+    acumulado: { mock: () => acumuladoMock() as jest.Mock, caido: { status: 'no_disponible' }, antes: acumulado('9500000.00'), despues: acumulado('9900000.00'), viejo: '$9.500.000,00', nuevo: '$9.900.000,00' },
+  };
+
+  const listo = async () => {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('inteligencia-caja')).toBeTruthy());
+  };
+  const diferida = () => {
+    let bien: (v: unknown) => void = () => undefined;
+    let mal: (e: unknown) => void = () => undefined;
+    const promesa = new Promise<never>((a, b) => { bien = a as never; mal = b; });
+    return { promesa, bien: (v: unknown) => bien(v), mal: (e: unknown) => mal(e) };
+  };
+
+  describe.each(Object.keys(PARTES))('%s', (nombre) => {
+    const p = () => PARTES[nombre]!;
+
+    it.each(['rechaza', 'no_disponible'])('falla al actualizar (%s): queda lo anterior, avisa y nunca «Al día»; el reintento lo arregla', async (como) => {
+      p().mock().mockResolvedValue(p().antes);
+      await listo();
+      expect(screen.getAllByText(p().viejo).length).toBeGreaterThan(0);
+
+      if (como === 'rechaza') p().mock().mockRejectedValueOnce(new Error('sin red'));
+      else p().mock().mockResolvedValueOnce(p().caido);
+      leerMock.mockResolvedValueOnce(otra('200000.00'));
+      await tirar();
+      expect(screen.getByText('$200.000,00')).toBeTruthy();
+      expect(screen.getAllByText(p().viejo).length).toBeGreaterThan(0);
+      expect(aviso()).toBeTruthy();
+      expect(alDia()).toBeNull();
+      expect(refrescando()).toBe(false);
+
+      p().mock().mockResolvedValue(p().despues);
+      await fireEvent.press(screen.getByTestId('inteligencia-sin-actualizar-reintentar'));
+      expect(screen.getAllByText(p().nuevo).length).toBeGreaterThan(0);
+      expect(screen.queryByText(p().viejo)).toBeNull();
+      expect(aviso()).toBeNull();
+      expect(alDia()).toBeTruthy();
+      expect(refrescando()).toBe(false);
+    });
+
+    it.each(['falla', 'sale bien'])('tarda y después %s: «Al día» no aparece antes', async (como) => {
+      p().mock().mockResolvedValue(p().antes);
+      await listo();
+      const lenta = diferida();
+      p().mock().mockReturnValueOnce(lenta.promesa);
+      jest.useFakeTimers();
+      try {
+        await tirar();
+        await act(async () => { jest.advanceTimersByTime(5000); });
+        expect(alDia()).toBeNull();
+        expect(refrescando()).toBe(true);
+        await act(async () => (como === 'falla' ? lenta.mal(new Error('sin red')) : lenta.bien(p().despues)));
+        expect(refrescando()).toBe(false);
+        expect(Boolean(alDia())).toBe(como === 'sale bien');
+        expect(Boolean(aviso())).toBe(como === 'falla');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('la primera lectura contesta después de actualizar: no pisa el dato nuevo', async () => {
+      const primera = diferida();
+      p().mock().mockReturnValueOnce(primera.promesa).mockResolvedValue(p().despues);
+      await listo();
+      await tirar();
+      expect(screen.getAllByText(p().nuevo).length).toBeGreaterThan(0);
+      await act(async () => primera.bien(p().antes));
+      expect(screen.getAllByText(p().nuevo).length).toBeGreaterThan(0);
+      expect(screen.queryByText(p().viejo)).toBeNull();
+    });
+
+    it.each(['rechaza', 'no_disponible'])('nunca se leyó y vuelve a fallar (%s): no avisa', async (como) => {
+      if (como === 'rechaza') p().mock().mockRejectedValue(new Error('sin red'));
+      else p().mock().mockResolvedValue(p().caido);
+      await listo();
+      await tirar();
+      expect(aviso()).toBeNull();
+      expect(alDia()).toBeTruthy();
+    });
+  });
+
+  it('una falla vieja que llega con la segunda actualización en curso no avisa ni frena el indicador', async () => {
+    categoriasMock.mockResolvedValue(categorias('18000.00'));
+    await listo();
+    const vieja = diferida();
+    categoriasMock.mockReturnValueOnce(vieja.promesa);
+    await tirar();
+    const portada2 = diferida();
+    leerMock.mockReturnValueOnce(portada2.promesa);
+    await tirar();
+    await act(async () => vieja.mal(new Error('sin red')));
+    expect(aviso()).toBeNull();
+    expect(alDia()).toBeNull();
+    expect(refrescando()).toBe(true);
+    await act(async () => portada2.bien(otra('2.00')));
+    expect(aviso()).toBeNull();
+    expect(alDia()).toBeTruthy();
+  });
+
+  it('una falla vieja que llega después de otra actualización buena no avisa', async () => {
+    categoriasMock.mockResolvedValue(categorias('18000.00'));
+    await listo();
+    const vieja = diferida();
+    categoriasMock.mockReturnValueOnce(vieja.promesa);
+    await tirar();
+    leerMock.mockResolvedValueOnce(otra('2.00'));
+    await tirar();
+    expect(alDia()).toBeTruthy();
+    await act(async () => vieja.mal(new Error('sin red')));
+    expect(aviso()).toBeNull();
+    expect(alDia()).toBeTruthy();
+  });
+
+  it('una respuesta vieja que sale bien y llega tarde no pisa el número nuevo', async () => {
+    categoriasMock.mockResolvedValue(categorias('18000.00'));
+    await listo();
+    const vieja = diferida();
+    categoriasMock.mockReturnValueOnce(vieja.promesa).mockResolvedValueOnce(categorias('27000.00'));
+    await tirar();
+    await tirar();
+    await act(async () => vieja.bien(categorias('11000.00')));
+    expect(screen.getAllByText('$27.000,00').length).toBeGreaterThan(0);
+    expect(screen.queryByText('$11.000,00')).toBeNull();
+  });
+
+  it('si falla la portada, el indicador no queda girando', async () => {
+    await listo();
+    leerMock.mockResolvedValueOnce({ status: 'no_disponible' });
+    await tirar();
+    expect(aviso()).toBeTruthy();
+    expect(refrescando()).toBe(false);
+  });
+
+  it('sin act: la falla vieja llega cuando la portada 2 ya contestó y no se redibujó; el aviso no queda puesto', async () => {
+    categoriasMock.mockResolvedValue(categorias('18000.00'));
+    await listo();
+    const vieja = diferida();
+    categoriasMock.mockReturnValueOnce(vieja.promesa);
+    await tirar();
+    const portada2 = diferida();
+    leerMock.mockReturnValueOnce(portada2.promesa);
+    await tirar();
+    const global_ = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previo = global_.IS_REACT_ACT_ENVIRONMENT;
+    global_.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      portada2.bien(otra('2.00'));
+      vieja.mal(new Error('sin red'));
+      await waitFor(() => expect(alDia()).toBeTruthy());
+      expect(aviso()).toBeNull();
+      expect(refrescando()).toBe(false);
+    } finally {
+      global_.IS_REACT_ACT_ENVIRONMENT = previo;
+    }
+  });
+
+  it.each(['falla', 'sale bien'])('salir en el medio (la parte %s después) no da error', async (como) => {
+    categoriasMock.mockResolvedValue(categorias('18000.00'));
+    const error = jest.spyOn(console, 'error');
+    const vista = await montar();
+    await waitFor(() => expect(screen.getByTestId('inteligencia-grafico-categorias')).toBeTruthy());
+    const lenta = diferida();
+    categoriasMock.mockReturnValueOnce(lenta.promesa);
+    await tirar();
+    await vista.unmount();
+    await act(async () => (como === 'falla' ? lenta.mal(new Error('sin red')) : lenta.bien(categorias('27000.00'))));
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+});
