@@ -2,7 +2,7 @@
 # alto-web: 2200
 appId: app.copiloto.emprendedor.e2e
 name: rec-55-anular
-tags: [dos]
+tags: [tres]
 env:
   CORREO: completo@copiloto.test
 onFlowStart:
@@ -82,7 +82,7 @@ onFlowComplete:
     env:
       MS: "4000"
 - tapOn:
-    id: facturacion-mis-comprobantes-anulacion-${output.clave}-reintentar
+    id: facturacion-mis-comprobantes-anulacion-${output.clave}-reconsultar
     optional: true
 - runFlow:
     file: _rec-espera.yaml
@@ -159,7 +159,7 @@ onFlowComplete:
       MONTO: "${output.monto}"
       CORREO: completo@copiloto.test
 - tapOn:
-    id: facturacion-mis-comprobantes-anulacion-${output.clave}-reintentar
+    id: facturacion-mis-comprobantes-anulacion-${output.clave}-reconsultar
     optional: true
 - runFlow:
     file: _rec-espera.yaml

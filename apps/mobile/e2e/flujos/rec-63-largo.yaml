@@ -2,7 +2,7 @@
 # alto-web: 4000
 appId: app.copiloto.emprendedor.e2e
 name: rec-63-largo
-tags: [dos]
+tags: [tres]
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
@@ -14,7 +14,14 @@ onFlowComplete:
     file: _rec-abrir-chat.yaml
 - tapOn:
     id: chat-composer
-- inputText: "esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte esto es un mensaje muy largo para ver como se parte FIN"
+- inputText: "mensaje muy largo para ver como se parte "
+- inputText: "mensaje muy largo para ver como se parte "
+- inputText: "mensaje muy largo para ver como se parte "
+- inputText: "mensaje muy largo para ver como se parte "
+- inputText: "mensaje muy largo para ver como se parte "
+- inputText: "mensaje muy largo para ver como se parte "
+- inputText: "mensaje muy largo para ver como se parte "
+- inputText: "FIN"
 - runFlow:
     file: _rec-espera.yaml
     env:

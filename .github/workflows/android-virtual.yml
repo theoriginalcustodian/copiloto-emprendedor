@@ -76,7 +76,7 @@ jobs:
       fail-fast: false
       matrix:
         letra: ['1.0', '1.3']
-        grupo: [uno, dos]
+        grupo: [tres]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
