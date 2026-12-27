@@ -77,12 +77,13 @@ tags: [factura]
       id: facturacion-paso-cliente-motivo
     timeout: 60000
 - takeScreenshot: cuit-malo
+# Antes de borrar: al cerrar el teclado el formulario puede quedar corrido y esconder esta opción.
+- tapOn:
+    id: facturacion-paso-cliente-tipo-doc-opcion-99
 - tapOn:
     id: facturacion-paso-cliente-nro-doc-input
 - eraseText
 - hideKeyboard
-- tapOn:
-    id: facturacion-paso-cliente-tipo-doc-opcion-99
 - tapOn:
     id: facturacion-paso-cliente-continuar
 - extendedWaitUntil:
@@ -107,20 +108,46 @@ tags: [factura]
       CORREO: completo@copiloto.test
       MONTO: ${output.monto}
 # Anulación. El panel de la factura está debajo de las que se deben.
+# Sin centerElement: puede pasarse del botón, y nunca vuelve a subir.
 - scrollUntilVisible:
     element:
       id: facturacion-mis-comprobantes-anular-${output.clave}
     direction: DOWN
-    timeout: 120000
-    # Al pie flota el campo para dictar: sin centrar, el toque cae en ese campo.
-    centerElement: true
+    speed: 10
+    timeout: 180000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: facturacion-mis-comprobantes-anular-${output.clave}
+    commands:
+      - takeScreenshot: diag-abajo
+      - scrollUntilVisible:
+          element:
+            text: "Mis comprobantes"
+          direction: UP
+          timeout: 180000
+      - takeScreenshot: diag-arriba
+      - assertVisible:
+          id: facturacion-mis-comprobantes-anular-${output.clave}
+# Lugar para «Anular» y para los botones que se abren debajo, por encima del campo para dictar.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 49%
+          duration: 1500
 - waitForAnimationToEnd
+- takeScreenshot: anular-lugar
 - tapOn:
     id: facturacion-mis-comprobantes-anular-${output.clave}
 - extendedWaitUntil:
     visible:
       id: facturacion-mis-comprobantes-anulacion-${output.clave}-si
     timeout: 60000
+- takeScreenshot: pregunta
 - tapOn:
     id: facturacion-mis-comprobantes-anulacion-${output.clave}-si
 - extendedWaitUntil:
