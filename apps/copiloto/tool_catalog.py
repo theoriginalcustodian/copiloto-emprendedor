@@ -19,6 +19,7 @@ import logging
 import re
 import secrets
 import sys
+import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -1009,8 +1010,8 @@ def _run_registrar_cliente(arguments, ctx, idem_key):
         aviso = (f" OJO: dijo «{palabra}» pero {documento_incoherente(dicho, doc)}. Decíselo con esas "
                  f"palabras y pedile el número completo; quedó en la tarjeta para que lo corrija.")
     elif doc and doc_tipo is None:
-        aviso = (f" OJO: dictó «{doc}» como documento y eso no tiene forma de CUIT (11 dígitos) ni "
-                 f"de DNI (7 u 8). Pedile que lo confirme; puede corregirlo en la tarjeta.")
+        aviso = (f" OJO: dictó «{doc}» como documento y no puede ser: no tiene los 11 dígitos de un CUIT, y "
+                 f"{documento_incoherente(DOC_DNI, doc)}. Pedile que lo confirme; puede corregirlo en la tarjeta.")
     return ToolResult(
         tool_call_id=idem_key, is_write=False, status="ok",
         # spike (b) [[copiloto-narra-la-accion-sin-ejecutarla]]: mismo patrón que registrar_gasto —
@@ -1082,8 +1083,8 @@ def _run_registrar_presupuesto(arguments, ctx, idem_key):
         aviso = (f" OJO: dijo «{palabra}» pero {documento_incoherente(dicho, doc)}. Decíselo con esas "
                  f"palabras y pedile el número completo; quedó en la tarjeta para que lo corrija.")
     elif doc and doc_tipo is None:
-        aviso = (f" OJO: dictó «{doc}» como documento y eso no tiene forma de CUIT (11 dígitos) ni "
-                 f"de DNI (7 u 8). Pedile que lo confirme; puede corregirlo en la tarjeta.")
+        aviso = (f" OJO: dictó «{doc}» como documento y no puede ser: no tiene los 11 dígitos de un CUIT, y "
+                 f"{documento_incoherente(DOC_DNI, doc)}. Pedile que lo confirme; puede corregirlo en la tarjeta.")
 
     return ToolResult(
         tool_call_id=idem_key, is_write=False, status="ok",
@@ -1657,6 +1658,10 @@ def _run_marcar_presupuesto(arguments, ctx, idem_key, presupuesto_store_factory)
 
 # ── hito 9 — facturar por voz (contrato §1-§2) ──────────────────────────────────────────────────────
 
+# Espacio de nombres de las claves de los ítems dictados. Fijo: cambiarlo haría duplicar a un reintento en vuelo.
+_NS_DICTADO = uuid.UUID("6f0d2a3c-9b1e-4c57-8a44-2d7e5f1b9c10")
+
+
 def factura_id_del_dictado(idem_key: str) -> str:
     """El `factura_id` del borrador que nace de UN DICTADO — DETERMINÍSTICO, no un `uuid4()`.
 
@@ -1818,6 +1823,13 @@ def _run_emitir_factura(arguments, ctx, idem_key, now_iso_provider,
                 # abajo. Sin esto los mismos ítems se sumaban otra vez.
                 estado_previo = await consultar_factura_dictado(ctx.cliente_id, factura_id)
 
+        # La clave tiene forma de UUID porque la API de la factura sólo acepta así las que edita o borra la app.
+        # Dos intentos del MISMO dictado pueden correr a la vez: la clave sale del dictado, así que el segundo
+        # pisa sus ítems en vez de sumarlos. Si alguna ya se quitó, otro dictado o la persona cambiaron el
+        # borrador después: este intento llegó tarde y no toca nada.
+        claves = [str(uuid.uuid5(_NS_DICTADO, f"{idem_key}-{n}")) for n in range(len(borrador.items))]
+        if not set(claves).isdisjoint((estado_previo or {}).get("claves_quitadas") or []):
+            return "ok", estado_previo, continuando, factura_id
         await signal_factura_dictado(ctx.cliente_id, factura_id, "cargar_datos_venta", {
             "fecha": borrador.datos_venta.fecha.isoformat(),
             "concepto": int(borrador.datos_venta.concepto),
@@ -1831,16 +1843,19 @@ def _run_emitir_factura(arguments, ctx, idem_key, now_iso_provider,
         # El guard viejo (`borrador.items and not estado_previo.items`) omitía cargar los items
         # nuevos apenas el borrador YA tenía alguno — la card mostraba en silencio lo del intento
         # anterior. No es el LLM: el dictado nuevo llega con el monto/concepto correctos, se pierden acá.
-        items_previos = [(i["descripcion"], i["cantidad"], i["precio_unitario"])
-                          for i in (estado_previo or {}).get("items") or []]
+        cargados = (estado_previo or {}).get("items") or []
+        items_previos = [(i["descripcion"], i["cantidad"], i["precio_unitario"]) for i in cargados]
         items_nuevos = [(i.descripcion, str(i.cantidad), str(i.precio_unitario)) for i in borrador.items]
         if items_nuevos and items_nuevos != items_previos:
             # Reemplazo real: si había otros items cargados (turno anterior o mismo turno con otro
             # concepto), se sacan antes de cargar los de este dictado — nunca se mezclan intentos.
-            for _ in items_previos:
-                await signal_factura_dictado(ctx.cliente_id, factura_id, "quitar_item", 0)
-            for item in borrador.items:
+            # Los propios no se quitan: una clave quitada no vuelve.
+            for previo in cargados:
+                if previo["clave"] not in claves:
+                    await signal_factura_dictado(ctx.cliente_id, factura_id, "quitar_item_por_clave", previo["clave"])
+            for clave, item in zip(claves, borrador.items):
                 await signal_factura_dictado(ctx.cliente_id, factura_id, "agregar_item", {
+                    "clave": clave,
                     "descripcion": item.descripcion, "cantidad": str(item.cantidad),
                     "precio_unitario": str(item.precio_unitario)})
         await signal_factura_dictado(ctx.cliente_id, factura_id, "cargar_cliente", {

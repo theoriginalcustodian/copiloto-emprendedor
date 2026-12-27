@@ -17,10 +17,13 @@ SÍ emite, una vez.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import uuid
 from datetime import date
 
+import httpx
 import pytest
+import pytest_asyncio
 from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
@@ -28,6 +31,7 @@ from temporalio.worker import Worker
 import dictado_destinos as DD
 import tool_catalog
 import web
+from afip_web import create_afip_app
 from afip_factura_workflow import FacturaWorkflow
 from test_facturar_por_voz import CUIT_EMISOR, _CredFake, _PerfilStoreFake, _perfil
 
@@ -191,3 +195,199 @@ def test_el_scope_del_dictado_de_factura_ofrece_UNA_sola_tool_y_no_es_de_las_que
     nombres = {t["function"]["name"] for t in tool_catalog.build_tool_catalog()}
     assert "emitir_factura" in nombres
     assert "emitir_factura" not in tool_catalog.WRITE_TOOLS
+
+
+# ── E1.132: un dictado repetido o atrasado no suma ni pierde ítems ──────────────────────────────────
+
+_ACTOR = contextvars.ContextVar("actor", default=None)
+
+
+def _it(descripcion, cantidad="1", precio="100"):
+    return {"descripcion": descripcion, "cantidad": cantidad, "precio_unitario": precio}
+
+
+DOS = [_it("el service"), _it("repuesto", "2", "50")]
+PREVIOS = [_it("flete", "1", "10"), _it("visita", "1", "20")]
+
+
+class _Dictados:
+    """La tool real contra el workflow real. `antes_de_senal(actor, n)` deja ordenar o cortar cada señal."""
+
+    def __init__(self, env):
+        self.env, self.ve, self.abierto = env, False, None
+        self.antes_de_senal = None
+        self.senales: dict = {}
+
+    async def dictar(self, idem_key, items, actor=None):
+        _ACTOR.set(actor)
+        loop = asyncio.get_running_loop()
+        ahora = (await self.env.get_current_time()).replace(tzinfo=None).isoformat()
+        senal = web.make_signal_factura(self.env.client)
+
+        async def signal(cliente_id, factura_id, nombre, payload):
+            quien = _ACTOR.get()
+            self.senales[quien] = self.senales.get(quien, 0) + 1
+            if self.antes_de_senal:
+                await self.antes_de_senal(quien, self.senales[quien])
+            await senal(cliente_id, factura_id, nombre, payload)
+
+        async def buscar(cliente_id):
+            return self.abierto if self.ve else None
+
+        perfil = _perfil()
+        ex = tool_catalog.make_tool_executor(
+            None, now_iso_provider=lambda: ahora,
+            afip_cred_store_factory=lambda cid: _CredFake(CUIT_EMISOR),
+            afip_perfil_store_factory=lambda cid: _PerfilStoreFake(perfil),
+            abrir_borrador_dictado=_puente(loop, web.make_abrir_borrador_de_presupuesto(self.env.client,
+                                                                                        task_queue=COLA)),
+            consultar_factura_dictado=_puente(loop, web.make_consultar_factura(self.env.client)),
+            signal_factura_dictado=_puente(loop, signal), buscar_borrador_dictado=buscar)
+        res = await asyncio.to_thread(ex, "emitir_factura",
+                                      {"cliente_nombre": "Consumidor Final", "items": items}, _Ctx(),
+                                      confirmed=False, idem_key=idem_key)
+        self.abierto = self.abierto or f"dictado-{idem_key}"
+        return res
+
+    def handle(self):
+        return self.env.client.get_workflow_handle(web._wf_id_factura(CLIENTE, self.abierto))
+
+    async def ver(self):
+        e = await self.handle().query("estado")
+        return [i["descripcion"] for i in e["items"]], e["total"]
+
+
+@pytest_asyncio.fixture
+async def mundo():
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow], activities=_actividades([])):
+            yield _Dictados(env)
+
+
+DOS_OK = (["el service", "repuesto"], "200.00")
+
+
+@pytest.mark.asyncio
+async def test_E1132_dos_intentos_a_la_vez_dejan_los_items_una_sola_vez(mundo):
+    for n in range(20):
+        mundo.abierto = None
+        await asyncio.gather(mundo.dictar(f"a-la-vez-{n}", DOS), mundo.dictar(f"a-la-vez-{n}", DOS))
+        assert await mundo.ver() == DOS_OK, f"corrida {n}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("orden", ["uno_entero_y_despues_el_otro", "senal_por_senal"])
+async def test_E1132_dos_intentos_sobre_un_borrador_de_otro_dictado(mundo, orden):
+    """Los dos leen los 2 ítems previos antes de que ninguno mande nada."""
+    await mundo.dictar("previo", PREVIOS)
+    mundo.ve = True
+    total = 7                       # datos de venta, 2 bajas, 2 altas y cliente: 6 señales por intento
+    leyo_b, fin_a = asyncio.Event(), asyncio.Event()
+    paso = {"a": 0, "b": 0}
+
+    async def ordenar(quien, n):
+        if quien == "b":
+            leyo_b.set()
+        elif n == 1:
+            await asyncio.wait_for(leyo_b.wait(), 30)
+        if orden == "uno_entero_y_despues_el_otro":
+            if quien == "b" and n == 1:
+                await asyncio.wait_for(fin_a.wait(), 30)
+            return
+        paso[quien] = n
+        otro = "b" if quien == "a" else "a"
+        for _ in range(3000):       # A manda la n-ésima antes que B, y B antes que la n+1 de A
+            if paso[otro] >= (n if quien == "b" else n - 1) or (quien == "b" and fin_a.is_set()):
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError("orden trabado")
+
+    mundo.antes_de_senal = ordenar
+
+    async def a():
+        await mundo.dictar("nuevo", DOS, "a")
+        fin_a.set()
+
+    await asyncio.gather(a(), mundo.dictar("nuevo", DOS, "b"))
+    assert mundo.senales["a"] < total and mundo.senales["b"] < total
+    assert mundo.senales["b"] >= 5, "B tenía que haber leído el borrador antes del reemplazo"
+    assert await mundo.ver() == DOS_OK
+
+
+@pytest.mark.asyncio
+async def test_E1132_un_intento_atrasado_no_toca_el_dictado_siguiente(mundo):
+    await mundo.dictar("uno", DOS)
+    mundo.ve = True
+    await mundo.dictar("dos", [_it("mercadería", "1", "5000")])
+    await mundo.dictar("uno", DOS, "tarde")
+    assert "tarde" not in mundo.senales, "llegó tarde: no manda nada"
+    assert await mundo.ver() == (["mercadería"], "5000.00")
+
+
+@pytest.mark.asyncio
+async def test_E1132_una_senal_atrasada_no_vuelve_a_poner_lo_que_se_saco(mundo):
+    """El intento leyó antes del reemplazo y sus señales llegan después."""
+    await mundo.dictar("uno", DOS)
+    mundo.ve = True
+    leyo, seguir = asyncio.Event(), asyncio.Event()
+
+    async def frenar(quien, n):
+        if quien == "tarde" and n == 1:
+            leyo.set()
+            await asyncio.wait_for(seguir.wait(), 30)
+
+    mundo.antes_de_senal = frenar
+    viejo = asyncio.create_task(mundo.dictar("uno", [_it("el service"), _it("otro")], "tarde"))
+    await asyncio.wait_for(leyo.wait(), 30)
+    await mundo.dictar("dos", [_it("mercadería", "1", "5000")])
+    seguir.set()
+    await viejo
+    assert await mundo.ver() == (["mercadería"], "5000.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sobre_otro, corte",
+                         [(False, n) for n in range(1, 5)] + [(True, n) for n in range(1, 7)])
+async def test_E1132_cortado_antes_de_cada_senal_y_repetido_queda_completo(mundo, sobre_otro, corte):
+    if sobre_otro:
+        await mundo.dictar("previo", PREVIOS)
+        mundo.ve = True
+
+    async def cortar(quien, n):
+        if quien == "cortado" and n == corte:
+            raise ConnectionError("corte")
+
+    mundo.antes_de_senal = cortar
+    assert (await mundo.dictar("k", DOS, "cortado")).status == "error"
+    await mundo.dictar("k", DOS)
+    assert await mundo.ver() == DOS_OK
+    assert (await mundo.handle().query("estado"))["receptor"]
+
+
+@pytest.mark.asyncio
+async def test_E1132_dos_items_iguales_siguen_siendo_dos(mundo):
+    iguales = [_it("corte"), _it("corte")]
+    await mundo.dictar("k", iguales)
+    await mundo.dictar("k", iguales)
+    assert await mundo.ver() == (["corte", "corte"], "200.00")
+
+
+@pytest.mark.asyncio
+async def test_E1132_la_app_puede_editar_y_borrar_un_item_dictado(mundo):
+    """Por las rutas de la app: la API sólo acepta claves con forma de UUID o `srv-N`."""
+    await mundo.dictar("wf-1-0", DOS)
+    items = (await mundo.handle().query("estado"))["items"]
+    app = create_afip_app(
+        require_tenant=lambda: CLIENTE, perfil_store_factory=lambda c: None, cred_store_factory=lambda c: None,
+        handoff_factory=lambda c: None, start_onboarding=lambda *a: "wf",
+        signal_factura=web.make_signal_factura(mundo.env.client))
+    base = f"/afip/facturas/{mundo.abierto}/items"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as cli:
+        editado = await cli.post(base, json={"clave": items[0]["clave"], "descripcion": "el service completo",
+                                             "cantidad": "1", "precio_unitario": "150"})
+        assert editado.status_code == 200, editado.text
+        assert await mundo.ver() == (["el service completo", "repuesto"], "250.00")
+        borrado = await cli.delete(f"{base}/clave/{items[1]['clave']}")
+        assert borrado.status_code == 200, borrado.text
+    await mundo.dictar("wf-1-0", DOS)       # el reintento no devuelve lo que la persona quitó
+    assert await mundo.ver() == (["el service completo"], "150.00")

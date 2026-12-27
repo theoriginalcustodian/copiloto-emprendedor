@@ -86,10 +86,10 @@ class _FacturaBackendFake:
         elif nombre == "agregar_item":
             b.items.append(Item(descripcion=payload["descripcion"],
                                 cantidad=Decimal(payload["cantidad"]),
-                                precio_unitario=Decimal(payload["precio_unitario"])))
-        elif nombre == "quitar_item":
-            if 0 <= payload < len(b.items):
-                b.items.pop(payload)
+                                precio_unitario=Decimal(payload["precio_unitario"]),
+                                clave=payload["clave"]))
+        elif nombre == "quitar_item_por_clave":
+            b.items = [i for i in b.items if i.clave != payload]
         elif nombre == "cargar_cliente":
             b.receptor = Receptor(condicion_iva=CondicionIVA(payload["condicion_iva"]),
                                   tipo_doc=TipoDoc(payload["tipo_doc"]), nro_doc=payload["nro_doc"],
@@ -106,7 +106,7 @@ class _FacturaBackendFake:
         return {"faltantes": [{"codigo": e.codigo, "campo": e.campo, "mensaje": e.mensaje}
                               for e in errores],
                 "items": [{"descripcion": i.descripcion, "cantidad": str(i.cantidad),
-                          "precio_unitario": str(i.precio_unitario)} for i in b.items],
+                          "precio_unitario": str(i.precio_unitario), "clave": i.clave} for i in b.items],
                 "total": total, "resultado": resultado}
 
     async def buscar_abierto(self, cliente_id):

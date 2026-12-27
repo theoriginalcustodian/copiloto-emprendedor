@@ -155,6 +155,8 @@ class FacturaWorkflow:
             "contexto_cargado": self._contexto_cargado,
             "faltantes": list(self._errores),
             "items": [self._item_dict(i) for i in self._borrador.items],
+            # Un intento atrasado de un dictado mira acá si ya lo reemplazaron.
+            "claves_quitadas": sorted(self._claves_quitadas),
             "receptor": self._receptor_dict(self._borrador.receptor),
             "datos_venta": self._datos_venta_dict(self._borrador.datos_venta),
             "total": str(self._total()),

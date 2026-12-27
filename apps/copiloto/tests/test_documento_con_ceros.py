@@ -57,3 +57,24 @@ def test_por_el_chat_no_queda_como_dni(numero, dicho):
          "cliente_tipo_doc": dicho, "items": [{"descripcion": "Pintura", "precio_unitario": "10"}]}, None, "k2")
     assert cliente.artifact.data["doc_tipo"] is None
     assert presupuesto.artifact.data["receptor"]["doc_tipo"] is None
+
+
+@pytest.mark.parametrize("numero, motivo", [
+    ("0999999", "un DNI tiene 7 o 8 dígitos y ese número, sin los ceros de adelante, tiene 6"),
+    ("001234567", "un DNI tiene 7 o 8 dígitos y ese número tiene 9"),
+])
+def test_el_aviso_del_chat_dice_el_mismo_motivo_que_la_ficha(numero, motivo):
+    cliente = _run_registrar_cliente({"nombre": "Los Tilos", "doc_nro": numero}, None, "k1")
+    presupuesto = _run_registrar_presupuesto(
+        {"concepto": "Pintura", "cliente_nombre": "Los Tilos", "cliente_documento": numero,
+         "items": [{"descripcion": "Pintura", "precio_unitario": "10"}]}, None, "k2")
+    for res in (cliente, presupuesto):
+        assert motivo in res.observation["result"]
+
+
+def test_un_numero_de_nueve_digitos_no_entra_en_la_ficha_ni_queda_como_dni_en_el_chat():
+    cli, bucket = _app()
+    assert cli.post("/clientes", json={"nombre": "Los Tilos", "doc_nro": "001234567"}).status_code == 400
+    cliente = _run_registrar_cliente({"nombre": "Los Tilos", "doc_nro": "001234567"}, None, "k1")
+    assert cliente.artifact.data["doc_tipo"] is None and not bucket.get("cid-A")
+
