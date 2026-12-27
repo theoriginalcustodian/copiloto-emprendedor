@@ -164,4 +164,35 @@ describe('TarjetaFacturaPropuesta (mobile) — factura repetida (E1.120)', () =>
     await tocar('factura-propuesta-cancelar');
     expect(screen.getByTestId('factura-propuesta-cancelada')).toHaveTextContent(/No se emitió otra/);
   });
+
+  // 'despues' es lo que hace el servidor real: primero se ve «emitiendo» y recién después llega el freno.
+  it.each([
+    ['ya', false],
+    ['ya', true],
+    ['despues', false],
+    ['despues', true],
+  ] as const)('frenada (%s) y editada después (reabriendo: %s): se puede volver a emitir', async (freno, reabrir) => {
+    s.freno = freno;
+    let resuelto: true | undefined;
+    const tarjeta = () => (
+      <ThemeProvider>
+        <TarjetaFacturaPropuesta propuesta={propuesta} resuelto={resuelto} onResolver={() => { resuelto = true; }} />
+      </ThemeProvider>
+    );
+    const r = await render(tarjeta());
+    await pasar(20);
+    await tocar('factura-propuesta-emitir');
+    await pasar(8000);
+    preguntado();
+    s.editar(); // cambiar un ítem borra la pregunta y da un token nuevo
+    if (reabrir) {
+      await r.unmount();
+      await render(tarjeta());
+    }
+    await pasar(20000);
+    expect(s.emitidas).toBe(0);
+    expect(screen.queryByTestId('factura-propuesta-emitiendo')).toBeNull();
+    expect(screen.getByTestId('factura-propuesta-emitir')).toHaveTextContent('Emitir la factura');
+    expect(screen.getByTestId('factura-propuesta-cancelar')).toBeTruthy();
+  });
 });

@@ -191,9 +191,14 @@ export function TarjetaFacturaPropuesta({
   // Al montar, también para poblar el comprobante al rehidratar ya emitida (CAE y PDF no viajan en el
   // mensaje). `propuesta.facturaId` no cambia entre renders de la MISMA card.
   useEffect(() => {
-    void releer().finally(() => {
-      if (vivo.current) setLeyo(true);
-    });
+    void releer()
+      .then((leida) => {
+        // Marcada como resuelta antes de que el servidor la frenara, y editada después: se puede emitir.
+        if (vivo.current && leida?.estado === 'esperando_confirmacion' && leida.tokenConfirmacion) setEstado('mostrando');
+      })
+      .finally(() => {
+        if (vivo.current) setLeyo(true);
+      });
   }, []);
 
   const pregunta = textoDeRepetida(lectura);
@@ -202,6 +207,10 @@ export function TarjetaFacturaPropuesta({
   useEffect(() => {
     if (pregunta != null) setMotivo(null);
   }, [lectura?.repetida?.id]);
+  // La frenó: la confirmación anterior ya no vale, aunque después se edite y la pregunta se vaya.
+  useEffect(() => {
+    if (frenada) setEstado('mostrando');
+  }, [frenada]);
 
   // Confirmada desde acá, o por voz (lo dice el workflow). No quiere decir que haya salido.
   const confirmada = !frenada && (estado === 'emitida' || lectura?.estado === 'emitiendo');
