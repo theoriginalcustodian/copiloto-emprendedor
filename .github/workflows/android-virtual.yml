@@ -132,7 +132,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -timezone America/Argentina/Buenos_Aires > salida/emulador.txt 2>&1
           script: |
             adb shell settings put system font_scale ${{ matrix.letra }}
-            adb root && adb wait-for-device
+            adb root || { sleep 10; adb wait-for-device; adb root; }
+            sleep 3; adb wait-for-device
             bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"
       - name: Capturas en el registro
         if: always()
