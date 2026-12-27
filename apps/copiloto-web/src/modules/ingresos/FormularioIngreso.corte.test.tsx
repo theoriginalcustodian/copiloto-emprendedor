@@ -327,3 +327,15 @@ describe('tarjeta del chat vuelta a dibujar (E1.130)', () => {
     await waitFor(() => expect(completarIngresoMock).toHaveBeenCalledWith(7, { medio: '' }));
   });
 });
+
+describe('FormularioIngreso — ingreso ya completo (E1.130)', () => {
+  it('apaga los cuatro campos', async () => {
+    registrarIngresoMock.mockResolvedValue({ status: 'ok', ingreso: fila({ clienteNombre: 'Ana', concepto: 'pintura' }) });
+    await montar();
+    await guardar(1);
+    await waitFor(() => expect(screen.getByTestId('ingreso-completo')).toBeTruthy());
+    for (const campo of ['monto', 'cliente', 'medio', 'concepto']) {
+      expect(screen.getByTestId(`ingreso-${campo}`)).toHaveProperty('disabled', true);
+    }
+  });
+});

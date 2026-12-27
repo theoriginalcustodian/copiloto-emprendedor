@@ -569,7 +569,7 @@ export function FormularioIngreso({
         etiqueta="Cuánto te pagaron"
         valor={monto}
         onChange={escribirCampo('monto', setMonto)}
-        deshabilitado={cerrado}
+        deshabilitado={enviando || cerrado}
         placeholder="ej.: 85000"
         keyboardType="decimal-pad"
         testID={`${testID}-monto`}
@@ -580,7 +580,7 @@ export function FormularioIngreso({
         etiqueta="De quién (opcional)"
         valor={cliente}
         onChange={escribirCampo('clienteNombre', setCliente)}
-        deshabilitado={cerrado}
+        deshabilitado={enviando || cerrado}
         placeholder="ej.: Panadería La Esquina"
         testID={`${testID}-cliente`}
       />
@@ -588,7 +588,7 @@ export function FormularioIngreso({
         etiqueta="Cómo te pagaron (opcional)"
         valor={medio}
         onChange={escribirCampo('medio', setMedio)}
-        deshabilitado={cerrado}
+        deshabilitado={enviando || cerrado}
         placeholder="ej.: efectivo"
         testID={`${testID}-medio`}
       />
@@ -596,7 +596,7 @@ export function FormularioIngreso({
         etiqueta="Por qué trabajo (opcional)"
         valor={concepto}
         onChange={escribirCampo('concepto', setConcepto)}
-        deshabilitado={cerrado}
+        deshabilitado={enviando || cerrado}
         placeholder="ej.: pintura del local"
         testID={`${testID}-concepto`}
       />
