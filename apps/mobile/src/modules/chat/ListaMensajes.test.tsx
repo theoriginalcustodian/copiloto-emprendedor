@@ -1188,6 +1188,15 @@ describe('ListaMensajes — E1.93: lo último no queda detrás del campo', () =>
     expect(deLaLista).not.toHaveBeenCalled();
   });
 
+  it('al abrir un hilo guardado baja sin animación, también mientras la lista sigue creciendo', async () => {
+    const { delScroll, lista, cambiar } = await montar([]);
+    await cambiar(dos);
+    await fireEvent(lista, 'contentSizeChange', 360, 2000);
+    await fireEvent(lista, 'contentSizeChange', 360, 4000);
+    expect(delScroll.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(delScroll.mock.calls.every(([opciones]) => (opciones as { animated: boolean }).animated === false)).toBe(true);
+  });
+
   it('con el hilo vacío no baja ante un cambio de alto', async () => {
     const { delScroll, lista } = await montar([]);
     await fireEvent(lista, 'contentSizeChange', 360, 900);

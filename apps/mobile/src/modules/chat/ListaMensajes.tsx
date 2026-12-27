@@ -627,12 +627,18 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
     // como último elemento + pie, sin el `paddingBottom` que reserva el dock, y lo último quedaba detrás del campo.
     // El del ScrollView va al final del contenido real. Con el hilo vacío no se baja (bienvenida, Soporte).
     const hayMensajes = messages.length > 0;
+    // La primera bajada, la de abrir el hilo guardado, va sin animación: la lista crece por tandas y con animación
+    // 300 mensajes tardaban más de 3 s en llegar al final. Se anima recién cuando llega un mensaje nuevo.
+    const idUltimo = messages.length > 0 ? messages[messages.length - 1].id : null;
+    const ultimoAlAbrir = useRef<string | null>(null);
+    if (ultimoAlAbrir.current === null) ultimoAlAbrir.current = idUltimo;
+    const animar = idUltimo !== ultimoAlAbrir.current;
     const irAlFondo = useCallback(() => {
       if (!hayMensajes) return;
       // El tipo de `getScrollResponder()` no declara `scrollToEnd`.
       const scroll = listRef.current?.getScrollResponder?.() as unknown as ScrollView | null | undefined;
-      scroll?.scrollToEnd?.({ animated: true });
-    }, [hayMensajes]);
+      scroll?.scrollToEnd?.({ animated: animar });
+    }, [hayMensajes, animar]);
 
     useEffect(() => {
       pegadoAlFondo.current = true;
@@ -645,8 +651,7 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
     // fact-voz (d): cuál mensaje propio no se puede dar por recibido todavía (ver `idMensajeSinConfirmar`).
     const idSinConfirmar = useMemo(() => idMensajeSinConfirmar(messages, sendStatus), [messages, sendStatus]);
 
-    // SM-D1: el último mensaje del hilo — el único cuyos `choices` siguen esperando respuesta.
-    const idUltimo = messages.length > 0 ? messages[messages.length - 1].id : null;
+    // SM-D1: sólo en `idUltimo` (arriba) los `choices` siguen esperando respuesta.
 
     // hitl (a.4): ids de los mensajes que llegaron DESPUÉS de que entró el aviso — los únicos cuyo recibo
     // puede cerrar su tarjeta. `null` = nadie (sin salida o sin aviso de origen).
