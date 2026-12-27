@@ -4,6 +4,8 @@ import {
   borrarTarjetaMiDia,
   cambiarEstadoTarjetaMiDia,
   crearTarjetaMiDia,
+  esResultadoIncierto,
+  esSesionCambiada,
   estadoDeServicio,
   ETIQUETA_CATEGORIA_TARJETA,
   fechaDeHoyMidia,
@@ -245,25 +247,48 @@ export function MidiaScreen({ avatar, onAbrirChat }: { avatar?: ReactNode; onAbr
   async function avanzar(t: TarjetaMiDia) {
     const siguiente = SIGUIENTE[solapaActiva];
     if (siguiente == null) return;
-    const res = await cambiarEstadoTarjetaMiDia(t.id, siguiente.estado);
-    if (res.status === 'ok') {
-      void cargar();
-      return;
+    setError(null);
+    try {
+      const res = await cambiarEstadoTarjetaMiDia(t.id, siguiente.estado);
+      if (res.status === 'ok') {
+        void cargar();
+        return;
+      }
+      if (res.status === 'no_encontrado') {
+        setError('Esa tarjeta ya no está.');
+        void cargar();
+        return;
+      }
+      setError(res.status === 'estado_invalido' ? res.motivo : 'No se pudo mover la tarjeta. Probá de nuevo en un momento.');
+    } catch (err) {
+      if (esSesionCambiada(err)) return;
+      // Sin conexión el pedido LANZA: tiene que avisar igual que cualquier otra falla.
+      setError(
+        esResultadoIncierto(err)
+          ? 'No pudimos confirmar el cambio. Probá de nuevo en un momento.'
+          : 'No se pudo mover la tarjeta. Probá de nuevo en un momento.',
+      );
     }
-    if (res.status === 'estado_invalido') {
-      setError(res.motivo);
-      return;
-    }
-    setError('No se pudo mover la tarjeta. Probá de nuevo en un momento.');
   }
 
   async function borrar(t: TarjetaMiDia) {
-    const res = await borrarTarjetaMiDia(t.id);
-    if (res.status === 'ok') {
-      void cargar();
-      return;
+    setError(null);
+    try {
+      const res = await borrarTarjetaMiDia(t.id);
+      // `no_encontrado`: ya no está, que es lo que se pidió. Pasa al reintentar un borrado cuya respuesta se perdió.
+      if (res.status === 'ok' || res.status === 'no_encontrado') {
+        void cargar();
+        return;
+      }
+      setError('No se pudo borrar la tarjeta. Probá de nuevo en un momento.');
+    } catch (err) {
+      if (esSesionCambiada(err)) return;
+      setError(
+        esResultadoIncierto(err)
+          ? 'No pudimos confirmar si se borró. Probá de nuevo.'
+          : 'No se pudo borrar la tarjeta. Probá de nuevo en un momento.',
+      );
     }
-    setError('No se pudo borrar la tarjeta. Probá de nuevo en un momento.');
   }
 
   function preguntar(id: string | null) {

@@ -646,3 +646,37 @@ describe('PantallaMiDia — no pudo cargar (E1.33a)', () => {
     expect(leerMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('PantallaMiDia — cuando el pedido no llega (E1.135)', () => {
+  let alerta: jest.SpyInstance;
+  beforeEach(() => {
+    alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    cambiarEstadoMock.mockRejectedValue(new TypeError('Network request failed'));
+    leerMock.mockResolvedValue({ status: 'ok', tablero: tableroCon([tarjetaDe('m', { regla: null })]) });
+  });
+  afterEach(() => alerta.mockRestore());
+
+  it('«Realizado» sin conexión avisa', async () => {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('midia-tarjeta-m-realizado')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-m-realizado'));
+    await waitFor(() =>
+      expect(alerta.mock.calls).toEqual([['No pudimos confirmar el cambio', 'Probá de nuevo en un momento.']]),
+    );
+  });
+
+  it('el cierre que vuelve del chat, sin conexión, avisa y manda a reintentar desde el tablero', async () => {
+    await montar({ cierreDeAviso: { tarjetaId: 'm', n: 1 } });
+    await waitFor(() =>
+      expect(alerta.mock.calls).toEqual([['No pudimos confirmar el cambio', 'Probá de nuevo desde el tablero.']]),
+    );
+  });
+
+  it('el cierre desde el chat con la cuenta cambiada no avisa nada', async () => {
+    cambiarEstadoMock.mockRejectedValue(Object.assign(new Error('x'), { name: 'SesionCambiadaError' }));
+    await montar({ cierreDeAviso: { tarjetaId: 'm', n: 1 } });
+    await waitFor(() => expect(cambiarEstadoMock).toHaveBeenCalled());
+    await act(async () => {});
+    expect(alerta).not.toHaveBeenCalled();
+  });
+});

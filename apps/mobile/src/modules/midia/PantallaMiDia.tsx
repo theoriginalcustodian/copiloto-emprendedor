@@ -1,10 +1,9 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 
 import {
-  cambiarEstadoTarjetaMiDia,
   estadoDeServicio,
   fechaDeHoyMidia,
   instanteDeEvento,
@@ -154,21 +153,8 @@ export function PantallaMiDia({
 }: PantallaMiDiaProps = {}) {
   const hora = useHoraActual();
 
-  /** «Realizado» de una tarjeta manual: pasa a «Hechas» en el servidor y el tablero se vuelve a leer. */
-  async function marcarRealizada(id: string) {
-    try {
-      const res = await cambiarEstadoTarjetaMiDia(id, 'hecha');
-      if (res.status === 'ok') {
-        void cargar();
-        return;
-      }
-      Alert.alert('No se pudo marcar como realizada', res.status === 'estado_invalido' ? res.motivo : 'Probá de nuevo en un momento.');
-    } catch {
-      Alert.alert('No se pudo marcar como realizada', 'Probá de nuevo en un momento.');
-    }
-  }
   const tema = useTema();
-  const { estado, tablero, cargar, borrar } = useTableroMiDia();
+  const { estado, tablero, cargar, borrar, mover } = useTableroMiDia();
   // `undefined`: no tocó nada, va abierta la primera. `null`: cerró la que estaba abierta.
   const [expandida, setExpandida] = useState<string | null | undefined>(undefined);
   const [estadoCalendario, setEstadoCalendario] = useState<EstadoLista>('cargando');
@@ -248,15 +234,8 @@ export function PantallaMiDia({
   useEffect(() => {
     if (cierreDeAviso == null || cierreDeAviso.n === cierreAtendido.current) return;
     cierreAtendido.current = cierreDeAviso.n;
-    void (async () => {
-      const res = await cambiarEstadoTarjetaMiDia(cierreDeAviso.tarjetaId, 'hecha');
-      if (res.status === 'ok') {
-        void cargar();
-        return;
-      }
-      Alert.alert('No se pudo marcar la tarjeta como hecha', 'Probá de nuevo desde el tablero.');
-    })();
-  }, [cierreDeAviso, cargar]);
+    void mover(cierreDeAviso.tarjetaId, 'hecha', 'No se pudo marcar la tarjeta como hecha', 'Probá de nuevo desde el tablero.');
+  }, [cierreDeAviso, mover]);
 
   const paraHoy = tablero?.solapas.find((s) => s.id === 'para_hoy')?.tarjetas ?? [];
   const abierta = expandida === undefined ? (paraHoy[0]?.id ?? null) : expandida;
@@ -365,7 +344,7 @@ export function PantallaMiDia({
                   onAviso={onAvisoAlChat}
                   // Martin 15/11: lo que anotó el emprendedor se resuelve acá, sin ir al tablero. Corrige a SM-I1
                   // («Mi día resume, Tu día gestiona») sólo para las tarjetas manuales.
-                  manual={{ onRealizado: () => void marcarRealizada(t.id), onBorrar: () => void borrar(t.id) }}
+                  manual={{ onRealizado: () => void mover(t.id, 'hecha', 'No se pudo marcar como realizada'), onBorrar: () => void borrar(t.id) }}
                 />
               </View>
             ))}
