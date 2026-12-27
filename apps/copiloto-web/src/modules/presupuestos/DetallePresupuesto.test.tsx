@@ -337,5 +337,7 @@ describe('DetallePresupuesto — «Continuar la factura» siempre pregunta al se
     expect(b).toHaveTextContent('Preparando…');
     fallar(new TypeError('Failed to fetch'));
     await waitFor(() => expect(b).toBeEnabled());
+    expect(screen.getByTestId('detalle-presupuesto-error')).toBeInTheDocument();
+    expect(b).toHaveTextContent('Continuar la factura');
   });
 });

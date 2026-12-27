@@ -430,5 +430,6 @@ describe('DetallePresupuesto — «Continuar la factura» siempre pregunta al se
     await act(async () => fallar(new TypeError('Network request failed')));
     expect(await screen.findByText('Continuar la factura')).toBeTruthy();
     expect(onFacturar).not.toHaveBeenCalled();
+    expect(screen.getByTestId('detalle-presupuesto-error')).toBeTruthy();
   });
 });
