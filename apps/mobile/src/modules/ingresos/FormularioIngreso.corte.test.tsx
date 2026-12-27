@@ -250,3 +250,76 @@ describe('FormularioIngreso — el monto corregido tras un corte (E1.111)', () =
     expect(completarIngresoMock).not.toHaveBeenCalled();
   });
 });
+
+describe('tarjeta del chat vuelta a dibujar (E1.130)', () => {
+  const tarjeta = () =>
+    render(
+      <FormularioIngreso
+        mensajeId="m1"
+        iniciales={{ monto: '1000', medio: 'efectivo' }}
+        onGuardado={onGuardado}
+        onCancelar={onCancelar}
+        onListo={onListo}
+      />,
+    );
+
+  /** Un intento que se corta y la tarjeta que se arma de nuevo, sin memoria de él. */
+  async function remontada() {
+    registrarIngresoMock.mockRejectedValueOnce(corte());
+    const primera = await tarjeta();
+    await guardar(1);
+    await waitFor(() => expect(screen.getByText(NO_CONFIRMADO)).toBeTruthy());
+    await primera.unmount();
+    await tarjeta();
+  }
+
+  it('corregir el medio y reintentar: un PATCH con ese medio y nada más', async () => {
+    registrarIngresoMock.mockResolvedValue({ status: 'ok', ingreso: fila({ monto: '1500.00' }) });
+    completarIngresoMock.mockResolvedValue({ status: 'ok', ingreso: fila({ monto: '1500.00', medio: 'cheque' }) });
+    await remontada();
+    await escribir('ingreso-form-medio-input', 'cheque');
+    await guardar(2);
+    await waitFor(() => expect(completarIngresoMock).toHaveBeenCalledWith(7, { medio: 'cheque' }));
+    expect(completarIngresoMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('corrección ya guardada y reintento sin tocar nada: ningún PATCH, y se muestra', async () => {
+    const corregida = fila({ monto: '1500.00', medio: 'transferencia' });
+    registrarIngresoMock.mockResolvedValue({ status: 'ok', ingreso: corregida });
+    await remontada();
+    await guardar(2);
+    await waitFor(() => expect(onGuardado).toHaveBeenCalledWith(corregida));
+    expect(completarIngresoMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('ingreso-form-medio-input').props.value).toBe('transferencia');
+  });
+
+  it('un campo vaciado tras redibujarse no borra lo guardado', async () => {
+    registrarIngresoMock.mockResolvedValue({ status: 'ok', ingreso: fila({ medio: 'transferencia' }) });
+    await remontada();
+    await escribir('ingreso-form-medio-input', '');
+    await guardar(2);
+    await waitFor(() => expect(onGuardado).toHaveBeenCalled());
+    expect(completarIngresoMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('ingreso-form-medio-input').props.value).toBe('transferencia');
+  });
+
+  it('un alta normal no manda PATCH', async () => {
+    registrarIngresoMock.mockResolvedValue({ status: 'ok', ingreso: fila() });
+    await tarjeta();
+    await escribir('ingreso-form-medio-input', 'efectivo');
+    await guardar(1);
+    await waitFor(() => expect(onGuardado).toHaveBeenCalledWith(fila()));
+    expect(completarIngresoMock).not.toHaveBeenCalled();
+  });
+
+  it('en la misma tarjeta, vaciar lo que ella mandó sí corrige', async () => {
+    registrarIngresoMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', ingreso: fila() });
+    completarIngresoMock.mockResolvedValue({ status: 'ok', ingreso: fila({ medio: null }) });
+    await tarjeta();
+    await guardar(1);
+    await waitFor(() => expect(screen.getByText(NO_CONFIRMADO)).toBeTruthy());
+    await escribir('ingreso-form-medio-input', '');
+    await guardar(2);
+    await waitFor(() => expect(completarIngresoMock).toHaveBeenCalledWith(7, { medio: '' }));
+  });
+});

@@ -125,3 +125,17 @@ it('completando, «Así está bien» no sale', async () => {
   await fireEvent.press(screen.getByTestId('ingreso-form-listo'));
   expect(onListo).not.toHaveBeenCalled();
 });
+
+it('ya completo no pregunta y los campos quedan apagados (E1.130)', async () => {
+  registrarMock.mockResolvedValue({ status: 'ok', ingreso: { id: 1, monto: '100', falta: [] } as unknown as Ingreso });
+  const { onListo } = await montar();
+  await escribir('100');
+  await fireEvent.press(screen.getByTestId('ingreso-form-guardar'));
+  for (const campo of ['monto', 'cliente', 'medio', 'concepto']) {
+    expect(screen.getByTestId(`ingreso-form-${campo}-input`).props.editable).toBe(false);
+  }
+  await fireEvent.changeText(screen.getByTestId('ingreso-form-cliente-input'), 'Ana');
+  await atras();
+  expect(preguntas()).toHaveLength(0);
+  expect(onListo).toHaveBeenCalledTimes(1);
+});

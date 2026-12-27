@@ -233,7 +233,7 @@ describe('E1.10 — «no pude confirmar» no es «credencial rechazada»', () =>
 
   it('la renovación que se corta por tiempo da 408', async () => {
     const { estado } = preparar(() => Promise.reject(Object.assign(new Error('abort'), { name: 'AbortError' })));
-    await expect(apiClient.get('/clientes')).rejects.toMatchObject({ status: 408, detail: 'timeout' });
+    await expect(apiClient.get('/clientes')).rejects.toMatchObject({ status: 408, detail: 'la conexión tardó demasiado; probá de nuevo' });
     intactos(estado);
   });
 
