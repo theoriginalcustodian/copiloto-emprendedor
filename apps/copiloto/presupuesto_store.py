@@ -105,6 +105,10 @@ _UK_NUMERO = "copiloto_presupuestos_cliente_numero_uk"
 DIAS_SIN_RESPUESTA = int(os.environ.get("COPILOTO_PRESUPUESTO_SIN_RESPUESTA_DIAS") or 30)
 
 
+# La factura se confirmó y no se sabe si salió: ARCA puede tenerla.
+CODIGOS_EN_DUDA = ("emision_sin_confirmar", "comprobante_por_revisar")
+
+
 class TransicionInvalida(Exception):
     """El estado pedido no es alcanzable desde el actual. Lo traduce a 409 la capa web."""
 
@@ -114,9 +118,19 @@ class TransicionInvalida(Exception):
 
 
 class PresupuestoFacturado(TransicionInvalida):
-    """No se marca «no me lo tomaron» un presupuesto con una factura vigente. `MOTIVO` se le muestra a la persona."""
+    """No se marca «no me lo tomaron» un presupuesto con una factura vigente, en camino o en duda. `motivo` se le
+    muestra a la persona."""
 
     MOTIVO = "El presupuesto ya tiene una factura emitida: no se puede marcar como no tomado."
+    EN_DUDA = ("No sabemos si la factura de este presupuesto salió: fijate en ARCA. Si salió, tocá «Continuar la "
+               "factura» en el presupuesto y confirmala sin cambiarla: la recuperamos y no se emite otra. "
+               "Si no salió, tocá «Continuar la factura», salí sin confirmarla y volvé a marcar el presupuesto.")
+    YA_QUEDO = ("El presupuesto quedó como no tomado, pero su factura se estaba emitiendo. "
+                "Fijate en tus comprobantes si salió.")
+
+    def __init__(self, desde: str, hacia: str, motivo: str = MOTIVO) -> None:
+        super().__init__(desde, hacia)
+        self.motivo = motivo
 
 
 def workflow_id_de_factura(cliente_id: str, factura_id: str) -> str:

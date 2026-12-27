@@ -6,6 +6,7 @@ import pytest
 import presupuesto_desestimar
 import presupuestos_web
 import tool_catalog
+import web
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -14,7 +15,7 @@ from cliente_store import DOC_DNI, ClienteDuplicado, ClienteStore
 from presupuesto_desestimar import desestimar
 from presupuesto_store import PresupuestoFacturado, PresupuestoStore
 from test_cliente_store import tenants  # noqa: F401
-from test_factura_en_duda import facturas
+from test_factura_en_duda import HOY, facturas, perder_y_caer
 from test_presupuestos_web import _BODY, _app_real
 from test_refacturar_presupuesto import alta, anular, con, cuentas, insertar_comprobante, libre, limpiar, m, tenant_a, tenant_b  # noqa: F401
 
@@ -89,9 +90,13 @@ def test_E1134_sin_respuesta_corta_y_no_cambia_nada(uno, monkeypatch):
 
 
 @pytest.mark.parametrize("segunda, espera", [
-    ({"aceptado": False, "motivo_codigo": MOTIVO_CODIGO_YA_EMITIDA}, PresupuestoFacturado), (HTTPException(503), None)])
-def test_E1134_lo_que_contesta_la_segunda_cancelacion(uno, segunda, espera):
+    ({"aceptado": False, "motivo_codigo": MOTIVO_CODIGO_YA_EMITIDA}, PresupuestoFacturado),
+    ({"aceptado": False, "motivo_codigo": "emision_sin_confirmar"}, PresupuestoFacturado),
+    (HTTPException(503), HTTPException)])
+def test_E1136_si_la_segunda_cancelacion_falla_se_avisa_y_repetir_lo_termina(uno, monkeypatch, segunda, espera):
     s, pid, (a, _) = uno
+    anotados = []
+    monkeypatch.setattr(presupuesto_desestimar, "log_error", lambda exc, **kw: anotados.append(kw["extra"]["residuo"]))
     respuestas = [SI, segunda]
 
     async def cancelar(cid, fid):
@@ -99,11 +104,14 @@ def test_E1134_lo_que_contesta_la_segunda_cancelacion(uno, segunda, espera):
         if isinstance(r, Exception):
             raise r
         return r
-    if espera:
-        with pytest.raises(espera):
-            asyncio.run(desestimar(s, cancelar, a, pid))
+    with pytest.raises(espera) as e:
+        asyncio.run(desestimar(s, cancelar, a, pid))
+    if espera is PresupuestoFacturado:
+        assert (e.value.motivo, anotados) == (PresupuestoFacturado.YA_QUEDO, ["desestimado_y_emitiendo"])
     else:
-        assert asyncio.run(desestimar(s, cancelar, a, pid))["estado"] == "desestimado"
+        assert anotados == ["desestimado_y_sin_cerrar"]
+    respuestas.append(SI)
+    assert asyncio.run(desestimar(s, cancelar, a, pid))["estado"] == "desestimado"
 
 
 def test_E1134_ya_no_tomado_y_con_factura_vigente_no_llama_a_cancelar(uno, conn_de_tenant):
@@ -142,7 +150,7 @@ def test_E1134_si_no_se_pudo_cancelar_no_cambia_nada(uno):
 
 
 @pytest.mark.parametrize("respuesta", [SI, HTTPException(404),
-                                       {"aceptado": False, "motivo_codigo": "emision_sin_confirmar"}])
+                                       {"aceptado": False, "motivo_codigo": "rechazo_afip"}])
 def test_E1134_borrador_cerrado_o_que_no_existe_no_traba(uno, respuesta):
     s, pid, (a, _) = uno
     assert asyncio.run(desestimar(s, _cancelar(respuesta, []), a, pid))["estado"] == "desestimado"
@@ -189,11 +197,12 @@ def test_E1134_alta_de_cliente_repetida_vacio_vale_como_ausente(conn_de_tenant, 
         s.crear_idem(idem_key="k", **base, telefono="1")
 
 
-@pytest.mark.parametrize("respuesta, estado, fin", [
-    (SI, "ok", "desestimado"),
-    ({"aceptado": False, "motivo_codigo": MOTIVO_CODIGO_YA_EMITIDA}, "ok", "pendiente"),
-    (HTTPException(503), "error", "pendiente")])
-def test_E1134_por_el_chat_tambien(uno, respuesta, estado, fin):
+@pytest.mark.parametrize("respuesta, estado, fin, dice", [
+    (SI, "ok", "desestimado", None),
+    ({"aceptado": False, "motivo_codigo": MOTIVO_CODIGO_YA_EMITIDA}, "ok", "pendiente", PresupuestoFacturado.MOTIVO),
+    ({"aceptado": False, "motivo_codigo": "emision_sin_confirmar"}, "ok", "pendiente", PresupuestoFacturado.EN_DUDA),
+    (HTTPException(503), "error", "pendiente", None)])
+def test_E1134_por_el_chat_tambien(uno, respuesta, estado, fin, dice):
     s, pid, (a, _) = uno
     vistos = []
     ex = tool_catalog.make_tool_executor(None, now_iso_provider=lambda: "2026-07-22T10:00:00",
@@ -203,6 +212,8 @@ def test_E1134_por_el_chat_tambien(uno, respuesta, estado, fin):
     assert (r.status, s.detalle(pid)["estado"]) == (estado, fin), r
     assert vistos[0] == (a, f"presu-{pid}")
     assert r.is_write is (fin == "desestimado")
+    if dice:
+        assert r.observation["result"] == dice
 
 
 @pytest.mark.parametrize("falla, se_anota", [(HTTPException(404), False), (HTTPException(503), True),
@@ -225,3 +236,109 @@ def test_E1134_compensar_un_borrador_ya_cerrado_no_se_anota(conn_de_tenant, cuen
     r = cli.post(f"/presupuestos/{pid}/facturar")
     assert (r.status_code, store.detalle(pid)["factura_id"]) == (409, None), r.text
     assert anotados == (["compensacion_fallida"] if se_anota else [])
+
+
+@pytest.mark.parametrize("codigo", ["emision_sin_confirmar", "comprobante_por_revisar"])
+def test_E1136_con_la_factura_en_duda_no_se_marca_y_se_dice_que_hacer(uno, codigo):
+    s, pid, (a, _) = uno
+    duda = _cancelar({"aceptado": False, "motivo_codigo": codigo}, [])
+    with pytest.raises(PresupuestoFacturado) as e:
+        asyncio.run(desestimar(s, duda, a, pid))
+    assert (e.value.motivo, s.detalle(pid)["estado"]) == (PresupuestoFacturado.EN_DUDA, "pendiente")
+    s.cambiar_estado(pid, "desestimado")
+    assert asyncio.run(desestimar(s, duda, a, pid))["estado"] == "desestimado"      # repetir no es un conflicto
+
+
+def test_E1136_repetir_mientras_se_emite_no_contesta_que_salio_bien(uno):
+    s, pid, (a, _) = uno
+    s.cambiar_estado(pid, "desestimado")
+    with pytest.raises(PresupuestoFacturado) as e:
+        asyncio.run(desestimar(s, _cancelar({"aceptado": False, "motivo_codigo": MOTIVO_CODIGO_YA_EMITIDA}, []), a, pid))
+    assert e.value.motivo == PresupuestoFacturado.YA_QUEDO
+
+
+@pytest.mark.parametrize("en_el_medio", ["nada", "arca_sigue_caida", "se_corta_al_emitir"])
+def test_E1136_continuar_una_en_duda_corregida_a_mano_no_emite_otra(libre, conn_de_tenant, en_el_medio):  # noqa: F811
+    temporal = {}
+
+    async def guion(cli, pid, emitir, leer):
+        arca = libre.arca["prod"]
+
+        async def abrir():
+            fid = (await cli.post(f"/presupuestos/{pid}/facturar")).json()["factura_id"]
+            h = temporal["c"].get_workflow_handle(web._wf_id_factura(libre.cid, fid))
+            while not (e := await h.query("estado"))["contexto_cargado"]:
+                await asyncio.sleep(0.05)
+            return fid, h, e
+        fid, h, antes = await abrir()
+        await h.signal("cargar_datos_venta", {"fecha": HOY.isoformat(), "concepto": 1, "condicion_venta": "contado"})
+        await h.signal("agregar_item", {**antes["items"][0], "precio_unitario": "777", "codigo": "COD-9"})
+        await h.signal("cargar_cliente", {**antes["receptor"], "nombre": "Ana", "tipo_doc": 96, "nro_doc": "30111222"})
+        corregida = await h.query("estado")
+        assert corregida["total"] != antes["total"] and corregida["receptor"] != antes["receptor"]
+        levantar = perder_y_caer(arca)
+        if en_el_medio == "se_corta_al_emitir":
+            await h.signal("confirmar", corregida["token_confirmacion"])
+            while not arca.caida:
+                await asyncio.sleep(0.05)
+            await h.terminate()
+        else:
+            assert (await emitir(fid))["motivo_codigo"] == "emision_sin_confirmar"
+        if en_el_medio == "arca_sigue_caida":
+            fid, _, _ = await abrir()
+            assert (await emitir(fid))["motivo_codigo"] == "emision_no_iniciada"
+        levantar()
+        fid, _, abierta = await abrir()
+        assert (abierta["total"], abierta["receptor"]) == (corregida["total"], corregida["receptor"])
+        assert abierta["items"][0]["codigo"] == "COD-9"
+        await emitir(fid)
+        assert (facturas(arca), (await leer())["facturado"]) == ([1], True)
+    real = web.make_cancelar_factura
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(web, "make_cancelar_factura", lambda c: temporal.setdefault("c", c) and real(c))
+        con(libre, conn_de_tenant, guion)
+
+
+@pytest.mark.parametrize("previo, sigue", [
+    ({"estado": "cancelada", "motivo_codigo": None}, False),
+    ({"estado": "cancelada", "motivo_codigo": "dictado_vencido"}, True),
+    ({"estado": "rechazada", "motivo_codigo": "rechazo_afip"}, False),
+    ({"estado": "rechazada", "motivo_codigo": "comprobante_por_revisar"}, True),
+    ({"estado": "rechazada", "motivo_codigo": "emision_sin_confirmar", "items": []}, False),
+    ({"estado": "rechazada", "motivo_codigo": "emision_sin_confirmar", "receptor": None}, False)])
+def test_E1136_cuando_se_sigue_con_lo_que_tenia_la_anterior(previo, sigue):
+    assert presupuestos_web._sigue_con_lo_que_tenia({"items": [{}], "receptor": {"nombre": "Ana"}, **previo}) is sigue
+
+
+@pytest.mark.parametrize("salio", [True, False])
+def test_E1136_de_la_duda_se_sale(libre, conn_de_tenant, salio):  # noqa: F811
+    """Con ARCA de verdad en duda: si salió, «Facturar» la recupera; si no, se cancela y ahí sí se marca."""
+    async def guion(cli, pid, emitir, leer):
+        arca = libre.arca["prod"]
+        fid = (await cli.post(f"/presupuestos/{pid}/facturar")).json()["factura_id"]
+        if salio:
+            levantar = perder_y_caer(arca)
+        else:
+            original = arca.createVoucher
+
+            def caer(data):
+                arca.caida = 99
+                raise Exception("read timeout")
+            arca.createVoucher = caer
+
+            def levantar():
+                arca.createVoucher, arca.caida = original, 0
+        assert (await emitir(fid))["motivo_codigo"] == "emision_sin_confirmar"
+        levantar()
+        r = await cli.patch(f"/presupuestos/{pid}/estado", json={"estado": "desestimado"})
+        assert (r.status_code, (await leer())["estado"]) == (409, "aprobado")
+        assert r.json()["detail"]["mensaje"] == PresupuestoFacturado.EN_DUDA
+
+        fid = (await cli.post(f"/presupuestos/{pid}/facturar")).json()["factura_id"]
+        if salio:
+            await emitir(fid)
+            assert (facturas(arca), (await leer())["facturado"]) == ([1], True)
+        else:
+            assert (await cli.patch(f"/presupuestos/{pid}/estado", json={"estado": "desestimado"})).status_code == 200
+            assert (facturas(arca), (await leer())["estado"]) == ([], "desestimado")
+    con(libre, conn_de_tenant, guion)

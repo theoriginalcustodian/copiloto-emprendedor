@@ -37,10 +37,10 @@ def test_serve_exposes_async_entrypoint_and_sync_main():
     assert callable(serve._conn_factory_from_env)
 
 
-def test_el_arranque_le_pasa_a_la_app_el_refresco_de_mercadopago(monkeypatch):
-    """Sin `mp_start_refresh` la app levanta igual y nadie nota que los tokens de MP no se renuevan."""
+def _argumentos_de(monkeypatch, fabrica: str) -> dict:
+    """Con qué arma `_serve()` esa app: se frena en la llamada, antes de abrir el puerto."""
     class _Cortar(Exception):
-        """Frena `_serve()` en la llamada que se quiere mirar, antes de abrir el puerto."""
+        pass
 
     recibido: dict = {}
 
@@ -59,12 +59,21 @@ def test_el_arranque_le_pasa_a_la_app_el_refresco_de_mercadopago(monkeypatch):
     monkeypatch.setattr(serve, "_conn_factory_from_env", lambda: None)
     monkeypatch.setattr(serve.GoTrueAdmin, "from_env", lambda: None)
     monkeypatch.setattr(serve, "build_memory_provider", lambda env: None)
-    monkeypatch.setattr(serve, "create_web_app", _anotar)
+    monkeypatch.setattr(serve, fabrica, _anotar)
 
     with pytest.raises(_Cortar):
         asyncio.run(serve._serve())
+    return recibido
 
-    assert recibido["mp_start_refresh"] is not None
+
+def test_el_arranque_le_pasa_a_la_app_el_refresco_de_mercadopago(monkeypatch):
+    """Sin `mp_start_refresh` la app levanta igual y nadie nota que los tokens de MP no se renuevan."""
+    assert _argumentos_de(monkeypatch, "create_web_app")["mp_start_refresh"] is not None
+
+
+def test_E1136_el_arranque_le_pasa_a_presupuestos_la_cancelacion(monkeypatch):
+    """Sin `cancelar_factura`, marcar «no tomado» cambia el estado y deja abierto el borrador, sin avisar."""
+    assert _argumentos_de(monkeypatch, "create_presupuestos_app")["cancelar_factura"] is not None
 
 
 def test_web_host_port_defaults_match_vps_caddy_route(monkeypatch):

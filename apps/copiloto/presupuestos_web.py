@@ -25,6 +25,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from actividad_al_hilo import SESSION_ID_MAX
+from afip_factura_workflow import MOTIVO_CODIGO_VENCIDO
 from concepto_store import ConceptoDuplicado, ConceptoInvalido
 from perfil_negocio_store import (A_QUIEN, AUTOMATICO, CAMPOS, CONFIRMACION, FORMALIDAD,
                                   LARGO_RESPUESTA, LIMITES, MODOS)
@@ -70,6 +71,19 @@ class PerfilBody(BaseModel):
 
 
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
+
+def _sigue_con_lo_que_tenia(previo: dict) -> bool:
+    """¿La factura nueva lleva el cliente y los ítems de la anterior, y no los del presupuesto?
+
+    Sí, salvo que se sepa que la anterior no salió ni se quiere: la canceló una persona, o ARCA la rechazó. Si pudo
+    haber salido, ARCA se consulta por cliente e importe: con otro importe no se la reconoce y sale una segunda.
+    """
+    if not previo.get("items") or not previo.get("receptor"):
+        return False
+    codigo = previo.get("motivo_codigo")
+    cancelada = previo.get("estado") == "cancelada" and codigo != MOTIVO_CODIGO_VENCIDO
+    return not cancelada and codigo != "rechazo_afip"
 
 
 def _validar_perfil(body: PerfilBody) -> dict:
@@ -422,24 +436,27 @@ def create_presupuestos_app(
         # comprobante no llegó a `afip_comprobantes` (falló el guardado), `facturado` sigue en false y
         # sin esto se abriría un borrador nuevo sobre una factura que AFIP ya tiene. La fuente más
         # cercana al hecho es el propio workflow: si su resultado trae CAE, ya se emitió.
+        receptor, items = presupuesto["receptor"], presupuesto.get("items", [])
+        cliente = {"nombre": receptor["nombre"], "tipo_doc": receptor["doc_tipo"],
+                   "nro_doc": receptor["doc_nro"], "condicion_iva": receptor["condicion_iva"],
+                   "domicilio": receptor["domicilio"]}
         if consultar_factura is not None:
             previo = await _maybe_async(consultar_factura, cliente_id, factura_id)
             if previo and (previo.get("resultado") or {}).get("cae"):
                 await asyncio.to_thread(store.marcar_factura, presupuesto_id, factura_id)
                 raise conflicto(PRESUPUESTO_YA_FACTURADO, "el presupuesto ya fue facturado",
                                 factura_id=factura_id)
+            if previo and _sigue_con_lo_que_tenia(previo):
+                cliente, items = previo["receptor"], previo["items"]
 
         # El contenido viaja EN el arranque, no en señales posteriores: un corte entre medio dejaba el
         # borrador vacío o con parte de los ítems, y el reintento lo reusaba así. Las claves son las que
         # consumen `FacturaWorkflow.cargar_cliente` / `agregar_item`: no hay traducción de campos.
-        receptor = presupuesto["receptor"]
         nuevo = await _maybe_async(abrir_borrador, cliente_id, cuit, factura_id, {
-            "cliente": {"nombre": receptor["nombre"], "tipo_doc": receptor["doc_tipo"],
-                        "nro_doc": receptor["doc_nro"], "condicion_iva": receptor["condicion_iva"],
-                        "domicilio": receptor["domicilio"]},
+            "cliente": cliente,
             "items": [{"descripcion": it["descripcion"], "cantidad": it["cantidad"],
                        "precio_unitario": it["precio_unitario"], "codigo": it.get("codigo", "")}
-                      for it in presupuesto.get("items", [])]})
+                      for it in items]})
         await asyncio.to_thread(store.marcar_factura, presupuesto_id, factura_id)
         # 🔴 Facturar IMPLICA aprobado (contrato §1): «Aprobado» no tiene botón propio a propósito —
         # nadie marca un estado por marcarlo, así que sale gratis de una acción que el emprendedor iba
@@ -502,7 +519,7 @@ def create_presupuestos_app(
             else:
                 presupuesto = await asyncio.to_thread(store.cambiar_estado, presupuesto_id, body.estado)
         except PresupuestoFacturado as exc:
-            raise conflicto(PRESUPUESTO_YA_FACTURADO, exc.MOTIVO, estado=exc.desde) from None
+            raise conflicto(PRESUPUESTO_YA_FACTURADO, exc.motivo, estado=exc.desde) from None
         except TransicionInvalida as exc:
             raise conflicto(TRANSICION_INVALIDA, str(exc), estado=exc.desde) from None
         if presupuesto is None:
