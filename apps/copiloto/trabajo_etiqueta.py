@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from importes import plata
+
 _SCHEMA = "uc_factory"
 _PRESUPUESTOS = f"{_SCHEMA}.copiloto_presupuestos"
 _COMPROBANTES = f"{_SCHEMA}.afip_comprobantes"
@@ -36,7 +38,7 @@ def etiquetas_de_trabajo(cur, cliente_id: str,
 
     - presupuesto → `{concepto} · #{numero}` (sin concepto: `Presupuesto #{numero}`)
     - comprobante → `{receptor} · Factura {pv}-{nro}` (numeración AFIP, la que ve el cliente)
-    - cobro       → `{cliente|concepto} · Cobro {fecha} ${monto}` (un cobro no tiene número humano:
+    - cobro       → `{cliente|concepto} · Cobro del {dd/mm/aaaa} · ${monto}` (un cobro no tiene número humano:
                     fecha + monto es lo que lo distingue de otro del mismo cliente)
     """
     por_eslabon: dict[str, list[int]] = {}
@@ -63,8 +65,8 @@ def etiquetas_de_trabajo(cur, cliente_id: str,
         cur.execute(f"SELECT id, cliente_nombre, concepto, fecha, monto FROM {_COBROS} "
                     f"WHERE cliente_id=%s AND id = ANY(%s)", (cliente_id, refs))
         for kid, cliente, concepto, fecha, monto in cur.fetchall():
-            fecha_str = fecha.isoformat() if fecha else "sin fecha"
+            cuando = f"del {fecha:%d/%m/%Y}" if fecha else "sin fecha"
             out[("cobro", kid)] = _con_nombre(
                 (cliente or "").strip() or concepto,
-                f"Cobro {fecha_str} ${Decimal(str(monto or 0)).quantize(Decimal('0.01'))}")
+                f"Cobro {cuando} · {plata(str(Decimal(str(monto or 0)).quantize(Decimal('0.01'))))}")
     return out

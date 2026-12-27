@@ -74,7 +74,8 @@ def frase(tipo: str, resumen: dict) -> str:
     if tipo == "factura":
         # 🔴 «mandé a emitir», NUNCA «emitida»: `confirmar` devuelve que el workflow ACEPTÓ la orden; el CAE
         # llega después y puede fallar. Decir «emitida» acá es afirmar algo que el guardado no confirmó.
-        return "Mandé a emitir la factura. Te aviso acá cuando ARCA la autorice."
+        # Tampoco prometer un aviso: nadie lo manda (E1.126). Se dice dónde mirar.
+        return "Mandé a emitir la factura. En Facturación, en «Mis comprobantes», vas a ver si ya salió."
     raise ValueError(f"tipo de actividad desconocido: {tipo!r}")
 
 
