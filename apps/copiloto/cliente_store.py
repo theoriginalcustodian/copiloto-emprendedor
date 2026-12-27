@@ -13,7 +13,7 @@ import unicodedata
 from decimal import Decimal
 from typing import Callable
 
-from afip_rules import NOTAS_CREDITO, facturado_filtro_sql, facturado_monto_sql
+from afip_rules import LARGOS_DE_DOC, NOTAS_CREDITO, facturado_filtro_sql, facturado_monto_sql
 from cobro_store import cobrado_sql, impago_filtro_sql
 from evento_store import registrar_evento
 from gasto_store import ZONA_DEL_NEGOCIO, dos_decimales, hoy_del_negocio
@@ -236,13 +236,6 @@ def inferir_doc_tipo(doc_nro: str) -> int | None:
     if largo in (7, 8):
         return DOC_DNI
     return None
-
-
-# Cuántos dígitos tiene cada tipo de documento. Sólo los que conocemos: un tipo que no está acá
-# **pasa sin chequear**, a propósito. La postura es rechazar únicamente lo IMPOSIBLE, no lo
-# desconocido — si mañana entra un pasaporte, que falle en AFIP con el error de AFIP y no acá con una
-# regla mía que se quedó vieja.
-LARGOS_DE_DOC = {DOC_CUIT: (11,), 86: (11,), DOC_DNI: (7, 8)}     # 86 = CUIL (`afip_rules.TipoDoc`)
 
 
 def documento_incoherente(doc_tipo, doc_nro) -> str | None:

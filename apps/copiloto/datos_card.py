@@ -26,6 +26,7 @@ import re
 from decimal import Decimal
 from typing import Callable
 
+from importes import plata, plata_corta  # noqa: F401 - `plata_corta` se sigue importando de acá
 from inteligencia_queries import DIAS_VENCIDO
 
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
@@ -38,22 +39,6 @@ NOTA_MP_CAIDO = ("Mercado Pago está desconectado: lo que entró puede estar inc
                  "Reconectalo para ver el número real.")
 NOTA_RANKING = "Ranking por lo cobrado. Los cobros de Mercado Pago no se atribuyen a un cliente."
 NOTA_FACTURADO = "Sólo facturas con CAE; las notas de crédito restan."
-
-
-def plata(monto: str) -> str:
-    """`"123456.00"` → `"$123.456,00"`. Miles con punto y decimales con coma, que es como se escribe
-    la plata acá — y como el LLM la va a leer en voz alta."""
-    entero, _, decimales = str(monto).partition(".")
-    negativo = entero.startswith("-")
-    miles = f"{int(entero.lstrip('-') or 0):,}".replace(",", ".")
-    return f"{'-' if negativo else ''}${miles},{(decimales or '00')[:2]:0<2}"
-
-
-def plata_corta(monto: str) -> str:
-    """Como `plata()` pero sin `,00` cuando los centavos son cero: `"50000.00"` → `"$50.000"`, `"50000.50"` →
-    `"$50.000,50"`. Es lo que el mapa pide en las frases que el LLM relaya al usuario (SM-H5)."""
-    texto = plata(monto)
-    return texto[:-3] if texto.endswith(",00") else texto
 
 
 def _mes_legible(clave: str) -> str:

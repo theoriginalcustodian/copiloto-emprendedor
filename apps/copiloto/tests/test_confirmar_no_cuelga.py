@@ -471,3 +471,74 @@ async def test_un_documento_que_no_se_puede_convertir_no_traba_la_factura(tipo, 
             assert (await h.query("estado"))["estado"] == "esperando_confirmacion"
             assert (await asyncio.wait_for(h.execute_update("cancelar"), 8))["aceptado"] is True
     assert emisiones == []
+
+
+# -- (p) E1.105: un DNI o un CUIL imposible -----------------------------------------------------
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tipo,documento", [(96, "123"), (96, "123456789"), (96, "00000000"),
+                                            (86, "123"), (86, "20111111113")])
+async def test_un_documento_imposible_no_se_emite(tipo, documento):
+    emisiones: list = []
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
+                          activities=_actividades(emisiones)):
+            h, estado = await _factura(env, cliente={"tipo_doc": tipo, "nro_doc": documento})
+            assert estado["estado"] == "items_ok" and estado["token_confirmacion"] is None
+            assert [(f["codigo"], f["campo"]) for f in estado["faltantes"]] == [
+                ("documento_receptor_invalido", "receptor.nro_doc")]
+            r = await asyncio.wait_for(h.execute_update("confirmar", "x"), 8)
+            assert (r["aceptado"], r["motivo_codigo"]) == (False, "faltan_datos")
+            await h.signal("cargar_cliente", {"tipo_doc": 96, "nro_doc": "1234567"})
+            token = (await h.query("estado"))["token_confirmacion"]
+            assert (await h.execute_update("confirmar", token))["aceptado"] is True
+            await h.result()
+    assert emisiones == [11]
+
+
+@pytest.mark.asyncio
+async def test_un_borrador_abierto_con_la_regla_anterior_se_confirma_y_emite(monkeypatch):
+    """El código anterior a E1.105 es éste con `patched("documento-del-receptor")` en falso y sin marca."""
+    emisiones: list = []
+    real = workflow.patched
+
+    def worker(env):
+        return Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
+                      activities=_actividades(emisiones), workflow_runner=UnsandboxedWorkflowRunner(),
+                      max_cached_workflows=0)
+
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        with monkeypatch.context() as viejo:
+            viejo.setattr(workflow, "patched",
+                          lambda marca: False if marca == "documento-del-receptor" else real(marca))
+            async with worker(env):
+                h, estado = await _factura(env, cliente={"tipo_doc": 96, "nro_doc": "123"})
+                assert estado["estado"] == "esperando_confirmacion"
+        async with worker(env):
+            r = await asyncio.wait_for(h.execute_update("confirmar", estado["token_confirmacion"]), 30)
+            assert r["aceptado"] is True, r
+            final = await asyncio.wait_for(h.result(), 30)
+        historia = await h.fetch_history()
+    assert emisiones == [11] and final["resultado"]["cae"] == "CAE-11"
+    await Replayer(workflows=[FacturaWorkflow]).replay_workflow(historia)
+
+
+@pytest.mark.asyncio
+async def test_una_factura_vieja_con_un_documento_imposible_se_puede_anular():
+    emisiones: list = []
+    pedidos: list = []
+    original = {**ORIGINAL, "doc_tipo": 96, "doc_nro": "123"}
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        actividades = _actividades_nc(marcar_falla=False, marcados=[], original=original,
+                                      emisiones=emisiones, payloads=pedidos)
+        async with Worker(env.client, task_queue=COLA, workflows=[AnulacionWorkflow],
+                          activities=actividades):
+            h = await env.client.start_workflow(
+                AnulacionWorkflow.run, args=["t1", CUIT, 11, 1, 6, "i"], id=f"a-{uuid.uuid4()}",
+                task_queue=COLA)
+            for _ in range(300):
+                if (await h.query("estado"))["paso"] == "esperando_confirmacion":
+                    break
+            await h.signal("confirmar")
+            final = await asyncio.wait_for(h.result(), 30)
+    assert final["paso"] == "anulada" and [int(p["DocNro"]) for p in pedidos] == [123]
