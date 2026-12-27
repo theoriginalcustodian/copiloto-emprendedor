@@ -121,6 +121,53 @@ describe('PantallaFeedback — el campo y el mic del dock mandan a /feedback', (
       );
     });
 
+    it('si falla, lo escrito vuelve al campo tal cual, también la segunda vez; al salir bien queda vacío', async () => {
+      const escrito = '  Le falta\nun buscador ';
+      const campo = () => screen.getByTestId('chat-composer').props.value;
+      jest.mocked(enviarFeedback).mockRejectedValueOnce(new Error('sin red')).mockRejectedValueOnce(new Error('sin red'));
+      jest.mocked(enviarFeedback).mockResolvedValueOnce({ ok: true } as never);
+      await montar();
+      await escribirYEnviar(escrito);
+      await waitFor(() => expect(campo()).toBe(escrito));
+      expect(screen.getByTestId('feedback-texto-error')).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId('chat-enviar'));
+      await waitFor(() => expect(enviarFeedback).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(campo()).toBe(escrito));
+
+      await fireEvent.press(screen.getByTestId('chat-enviar'));
+      expect(await screen.findByTestId('feedback-texto-confirmado')).toBeTruthy();
+      expect(campo()).toBe('');
+    });
+
+    it('si falla, se puede corregir lo devuelto y se envía lo corregido', async () => {
+      jest.mocked(enviarFeedback).mockRejectedValueOnce(new Error('sin red'));
+      jest.mocked(enviarFeedback).mockResolvedValueOnce({ id: 1, ok: true });
+      await montar();
+      await escribirYEnviar('le falta un buscadr');
+      await waitFor(() => expect(screen.getByTestId('chat-composer').props.value).toBe('le falta un buscadr'));
+
+      await escribirYEnviar('le falta un buscador');
+
+      expect(await screen.findByTestId('feedback-texto-confirmado')).toBeTruthy();
+      expect(enviarFeedback).toHaveBeenLastCalledWith('le falta un buscador', 'Mi cuenta');
+      expect(screen.getByTestId('chat-composer').props.value).toBe('');
+    });
+
+    it('con 2.001 caracteres rechazados vuelve todo y se ve el aviso del servidor', async () => {
+      const largo = 'x'.repeat(2001);
+      jest.mocked(enviarFeedback).mockRejectedValueOnce(
+        new ApiError(422, 'msg', 'feedback demasiado largo (máx 2000 caracteres)'),
+      );
+      await montar();
+      await escribirYEnviar(largo);
+
+      await waitFor(() => expect(screen.getByTestId('chat-composer').props.value).toBe(largo));
+      expect(screen.getByTestId('feedback-texto-error')).toHaveTextContent(
+        'feedback demasiado largo (máx 2000 caracteres)',
+      );
+    });
+
     it('error de red sin `detail` muestra el aviso genérico', async () => {
       jest.mocked(enviarFeedback).mockRejectedValueOnce(new Error('network down'));
       await montar();

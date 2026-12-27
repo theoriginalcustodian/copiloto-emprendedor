@@ -31,6 +31,8 @@ export interface DockFuncionProps {
   onError?: (mensaje: string) => void;
   /** Si se pasa, el audio NO se transcribe acá: se entrega tal cual (lo manda otro, p. ej. el chat — `DockAlChat`). */
   onAudioCrudo?: (audio: ArchivoSubida, duracionSeg: number) => void;
+  /** Ver `Composer.semilla`: para devolver al campo lo que no se pudo enviar. */
+  semilla?: { texto: string; id: number } | null;
 }
 
 /**
@@ -45,7 +47,7 @@ export interface DockFuncionProps {
  * `KeyboardAvoidingView` envuelve SÓLO al dock: sube con el teclado y le achica el lugar al scroll de arriba,
  * que ya maneja su propio teclado (`ScrollFormulario`).
  */
-export function DockFuncion({ onTexto, contexto, placeholder, disabled, onError, onAudioCrudo }: DockFuncionProps) {
+export function DockFuncion({ onTexto, contexto, placeholder, disabled, onError, onAudioCrudo, semilla }: DockFuncionProps) {
   const tema = useTema();
   // Duración del último dictado transcripto: alimenta el chip «Por voz · m:ss» (DoD FE1 #5).
   const [ultimaDuracionSeg, setUltimaDuracionSeg] = useState<number | null>(null);
@@ -97,6 +99,7 @@ export function DockFuncion({ onTexto, contexto, placeholder, disabled, onError,
         onAudio={(audio, duracionSeg) => void alAudio(audio, duracionSeg)}
         onSinPermiso={() => onError?.('Activá el permiso de micrófono en Ajustes para dictar por voz.')}
         disabled={disabled}
+        semilla={semilla}
       />
       </DockSobreContenido>
     </KeyboardAvoidingView>
