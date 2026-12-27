@@ -135,7 +135,11 @@ onFlowComplete:
 - waitForAnimationToEnd
 - takeScreenshot: 06-abrir-sin-red
 - setAirplaneMode: disabled
-- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: no-existe
+    timeout: 15000
+    optional: true
 - tapOn:
     id: clientes-error-reintentar
     optional: true

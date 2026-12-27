@@ -8,7 +8,7 @@ onFlowComplete:
   - runFlow: _rec-limpio.yaml
 ---
 - runFlow:
-    file: _alta.yaml
+    file: _rec-alta.yaml
 - runFlow:
     when:
       notVisible:
