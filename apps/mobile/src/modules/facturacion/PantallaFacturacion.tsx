@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 // 🔴 `RefreshControl` de RNGH, no el de `react-native`: el scroll de RNGH espera a ESE handler
@@ -59,6 +59,7 @@ import { PasoDatosVenta } from './PasoDatosVenta';
 import { PasoItems } from './PasoItems';
 import { PasoResumen } from './PasoResumen';
 import { DetalleComprobante } from './DetalleComprobante';
+import type { SalidaPaso } from './salidaDelPaso';
 import { ResumenFacturado, type ResumenFacturadoHandle } from './ResumenFacturado';
 import { SeccionMeDeben, type SeccionMeDebenHandle } from './SeccionMeDeben';
 import { SeccionMisComprobantes, type SeccionMisComprobantesHandle } from './SeccionMisComprobantes';
@@ -103,6 +104,16 @@ async function borrarClaveIdem(): Promise<void> {
 }
 
 type PasoEditable = Extract<PasoVisible, 'datos_venta' | 'items' | 'cliente'>;
+
+/** Lo que un pedido dejó para mostrar. */
+interface Anotacion {
+  estado?: EstadoFacturaResp;
+  datosVenta?: DatosVentaInput;
+  cliente?: ReceptorInput;
+  cargado?: boolean;
+  /** El paso que se editaba quedó guardado: se vuelve al resumen. */
+  alResumen?: boolean;
+}
 
 type EstadoGate =
   | { tipo: 'resolviendo_cuit' }
@@ -254,6 +265,19 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   const [datosVentaLocal, setDatosVentaLocal] = useState<DatosVentaInput | null>(null);
   const [clienteLocal, setClienteLocal] = useState<ReceptorInput | null>(null);
   const [pasoEdicion, setPasoEdicion] = useState<PasoEditable | null>(null);
+  /** Ya se cargó algo en esta visita al asistente: «atrás» pregunta. */
+  const [cargado, setCargado] = useState(false);
+  const gateALaVista = useRef(gate);
+  gateALaVista.current = gate;
+
+  // Al volver (p. ej. de configurar ARCA) se vuelve a preguntar, salvo si ya estaba listo o en curso.
+  useFocusEffect(
+    useCallback(() => {
+      const g = gateALaVista.current;
+      if (g.tipo === 'listo' || g.tipo === 'verificando' || g.tipo === 'resolviendo_cuit') return;
+      setGate({ tipo: 'verificando', cuit: 'cuit' in g ? g.cuit : null });
+    }, []),
+  );
 
   const vivo = useRef(true);
   // La factura de la que no se sabe si la confirmación entró; vale sólo mientras sea la que se muestra.
@@ -532,13 +556,26 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     }
   }, []);
 
+  /**
+   * Único que anota lo que contestó un pedido sobre una factura, y sólo si sigue a la vista: la respuesta
+   * de una anterior no toca la nueva.
+   */
+  const anotar = useCallback((id: string, nuevo: Anotacion) => {
+    if (!vivo.current || facturaALaVista.current !== id) return;
+    if (nuevo.cargado) setCargado(true);
+    if (nuevo.datosVenta) setDatosVentaLocal(nuevo.datosVenta);
+    if (nuevo.cliente) setClienteLocal(nuevo.cliente);
+    if (nuevo.estado) setEstadoFacturaActual(nuevo.estado);
+    if (nuevo.alResumen) setPasoEdicion(null);
+  }, []);
+
   /** Relectura simple, sin esperar nada. Para refrescos que NO siguen a un signal. */
   const actualizarEstado = useCallback(async () => {
     if (!facturaId) throw new Error('no hay una factura activa');
     const nuevo = await consultarEstadoFactura(facturaId);
-    if (vivo.current) setEstadoFacturaActual(nuevo);
+    anotar(facturaId, { estado: nuevo });
     return nuevo;
-  }, [facturaId]);
+  }, [facturaId, anotar]);
 
   /**
    * 🔴 **Relectura DESPUÉS DE UN SIGNAL — no alcanza con leer una vez.** Los `POST` de esta pantalla
@@ -554,9 +591,9 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   const actualizarEstadoTrasSignal = useCallback(async (previo: EstadoFacturaResp | null) => {
     if (!facturaId) return;
     const eco = await esperarEcoDelSignal(facturaId, previo);
-    if (vivo.current) setEstadoFacturaActual(eco.estado);
+    anotar(facturaId, { estado: eco.estado });
     return eco;
-  }, [facturaId]);
+  }, [facturaId, anotar]);
 
   /** Tras guardar un paso: visto el cambio (o no había ninguno) y sin nada pendiente, se vuelve al Resumen. */
   const verPasoGuardado = useCallback(
@@ -565,10 +602,10 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       const visto = sinCambios || eco?.cambio !== false;
       // Un `motivo` nuevo es que el servidor no tomó el dato: el paso queda abierto y lo dice.
       const rechazado = eco?.estado.motivo != null && eco.estado.motivo !== previo?.motivo;
-      if (vivo.current && visto && !rechazado && eco?.estado.estado === 'esperando_confirmacion') setPasoEdicion(null);
+      if (facturaId && visto && !rechazado && eco?.estado.estado === 'esperando_confirmacion') anotar(facturaId, { alResumen: true });
       return visto;
     },
-    [actualizarEstadoTrasSignal],
+    [facturaId, anotar, actualizarEstadoTrasSignal],
   );
 
   const guardarDatosVenta = useCallback(
@@ -576,30 +613,30 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       if (!facturaId) return;
       const previo = estadoFacturaActual;
       await setDatosVenta(facturaId, datos);
-      if (vivo.current) setDatosVentaLocal(datos);
+      anotar(facturaId, { cargado: true, datosVenta: datos });
       return verPasoGuardado(previo, mismosDatos(datos, previo?.datosVenta));
     },
-    [facturaId, verPasoGuardado, estadoFacturaActual],
+    [facturaId, anotar, verPasoGuardado, estadoFacturaActual],
   );
 
   const agregarItemYActualizar = useCallback(
     async (item: NuevoItem) => {
       if (!facturaId || !estadoFacturaActual) throw new Error('no hay una factura activa');
       const leido = await guardarItem(facturaId, item, estadoFacturaActual);
-      if (leido && vivo.current) setEstadoFacturaActual(leido);
+      anotar(facturaId, { cargado: true, estado: leido ?? undefined });
       return leido;
     },
-    [facturaId, estadoFacturaActual],
+    [facturaId, anotar, estadoFacturaActual],
   );
 
   const quitarItemYActualizar = useCallback(
     async (item: ItemFactura, indice: number) => {
       if (!facturaId || !estadoFacturaActual) throw new Error('no hay una factura activa');
       const leido = await quitarItemYLeer(facturaId, item, indice, estadoFacturaActual);
-      if (leido && vivo.current) setEstadoFacturaActual(leido);
+      anotar(facturaId, { cargado: true, estado: leido ?? undefined });
       return leido;
     },
-    [facturaId, estadoFacturaActual],
+    [facturaId, anotar, estadoFacturaActual],
   );
 
   const guardarClienteYActualizar = useCallback(
@@ -607,10 +644,10 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       if (!facturaId) return;
       const previo = estadoFacturaActual;
       await setCliente(facturaId, receptor);
-      if (vivo.current) setClienteLocal(receptor);
+      anotar(facturaId, { cargado: true, cliente: receptor });
       return verPasoGuardado(previo, mismoReceptor(receptor, previo?.receptor));
     },
-    [facturaId, verPasoGuardado, estadoFacturaActual],
+    [facturaId, anotar, verPasoGuardado, estadoFacturaActual],
   );
 
   const confirmarYEmitir = useCallback(async (): Promise<ConfirmarResultado> => {
@@ -655,8 +692,13 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
    * el pill "Nueva factura" del listado (arrancar desde cero) como los botones "Nueva factura" de los
    * estados terminales (comprobante/rechazada/cancelada) -- misma acción, dos lugares.
    */
-  const nuevaFactura = useCallback(() => {
+  const reiniciarAsistente = useCallback(() => {
+    // Ya desde acá, sin esperar al render: lo que conteste la anterior no se anota.
+    facturaALaVista.current = null;
     setFacturaId(null);
+    // Corta la lectura del borrador adoptado: si llega tarde no pisa al nuevo.
+    setIdAdoptado(null);
+    setCargado(false);
     setEstadoFacturaActual(null);
     setDatosVentaLocal(null);
     setClienteLocal(null);
@@ -664,8 +706,15 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     // Si lo que falló fue crear el borrador, nada de lo de arriba vuelve a disparar el efecto 3.
     if (errorBorrador) setReintentoBorrador((t) => t + 1);
     setErrorBorrador(false);
-    setVista('wizard');
   }, [errorBorrador]);
+  const nuevaFactura = useCallback(() => {
+    reiniciarAsistente();
+    setVista('wizard');
+  }, [reiniciarAsistente]);
+  const volverAlListado = useCallback(() => {
+    reiniciarAsistente();
+    setVista('listado');
+  }, [reiniciarAsistente]);
 
   // SM-P19 (orden 2026-11-06) — la card de factura se PRELLENA DENTRO de la función, sin pasar por el chat (mismo camino
   // que Gastos/Ingresos/Presupuestos/Clientes: `dictado:factura`). El backend PROPONE un borrador (nunca emite) y devuelve
@@ -683,6 +732,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
         setClienteLocal(null);
         setPasoEdicion(null);
         setErrorBorrador(false);
+        setCargado(true);
         setFacturaId(propuesta.facturaId);
         setIdAdoptado(propuesta.facturaId);
         setVista('wizard');
@@ -773,6 +823,17 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
             onEditar={setPasoEdicion}
             onVolverResumen={() => setPasoEdicion(null)}
             onNuevaFactura={nuevaFactura}
+            // Con el detalle abierto, «atrás» es del detalle: un solo registro por marco.
+            salida={
+              detalleComprobante == null
+                ? {
+                    cargado,
+                    enDuda,
+                    // La que trajo un presupuesto o el chat vuelve a donde se estaba.
+                    alSalir: facturaId === facturaIdInicial ? () => router.back() : volverAlListado,
+                  }
+                : undefined
+            }
             onCobroRegistrado={() => {
               void refMeDeben.current?.recargar();
               void refComprobantes.current?.recargar();
@@ -926,6 +987,7 @@ interface PasoActivoProps {
   /** Se registró/deshizo un cobro desde la card de éxito (`TarjetaComprobante`). Refresca «Te deben»
    *  y «Mis comprobantes». */
   onCobroRegistrado: () => void;
+  salida?: SalidaPaso;
 }
 
 /** El `switch` del paso VISIBLE (backend, salvo que `pasoEdicion` lo override estando en resumen -- ver
@@ -949,6 +1011,7 @@ function PasoActivo({
   onVolverResumen,
   onNuevaFactura,
   onCobroRegistrado,
+  salida,
 }: PasoActivoProps) {
   const tema = useTema();
   const enEdicionDesdeResumen = pasoBackend === 'resumen' && pasoEdicion != null;
@@ -962,6 +1025,7 @@ function PasoActivo({
           onGuardar={onGuardarDatosVenta}
           modoEdicion={enEdicionDesdeResumen}
           onVolverResumen={onVolverResumen}
+          salida={salida}
         />
       );
     case 'items':
@@ -974,6 +1038,7 @@ function PasoActivo({
           permiteEditar
           modoEdicion={enEdicionDesdeResumen}
           onVolverResumen={onVolverResumen}
+          salida={salida}
         />
       );
     case 'cliente':
@@ -983,6 +1048,7 @@ function PasoActivo({
           onGuardar={onGuardarCliente}
           modoEdicion={enEdicionDesdeResumen}
           onVolverResumen={onVolverResumen}
+          salida={salida}
         />
       );
     case 'resumen':
@@ -995,6 +1061,7 @@ function PasoActivo({
           onConfirmar={onConfirmar}
           onCancelar={onCancelar}
           onEditar={onEditar}
+          salida={salida}
         />
       );
     case 'emitiendo':

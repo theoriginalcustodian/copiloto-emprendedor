@@ -321,6 +321,8 @@ const ALTO_BARRA = 52;
 /** Alto del composer en reposo (sin renglón de estado): `paddingTop` 10 + barra + `paddingBottom` 18. Lo usa el panel para
  *  reservar el lugar del campo de Mi día bajo el asa (SM-N22). */
 export const ALTO_COMPOSER_REPOSO = 10 + ALTO_BARRA + 18;
+/** Tope del campo, unas 7 líneas: más largo se desplaza adentro. Sin tope, un texto largo tapa la pantalla y su aviso de error. */
+export const ALTO_MAXIMO_CAMPO = 170;
 const RADIO_CAMPO = ALTO_BARRA / 2;
 /** Opacidad de la base bajo el vidrio del campo (SM-N25 / SM-N41): que lo que pasa detrás NO se lea. Con .85 todavía se alcanzaba
  *  a leer «Editar/Cancelar» a través del campo (medido en device, 2026-11-03); el operador decidió LEGIBLE: se sube ACÁ, nunca en el JSX.
@@ -353,6 +355,7 @@ const styles = StyleSheet.create({
   },
   luzSuperior: { position: 'absolute', top: 0, left: 16, right: 16, height: 1 },
   input: {
+    maxHeight: ALTO_MAXIMO_CAMPO,
     paddingVertical: 12,
     paddingHorizontal: 16,
     backgroundColor: 'transparent',

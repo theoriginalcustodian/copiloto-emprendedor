@@ -1,10 +1,10 @@
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 // Jest (jest-expo) -- describe/it/expect/jest son globales, no se importan de vitest.
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
-import { Composer } from './Composer';
+import { ALTO_MAXIMO_CAMPO, Composer } from './Composer';
 
 function renderComposer(props: Partial<React.ComponentProps<typeof Composer>> = {}) {
   return render(
@@ -166,5 +166,13 @@ describe('Composer -- SM-N41: la base del campo es LEGIBLE (decidido por el oper
     await renderComposer();
     await waitFor(() => expect(screen.getByTestId('chat-composer-campo-base')).toBeTruthy());
     expect(alfaDeLaBase()).toBeGreaterThanOrEqual(0.99);
+  });
+});
+
+describe('Composer -- alto del campo', () => {
+  it('tiene tope: un texto largo se desplaza adentro y no tapa la pantalla', async () => {
+    await renderComposer();
+    await waitFor(() => expect(screen.getByTestId('chat-composer')).toBeTruthy());
+    expect(StyleSheet.flatten(screen.getByTestId('chat-composer').props.style).maxHeight).toBe(ALTO_MAXIMO_CAMPO);
   });
 });
