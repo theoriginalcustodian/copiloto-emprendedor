@@ -30,6 +30,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { formatearFechaLarga, formatearImporte, type Comprobante } from '@copiloto/core';
 
+import { useSinGuardar } from '../../navegacion/useSinGuardar';
 import { abrirLink, compartirLink } from '../../util/abrirYCompartir';
 import { useTema } from '../../theme/ThemeProvider';
 import { CristalVidrio } from '../../theme/glass/CristalVidrio';
@@ -128,6 +129,9 @@ export function DetalleComprobante({
   async function compartir() {
     if (link) await compartirLink(link, 'tu factura');
   }
+
+  // Es una capa y no una ruta: sin esto «atrás» sale de toda la función.
+  useSinGuardar({ sucio: false, ocupado: false, alCerrar: onCerrar });
 
   return (
     // El scrim cierra al tocar afuera — el gesto que cualquiera prueba primero con una hoja encima.

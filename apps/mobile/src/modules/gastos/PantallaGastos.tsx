@@ -271,6 +271,8 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
     setErrorFoto(null);
     // Cancelar una corrección vuelve al detalle. `corrigiendo` lo limpia quien abre un alta.
     if (correccion != null) abrirDetalle(correccion);
+    // Un dictado o una foto taparon el detalle y lo desmontaron: se relee por si su borrado quedó incierto.
+    else if (detalle != null) releer();
   }
 
   function abrirFormularioEnBlanco() {
@@ -500,7 +502,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
       {/* 🔴 Fuera del scroll, como el detalle de presupuestos y la ficha de clientes: un overlay
           montado DENTRO del área scrolleable se posiciona contra el contenido del scroll y queda
           fuera de cuadro. Ver el docstring de `DetalleGasto`. */}
-      {detalle != null && (
+      {detalle != null && vista !== 'formulario' && (
         <DetalleGasto
           key={detalle.id}
           gasto={detalle}

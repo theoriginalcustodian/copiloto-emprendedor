@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Alert, BackHandler } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 
 /**
@@ -14,6 +15,7 @@ jest.mock('@copiloto/core', () => {
     obtenerPresupuesto: jest.fn(),
     crearPresupuesto: jest.fn(),
     facturarPresupuesto: jest.fn(),
+    cambiarEstadoPresupuesto: jest.fn(),
     transcribir: jest.fn(),
   };
 });
@@ -55,6 +57,7 @@ jest.mock('../chat/useVozComando', () => ({ useVozComando: () => mockVoz }));
 
 import {
   ApiError,
+  cambiarEstadoPresupuesto,
   crearPresupuesto,
   facturarPresupuesto,
   listarPresupuestos,
@@ -932,5 +935,111 @@ describe('E1.83 · una recarga que falla no borra lo que se está cargando', () 
     await tocar('detalle-presupuesto-corregir');
     expect(screen.getByTestId('formulario-presupuesto')).toBeTruthy();
     expect(screen.queryByTestId('presupuestos-cargando')).toBeNull();
+  });
+});
+
+/** `BackHandler` simulado: manda el último que se registró, como en Android. */
+function simularAtras() {
+  let manejadores: Parameters<typeof BackHandler.addEventListener>[1][] = [];
+  beforeEach(() => {
+    manejadores = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_evento, fn) => {
+      manejadores.push(fn);
+      return { remove: () => { manejadores = manejadores.filter((m) => m !== fn); } };
+    });
+  });
+  afterEach(() => jest.mocked(BackHandler.addEventListener).mockRestore());
+  /** `false` = nadie lo tomó: sale de la ruta. */
+  return async () => {
+    let tomado = false;
+    await act(async () => { tomado = manejadores.at(-1)?.({} as never) === true; });
+    return tomado;
+  };
+}
+
+describe('E1.110 · «atrás» cierra el detalle del presupuesto, no la función', () => {
+  const atras = simularAtras();
+  const mockCambiar = cambiarEstadoPresupuesto as jest.MockedFunction<typeof cambiarEstadoPresupuesto>;
+  const mockDictar = jest.fn();
+  let espiaPan: ReturnType<typeof jest.spyOn>;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseDictado.mockReset().mockReturnValue({ ocupado: false, aviso: null, dictar: mockDictar });
+    mockDictar.mockReset().mockResolvedValue(null);
+    mockListar.mockResolvedValue({ status: 'ok', presupuestos: [presupuesto()] });
+    mockObtener.mockResolvedValue({ status: 'ok', presupuesto: presupuesto() });
+    mockVoz.fase = 'inactivo';
+    mockVoz.tomar.mockReturnValue({ nombre: 'voz.m4a', mime: 'audio/m4a', datos: 'file:///cache/voz.m4a' });
+    mockTranscribir.mockResolvedValue({ transcript: 'presupuesto para Juan' });
+    espiaPan = jest.spyOn(Gesture, 'Pan');
+  });
+  afterEach(() => {
+    espiaPan.mockRestore();
+    mockUseDictado.mockReset();
+  });
+
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  async function empezar() {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('presupuesto-card-12')).toBeTruthy());
+  }
+  async function abrirDetalle() {
+    await tocar('presupuesto-card-12-abrir');
+    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-desestimar')).toBeTruthy());
+  }
+
+  it('(a) cierra el detalle y queda la lista; el segundo «atrás» ya sale', async () => {
+    await empezar();
+    await abrirDetalle();
+    expect(await atras()).toBe(true);
+    expect(screen.queryByTestId('detalle-presupuesto')).toBeNull();
+    expect(screen.getByTestId('presupuesto-card-12')).toBeTruthy();
+    expect(await atras()).toBe(false);
+  });
+
+  it('(c) «No me lo tomaron» en curso y «atrás»: la respuesta tardía actualiza la fila y no reabre', async () => {
+    let contestar: (v: Awaited<ReturnType<typeof cambiarEstadoPresupuesto>>) => void = () => {};
+    mockCambiar.mockReturnValue(new Promise((r) => { contestar = r; }));
+    mockListar.mockResolvedValue({ status: 'ok', presupuestos: [presupuesto({ estado: 'pendiente' })] });
+    mockObtener.mockResolvedValue({ status: 'ok', presupuesto: presupuesto({ estado: 'pendiente' }) });
+    await empezar();
+    await abrirDetalle();
+    await tocar('detalle-presupuesto-desestimar');
+    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-desestimar-si')).toBeEnabled());
+    await tocar('detalle-presupuesto-desestimar-si');
+    expect(mockCambiar).toHaveBeenCalledTimes(1);
+    expect(await atras()).toBe(true);
+    await act(async () => { contestar({ status: 'ok', presupuesto: presupuesto({ estado: 'desestimado' }) }); });
+    expect(screen.queryByTestId('detalle-presupuesto')).toBeNull();
+    expect(screen.getByTestId('presupuesto-card-12')).toHaveTextContent(/Desestimado/);
+  });
+
+  it('(d) un dictado que contesta con el detalle abierto: se ve sólo el formulario y «atrás» actúa sobre él', async () => {
+    let contestar: (v: null) => void = () => {};
+    mockDictar.mockReturnValue(new Promise<null>((r) => { contestar = r; }));
+    await empezar();
+    await dictar(espiaPan);
+    await abrirDetalle();
+    await act(async () => { contestar(null); });
+    expect(screen.getByTestId('formulario-presupuesto')).toBeTruthy();
+    expect(screen.queryByTestId('detalle-presupuesto')).toBeNull();
+    const pregunta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    expect(await atras()).toBe(true);
+    expect(pregunta).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('formulario-presupuesto')).toBeTruthy();
+    pregunta.mockRestore();
+  });
+
+  it('(e) «Corregir» y «atrás» hace lo mismo que Cancelar', async () => {
+    await empezar();
+    await abrirDetalle();
+    await tocar('detalle-presupuesto-corregir');
+    expect(await atras()).toBe(true);
+    expect(screen.queryByTestId('formulario-presupuesto')).toBeNull();
+    expect(screen.queryByTestId('detalle-presupuesto')).toBeNull();
+    expect(await atras()).toBe(false);
   });
 });

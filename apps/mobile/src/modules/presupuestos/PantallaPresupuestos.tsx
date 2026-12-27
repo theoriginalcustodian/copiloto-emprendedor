@@ -382,7 +382,7 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
           scroll —que con veinte cards mide miles de píxeles— y queda centrado lejísimos de lo que el
           usuario está viendo: se monta, existe, responde, y simplemente está fuera de cuadro.
           Verificado en device el 2026-07-21 con el detalle de comprobantes. */}
-      {detalle != null && (
+      {detalle != null && vista !== 'formulario' && (
         <DetallePresupuesto
           presupuesto={detalle}
           sugerenciaMandarPorMail={sugerenciaMail}
@@ -394,7 +394,8 @@ export function PantallaPresupuestos({ onFacturar, presupuestoIdInicial }: Panta
           // idéntico a que la acción no hubiera surtido efecto, y el emprendedor la repite.
           onEstadoCambiado={(actualizado) => {
             setPresupuestos((prev) => prev.map((x) => (x.id === actualizado.id ? actualizado : x)));
-            setDetalle(actualizado);
+            // La respuesta puede llegar con el detalle ya cerrado: no se reabre.
+            setDetalle((d) => (d?.id === actualizado.id ? actualizado : d));
           }}
         />
       )}

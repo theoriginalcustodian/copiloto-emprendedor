@@ -34,6 +34,7 @@ import {
   type Presupuesto,
 } from '@copiloto/core';
 
+import { useSinGuardar } from '../../navegacion/useSinGuardar';
 import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { elevacion } from '../../theme/BloqueCifra';
 import { FilaBotones } from '../../theme/glass/campos';
@@ -336,6 +337,9 @@ export function DetallePresupuesto({
       testID: `${testID}-desestimar`,
     });
   }
+
+  // Es una capa y no una ruta: sin esto «atrás» sale de toda la función.
+  useSinGuardar({ sucio: false, ocupado: false, alCerrar: onCerrar });
 
   return (
     <View testID={`${testID}-scrim`} style={[styles.pantalla, { backgroundColor: tema.color.fondo }]}>
