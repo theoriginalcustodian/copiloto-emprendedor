@@ -3,7 +3,6 @@ import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { Pressable, ScrollView } from 'react-native-gesture-handler';
 
 import {
-  cambiarEstadoTarjetaMiDia,
   crearTarjetaMiDia,
   type AvisoAlChat,
   CATEGORIAS,
@@ -397,34 +396,19 @@ function AltaTarjeta({ onCreada }: { onCreada: () => void }) {
 
 export function PantallaTuDia({ onAjustes, onDestino, onAvisoAlChat }: PantallaTuDiaProps = {}) {
   const tema = useTema();
-  const { estado, tablero, cargar, borrar } = useTableroMiDia();
+  const { estado, tablero, cargar, borrar, mover } = useTableroMiDia();
   const [solapaActiva, setSolapaActiva] = useState<IdSolapa>('para_hoy');
   const [categoria, setCategoria] = useState<CategoriaTarjeta>('todo');
   const [expandida, setExpandida] = useState<string | null>(null);
 
-  async function avanzar(t: TarjetaMiDia) {
+  function avanzar(t: TarjetaMiDia) {
     const siguiente = SIGUIENTE[solapaActiva];
-    if (siguiente == null) return;
-    const res = await cambiarEstadoTarjetaMiDia(t.id, siguiente.estado);
-    if (res.status === 'ok') {
-      void cargar();
-      return;
-    }
-    if (res.status === 'estado_invalido') {
-      Alert.alert('No se pudo mover la tarjeta', res.motivo);
-      return;
-    }
-    Alert.alert('No se pudo mover la tarjeta', 'Probá de nuevo en un momento.');
+    if (siguiente != null) void mover(t.id, siguiente.estado, 'No se pudo mover la tarjeta');
   }
 
   /** «Realizado» de una tarjeta manual: derecho a «Hechas», esté en la solapa que esté. */
-  async function realizar(t: TarjetaMiDia) {
-    const res = await cambiarEstadoTarjetaMiDia(t.id, 'hecha');
-    if (res.status === 'ok') {
-      void cargar();
-      return;
-    }
-    Alert.alert('No se pudo marcar como realizada', res.status === 'estado_invalido' ? res.motivo : 'Probá de nuevo en un momento.');
+  function realizar(t: TarjetaMiDia) {
+    void mover(t.id, 'hecha', 'No se pudo marcar como realizada');
   }
 
   const solapa = tablero?.solapas.find((s) => s.id === solapaActiva) ?? null;
@@ -532,14 +516,14 @@ export function PantallaTuDia({ onAjustes, onDestino, onAvisoAlChat }: PantallaT
                     tarjeta={t}
                     enGrupo
                     manual={{
-                      onRealizado: solapaActiva === 'hecha' ? undefined : () => void realizar(t),
+                      onRealizado: solapaActiva === 'hecha' ? undefined : () => realizar(t),
                       onBorrar: () => void borrar(t.id),
                     }}
                     expandida={expandida === t.id}
                     onPress={() => setExpandida((prev) => (prev === t.id ? null : t.id))}
                     gestion={{
                       etiquetaAvanzar: SIGUIENTE[solapaActiva]?.etiqueta ?? null,
-                      onAvanzar: () => void avanzar(t),
+                      onAvanzar: () => avanzar(t),
                       onBorrar: () => void borrar(t.id),
                     }}
                     // §C: la acción de `presentacion` rutea por `rutaDeDestino` TAL CUAL. Sin handler (o con

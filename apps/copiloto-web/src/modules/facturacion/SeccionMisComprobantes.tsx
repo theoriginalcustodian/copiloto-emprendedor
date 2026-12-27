@@ -350,7 +350,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
     anulacionId != null && estadoAnulacionActual != null ? vistaDeAnulacion(estadoAnulacionActual) : null;
 
   return (
-    // Sin `<h2>` propio (Tarea 3, CLAUDE.md §5): el rótulo "Últimas emitidas" + pill "Nueva factura"
+    // Sin `<h2>` propio (Tarea 3, CLAUDE.md §5): el rótulo "Mis comprobantes" + pill "Nueva factura"
     // que antes vivía sólo en el mockup ahora lo renderiza `PantallaFacturacion`, inmediatamente
     // arriba de esta sección -- duplicar el encabezado acá repetiría la misma etiqueta dos veces.
     <section className="mis-comprobantes" data-testid={testID}>
@@ -484,7 +484,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
                   {consultaPrevia == null && anulacionId == null && (
                     <>
                       <p data-testid={`${testID}-anulacion-${clave}-aviso`}>
-                        Anular emite una nota de crédito -- otro comprobante fiscal que neutraliza esta
+                        Anular emite una nota de crédito: otro comprobante fiscal que neutraliza esta
                         factura. No se borra.
                       </p>
                       <div className="mis-comprobantes__acciones">

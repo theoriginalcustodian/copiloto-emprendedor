@@ -338,3 +338,13 @@ describe('SeccionMisComprobantes (web) — no poder preguntar no es «no hay»',
     await waitFor(() => expect(screen.queryByText('No pudimos actualizar tus comprobantes.')).toBeNull());
   });
 });
+
+describe('SeccionMisComprobantes — la pregunta de anular (E1.127)', () => {
+  it('no muestra «--»', async () => {
+    vi.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'ok', comprobantes: [comprobanteMock()] });
+    vi.mocked(estadoAnulacion).mockReset().mockRejectedValue(new ApiError(404, 'anulación no encontrada'));
+    render(<SeccionMisComprobantes cuit={CUIT} onVerDetalle={() => {}} />);
+    fireEvent.click(await screen.findByTestId(`${TESTID}-anular-${CLAVE}`));
+    await waitFor(() => expect(screen.getByTestId(`${TESTID}-anulacion-${CLAVE}-aviso`).textContent).toBe('Anular emite una nota de crédito: otro comprobante fiscal que neutraliza esta factura. No se borra.'));
+  });
+});

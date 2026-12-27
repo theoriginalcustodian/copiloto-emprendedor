@@ -1,4 +1,9 @@
-import { nombreTipoComprobante, tituloComprobante, tituloComprobanteConTotal } from './etiquetasComprobante';
+import {
+  nombreEstadoComprobante,
+  nombreTipoComprobante,
+  tituloComprobante,
+  tituloComprobanteConTotal,
+} from './etiquetasComprobante';
 
 /**
  * Ningún test cubría el texto de la fila de «Mis comprobantes», y por eso llegó al device diciendo
@@ -36,5 +41,16 @@ describe('etiquetasComprobante', () => {
     expect(tituloComprobanteConTotal({ tipoCbte: 13, puntoVenta: 6, nro: 6, total: '100.00' })).toBe(
       'Nota de crédito C 6-6 · $100,00',
     );
+  });
+});
+
+describe('nombreEstadoComprobante (E1.127)', () => {
+  it.each([
+    ['emitida', 'Emitida'],
+    ['anulada', 'Anulada'],
+    ['nota_credito', 'Nota de crédito'],
+    ['otro_estado', 'otro_estado'],
+  ])('%s se lee «%s»', (estado, texto) => {
+    expect(nombreEstadoComprobante(estado)).toBe(texto);
   });
 });
