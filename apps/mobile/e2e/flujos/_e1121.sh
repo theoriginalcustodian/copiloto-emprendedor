@@ -65,7 +65,7 @@ for servicio in gmail mp; do
 m=re.search(r"resource-id=\"sheet-requiere-conexion-ahora-no\"[^>]*bounds=\"\[\d+,(\d+)\]",open(sys.argv[1],errors="replace").read())
 print(m.group(1) if m else "")' "$M/ui.xml")"
   if [ -n "$y" ]; then adb shell input swipe 540 $((y - 60)) 540 $((y - 400)) 400; sleep 2; foto "$servicio-desplazada"; fi
-  if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent BACK; sleep 4; fi
+  if [[ "$(adb shell dumpsys input_method 2>/dev/null)" == *mInputShown=true* ]]; then adb shell input keyevent BACK; sleep 4; fi
   medir "$servicio-sin-teclado"; foto "$servicio-sin-teclado"
   tocar sheet-requiere-conexion-ahora-no; medir "$servicio-ahora-no-sin-teclado"
 

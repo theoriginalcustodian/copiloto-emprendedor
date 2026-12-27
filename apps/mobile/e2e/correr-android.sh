@@ -142,8 +142,6 @@ traer_video() { # traer_video <nombre> <carpeta> → falla si no hay ninguna par
   [ "$n" -gt 1 ] && [ "$mal" = 0 ]
 }
 
-source "$AQUI/flujos/_e1121.sh"
-exit 0
 # ---------------------------------------------------------------- de a uno
 # Caídas de Maestro (no de la app): ese guion se repite una vez. Una comprobación que falla, nunca.
 CAIDA='AndroidDriverTimeoutException|Maestro Android driver did not start up in time|AndroidInstrumentationSetupFailure|Maestro instrumentation could not be initialized'
@@ -206,6 +204,8 @@ contar_falla() { # contar_falla <carpeta>
   echo "::endgroup::"
 }
 
+source "$AQUI/flujos/_e1121.sh"
+exit 0
 corridos=0
 fallados=()
 repetidos=()
