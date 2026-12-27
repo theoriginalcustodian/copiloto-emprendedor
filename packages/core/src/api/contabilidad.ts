@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { ApiError } from './errors';
+import { ApiError, esRespuestaIlegible } from './errors';
 import type { CategoriaGasto } from './gastos';
 import { esCategoriaValida } from './gastos';
 import type { ConDisponibilidad } from './afip';
@@ -226,7 +226,7 @@ export async function obtenerResumenContabilidad(
     if (noDesplegado(err)) return { status: 'no_disponible' };
     // Un 200 con el HTML del SPA (catch-all `@app.get`) explota en `res.json()`, no en `mapearError`:
     // llega acá como error de parseo, no como `ApiError`. Mismo criterio que `gastos.ts`.
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }

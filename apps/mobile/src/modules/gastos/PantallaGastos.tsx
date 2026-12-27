@@ -125,7 +125,9 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
       setEstado((e) => (e === 'cargando' ? 'error' : e));
     };
     // Los dos en paralelo: son independientes y encadenarlos duplicaría la espera en un teléfono.
-    return Promise.all([listarGastos(), obtenerResumenGastos()])
+    // El resumen que falla no voltea la lista: es un total menos, como con `no_disponible`.
+    const resumenPedido = obtenerResumenGastos().catch(() => ({ status: 'no_disponible' as const }));
+    return Promise.all([listarGastos(), resumenPedido])
       .then(([lista, res]) => {
         if (!vigente()) return;
         if (conservar && (lista.status !== 'ok' || res.status !== 'ok')) {
@@ -173,7 +175,7 @@ export function PantallaGastos({ gastoIdInicial }: PantallaGastosProps = {}) {
         setAviso(null);
         setDetalle(res.gasto);
       }
-    });
+    }).catch(() => undefined);
     return () => { cancelado = true; };
   }, [gastoIdInicial]);
 

@@ -108,6 +108,7 @@ export function DetallePresupuesto({
         if (res.status === 'ok') setP(res.presupuesto);
         // no_encontrado/no_disponible: se deja lo que trajo la card, sin ítems.
       })
+      .catch(() => undefined) // sin red pasa lo mismo: queda lo de la card
       .finally(() => {
         if (!cancelado && vivo.current) setCargandoItems(false);
       });

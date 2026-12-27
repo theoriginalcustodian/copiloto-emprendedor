@@ -3,7 +3,6 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 
 import {
-  ApiError,
   calcularTotalAproximado,
   crearPresupuesto,
   formatearImporte,
@@ -16,6 +15,7 @@ import {
   type NuevoItemPresupuesto,
   type Presupuesto,
   type SugerenciasPresupuesto,
+  textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
 import {
@@ -308,7 +308,7 @@ export function FormularioPresupuesto({
       }
       onCreado(res.presupuesto, res.sugerencias ?? null);
     } catch (e) {
-      setError(e instanceof ApiError ? (e.detail ?? e.message) : 'No pudimos guardar el presupuesto.');
+      setError(textoDeFalloAlGuardar(e));
     } finally {
       enviandoRef.current = false;
       setEnviando(false);

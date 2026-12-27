@@ -96,7 +96,13 @@ export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobr
     // guarda, abrir la ficha de una nota de crédito disparaba una consulta de cobro por un documento
     // que nunca se cobra — invisible en pantalla, pero un request por cada apertura.
     if (!cobrable) return;
-    const res = await listarCobros(comprobanteId);
+    let res;
+    try {
+      res = await listarCobros(comprobanteId);
+    } catch {
+      if (vivo.current) setConsulta('sin_dato');
+      return;
+    }
     if (!vivo.current) return;
     if (res.status === 'ok') {
       setCobros(res.cobros);

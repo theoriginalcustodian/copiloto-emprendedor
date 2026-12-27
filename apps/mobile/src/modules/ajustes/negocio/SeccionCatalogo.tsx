@@ -35,6 +35,7 @@ import {
   listarConceptos,
   normalizarDecimal,
   type Concepto,
+  textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
 import { CampoTexto, FilaBotones } from '../../../theme/glass/campos';
@@ -143,7 +144,7 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
       setAviso('No pudimos guardarlo. Probá de nuevo.');
     } catch (err) {
       // El backend explica el 400 mejor de lo que podríamos acá (nombre vacío, precio inválido).
-      if (vivo.current) setAviso(mensajeDeError(err));
+      if (vivo.current) setAviso(textoDeFalloAlGuardar(err));
     } finally {
       if (vivo.current) setGuardando(false);
     }
@@ -291,12 +292,6 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
       )}
     </View>
   );
-}
-
-/** El texto del backend si lo hay; si no, uno genérico. Nunca se traga la causa en silencio. */
-function mensajeDeError(err: unknown): string {
-  const detalle = (err as { detail?: unknown })?.detail;
-  return typeof detalle === 'string' && detalle.trim() !== '' ? detalle : 'No pudimos guardarlo. Probá de nuevo.';
 }
 
 const styles = StyleSheet.create({

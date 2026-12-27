@@ -82,7 +82,8 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
   const cargar = useCallback((silencioso = false, conservar = false): Promise<void> => {
     if (!silencioso) setEstado('cargando');
     const vigente = cortar();
-    return Promise.all([listarIngresos(), obtenerResumenIngresos()])
+    const resumenPedido = obtenerResumenIngresos().catch(() => ({ status: 'no_disponible' as const }));
+    return Promise.all([listarIngresos(), resumenPedido])
       .then(([res, resResumen]) => {
         if (!vigente()) return;
         if (res.status === 'no_disponible') {

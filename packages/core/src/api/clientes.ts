@@ -1,7 +1,7 @@
 import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
 import type { Pagina } from './paginas';
-import { ApiError } from './errors';
+import { ApiError, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
 import { formatearImporte } from '../dinero/formatoDinero';
 
@@ -343,7 +343,7 @@ export async function listarClientes(
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
     // Un 200 con HTML explota en `res.json()`, no en `mapearError`.
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -525,10 +525,9 @@ export type ResultadoGuardarCliente =
 export interface OpcionesGuardarCliente {
   forzar?: boolean;
   /**
-   * Uuid **por gesto del usuario**, mismo patrón que `ingresos.ts`/`cobros.ts`: sin él, un reintento
-   * de red (o el paso de "crear igual" tras el 409 por nombre) puede dejar dos clientes idénticos. El
-   * caller lo retiene entre reintentos y lo descarta recién cuando el alta entra — ver
-   * `FormularioCliente.tsx`. Sólo tiene sentido en el alta: `editarCliente` puede omitirlo.
+   * Uuid **por gesto del usuario**, que el caller retiene entre reintentos (ver `FormularioCliente.tsx`).
+   * 🔴 **El backend hoy no la guarda:** no evita clientes duplicados. Lo que frena un reintento son el
+   * documento y el nombre (409), y «crearlo igual» suma otro.
    */
   idemKey?: string;
 }
@@ -553,7 +552,7 @@ async function guardar(
     if (err instanceof ApiError && err.status === 409) {
       return { status: 'duplicado', duplicado: duplicadoDelBody(err.body) };
     }
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     // 400/422 (falta el nombre, doc_tipo 99, un campo largo) sube: son accionables y el formulario
     // los muestra tal cual los explica el backend.
     throw err;
@@ -726,7 +725,7 @@ export async function obtenerCliente(
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
     if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }

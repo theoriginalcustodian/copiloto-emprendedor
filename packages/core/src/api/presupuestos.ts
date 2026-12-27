@@ -1,6 +1,6 @@
 import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
-import { ApiError, codigoDeConflicto, mensajeDeConflicto } from './errors';
+import { ApiError, codigoDeConflicto, mensajeDeConflicto, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
 
 /**
@@ -337,7 +337,7 @@ export async function listarPresupuestos(
     if (noDesplegado(err)) return { status: 'no_disponible' };
     // Un 200 con HTML (el catch-all sirviendo el SPA) explota en `res.json()`, no en `mapearError`:
     // llega acá como error de parseo, no como `ApiError`.
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -359,7 +359,7 @@ export async function obtenerPresupuesto(
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
     if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
