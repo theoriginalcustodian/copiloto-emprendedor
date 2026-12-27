@@ -24,6 +24,13 @@ pantalla de Pixel 5 y corre todos con `correr-android.sh <apk> [etiqueta]` (mism
 comando también sirve en una máquina con un Android virtual ya prendido, sin la app de producción instalada, y con el
 servidor levantado con `UC_ENTORNO_HOST_PUBLICO=10.0.2.2`. Antes de correr comprueba que el modo avión corta la red.
 
+En un PR, si no cambió nada de lo que entra al APK, no se compila: se usa el guardado. `huella-apk.sh` calcula una huella
+de todo lo versionado menos una lista corta de exclusiones (guiones, pruebas, documentación y servidor), más las versiones
+de Node y de la imagen del ejecutor; un archivo nuevo o desconocido obliga a compilar. Lanzado a mano compila siempre, y la
+primera corrida de cada PR también, porque GitHub no comparte la caché entre PR. Cuál se probó figura en el resumen, en el
+registro del trabajo `compilar` y en `salida/apk.txt`. Antes de sumar una exclusión: de más se compila, de menos se prueba
+un APK viejo. La compilación para publicar no usa nada de esto.
+
 Queda por guion el resultado, las capturas y el video en partes de hasta 3 minutos, más los registros del Android y del
 servidor (artefacto `android-recorridos`, 7 días). Cuando uno falla, el final de su consola y lo que había en pantalla
 salen también en el registro del trabajo.
