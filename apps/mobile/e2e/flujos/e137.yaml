@@ -1,0 +1,61 @@
+# Sólo para las fotos de E1.137. Esta rama no se mergea.
+appId: app.copiloto.emprendedor.e2e
+name: e137
+tags: [fotos]
+---
+- runScript:
+    file: ../scripts/e137.js
+    env:
+      CORREO: completo@copiloto.test
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: presupuestos
+- scrollUntilVisible:
+    element:
+      id: presupuesto-card-${output.presupuestoId}-abrir
+    centerElement: true
+    timeout: 120000
+- tapOn:
+    id: presupuesto-card-${output.presupuestoId}-abrir
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto-continuar-factura
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 01-presupuesto
+- tapOn:
+    id: detalle-presupuesto-continuar-factura
+- extendedWaitUntil:
+    visible:
+      text: Nueva factura|.*[Ff]echa.*
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 02-al-tocar-continuar
+# La factura abierta arranca en los datos de la venta: completar la fecha para llegar a los ítems.
+- runFlow:
+    when:
+      visible:
+        id: facturacion-paso-datos-venta-fecha-dia
+    commands:
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-dia
+      - inputText: ${DIA}
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-mes
+      - inputText: ${MES}
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-anio
+      - inputText: ${ANIO}
+      - hideKeyboard
+      - tapOn:
+          id: facturacion-paso-datos-venta-condicion-venta-opcion-contado
+      - tapOn:
+          id: facturacion-paso-datos-venta-continuar
+      - waitForAnimationToEnd
+      - takeScreenshot: 03-siguiente-paso
