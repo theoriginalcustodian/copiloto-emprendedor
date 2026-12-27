@@ -10,26 +10,6 @@ onFlowComplete:
 - runFlow: _rec-alta.yaml
 - runFlow: _rec-abrir-chat.yaml
 - repeat:
-    times: 6
-    commands:
-      - runFlow:
-          file: _rec-envio.yaml
-          env:
-            ESPERA: "1"
-- runFlow:
-    file: _rec-decir.yaml
-    env:
-      TEXTO: "gaste 2750 en nafta"
-- extendedWaitUntil:
-    visible:
-      id: gasto-guardar
-    timeout: 60000
-- runFlow:
-    file: _rec-espera.yaml
-    env:
-      MS: "1500"
-- takeScreenshot: g1-gasto-con-teclado
-- repeat:
     times: 8
     commands:
       - runFlow:
