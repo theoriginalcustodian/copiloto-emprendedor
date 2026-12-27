@@ -64,9 +64,9 @@ def hilo_largo():
         toque = None
         while (t := time.monotonic() - inicio) < 24:
             if toque is None and t >= 8:
-                adb("shell", "input", "tap", "400", "2218")
+                adb("shell", "input", "swipe", "540", "1918", "540", "234", "400")
                 toque = time.monotonic() - inicio
-                print("hilo: toque en el campo a los ms", int(toque * 1000), flush=True)
+                print("hilo: arrastre para subir la charla a los ms", int(toque * 1000), flush=True)
                 continue
             (destino / f"t{int(t * 1000):05d}.png").write_bytes(adb("exec-out", "screencap", "-p"))
             time.sleep(3 if toque and t - toque > 5 else 0.3 if t > 7 else 1.5)
