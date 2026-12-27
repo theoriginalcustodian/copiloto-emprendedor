@@ -24,6 +24,8 @@ import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
 import { Row } from '../../theme/glass/Row';
 import { generarId } from '../../util/id';
 
+import { useSalidaDelPaso, type SalidaPaso } from './salidaDelPaso';
+
 const SIN_VER = 'Mandamos el cambio, pero no pudimos actualizar la lista.';
 
 /**
@@ -44,6 +46,8 @@ export interface PasoItemsProps {
   permiteEditar?: boolean;
   modoEdicion?: boolean;
   onVolverResumen?: () => void;
+  /** Sin esto el paso no atiende «atrás». */
+  salida?: SalidaPaso;
   testID?: string;
 }
 
@@ -55,6 +59,7 @@ export function PasoItems({
   permiteEditar = false,
   modoEdicion = false,
   onVolverResumen,
+  salida,
   testID = 'facturacion-paso-items',
 }: PasoItemsProps) {
   const tema = useTema();
@@ -74,6 +79,10 @@ export function PasoItems({
   /** Clave cuya anulación ya se mandó: el servidor puede descartarla, así que no se vuelve a guardar con ella. */
   const claveAnulada = useRef<string | null>(null);
 
+  /** Lo que mostraban los campos sin tocar: vacíos, o el ítem que se abrió para corregir. */
+  const [base, setBase] = useState(['', '', '']);
+  const cambios = enDuda !== null || descripcion !== base[0] || cantidad !== base[1] || precioUnitario !== base[2];
+
   const listoLocal = descripcion.trim() !== '' && cantidad !== '' && precioUnitario !== '';
   const enviando = ocupado && quitando === null;
   const avisos = ocupado ? [] : avisosDelPaso(estado, 'items');
@@ -86,6 +95,7 @@ export function PasoItems({
     setDescripcion('');
     setCantidad('');
     setPrecioUnitario('');
+    setBase(['', '', '']);
   }
 
   function editar(item: ItemFactura) {
@@ -96,6 +106,7 @@ export function PasoItems({
     setDescripcion(item.descripcion);
     setCantidad(decimalParaEditar(item.cantidad));
     setPrecioUnitario(decimalParaEditar(item.precioUnitario));
+    setBase([item.descripcion, decimalParaEditar(item.cantidad), decimalParaEditar(item.precioUnitario)]);
   }
 
   /** Un pedido por vez: el `ref` corta el segundo toque del mismo instante, antes de deshabilitar. */
@@ -217,6 +228,8 @@ export function PasoItems({
     if (faltaLeer && !(await actualizar())) return;
     onVolverResumen?.();
   }
+
+  useSalidaDelPaso(salida, { cambios, ocupado, alResumen: modoEdicion ? () => void volver() : undefined });
 
   return (
     <View testID={testID} style={[styles.contenedor, { gap: tema.espacio.md }]}>

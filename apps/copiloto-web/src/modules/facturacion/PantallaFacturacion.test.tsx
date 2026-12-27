@@ -41,6 +41,7 @@ import {
   estadoFactura,
   esperarEstadoEstable,
   guardarItem,
+  quitarItemYLeer,
   leerPortada,
   listarComprobantes,
   listarImpagos,
@@ -1330,5 +1331,141 @@ describe('PantallaFacturacion (web) — ningún botón sin efecto (E1.113)', () 
     await tocarNueva();
     await act(async () => {});
     expect(mockCrearFactura).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PantallaFacturacion (web) — la lectura lenta del borrador adoptado no pisa a la nueva', () => {
+  it('«Nueva factura» antes de que llegue: los datos del anterior no aparecen', async () => {
+    vi.clearAllMocks();
+    mockEstadoAfip.mockResolvedValue(estadoAfipMock());
+    mockCrearFactura.mockResolvedValue({ status: 'ok', ok: true, facturaId: 'factura-2' });
+    let llegar!: (v: { convergio: boolean; estado: EstadoFacturaResp }) => void;
+    mockEsperarEstadoEstable
+      .mockReturnValueOnce(new Promise((r) => (llegar = r)))
+      .mockResolvedValue({ convergio: true, estado: estadoMock() });
+
+    render(<PantallaFacturacion facturaIdInicial="presu-12" />);
+    fireEvent.click(await screen.findByTestId('facturacion-nueva-factura-pill'));
+    await screen.findByTestId('facturacion-paso-datos-venta');
+    await act(async () => llegar({ convergio: true, estado: estadoMock({ estado: 'datos_venta_ok' }) }));
+
+    expect(screen.getByTestId('facturacion-paso-datos-venta')).toBeTruthy();
+    expect(screen.queryByTestId('facturacion-paso-items')).toBeNull();
+  });
+});
+
+describe('PantallaFacturacion (web) — lo que contesta la factura anterior no toca a la nueva', () => {
+  const ITEM = { clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '100.00', subtotal: '100.00' };
+  const RECEPTOR = { condicionIva: 5, tipoDoc: 99, nroDoc: '', nombre: 'Ana', domicilio: '' };
+  const VENTA = { fecha: '2026-12-01', concepto: 1, condicionVenta: 'Contado' };
+  const resumen = () =>
+    estadoMock({
+      estado: 'esperando_confirmacion', items: [ITEM], total: '100.00', tokenConfirmacion: 'tok',
+      datosVenta: VENTA, receptor: RECEPTOR,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockEstadoAfip.mockResolvedValue(estadoAfipMock());
+    mockCrearFactura.mockResolvedValue({ status: 'ok', ok: true, facturaId: 'factura-2' });
+  });
+
+  const tocar = async (id: string) => {
+    fireEvent.click(await screen.findByTestId(id));
+    await act(async () => {});
+  };
+  const escribir = (id: string, texto: string) =>
+    fireEvent.change(screen.getByTestId(id), { target: { value: texto } });
+  const adoptar = async (inicial: EstadoFacturaResp) => {
+    mockEsperarEstadoEstable.mockResolvedValueOnce({ convergio: true, estado: inicial });
+    mockEsperarEstadoEstable.mockResolvedValue({ convergio: true, estado: estadoMock() });
+    render(<PantallaFacturacion facturaIdInicial="presu-12" />);
+    await act(async () => {});
+  };
+  const pendiente = <T,>() => {
+    let contestar!: (v: T) => void;
+    const promesa = new Promise<T>((r) => (contestar = r));
+    return { promesa, contestar: (v: T) => act(async () => contestar(v)) };
+  };
+  const laNuevaIntacta = () => {
+    expect(screen.getByTestId('facturacion-paso-datos-venta')).toBeTruthy();
+    for (const p of ['items', 'cliente', 'resumen']) expect(screen.queryByTestId(`facturacion-paso-${p}`)).toBeNull();
+    expect(screen.queryByTestId('facturacion-cancelada')).toBeNull();
+  };
+  const llenarItem = () => {
+    escribir('facturacion-paso-items-descripcion', 'Flete');
+    escribir('facturacion-paso-items-cantidad', '1');
+    escribir('facturacion-paso-items-precio-unitario', '10');
+  };
+
+  it('guardando el cliente', async () => {
+    const pedido = pendiente<{ ok: true }>();
+    vi.mocked(setCliente).mockReturnValue(pedido.promesa);
+    vi.mocked(esperarEcoDelSignal).mockResolvedValue({ estado: resumen(), cambio: true });
+    await adoptar(estadoMock({ estado: 'items_ok', items: [ITEM], receptor: RECEPTOR }));
+    await tocar('facturacion-paso-cliente-continuar');
+    expect(setCliente).toHaveBeenCalled();
+    await tocar('facturacion-nueva-factura-pill');
+    await pedido.contestar({ ok: true });
+    laNuevaIntacta();
+  });
+
+  it('guardando los datos de venta', async () => {
+    const pedido = pendiente<{ ok: true }>();
+    vi.mocked(setDatosVenta).mockReturnValue(pedido.promesa);
+    vi.mocked(esperarEcoDelSignal).mockResolvedValue({ estado: resumen(), cambio: true });
+    await adoptar(estadoMock({ datosVenta: VENTA }));
+    await tocar('facturacion-paso-datos-venta-continuar');
+    await tocar('facturacion-nueva-factura-pill');
+    await pedido.contestar({ ok: true });
+    laNuevaIntacta();
+  });
+
+  it('agregando un ítem', async () => {
+    const pedido = pendiente<EstadoFacturaResp>();
+    vi.mocked(guardarItem).mockReturnValue(pedido.promesa);
+    await adoptar(estadoMock({ estado: 'datos_venta_ok' }));
+    llenarItem();
+    await tocar('facturacion-paso-items-agregar');
+    await tocar('facturacion-nueva-factura-pill');
+    await pedido.contestar(estadoMock({ estado: 'items_ok', items: [ITEM] }));
+    laNuevaIntacta();
+  });
+
+  it('quitando un ítem', async () => {
+    const pedido = pendiente<EstadoFacturaResp>();
+    vi.mocked(quitarItemYLeer).mockReturnValue(pedido.promesa);
+    await adoptar(resumen());
+    await tocar('facturacion-paso-resumen-editar');
+    await tocar('facturacion-paso-resumen-editar-items');
+    await tocar('facturacion-paso-items-eliminar-0');
+    await tocar('facturacion-nueva-factura-pill');
+    await pedido.contestar(resumen());
+    laNuevaIntacta();
+  });
+
+  it('releyendo tras un ítem en duda', async () => {
+    const lectura = pendiente<EstadoFacturaResp>();
+    vi.mocked(guardarItem).mockRejectedValue(new Error('red'));
+    vi.mocked(estadoFactura).mockReturnValue(lectura.promesa);
+    await adoptar(estadoMock({ estado: 'datos_venta_ok' }));
+    llenarItem();
+    await tocar('facturacion-paso-items-agregar');
+    await tocar('facturacion-paso-items-actualizar');
+    await tocar('facturacion-nueva-factura-pill');
+    await lectura.contestar(estadoMock({ estado: 'items_ok', items: [ITEM] }));
+    laNuevaIntacta();
+  });
+
+  it('cancelando: no aparece «Factura cancelada» sobre la nueva', async () => {
+    const pedido = pendiente<{ ok: true }>();
+    vi.mocked(cancelarFactura).mockReturnValue(pedido.promesa as never);
+    vi.mocked(estadoFactura).mockResolvedValue(estadoMock({ estado: 'cancelada', terminado: true }));
+    await adoptar(resumen());
+    await tocar('facturacion-paso-resumen-cancelar');
+    await tocar('facturacion-nueva-factura-pill');
+    await pedido.contestar({ ok: true });
+    expect(estadoFactura).toHaveBeenCalled();
+    laNuevaIntacta();
   });
 });
