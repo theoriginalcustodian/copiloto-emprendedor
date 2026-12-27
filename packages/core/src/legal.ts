@@ -55,12 +55,14 @@ export interface LegalParrafo {
  * producto real (encargo + confirmación, factura a nombre del usuario, la plata no pasa por Odobi,
  * prueba de 30 días); siguen SIN revisión de un abogado matriculado, por eso `LEGAL_AVISO_PLANTILLA`
  * y `LEGAL_DESCARGO` no se tocan. El titular pasa a la SAS cuando exista.
+ * Quién presta el servicio queda «[a completar]» por decisión del dueño (2026-12-27): se completa antes
+ * de abrir a usuarios reales, subiendo `LEGAL_VERSION`.
  */
 export const TOS_PARRAFOS: readonly LegalParrafo[] = [
   {
     titulo: '1. Quién presta el servicio.',
     cuerpo:
-      'Odobi es un servicio de Martin Cairo, con domicilio en Rosario, Santa Fe, Argentina («Odobi», «nosotros»). Estos términos son el contrato entre vos y nosotros por el uso de la app y del sitio odobi.com.ar. Al crear tu cuenta o entrar con Google los aceptás. Si no estás de acuerdo, no uses Odobi. Qué datos guardamos y para qué está explicado en la Política de Privacidad, que forma parte de este acuerdo.',
+      'Odobi es un servicio de [a completar], con domicilio en Rosario, Santa Fe, Argentina («Odobi», «nosotros»). Estos términos son el contrato entre vos y nosotros por el uso de la app y del sitio odobi.com.ar. Al crear tu cuenta o entrar con Google los aceptás. Si no estás de acuerdo, no uses Odobi. Qué datos guardamos y para qué está explicado en la Política de Privacidad, que forma parte de este acuerdo.',
   },
   {
     titulo: '2. Qué es Odobi y qué no es.',

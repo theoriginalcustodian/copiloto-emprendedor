@@ -52,3 +52,11 @@ describe('proveedores de IA y borrado de la cuenta (E1.57)', () => {
     );
   });
 });
+
+describe('quién presta el servicio (E1.138)', () => {
+  it('Términos §1 dice «[a completar]», una sola vez en los dos textos', () => {
+    expect(cuerpo('1', TOS_PARRAFOS)).toContain('Odobi es un servicio de [a completar], con domicilio en Rosario');
+    const todo = [...TOS_PARRAFOS, ...PRIVACIDAD_PARRAFOS].map((p) => p.cuerpo).join(' ');
+    expect(todo.match(/\[a completar\]/g)).toHaveLength(1);
+  });
+});
