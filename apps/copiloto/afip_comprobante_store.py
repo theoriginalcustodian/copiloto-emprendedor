@@ -8,6 +8,7 @@ Aislamiento: filtro explícito por `cliente_id` en cada query (el worker usa el 
 """
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Callable
@@ -81,8 +82,8 @@ class AfipComprobanteStore:
         """
         if estado is None:
             estado = ESTADO_NOTA_CREDITO if int(tipo_cbte) in NOTAS_CREDITO else ESTADO_EMITIDA
-        conn = self._conn_factory()
-        with conn.cursor() as cur:
+        # `closing`: si levanta, la conexión se devuelve ya, y no cuando alguien suelte la excepción.
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
             cur.execute(
                 f"INSERT INTO {_TABLE} (cliente_id, cuit, tipo_cbte, punto_venta, nro, cae, cae_vto, "
                 f"fecha_emision, doc_tipo, doc_nro, receptor_nombre, total, estado, pdf_url, "
