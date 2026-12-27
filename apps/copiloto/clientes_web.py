@@ -19,7 +19,8 @@ from pydantic import BaseModel, Field
 
 from actividad_al_hilo import SESSION_ID_MAX
 from errores_web import DOCUMENTO_DE_OTRO_CLIENTE
-from cliente_store import (DOC_CONSUMIDOR_FINAL, LIMITES, ORIGENES, SECCIONES_HISTORIAL,
+from afip_rules import LARGOS_DE_DOC
+from cliente_store import (DOC_CONSUMIDOR_FINAL, DOC_DNI, LIMITES, ORIGENES, SECCIONES_HISTORIAL,
                            ClienteDuplicado, documento_incoherente, inferir_doc_tipo,
                            normalizar_documento)
 from paginado import leer_cursor
@@ -95,6 +96,9 @@ def _validar(datos: dict, *, es_alta: bool) -> dict:
             # documento argentino, es 400: eso ya no es derivar, sería inventar.
             tipo = inferir_doc_tipo(doc)
             if tipo is None:
+                # Con largo de DNI y sin ser DNI, son los ceros de adelante: se dice eso.
+                if len(doc) in LARGOS_DE_DOC[DOC_DNI]:
+                    raise HTTPException(status_code=400, detail=documento_incoherente(DOC_DNI, doc))
                 raise HTTPException(
                     status_code=400,
                     detail=f"no se reconoce el documento {datos['doc_nro']!r} "

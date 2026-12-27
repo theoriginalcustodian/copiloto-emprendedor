@@ -490,7 +490,7 @@ def test_ETIQUETA_de_factura_y_cobro_usa_numeracion_visible_y_no_el_id(conn_de_t
 
     assert trabajos.imputar(g["id"], "comprobante", comprobante)["etiqueta"] ==         "Panadería · Factura 0001-00000822"
     et_cobro = trabajos.imputar(g["id"], "cobro", cobro)["etiqueta"]
-    assert "Cobro 20" in et_cobro and et_cobro.endswith(" $1500.00"), et_cobro
+    assert et_cobro.endswith(f"Cobro del {hoy_del_negocio():%d/%m/%Y} · $1.500,00"), et_cobro
     assert f"#{cobro}" not in et_cobro
 
 
@@ -529,3 +529,19 @@ def test_ETIQUETA_del_margen_no_es_solo_fecha_ni_se_repite_entre_trabajos(conn_d
     assert len(set(etiquetas)) == 3, f"etiquetas repetidas: {etiquetas}"
     import re
     assert not any(re.fullmatch(r"\d{4}-\d{2}-\d{2}", e) for e in etiquetas), etiquetas
+
+
+@pytest.mark.parametrize("cliente, concepto, fecha, esperado", [
+    ("Kiosco", "Pintura", datetime.date(2026, 6, 29), "Kiosco · Cobro del 29/06/2026 · $3.660,00"),
+    ("", "Pintura", datetime.date(2026, 6, 29), "Pintura · Cobro del 29/06/2026 · $3.660,00"),
+    ("", "", None, "Cobro sin fecha · $3.660,00"),
+])
+def test_ETIQUETA_de_cobro_escribe_la_fecha_y_la_plata_como_se_leen(cliente, concepto, fecha, esperado):
+    """E1.126. Sin base: un cobro sin fecha no se puede cargar por el store, que pone la de hoy."""
+    from trabajo_etiqueta import etiquetas_de_trabajo
+
+    class _Cursor:
+        def execute(self, *_): pass
+        def fetchall(self): return [(7, cliente, concepto, fecha, Decimal("3660.00"))]
+
+    assert etiquetas_de_trabajo(_Cursor(), "cli-A", {("cobro", 7)}) == {("cobro", 7): esperado}
