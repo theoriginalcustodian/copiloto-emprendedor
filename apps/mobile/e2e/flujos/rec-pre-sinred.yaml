@@ -39,7 +39,7 @@ onFlowComplete:
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: presupuesto-card-${output.presuId}
+      ID: presupuesto-card-${output.presuId}-abrir
 - extendedWaitUntil:
     visible:
       id: detalle-presupuesto
@@ -163,7 +163,11 @@ onFlowComplete:
 - waitForAnimationToEnd
 - takeScreenshot: 07-abrir-sin-red
 - setAirplaneMode: disabled
-- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: no-existe
+    timeout: 15000
+    optional: true
 - tapOn:
     id: presupuestos-error-reintentar
     optional: true

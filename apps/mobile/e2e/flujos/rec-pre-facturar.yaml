@@ -38,7 +38,7 @@ onFlowComplete:
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: presupuesto-card-${output.presuId}
+      ID: presupuesto-card-${output.presuId}-abrir
 - extendedWaitUntil:
     visible:
       id: detalle-presupuesto
@@ -105,7 +105,7 @@ onFlowComplete:
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: presupuesto-card-${output.presuId}
+      ID: presupuesto-card-${output.presuId}-abrir
 - extendedWaitUntil:
     visible:
       id: detalle-presupuesto
