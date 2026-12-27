@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { cambiarContrasena, cambiarEmail, registrarCuenta } from './auth';
+import { cambiarContrasena, cambiarEmail, MINIMO_CONTRASENA, registrarCuenta } from './auth';
 import { configurarApi } from './config';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
 import type { AlmacenTokens } from './tokens';
@@ -85,4 +85,10 @@ describe('registrarCuenta (E1.27b)', () => {
     configurarApi({ http, tokens });
     expect(await registrarCuenta('a@b.com', 'contraseña1')).toEqual({ ok: true, cuentaNueva: esperado });
   });
+});
+
+it('una contraseña nueva pide 8 caracteres, y el aviso del alta dice ese número', async () => {
+  expect(MINIMO_CONTRASENA).toBe(8);
+  configurarApi({ http: { async enviar() { return respuesta(422, {}); } }, tokens });
+  expect(await registrarCuenta('a@b.com', '1234567')).toMatchObject({ ok: false, mensaje: expect.stringContaining('al menos 8 caracteres') });
 });

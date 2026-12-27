@@ -41,6 +41,23 @@ describe('CambiarCredenciales (K-12 / BL-J11)', () => {
     expect(mockContrasena).toHaveBeenCalledWith('mala', 'nueva-larga');
   });
 
+  it('nueva de 7: no va a la red; con 8 sí, aunque la actual sea más corta', async () => {
+    mockContrasena.mockResolvedValue({ ok: true, confirmacionPendiente: false });
+    render(<CambiarCredenciales cuentaGoogle={false} />);
+    fireEvent.click(screen.getByTestId('account-cambiar-contrasena'));
+    escribir('account-contrasena-actual', 'corta1');
+    escribir('account-contrasena-nueva', '1234567');
+    escribir('account-contrasena-repetida', '1234567');
+    fireEvent.click(screen.getByTestId('account-contrasena-guardar'));
+    expect(await screen.findByTestId('account-contrasena-error')).toHaveTextContent('al menos 8 caracteres');
+    expect(mockContrasena).not.toHaveBeenCalled();
+    escribir('account-contrasena-nueva', '12345678');
+    escribir('account-contrasena-repetida', '12345678');
+    fireEvent.click(screen.getByTestId('account-contrasena-guardar'));
+    expect(await screen.findByTestId('account-contrasena-ok')).toBeInTheDocument();
+    expect(mockContrasena).toHaveBeenCalledWith('corta1', '12345678');
+  });
+
   it('las dos nuevas no coinciden: no va a la red', async () => {
     render(<CambiarCredenciales cuentaGoogle={false} />);
     fireEvent.click(screen.getByTestId('account-cambiar-contrasena'));

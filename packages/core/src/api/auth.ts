@@ -19,6 +19,10 @@ export function loginWithGoogleIdToken(idToken: string): Promise<LoginResponse> 
   return apiClient.post<LoginResponse>('/auth/google/id-token', body, { auth: false });
 }
 
+/** Largo mínimo de una contraseña nueva, en el alta y al cambiarla. No se aplica al ingresar: hay
+ *  cuentas anteriores con menos. */
+export const MINIMO_CONTRASENA = 8;
+
 /**
  * Resultado del alta con mail y contraseña (Martin 12/11, flujo «Entrada a Odobi»). Los rechazos
  * esperables —mail inválido, contraseña que GoTrue no acepta— vuelven como valor con un `mensaje`
@@ -44,7 +48,7 @@ export async function registrarCuenta(email: string, password: string): Promise<
   } catch (err) {
     if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
       // El texto de GoTrue llega en inglés («Password should be…»): se muestra uno propio, en castellano.
-      return { ok: false, motivo: 'rechazada', mensaje: 'No pudimos crear la cuenta. Revisá el mail y que la contraseña tenga al menos 8 caracteres.' };
+      return { ok: false, motivo: 'rechazada', mensaje: `No pudimos crear la cuenta. Revisá el mail y que la contraseña tenga al menos ${MINIMO_CONTRASENA} caracteres.` };
     }
     return { ok: false, motivo: 'red' };
   }

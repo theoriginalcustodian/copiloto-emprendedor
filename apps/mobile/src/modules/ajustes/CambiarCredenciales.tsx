@@ -1,4 +1,4 @@
-import { cambiarContrasena } from '@copiloto/core';
+import { cambiarContrasena, MINIMO_CONTRASENA } from '@copiloto/core';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
@@ -6,10 +6,6 @@ import { CampoSecreto, FilaBotones } from '../../theme/glass/campos';
 import { Chevron } from './Chevron';
 import { FilaGrupo } from './GrupoFilas';
 import { useTema } from '../../theme/ThemeProvider';
-
-/** Largo mínimo de la política de GoTrue; el backend decide (`contrasena_invalida`), esto sólo evita
- *  ir a la red por un caso que ya se sabe inválido. */
-const MIN_CONTRASENA = 6;
 
 function FormularioContrasena({ onListo }: { onListo: () => void }) {
   const tema = useTema();
@@ -21,7 +17,8 @@ function FormularioContrasena({ onListo }: { onListo: () => void }) {
   const [hecho, setHecho] = useState(false);
 
   async function enviar() {
-    if (nueva.length < MIN_CONTRASENA) return setError(`La contraseña nueva necesita al menos ${MIN_CONTRASENA} caracteres.`);
+    // El backend decide (`contrasena_invalida`); esto evita ir a la red por un caso que ya se sabe inválido.
+    if (nueva.length < MINIMO_CONTRASENA) return setError(`La contraseña nueva necesita al menos ${MINIMO_CONTRASENA} caracteres.`);
     if (nueva !== repetida) return setError('Las dos contraseñas nuevas no coinciden.');
     setError(null);
     setEnviando(true);
