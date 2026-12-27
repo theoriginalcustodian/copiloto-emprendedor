@@ -178,6 +178,8 @@
 
 /* La pregunta de borrar: debajo de la fila, a todo el ancho (E1.94). */
 .tarjeta-ingreso__confirmar {
+  /* El dock es `sticky` al pie y tapa lo que queda en el borde: al llevarla a la vista, que quede arriba de él. */
+  scroll-margin-bottom: 120px;
   flex-basis: 100%;
   display: flex;
   flex-direction: column;

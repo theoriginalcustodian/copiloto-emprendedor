@@ -30,7 +30,7 @@ import { AvisoDictado, DockFuncion, inicialesDeIngreso, useDictadoPorFuncion, ty
 import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { elevacion } from '../../theme/BloqueCifra';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
-import { FilaBotones, ScrollFormulario, useRevelarCampo } from '../../theme/glass/campos';
+import { FilaBotones, ScrollFormulario, useRevelarCampo, type NodoMedible } from '../../theme/glass/campos';
 import { MarcoGlass } from '../../theme/glass/MarcoGlass';
 import { conAlfa } from '../../theme/glass/conAlfa';
 import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
@@ -70,6 +70,16 @@ type Vista = 'listado' | 'formulario';
  */
 export const ACOMODAR_MS = 600;
 
+/** El dock flota sobre el pie del scroll: lo que se revela tiene que quedar por encima de él. */
+const ESPACIO_DOCK = 120;
+
+/** El nodo a revelar, medido como si fuera `ESPACIO_DOCK` más alto. */
+export function conEspacioDelDock(nodo: NodoMedible): NodoMedible {
+  return {
+    measureInWindow: (listo) => nodo.measureInWindow((x, y, ancho, alto) => listo(x, y, ancho, alto + ESPACIO_DOCK)),
+  };
+}
+
 function ConfirmacionBorrado({ id, monto, borrando, error, onSi, onNo }: {
   id: number;
   monto: string | null;
@@ -90,7 +100,7 @@ function ConfirmacionBorrado({ id, monto, borrando, error, onSi, onNo }: {
     <View
       ref={caja}
       testID={`ingresos-borrar-${id}-confirmar`}
-      onLayout={() => revelar(caja.current)}
+      onLayout={() => caja.current != null && revelar(conEspacioDelDock(caja.current))}
       style={{ gap: tema.espacio.sm, paddingBottom: 16 }}
     >
       <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
@@ -286,7 +296,7 @@ export function PantallaIngresos() {
         <ScrollFormulario
           testID="ingresos-lista"
           contenidoVisible={vista}
-          contentContainerStyle={{ padding: tema.espacio.md, gap: 20, paddingBottom: 120 }}
+          contentContainerStyle={{ padding: tema.espacio.md, gap: 20, paddingBottom: ESPACIO_DOCK }}
           refreshControl={
             <RefreshControl
               refreshing={refrescando}
