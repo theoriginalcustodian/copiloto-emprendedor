@@ -43,6 +43,8 @@ onFlowComplete:
 - waitForAnimationToEnd
 - waitForAnimationToEnd
 - takeScreenshot: cor-03-precio-cambiado
+- assertVisible:
+    id: formulario-presupuesto
 - back
 - waitForAnimationToEnd
 - waitForAnimationToEnd
@@ -114,6 +116,7 @@ onFlowComplete:
       ACCION: contar_presupuestos
       CORREO: ${CORREO}
       TEXTO: "Rec corregir"
+      ESPERA: "2"
 - scrollUntilVisible:
     element:
       id: detalle-presupuesto-reemplaza-a
@@ -140,20 +143,27 @@ onFlowComplete:
     id: presupuestos-toggle-historial
     optional: true
 - waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: cor-09c-tras-tocar
 - scrollUntilVisible:
     element:
       id: presupuesto-card-${output.presuId}-abrir
-    timeout: 15000
+    direction: UP
+    speed: 80
+    timeout: 90000
+    centerElement: true
     optional: true
 - waitForAnimationToEnd
-- waitForAnimationToEnd
 - takeScreenshot: cor-10-historial
-- runFlow: _rec-abrir.yaml
+- tapOn:
+    id: presupuesto-card-${output.presuId}-abrir
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: cor-11-viejo
 - scrollUntilVisible:
     element:
       id: detalle-presupuesto-reemplazado-por
     timeout: 15000
     optional: true
 - waitForAnimationToEnd
-- waitForAnimationToEnd
-- takeScreenshot: cor-11-viejo
+- takeScreenshot: cor-12-viejo-nota

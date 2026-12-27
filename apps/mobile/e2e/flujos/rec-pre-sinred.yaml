@@ -7,6 +7,7 @@ env:
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
+  - setAirplaneMode: disabled
   - runFlow: _rec-limpio.yaml
 ---
 - runFlow:
@@ -23,46 +24,69 @@ onFlowComplete:
 - waitForAnimationToEnd
 - waitForAnimationToEnd
 - takeScreenshot: red-01-detalle
+- tapOn:
+    id: detalle-presupuesto-compartir
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: red-02-compartir
 - back
 - waitForAnimationToEnd
-- takeScreenshot: red-02-atras
-- runFlow:
-    when:
-      notVisible:
-        id: presupuestos-nuevo
-    commands:
-      - runFlow: _rec-ir-presupuestos.yaml
-- runFlow: _rec-abrir.yaml
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: detalle-presupuesto-facturar
+- waitForAnimationToEnd
+- takeScreenshot: red-03-vuelta
+- tapOn:
+    id: detalle-presupuesto-facturar
+    optional: true
 - waitForAnimationToEnd
 - waitForAnimationToEnd
-- takeScreenshot: red-03-facturar
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: detalle-presupuesto-desestimar
+- takeScreenshot: red-04-facturar
+- tapOn:
+    id: detalle-presupuesto-desestimar
+    optional: true
 - waitForAnimationToEnd
 - waitForAnimationToEnd
-- takeScreenshot: red-04-desestimar
+- takeScreenshot: red-05-desestimar
+- back
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: red-06-atras
 - setAirplaneMode: disabled
 - extendedWaitUntil:
     visible:
       id: no-existe
     timeout: 12000
     optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: red-07-con-red
 - runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: detalle-presupuesto-desestimar
+    when:
+      notVisible:
+        id: presupuestos-nuevo
+    commands:
+      - tapOn:
+          id: presupuestos-no-disponible-reintentar
+          optional: true
+      - runFlow:
+          when:
+            visible:
+              id: tile-presupuestos
+          commands:
+            - tapOn:
+                id: tile-presupuestos
+      - extendedWaitUntil:
+          visible:
+            id: presupuestos-nuevo
+          timeout: 30000
+          optional: true
+- runFlow: _rec-abrir.yaml
 - waitForAnimationToEnd
 - waitForAnimationToEnd
-- takeScreenshot: red-05-desestimar-con-red
+- takeScreenshot: red-08-detalle-con-red
 - runScript:
     file: ../scripts/rec-datos.js
     env:
       ACCION: contar_presupuestos
       CORREO: ${CORREO}
       TEXTO: "Rec sinred"
+      ESPERA: "1"

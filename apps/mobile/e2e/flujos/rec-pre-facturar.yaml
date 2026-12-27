@@ -127,10 +127,17 @@ onFlowComplete:
 - waitForAnimationToEnd
 - waitForAnimationToEnd
 - takeScreenshot: fac-09-resumen
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: facturacion-paso-resumen-confirmar
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-resumen-confirmar
+    centerElement: true
+    timeout: 20000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: fac-10-boton-emitir
+- tapOn:
+    id: facturacion-paso-resumen-confirmar
+    optional: true
 - extendedWaitUntil:
     visible:
       text: "CAE: [0-9]+"
@@ -144,6 +151,7 @@ onFlowComplete:
       ACCION: contar_comprobantes
       CORREO: ${CORREO}
       TEXTO: "7321"
+      ESPERA: "1"
 - stopApp
 - launchApp:
     clearState: false
@@ -171,3 +179,17 @@ onFlowComplete:
       ACCION: contar_presupuestos
       CORREO: ${CORREO}
       TEXTO: "Rec facturar"
+      ESPERA: "1"
+- tapOn:
+    id: detalle-presupuesto-desestimar
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: fac-14-desestimar-facturado
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Rec facturar"
+      ESPERA: "0"

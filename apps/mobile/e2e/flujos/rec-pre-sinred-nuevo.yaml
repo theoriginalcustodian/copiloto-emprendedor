@@ -7,6 +7,7 @@ env:
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
+  - setAirplaneMode: disabled
   - runFlow: _rec-limpio.yaml
 ---
 - runFlow:
@@ -36,13 +37,13 @@ onFlowComplete:
 - runFlow:
     file: _rec-escribir.yaml
     env:
-      ID: formulario-presupuesto-item-0-descripcion
-      TEXTO: "Arreglo"
+      ID: formulario-presupuesto-nombre
+      TEXTO: "Cliente sin red"
 - runFlow:
     file: _rec-escribir.yaml
     env:
-      ID: formulario-presupuesto-item-0-cantidad
-      TEXTO: "1"
+      ID: formulario-presupuesto-item-0-descripcion
+      TEXTO: "Arreglo"
 - runFlow:
     file: _rec-escribir.yaml
     env:
@@ -97,3 +98,4 @@ onFlowComplete:
       ACCION: contar_presupuestos
       CORREO: ${CORREO}
       TEXTO: "Rec red nuevo"
+      ESPERA: "1"

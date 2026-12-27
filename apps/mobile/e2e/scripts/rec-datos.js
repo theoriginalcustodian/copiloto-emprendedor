@@ -24,9 +24,11 @@ if (ACCION === 'presupuesto') {
 } else if (ACCION === 'contar_presupuestos') {
   const l = leer('/presupuestos?limit=200&incluir_reemplazados=true').presupuestos.filter((p) => p.concepto.indexOf(TEXTO) !== -1);
   console.log('REC presupuestos «' + TEXTO + '»: ' + l.length + ' ' + JSON.stringify(l.map((p) => [p.id, p.numero, p.total, p.estado, p.reemplaza_a, p.reemplazado_por, p.factura_id, p.facturado])));
+  if (typeof ESPERA !== 'undefined' && ESPERA !== '' && String(l.length) !== ESPERA) throw new Error('REC presupuestos ' + TEXTO + ': ' + JSON.stringify(l.map((p) => [p.numero, p.total, p.estado, p.facturado])));
 } else if (ACCION === 'contar_comprobantes') {
   const l = leer('/afip/comprobantes?cuit=20111111112&limite=200').comprobantes.filter((c) => Math.abs(Number(c.total) - Number(TEXTO)) < 0.005);
   console.log('REC comprobantes de ' + TEXTO + ': ' + l.length + ' ' + JSON.stringify(l.map((c) => [c.nro, c.total, c.estado])));
+  if (typeof ESPERA !== 'undefined' && ESPERA !== '' && String(l.length) !== ESPERA) throw new Error('REC comprobantes: ' + l.length);
 } else {
   throw new Error('acción desconocida');
 }

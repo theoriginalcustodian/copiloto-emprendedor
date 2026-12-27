@@ -97,3 +97,4 @@ onFlowComplete:
       ACCION: contar_presupuestos
       CORREO: ${CORREO}
       TEXTO: "Rec estados"
+      ESPERA: "1"

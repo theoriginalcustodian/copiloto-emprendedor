@@ -7,6 +7,7 @@ env:
 onFlowStart:
   - runFlow: _rec-limpio.yaml
 onFlowComplete:
+  - setAirplaneMode: disabled
   - runFlow: _rec-limpio.yaml
 ---
 - runFlow:
@@ -80,3 +81,4 @@ onFlowComplete:
       ACCION: contar_presupuestos
       CORREO: ${CORREO}
       TEXTO: "Rec red corregir"
+      ESPERA: "2"
