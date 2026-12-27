@@ -99,3 +99,22 @@ def test_ADVERSARIAL_A_no_ve_los_vencimientos_de_B(conn_de_tenant):
                         cur.execute(f"DELETE FROM uc_factory.{tabla} WHERE cliente_id = %s", (cid,))
             finally:
                 conn.close()
+
+
+@pytest.mark.parametrize("vence_at,dias,fecha", [
+    ("2026-10-16T02:59:00+00:00", 2, "2026-10-15"),
+    ("2026-10-16T03:00:00+00:00", 3, "2026-10-16"),
+    ("2026-10-12T12:00:00+00:00", -1, "2026-10-12"),
+])
+def test_la_agenda_cuenta_el_certificado_como_la_tarjeta(vence_at, dias, fecha):
+    import datetime
+
+    from mi_dia_presentacion import dias_para_vencer
+
+    hoy = datetime.date(2026, 10, 13)
+    instante = datetime.datetime.fromisoformat(vence_at)
+    # `dias_para_vencer` del store trunca horas: la agenda no lo usa si hay `vence_at`.
+    certs = [{"cuit": "1", "vence_at": instante, "dias_para_vencer": 99, "ilegible": False}]
+    (item,) = mv.armar([], certs, dias=7, hoy=hoy)
+    assert (item["dias"], item["fecha"], item["vencido"]) == (dias, fecha, dias < 0)
+    assert dias_para_vencer("certificado_afip_por_vencer", {"vence_at": vence_at}, hoy=hoy) == dias

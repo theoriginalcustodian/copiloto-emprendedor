@@ -108,6 +108,23 @@ def _hoy_local() -> datetime.date:
     return datetime.datetime.now(ZoneInfo(DEFAULT_TZ)).date()
 
 
+def dia_de_vence_at(v) -> datetime.date | None:
+    """El día ARGENTINO de `vence_at`, que es un instante (`cae_vto`, en cambio, es fecha pura)."""
+    instante = _instante(v)
+    return _en_local(instante).date() if instante else _fecha(v)
+
+
+def _con_vencido_al_dia(datos: dict, hoy: datetime.date, ahora: datetime.datetime | None) -> dict:
+    """`datos["vencido"]` es una foto: con `vence_at` se decide por el instante. Sin él, lo guardado."""
+    instante = _instante(datos.get("vence_at"))
+    if instante is None:
+        return datos
+    if ahora is None:   # sin instante de referencia: ahora si `hoy` es hoy; si no, el comienzo de ese día
+        ahora = (datetime.datetime.now(ZoneInfo(DEFAULT_TZ)) if hoy == _hoy_local()
+                 else datetime.datetime.combine(hoy, datetime.time(), ZoneInfo(DEFAULT_TZ)))
+    return {**datos, "vencido": _en_local(instante) <= ahora}
+
+
 def _fecha_texto(d: datetime.date, hoy: datetime.date) -> str:
     """`12 de septiembre` dentro del año en curso, `12 de septiembre de 2025` fuera de él."""
     base = f"{d.day} de {_MESES[d.month - 1]}"
@@ -167,18 +184,25 @@ def _prosa(*frases) -> str | None:
 
 # ── un presentador por regla: (datos, entidad_id, creada, hoy) → (chip, kv, prosa) ───────────────
 
-def _facturas_impagas_viejas(datos, entidad_id, creada, hoy):
+def _dias_impaga(datos, creada, hoy) -> tuple[int | None, datetime.date | None]:
+    """Días desde la emisión (`None` si no se sabe o si da negativo) y la fecha, si está."""
     emision = _fecha(datos.get("fecha_emision"))
     dias = (hoy - emision).days if emision else None
     if dias is None and _entero(datos.get("dias")) is not None:
         dias = _entero(datos["dias"]) + _transcurridos(creada, hoy)
-    emitida = dias is not None and dias >= 0
+    return (dias if dias is not None and dias >= 0 else None), emision
+
+
+def _facturas_impagas_viejas(datos, entidad_id, creada, hoy):
+    dias, emision = _dias_impaga(datos, creada, hoy)
+    emitida = dias is not None
+    emitida_txt = None if dias is None else ("Emitida hoy" if dias == 0 else f"Emitida hace {_dias(dias)}")
     saldo = _pesos(datos.get("saldo"))
-    prosa = _prosa(f"Emitida hace {_dias(dias)}." if emitida else None,
+    prosa = _prosa(f"{emitida_txt}." if emitida else None,
                    f"Son {saldo} que ya facturaste y todavía no entraron." if saldo else None)
     kv = _kv(("Factura", datos.get("nro")),
              ("Emitida", _fecha_texto(emision, hoy) if emision else None))
-    chip = _chip(f"Emitida hace {_dias(dias)}", "facturas_impagas_viejas") if emitida else None
+    chip = _chip(emitida_txt, "facturas_impagas_viejas") if emitida else None
     return chip, kv, prosa
 
 
@@ -197,7 +221,8 @@ def _presupuestos_enfriandose(datos, entidad_id, creada, hoy):
 def _por_vencer(datos, clave_fecha, creada, hoy):
     """Días que faltan para un vencimiento: por la FECHA absoluta si está; si no, el `dias` de la foto
     menos lo transcurrido. Devuelve `(dias_o_None, fecha_o_None)`."""
-    venc = _fecha(datos.get(clave_fecha))
+    leer = dia_de_vence_at if clave_fecha == "vence_at" else _fecha
+    venc = leer(datos.get(clave_fecha))
     if venc:
         return (venc - hoy).days, venc
     snap = _entero(datos.get("dias"))
@@ -323,6 +348,48 @@ def _conexion_caida(datos, entidad_id, creada, hoy):
             f"Se cortó la conexión con {nombre}." if nombre else None)
 
 
+# ── título de las reglas con días: se deriva al leer, con la misma cuenta que chip y prosa ──────────
+
+REGLAS_CON_TITULO = ("facturas_impagas_viejas", "cae_por_vencer", "certificado_afip_por_vencer")
+
+
+def titulo(regla: str | None, datos, creada=None, hoy: datetime.date | None = None,
+           ahora: datetime.datetime | None = None) -> str | None:
+    """El título al día de `hoy`, o `None` = vale el texto guardado."""
+    if regla not in REGLAS_CON_TITULO or not isinstance(datos, dict):
+        return None
+    hoy = hoy or _hoy_local()
+    if regla == "facturas_impagas_viejas":
+        dias = _dias_impaga(datos, creada, hoy)[0]
+        if dias is None:
+            return None
+        hace = "desde hoy" if dias == 0 else f"hace {_dias(dias)}"
+        return f"La factura {datos.get('nro') or ''} de {datos.get('cliente') or 'un cliente'} sigue impaga {hace}."
+    if regla == "cae_por_vencer":
+        n = _por_vencer(datos, "cae_vto", creada, hoy)[0]
+        if n is None:
+            return None
+        factura = f"La factura {datos.get('nro') or ''}"
+        if n > 0:
+            return f"{factura} tiene el CAE por vencer en {_dias(n)}."
+        return f"{factura}: el CAE vence hoy." if n == 0 else f"{factura}: el CAE venció hace {_dias(-n)}."
+    if datos.get("ilegible"):
+        return ("No pudimos leer tu certificado de ARCA. Revisalo: si está dañado, no vas a poder "
+                "facturar.")
+    datos = _con_vencido_al_dia(datos, hoy, ahora)
+    n = _por_vencer(datos, "vence_at", creada, hoy)[0]
+    # Sin `vence_at` y vencido en la foto: no hay cuenta que rehacer, queda lo guardado.
+    if n is None or (datos.get("vencido") and _instante(datos.get("vence_at")) is None):
+        return None
+    if datos.get("vencido") or n < 0:
+        cuando = "hoy" if n == 0 else f"hace {_dias(abs(n))}"
+        return (f"Tu certificado de ARCA venció {cuando}. Hasta que lo renueves no vas a poder "
+                f"facturar.")
+    cuando, antes = ("hoy", "de que venza") if n == 0 else (f"en {_dias(n)}", "de esa fecha")
+    return (f"Tu certificado de ARCA vence {cuando}. Renovalo antes {antes} para no quedarte sin "
+            f"facturar.")
+
+
 #: regla → (tipo del `accion.destino` o `None` si la regla no lleva acción, presentador).
 #: Mismas claves que `REGLAS_CONOCIDAS` (lo exige el test): una regla nueva sin entrada rompe, no sale muda.
 _PRESENTADORES = {
@@ -365,7 +432,8 @@ def _anotada_a_mano(creada, hoy: datetime.date) -> dict | None:
     return {"prosa": PROSA_ANOTADA_A_MANO, "kv": [{"k": "Anotado", "v": _momento_texto(creada, hoy)}]}
 
 
-def presentar(regla: str | None, entidad_id, datos, creada=None, hoy: datetime.date | None = None) -> dict | None:
+def presentar(regla: str | None, entidad_id, datos, creada=None, hoy: datetime.date | None = None,
+              ahora: datetime.datetime | None = None) -> dict | None:
     """El bloque `presentacion` de la tarjeta, o `None` (regla desconocida o nada que decir)."""
     hoy = hoy or _hoy_local()
     if regla is None:
@@ -373,6 +441,8 @@ def presentar(regla: str | None, entidad_id, datos, creada=None, hoy: datetime.d
     if regla not in _PRESENTADORES:
         return None
     datos = datos if isinstance(datos, dict) else {}
+    if regla == "certificado_afip_por_vencer":
+        datos = _con_vencido_al_dia(datos, hoy, ahora)
     tipo, presentador = _PRESENTADORES[regla]
     chip, kv, prosa = presentador(datos, entidad_id, creada, hoy)
     bloque: dict = {}
