@@ -272,6 +272,7 @@
 
 .inteligencia-screen__fila-entre {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -279,12 +280,16 @@
 }
 
 .inteligencia-screen__fila-entre-label {
+  flex: 1;
+  min-width: 120px;
+  overflow-wrap: anywhere;
   font-family: var(--font-body);
   font-size: 14px;
   color: var(--text);
 }
 
 .inteligencia-screen__fila-entre-valor {
+  margin-left: auto;
   font-family: var(--font-body);
   font-size: 14px;
   font-weight: 700;

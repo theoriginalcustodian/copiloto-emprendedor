@@ -321,3 +321,20 @@ describe('CampoFecha — por qué no hay fecha, y ancho según la letra (E1.90)'
     jest.restoreAllMocks();
   });
 });
+
+describe('CampoNumero -- el signo menos (E1.128)', () => {
+  async function escribir(texto: string, conSigno?: boolean) {
+    const onChange = jest.fn();
+    await envolver(<CampoNumero etiqueta="n" valor="" onChange={onChange} conSigno={conSigno} testID="cn" />);
+    await fireEvent.changeText(screen.getByTestId('cn-input'), texto);
+    return onChange.mock.calls[0][0] as string;
+  }
+
+  it.each(['-50', '- 50', '5-0', '\u201050', '\u201150', '\u201250', '\u201350', '\u201450', '\u201550', '\u221250', '\uFE6350', '\uFF0D50'])('con signo, «%s» no pierde la raya', async (texto) => {
+    expect(await escribir(texto, true)).toBe(texto.replace(' ', ''));
+  });
+
+  it('sin signo (número de inscripción), el guion se sigue sacando', async () => {
+    expect(await escribir('901-123')).toBe('901123');
+  });
+});

@@ -8,8 +8,12 @@ import { GraficosInteligencia } from './graficos/GraficosInteligencia';
 import './inteligencia.css';
 
 const SKELETON_ROWS = 3;
+/** El botón es `<id>-reintentar`, armado igual que en `AvisoReintentar` de la app. */
+const ID_SIN_ACTUALIZAR = 'inteligencia-sin-actualizar';
 
 type EstadoLista = 'cargando' | 'ok' | 'error' | 'no_disponible';
+/** `viejo` = contestó después de que saliera otro pedido: no se usa para nada. */
+type Carga = 'ok' | 'fallo' | 'viejo';
 /**
  * "Mes actual" en español, capitalizado — mismo criterio que `PresupuestosScreen.mesActual()`:
  * "usá el período real si existe el dato; si no, mes actual". A diferencia de `ResumenGastos`,
@@ -67,22 +71,34 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
     };
   }, []);
 
-  const cargar = useCallback((silencioso = false): Promise<void> => {
+  const pedido = useRef(0);
+  const hayDatos = useRef(false);
+  const [sinActualizar, setSinActualizar] = useState(false);
+  // Sube en cada refresco bueno: los gráficos y el acumulado se vuelven a montar y releen lo suyo.
+  const [relectura, setRelectura] = useState(0);
+
+  const cargar = useCallback((silencioso = false): Promise<Carga> => {
     if (!silencioso) setEstado('cargando');
-    return leerPortada()
-      .then((res) => {
-        if (!vivo.current) return;
-        if (res.status === 'no_disponible') {
-          setEstado('no_disponible');
-          setPortada(null);
-          return;
-        }
+    const n = ++pedido.current;
+    // Una falla no borra los números que ya están a la vista: se avisa que quedaron viejos.
+    const fallo = (sinDatos: EstadoLista): Carga => {
+      if (hayDatos.current) setSinActualizar(true);
+      else setEstado(sinDatos);
+      return 'fallo';
+    };
+    return leerPortada().then(
+      (res): Carga => {
+        if (!vivo.current || n !== pedido.current) return 'viejo';
+        if (res.status === 'no_disponible') return fallo('no_disponible');
+        if (hayDatos.current) setRelectura((r) => r + 1);
+        hayDatos.current = true;
         setPortada(res.portada);
         setEstado('ok');
-      })
-      .catch(() => {
-        if (vivo.current) setEstado('error');
-      });
+        setSinActualizar(false);
+        return 'ok';
+      },
+      (): Carga => (!vivo.current || n !== pedido.current ? 'viejo' : fallo('error')),
+    );
   }, []);
 
   useEffect(() => {
@@ -91,12 +107,14 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
 
   async function actualizar() {
     setActualizando(true);
-    await cargar(true);
-    if (!vivo.current) return;
+    setAlDia(false);
+    if (timerAlDia.current != null) clearTimeout(timerAlDia.current);
+    const carga = await cargar(true);
+    if (!vivo.current || carga === 'viejo') return;
     setActualizando(false);
+    if (carga !== 'ok') return;
     // «Al día · recién»: confirmación textual de que terminó (WCAG 1.4.1), no sólo el botón que vuelve.
     setAlDia(true);
-    if (timerAlDia.current != null) clearTimeout(timerAlDia.current);
     timerAlDia.current = setTimeout(() => {
       if (vivo.current) setAlDia(false);
     }, MS_AL_DIA);
@@ -154,6 +172,20 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
       </div>
 
       <div className="inteligencia-screen__body">
+        {sinActualizar && (
+          <div className="inteligencia-screen__empty" data-testid="inteligencia-sin-actualizar" role="alert">
+            <p>No pudimos actualizar estos números. Pueden faltar los últimos movimientos.</p>
+            <Button
+              variant="cancel"
+              onClick={() => void actualizar()}
+              disabled={actualizando}
+              data-testid={`${ID_SIN_ACTUALIZAR}-reintentar`}
+            >
+              Probar de nuevo
+            </Button>
+          </div>
+        )}
+
         {estado === 'cargando' && (
           <div className="inteligencia-screen__loading" data-testid="inteligencia-cargando">
             {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
@@ -245,14 +277,14 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
             </div>
 
             {/* ACUMULADO DEL AÑO (BL-X2) — ex-Contabilidad; fail-soft: si su endpoint falla no se dibuja. */}
-            <AcumuladoAnual />
+            <AcumuladoAnual key={`acumulado-${relectura}`} />
 
             {/* POR COBRAR — mockup: `.bloque` con cifra "grande" + vencido resaltado (acento de
                 marca, no un rojo semántico aparte). */}
             <Surface variant="card" className="inteligencia-screen__card" data-testid="inteligencia-por-cobrar">
               <p className="inteligencia-screen__card-titulo">Por cobrar</p>
               <p className="inteligencia-screen__card-cifra">{kpi(portada.porCobrar.total)}</p>
-              {portada.porCobrar.vencido != null && (
+              {portada.porCobrar.vencido != null && /[1-9]/.test(portada.porCobrar.vencido) && (
                 <p className="inteligencia-screen__card-sub" data-testid="inteligencia-vencido">
                   <span className="inteligencia-screen__vencido">
                     {formatearImporte(portada.porCobrar.vencido)} vencidos
@@ -292,7 +324,7 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
                 agregado ni los tokens semánticos de semáforo existen hoy — ver el hallazgo en
                 `coordinacion/abierto/`. */}
             <div className="inteligencia-screen__graficos" data-testid="inteligencia-graficos-seccion">
-              <GraficosInteligencia />
+              <GraficosInteligencia key={`graficos-${relectura}`} />
             </div>
           </div>
         )}

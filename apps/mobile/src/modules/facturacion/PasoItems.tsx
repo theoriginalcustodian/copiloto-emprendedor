@@ -292,6 +292,7 @@ export function PasoItems({
           testID={`${testID}-descripcion`}
         />
         <CampoNumero
+          conSigno
           etiqueta="Cantidad"
           valor={cantidad}
           onChange={setCantidad}
@@ -299,6 +300,7 @@ export function PasoItems({
           testID={`${testID}-cantidad`}
         />
         <CampoNumero
+          conSigno
           etiqueta="Precio unitario"
           valor={precioUnitario}
           onChange={setPrecioUnitario}

@@ -14,6 +14,7 @@ import {
   esDecimalPositivo,
   esResultadoIncierto,
   formatearImporte,
+  hoyArgentinaISO,
   normalizarDecimal,
   type CambiosGasto,
   type CategoriaGasto,
@@ -166,6 +167,15 @@ export function FormularioGasto({
 
   // El backend rechaza monto ausente, cero, negativo o no numérico con 400 (medido). Esta condición
   // es la MISMA, no una más estricta: si divergen, la app traba altas que el backend aceptaría.
+  // Se avisa y se deja guardar: puede ser un pago ya agendado.
+  const hoy = hoyArgentinaISO(Date.now());
+  const avisoFecha =
+    fecha <= hoy
+      ? null
+      : fecha.slice(0, 7) > hoy.slice(0, 7)
+        ? 'Esa fecha todavía no llegó: no va a contar en este mes.'
+        : 'Esa fecha todavía no llegó.';
+
   const puedeGuardar = esDecimalPositivo(monto) && !guardando && (corrige == null || fecha !== '');
 
   function liberar(mensaje: string | null) {
@@ -344,6 +354,7 @@ export function FormularioGasto({
         <FranjaPrincipal>
           {montoAbierto ? (
             <CampoNumero
+              conSigno
               etiqueta="Cuánto gastaste"
               valor={monto}
               onChange={setMonto}
@@ -482,6 +493,7 @@ export function FormularioGasto({
       )}
 
       <CampoNumero
+        conSigno
         etiqueta="Cuánto gastaste"
         valor={monto}
         onChange={setMonto}
@@ -511,6 +523,11 @@ export function FormularioGasto({
 
       {corrige != null && (
         <CampoFecha etiqueta="Fecha" valor={fecha} onChange={setFecha} testID="gasto-fecha" />
+      )}
+      {corrige != null && avisoFecha != null && (
+        <Text testID="gasto-fecha-futura" accessibilityRole="alert" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+          {avisoFecha}
+        </Text>
       )}
 
       <CampoSelect

@@ -430,3 +430,12 @@ describe('IngresosScreen — borrar pregunta antes (E1.94)', () => {
     expect(mockBorrar).not.toHaveBeenCalled();
   });
 });
+
+describe('IngresosScreen — el período es un mes (E1.128)', () => {
+  it('dice «Diciembre», no «1 dic»', async () => {
+    mockListar.mockResolvedValue({ status: 'ok', ingresos: [], total: '0.00' });
+    mockResumen.mockResolvedValue({ status: 'ok', resumen: { periodo: '2026-12', total: '0.00', mesAnterior: null } });
+    render(<IngresosScreen />);
+    expect(await screen.findByText('Diciembre')).toBeTruthy();
+  });
+});

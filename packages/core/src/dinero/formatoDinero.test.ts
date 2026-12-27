@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
+import { formatearFechaDeLista, formatearPeriodoDeMeses, hoyArgentinaISO, 
   decimalParaEditar,
   esDecimal,
   esDecimalPositivo,
@@ -200,5 +200,32 @@ describe('formatearCantidad', () => {
     ['dos', 'dos'],
   ])('%s se lee %s', (valor, esperado) => {
     expect(formatearCantidad(valor)).toBe(esperado);
+  });
+});
+
+describe('meses, fechas de lista y hoy (E1.128)', () => {
+  it.each([
+    ['2026-12', 'Diciembre'],
+    ['2026-08..2026-12', 'Agosto a diciembre'],
+    ['2025-08..2026-07', 'Agosto 2025 a julio 2026'],
+    ['2026-07..2026-07', 'Julio'],
+    ['', ''],
+    ['Julio 2026', ''],
+    ['2026-13', ''],
+    ['2026-07..x', ''],
+    ['2026-01..2026-02..2026-03', ''],
+  ])('%s → «%s»', (periodo, texto) => expect(formatearPeriodoDeMeses(periodo)).toBe(texto));
+
+  it('la fecha de lista trae el año sólo si no es el de hoy', () => {
+    expect(formatearFechaDeLista('2026-10-26', '2026-12-27')).toBe('26 oct');
+    expect(formatearFechaDeLista('2030-10-26', '2026-12-27')).toBe('26 oct 2030');
+    expect(formatearFechaDeLista('2025-10-26', '2026-12-27')).toBe('26 oct 2025');
+    expect(formatearFechaDeLista('', '2026-12-27')).toBe('');
+    expect(formatearFechaDeLista('ayer', '2026-12-27')).toBe('');
+  });
+
+  it('hoy es el de Argentina a las 23:30 y a las 00:30', () => {
+    expect(hoyArgentinaISO(Date.parse('2026-12-31T23:30:00-03:00'))).toBe('2026-12-31');
+    expect(hoyArgentinaISO(Date.parse('2027-01-01T00:30:00-03:00'))).toBe('2027-01-01');
   });
 });

@@ -449,3 +449,29 @@ describe('FormularioGasto — sin respuesta y monto del ticket (E1.111)', () => 
     expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: $12.345,67 — tocá para usarlo');
   });
 });
+
+describe('FormularioGasto — signo y fecha futura (E1.128)', () => {
+  it.each(['-50', '- 50', '5-0', '\u201050', '\u201150', '\u201250', '\u201350', '\u201450', '\u201550', '\u221250', '\uFE6350', '\uFF0D50'])('«%s»: avisa al salir y no sale ningún pedido', (texto) => {
+    mockCrear.mockClear();
+    render(<FormularioGasto origen="manual" onCreado={vi.fn()} onCancelar={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('gasto-monto'), { target: { value: texto } });
+    fireEvent.blur(screen.getByTestId('gasto-monto'));
+    expect(screen.getByTestId('gasto-error')).toHaveTextContent('Revisá el monto');
+    fireEvent.click(screen.getByTestId('gasto-guardar'));
+    expect(mockCrear).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['2026-12-27', null],
+    ['2026-12-28', 'Esa fecha todavía no llegó.'],
+    ['2027-01-01', 'Esa fecha todavía no llegó: no va a contar en este mes.'],
+  ])('fecha %s: %s, y se puede guardar', (fecha, texto) => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T23:30:00-03:00') });
+    const gasto = { id: 7, monto: '100.00', categoria: 'otros', origen: 'manual', fecha, proveedor: null, medioPago: null, descripcion: null } as unknown as Gasto;
+    render(<FormularioGasto origen="manual" corrige={gasto} onCreado={vi.fn()} onCancelar={vi.fn()} />);
+    if (texto === null) expect(screen.queryByTestId('gasto-fecha-futura')).toBeNull();
+    else expect(screen.getByTestId('gasto-fecha-futura').textContent).toBe(texto);
+    expect(screen.getByTestId('gasto-guardar')).not.toBeDisabled();
+    vi.useRealTimers();
+  });
+});

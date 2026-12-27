@@ -79,6 +79,14 @@ beforeEach(() => {
 });
 
 describe('GraficosInteligencia — los 4 aparecen y cargan', () => {
+  it('el epígrafe de «En qué se me va» dice el mes, no un día (E1.128)', async () => {
+    categoriasMock.mockResolvedValue({
+      status: 'ok', modo: 'serie', tipo: 'torta', periodo: '2026-12', serie: [{ categoria: 'servicios', total: '1.00' }],
+    });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('grafico-categorias-epigrafe')).toHaveTextContent('Diciembre', { exact: true }));
+  });
+
   it('muestra categorías y margen por trabajo — y NO las tarjetas «Facturación» (SM-N32) ni «Entró vs. salió» (15/11)', async () => {
     await montar();
 

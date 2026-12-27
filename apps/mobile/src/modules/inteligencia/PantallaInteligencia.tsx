@@ -58,6 +58,8 @@ import { DIBUJO_LUPA } from './dibujoLupa';
  */
 
 type EstadoLista = 'cargando' | 'ok' | 'no_disponible';
+/** `viejo` = contestó después de que saliera otro pedido: no se usa para nada. */
+type Carga = 'ok' | 'fallo' | 'viejo';
 
 /** dp por encima de la pantalla donde Android ubica el círculo del pull-to-refresh: afuera de cuadro, recortado. */
 const OFFSET_REFRESH_FUERA_DE_CUADRO = -1000;
@@ -87,16 +89,28 @@ export function PantallaInteligencia() {
   const [arrastrePx, setArrastrePx] = useState(0);
   const timerAlDia = useRef<ReturnType<typeof setTimeout> | null>(null);
   const vivo = useRef(true);
+  const pedido = useRef(0);
+  const hayDatos = useRef(false);
+  const [sinActualizar, setSinActualizar] = useState(false);
+  // Sube en cada refresco bueno: los gráficos y el acumulado se vuelven a montar y releen lo suyo.
+  const [relectura, setRelectura] = useState(0);
 
-  const cargar = useCallback(async () => {
+  const cargar = useCallback(async (): Promise<Carga> => {
+    const n = ++pedido.current;
     const res = await leerPortada();
-    if (!vivo.current) return;
+    if (!vivo.current || n !== pedido.current) return 'viejo';
     if (res.status === 'ok') {
+      if (hayDatos.current) setRelectura((r) => r + 1);
+      hayDatos.current = true;
       setPortada(res.portada);
       setEstado('ok');
-      return;
+      setSinActualizar(false);
+      return 'ok';
     }
-    setEstado('no_disponible');
+    // Una falla no borra los números que ya están a la vista: se avisa que quedaron viejos.
+    if (hayDatos.current) setSinActualizar(true);
+    else setEstado('no_disponible');
+    return 'fallo';
   }, []);
 
   useEffect(() => {
@@ -110,19 +124,17 @@ export function PantallaInteligencia() {
 
   async function tirarParaRefrescar() {
     setRefrescando(true);
-    try {
-      await cargar();
-    } finally {
-      if (vivo.current) {
-        setRefrescando(false);
-        // «Al día · recién» es la confirmación textual de que terminó (WCAG 1.4.1: no sólo el spinner).
-        setAlDia(true);
-        if (timerAlDia.current != null) clearTimeout(timerAlDia.current);
-        timerAlDia.current = setTimeout(() => {
-          if (vivo.current) setAlDia(false);
-        }, MS_AL_DIA);
-      }
-    }
+    setAlDia(false);
+    if (timerAlDia.current != null) clearTimeout(timerAlDia.current);
+    const carga = await cargar();
+    if (carga === 'viejo') return;
+    setRefrescando(false);
+    if (carga !== 'ok') return;
+    // «Al día · recién» es la confirmación textual de que terminó (WCAG 1.4.1: no sólo el spinner).
+    setAlDia(true);
+    timerAlDia.current = setTimeout(() => {
+      if (vivo.current) setAlDia(false);
+    }, MS_AL_DIA);
   }
 
   /** Un importe para un KPI: «—» si no vino, nunca «$0». */
@@ -176,6 +188,15 @@ export function PantallaInteligencia() {
         >
           {TEXTO_REFRESCO[faseRefresco({ actualizando: refrescando, alDia, arrastrePx: -arrastrePx })]}
         </Text>
+        )}
+        {sinActualizar && (
+          <View style={{ paddingHorizontal: tema.espacio.md, paddingTop: tema.espacio.sm }}>
+            <AvisoReintentar
+              testID="inteligencia-sin-actualizar"
+              texto="No pudimos actualizar estos números. Pueden faltar los últimos movimientos."
+              onReintentar={tirarParaRefrescar}
+            />
+          </View>
         )}
         <ScrollFormulario
           onOffsetY={setArrastrePx}
@@ -308,14 +329,14 @@ export function PantallaInteligencia() {
           {/* ACUMULADO DEL AÑO + tope de monotributo — llegó de Contabilidad al fundirse las dos
               pantallas (Ola 4). Va DESPUÉS del mes y antes de lo por cobrar: es la lectura larga del
               mismo eje (cuánto facturaste), y lo por cobrar ya es otra pregunta. */}
-          <AcumuladoAnual />
+          <AcumuladoAnual key={`acumulado-${relectura}`} />
 
           {/* POR COBRAR — con lo vencido resaltado, que es lo accionable. */}
           <Tarjeta testID="inteligencia-por-cobrar" rotulo="Por cobrar">
             <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: 28, lineHeight: 34 }}>
               {kpi(portada.porCobrar.total)}
             </Text>
-            {portada.porCobrar.vencido != null && (
+            {portada.porCobrar.vencido != null && /[1-9]/.test(portada.porCobrar.vencido) && (
               <Text testID="inteligencia-vencido" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
                 {formatearImporte(portada.porCobrar.vencido)} vencido
               </Text>
@@ -340,8 +361,10 @@ export function PantallaInteligencia() {
                     {inicialesDe(c.cliente)}
                   </Text>
                 </View>
+                {/* Con letra grande el importe baja debajo del nombre en vez de cortarlo. */}
+                <View style={styles.clienteContenido}>
                 <View style={styles.clienteTextos}>
-                  <Text numberOfLines={1} style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base, lineHeight: 21 }}>
+                  <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base, lineHeight: 21 }}>
                     {c.cliente}
                   </Text>
                   {/* SM-N32: `null` = no se puede saber → se oculta; jamás «0 comprobantes». */}
@@ -351,9 +374,10 @@ export function PantallaInteligencia() {
                     </Text>
                   )}
                 </View>
-                <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.base, lineHeight: 21 }}>
+                <Text style={[styles.clienteImporte, { color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.base, lineHeight: 21 }]}>
                   {kpi(c.total)}
                 </Text>
+                </View>
               </View>
             ))
           )}
@@ -361,7 +385,7 @@ export function PantallaInteligencia() {
 
           {/* LOS 4 GRÁFICOS — cada uno con su propia carga, endpoints independientes de la portada. */}
           <View testID="inteligencia-graficos-seccion" style={{ marginTop: tema.espacio.md }}>
-            <GraficosInteligencia />
+            <GraficosInteligencia key={`graficos-${relectura}`} />
           </View>
         </ScrollFormulario>
         </>
@@ -382,7 +406,9 @@ const styles = StyleSheet.create({
   kpiRentabilidad: { flexDirection: 'column', gap: 2 },
   filaCliente: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
   casilla: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  clienteTextos: { flex: 1, gap: 2 },
+  clienteContenido: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 },
+  clienteTextos: { flex: 1, minWidth: 120, gap: 2 },
+  clienteImporte: { marginLeft: 'auto' },
   filaEntre: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   bloqueCelda: { flex: 1, gap: 2 },
 });
