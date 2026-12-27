@@ -98,7 +98,7 @@ def _tool(env, loop, ahora_iso: str):
         buscar_borrador_dictado=sin_borrador_previo)
 
 
-async def _dictar_factura(env):
+async def _dictar_factura(env, idem_key=None):
     """El turno de dictado: la MISMA tool que el scope de `dictado:factura` ofrece, con lo que dijo la persona."""
     loop = asyncio.get_running_loop()
     ahora = (await env.get_current_time()).replace(tzinfo=None).isoformat()
@@ -106,7 +106,7 @@ async def _dictar_factura(env):
     item = {"descripcion": "el service", "cantidad": "1", "precio_unitario": "100"}
     res = await asyncio.to_thread(ex, "emitir_factura",
                                   {"cliente_nombre": "Consumidor Final", "items": [item]}, _Ctx(),
-                                  confirmed=False, idem_key=f"dictado-{uuid.uuid4()}")
+                                  confirmed=False, idem_key=idem_key or f"dictado-{uuid.uuid4()}")
     return res
 
 
@@ -135,6 +135,20 @@ async def test_ADVERSARIAL_dictar_una_factura_arma_la_card_y_NO_emite_ante_arca(
             await handle.result()
 
     assert emisiones == [], "dictar a `factura` tocó ARCA sin el confirm de la persona"
+
+
+@pytest.mark.asyncio
+async def test_E1123_reintentar_el_mismo_dictado_no_duplica_los_items():
+    """El motor reintenta la tool con la misma clave; la búsqueda puede no ver todavía el borrador abierto."""
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
+                          activities=_actividades([])):
+            await _dictar_factura(env, "dictado-e1123")
+            res = await _dictar_factura(env, "dictado-e1123")
+            handle = env.client.get_workflow_handle(web._wf_id_factura(CLIENTE, res.artifact.data["factura_id"]))
+            estado = await handle.query("estado")
+            assert [i["descripcion"] for i in estado["items"]] == ["el service"]
+            assert estado["total"] == "100.00"
 
 
 @pytest.mark.asyncio
