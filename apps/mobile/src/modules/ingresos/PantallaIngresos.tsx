@@ -35,6 +35,7 @@ import { MarcoGlass } from '../../theme/glass/MarcoGlass';
 import { conAlfa } from '../../theme/glass/conAlfa';
 import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
 import { Glifo } from '../../theme/glass/Glifo';
+import { ACOMODAR_MS } from '../../theme/glass/campos/ScrollFormulario';
 import { useTema } from '../../theme/ThemeProvider';
 import { VacioFuncion } from '../../theme/VacioFuncion';
 
@@ -68,7 +69,7 @@ type Vista = 'listado' | 'formulario';
  * La pregunta se lleva sola a la vista, y eso puede dejar «Sí, borrar» bajo el dedo: los botones se
  * habilitan recién cuando terminó de acomodarse (E1.94). Cubre la espera de `ScrollFormulario` y su animación.
  */
-export const ACOMODAR_MS = 600;
+export { ACOMODAR_MS };
 
 /** El dock flota sobre el pie del scroll: lo que se revela tiene que quedar por encima de él. */
 const ESPACIO_DOCK = 120;

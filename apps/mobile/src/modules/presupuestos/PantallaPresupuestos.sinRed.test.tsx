@@ -33,5 +33,6 @@ describe('Presupuestos sin red (E1.100)', () => {
     await render(<ThemeProvider><DetallePresupuesto presupuesto={{ id: 12, numero: 8, fecha: '2026-07-21T22:14:03Z', concepto: 'Obra', receptor: { nombre: 'Juan', docTipo: 96, docNro: '1', condicionIva: 5, domicilio: '', contacto: '' }, items: [], cantidadItems: 2, total: '45000.00', moneda: 'ARS', docLink: null, docId: null, sheetFila: null, reemplazaA: null, reemplazadoPor: null } as unknown as Presupuesto} onCerrar={jest.fn()} onFacturar={jest.fn()} onCorregir={jest.fn()} /></ThemeProvider>);
     await waitFor(() => expect(obtenerPresupuesto).toHaveBeenCalledWith(12));
     await waitFor(() => expect(screen.getAllByText(/Obra/).length).toBeGreaterThan(0));
+    expect(await screen.findByTestId('detalle-presupuesto-items-error')).toHaveTextContent('No pudimos traer los ítems de este presupuesto.');
   });
 });

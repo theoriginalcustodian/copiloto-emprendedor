@@ -1,11 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { obtenerPresupuesto } = vi.hoisted(() => ({ obtenerPresupuesto: vi.fn() }));
+const { obtenerPresupuesto, facturarPresupuesto, cambiarEstadoPresupuesto } = vi.hoisted(() => ({
+  obtenerPresupuesto: vi.fn(),
+  facturarPresupuesto: vi.fn(),
+  cambiarEstadoPresupuesto: vi.fn(),
+}));
 
 vi.mock('@copiloto/core', async (orig) => ({
   ...(await orig<typeof import('@copiloto/core')>()),
   obtenerPresupuesto,
+  facturarPresupuesto,
+  cambiarEstadoPresupuesto,
 }));
 
 import type { Presupuesto } from '@copiloto/core';
@@ -90,5 +96,173 @@ describe('DetallePresupuesto — lo que se lee', () => {
     expect(screen.getByTestId('detalle-presupuesto-reemplazado-por').textContent).toBe(
       'Este presupuesto fue reemplazado por otro más nuevo. Ya no es el vigente.',
     );
+  });
+});
+
+const ITEMS = [{ orden: 1, descripcion: 'Cable', cantidad: '2.00', precioUnitario: '10.00', codigo: '' }];
+const boton = (nombre: string) => screen.queryByTestId(`detalle-presupuesto-${nombre}`);
+
+describe('DetallePresupuesto — lo que se ofrece según lo que ya pasó', () => {
+  const vista = (p: Presupuesto, cambiado = vi.fn()) => (
+    <DetallePresupuesto presupuesto={p} onCerrar={() => {}} onFacturar={() => {}} onCorregir={() => {}} onEstadoCambiado={cambiado} />
+  );
+  /** El servidor contesta el detalle: sin esta lectura «No me lo tomaron» no se ofrece. */
+  const leido = (over: Partial<Presupuesto> = {}) => {
+    const p = presupuesto(over);
+    obtenerPresupuesto.mockResolvedValue({ status: 'ok', presupuesto: p });
+    return p;
+  };
+  /** Abre la pregunta y espera a que sus botones respondan. */
+  const abrirPregunta = async () => {
+    fireEvent.click(await screen.findByTestId('detalle-presupuesto-desestimar'));
+    await waitFor(() => expect(boton('desestimar-no')).toBeEnabled());
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    facturarPresupuesto.mockResolvedValue({ status: 'no_disponible' });
+    cambiarEstadoPresupuesto.mockResolvedValue({ status: 'ok', presupuesto: presupuesto({ estado: 'desestimado' }) });
+  });
+
+  it('en uno facturado no se ofrece «No me lo tomaron»', async () => {
+    render(vista(leido({ facturado: true, estado: 'aprobado' })));
+    await waitFor(() => expect(boton('corregir')).toBeEnabled());
+    expect(boton('desestimar')).toBeNull();
+  });
+
+  it('con un borrador sin emitir sí se ofrece', async () => {
+    render(vista(leido({ facturaId: 'f-1' })));
+    expect(await screen.findByTestId('detalle-presupuesto-desestimar')).toBeInTheDocument();
+    expect(boton('continuar-factura')).not.toBeNull();
+  });
+
+  it('con la lectura en vuelo no está', () => {
+    obtenerPresupuesto.mockReturnValue(new Promise(() => {}));
+    render(vista(presupuesto({ items: ITEMS })));
+    expect(boton('desestimar')).toBeNull();
+  });
+
+  it('pregunta antes: el doble clic no manda nada, y «No» la cierra', async () => {
+    render(vista(leido()));
+    const b = await screen.findByTestId('detalle-presupuesto-desestimar');
+    fireEvent.click(b);
+    expect(boton('desestimar-pregunta')).toHaveTextContent('¿Marcamos que no te lo tomaron? No se puede volver atrás.');
+    // El segundo clic de un doble clic cae sobre «Sí, marcar», que todavía no responde.
+    expect(boton('desestimar-si')).toBeDisabled();
+    fireEvent.click(boton('desestimar-si')!);
+    await waitFor(() => expect(boton('desestimar-no')).toBeEnabled());
+    fireEvent.click(boton('desestimar-no')!);
+    expect(boton('desestimar-pregunta')).toBeNull();
+    expect(cambiarEstadoPresupuesto).not.toHaveBeenCalled();
+  });
+
+  it('«Sí, marcar» manda un solo pedido aunque se toque dos veces, y apaga facturar', async () => {
+    cambiarEstadoPresupuesto.mockReturnValue(new Promise(() => {}));
+    render(vista(leido()));
+    await abrirPregunta();
+    const si = boton('desestimar-si')!;
+    fireEvent.click(si);
+    fireEvent.click(si);
+    expect(cambiarEstadoPresupuesto).toHaveBeenCalledTimes(1);
+    expect(boton('facturar')).toBeDisabled();
+    expect(boton('desestimar-no')).toBeDisabled();
+  });
+
+  it('mientras se factura no se puede marcar', async () => {
+    facturarPresupuesto.mockReturnValue(new Promise(() => {}));
+    render(vista(leido()));
+    await abrirPregunta();
+    fireEvent.click(boton('facturar')!);
+    expect(boton('desestimar-si')).toBeDisabled();
+  });
+
+  it('si llega que ya se facturó, la pregunta se cierra', async () => {
+    facturarPresupuesto.mockResolvedValue({ status: 'ya_facturado', facturaId: 'f-1' });
+    render(vista(leido()));
+    await abrirPregunta();
+    fireEvent.click(boton('facturar')!);
+    await screen.findByTestId('detalle-presupuesto-ya-facturado');
+    expect(boton('desestimar-pregunta')).toBeNull();
+    expect(boton('desestimar')).toBeNull();
+  });
+
+  it('si falla, la pregunta queda abierta con el motivo del servidor, una sola vez', async () => {
+    cambiarEstadoPresupuesto.mockResolvedValue({ status: 'transicion_invalida', motivo: 'no se puede volver a pendiente' });
+    render(vista(leido()));
+    await abrirPregunta();
+    fireEvent.click(boton('desestimar-si')!);
+    expect(await screen.findByTestId('detalle-presupuesto-motivo-estado')).toHaveTextContent('no se puede volver a pendiente');
+    expect(screen.getAllByText('no se puede volver a pendiente')).toHaveLength(1);
+    expect(boton('desestimar-si')).toBeEnabled();
+  });
+
+  it('una lectura que llega después de marcar no pisa el estado', async () => {
+    let contestar!: (r: unknown) => void;
+    const { rerender } = render(vista(leido()));
+    await screen.findByTestId('detalle-presupuesto-desestimar');
+    obtenerPresupuesto.mockReturnValue(new Promise((ok) => { contestar = ok; }));
+    rerender(vista(presupuesto({ id: 4 })));
+    await abrirPregunta();
+    fireEvent.click(boton('desestimar-si')!);
+    await waitFor(() => expect(boton('estado')).toHaveTextContent('No te lo tomaron'));
+    await act(async () => contestar({ status: 'ok', presupuesto: presupuesto({ id: 4 }) }));
+    expect(boton('estado')).toHaveTextContent('No te lo tomaron');
+  });
+
+  it('desestimado: ni facturar ni continuar, y dice qué hacer', async () => {
+    render(vista(leido({ estado: 'desestimado', facturaId: 'f-1' })));
+    await screen.findByTestId('detalle-presupuesto-hacer-nuevo');
+    expect(boton('facturar')).toBeNull();
+    expect(boton('continuar-factura')).toBeNull();
+  });
+
+  it('desestimado y facturado: no invita a hacer otro', async () => {
+    render(vista(leido({ estado: 'desestimado', facturado: true })));
+    await waitFor(() => expect(boton('corregir')).toBeEnabled());
+    expect(boton('hacer-nuevo')).toBeNull();
+  });
+
+  it('cargando sin ítems no se corrige; facturar sigue', () => {
+    obtenerPresupuesto.mockReturnValue(new Promise(() => {}));
+    render(vista(presupuesto()));
+    expect(boton('corregir')).toBeDisabled();
+    expect(boton('facturar')).toBeEnabled();
+    expect(boton('items-error')).toBeNull();
+  });
+
+  it('caído lo dice, y «Probar de nuevo» lo completa', async () => {
+    obtenerPresupuesto.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(vista(presupuesto()));
+    await screen.findByTestId('detalle-presupuesto-items-error');
+    expect(boton('corregir')).toBeDisabled();
+    obtenerPresupuesto.mockResolvedValue({ status: 'ok', presupuesto: presupuesto({ items: ITEMS }) });
+    fireEvent.click(boton('items-error-reintentar')!);
+    await screen.findByTestId('detalle-presupuesto-item-1');
+    expect(boton('items-error')).toBeNull();
+    expect(boton('corregir')).toBeEnabled();
+  });
+
+  it('no encontrado: lo dice y no ofrece reintentar', async () => {
+    obtenerPresupuesto.mockResolvedValue({ status: 'no_encontrado' });
+    render(vista(presupuesto()));
+    await screen.findByTestId('detalle-presupuesto-no-encontrado');
+    expect(boton('items-error-reintentar')).toBeNull();
+    expect(boton('corregir')).toBeDisabled();
+  });
+
+  it('leído y sin ítems: no hay aviso', async () => {
+    render(vista(leido()));
+    await screen.findByTestId('detalle-presupuesto-desestimar');
+    expect(boton('items-error')).toBeNull();
+    expect(boton('corregir')).toBeEnabled();
+  });
+
+  it('recién guardado, con ítems y la relectura caída: se puede corregir', async () => {
+    obtenerPresupuesto.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(vista(presupuesto({ items: ITEMS })));
+    await act(async () => {});
+    expect(boton('items-error')).toBeNull();
+    expect(boton('corregir')).toBeEnabled();
+    expect(boton('desestimar')).toBeNull();
   });
 });

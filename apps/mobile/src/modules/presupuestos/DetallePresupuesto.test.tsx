@@ -16,7 +16,7 @@ jest.mock('@copiloto/core', () => {
 });
 
 import { Linking } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { cambiarEstadoPresupuesto, facturarPresupuesto, obtenerPresupuesto, type Presupuesto } from '@copiloto/core';
 
@@ -70,6 +70,19 @@ beforeEach(() => {
   cambiarMock.mockResolvedValue({ status: 'ok', presupuesto: presupuesto({ estado: 'desestimado' }) });
 });
 
+/** El servidor contesta el detalle: sin esta lectura «No me lo tomaron» no se ofrece. */
+function leido(p: Presupuesto) {
+  obtenerMock.mockResolvedValue({ status: 'ok', presupuesto: p });
+  return p;
+}
+
+/** Abre la pregunta y confirma, después de la espera que habilita sus botones. */
+async function confirmarDesestimado() {
+  await fireEvent.press(await screen.findByTestId('detalle-presupuesto-desestimar'));
+  await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-desestimar-si')).toBeEnabled());
+  await fireEvent.press(screen.getByTestId('detalle-presupuesto-desestimar-si'));
+}
+
 describe('DetallePresupuesto — el estado', () => {
   it('el estado se ve SIEMPRE, incluso sin que nadie lo haya tocado', async () => {
     await montar(presupuesto({ estado: 'pendiente' }));
@@ -98,10 +111,9 @@ describe('DetallePresupuesto — el estado', () => {
 
   it('«No me lo tomaron» manda desestimado y avisa a la lista de atrás', async () => {
     const aviso = jest.fn();
-    await montar(presupuesto({ estado: 'pendiente' }), aviso);
-    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-desestimar')).toBeTruthy());
+    await montar(leido(presupuesto({ estado: 'pendiente' })), aviso);
 
-    fireEvent.press(screen.getByTestId('detalle-presupuesto-desestimar'));
+    await confirmarDesestimado();
 
     await waitFor(() => expect(cambiarMock).toHaveBeenCalledWith(3, 'desestimado'));
     // Sin el aviso, cerrar el detalle dejaría el listado con el estado anterior — idéntico a que la
@@ -127,10 +139,9 @@ describe('DetallePresupuesto — el estado', () => {
 
   it('la transición prohibida muestra la explicación del backend, no un genérico', async () => {
     cambiarMock.mockResolvedValue({ status: 'transicion_invalida', motivo: 'volver a pendiente borra información' });
-    await montar(presupuesto({ estado: 'aprobado' }));
-    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-desestimar')).toBeTruthy());
+    await montar(leido(presupuesto({ estado: 'aprobado' })));
 
-    fireEvent.press(screen.getByTestId('detalle-presupuesto-desestimar'));
+    await confirmarDesestimado();
 
     await waitFor(() =>
       expect(screen.getByTestId('detalle-presupuesto-motivo-estado').props.children).toBe(
@@ -147,7 +158,8 @@ describe('DetallePresupuesto — el estado', () => {
       estado: 'desestimado',
       motivo: 'el presupuesto está desestimado: no se puede facturar sin revisarlo',
     });
-    await montar(presupuesto({ estado: 'desestimado' }));
+    // Para la pantalla está pendiente; el servidor ya lo tiene desestimado y contesta 409.
+    await montar(presupuesto({ estado: 'pendiente' }));
     await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-facturar')).toBeTruthy());
 
     fireEvent.press(screen.getByTestId('detalle-presupuesto-facturar'));
@@ -195,5 +207,187 @@ describe('DetallePresupuesto — lo que se lee', () => {
   it('el aviso de reemplazo no muestra el número interno de la base', async () => {
     await montar(presupuesto({ reemplazaA: 15 }));
     expect(screen.getByTestId('detalle-presupuesto-reemplaza-a')).toHaveTextContent('Reemplaza a un presupuesto anterior.');
+  });
+});
+
+const ITEMS = [{ orden: 1, descripcion: 'Cable', cantidad: '2.00', precioUnitario: '10.00', codigo: '' }];
+const boton = (nombre: string) => screen.queryByTestId(`detalle-presupuesto-${nombre}`);
+const pendienteParaSiempre = () => obtenerMock.mockReturnValue(new Promise(() => {}));
+
+describe('DetallePresupuesto — «No me lo tomaron» no contradice lo que ya pasó', () => {
+  it('en uno facturado no se ofrece', async () => {
+    await montar(leido(presupuesto({ facturado: true, estado: 'aprobado' })));
+    await screen.findByTestId('detalle-presupuesto-facturado');
+    expect(boton('desestimar')).toBeNull();
+  });
+
+  it('con un borrador sin emitir sí se ofrece', async () => {
+    await montar(leido(presupuesto({ facturaId: 'f-1' })));
+    await screen.findByTestId('detalle-presupuesto-desestimar');
+    expect(boton('continuar-factura')).not.toBeNull();
+  });
+
+  it('con la lectura en vuelo no está', async () => {
+    pendienteParaSiempre();
+    await montar(presupuesto({ items: ITEMS }));
+    expect(boton('desestimar')).toBeNull();
+  });
+
+  it('pregunta antes, y los botones no responden enseguida: un doble toque no manda nada', async () => {
+    await montar(leido(presupuesto()));
+    await fireEvent.press(await screen.findByTestId('detalle-presupuesto-desestimar'));
+
+    expect(screen.getByTestId('detalle-presupuesto-desestimar-pregunta')).toHaveTextContent('No se puede volver atrás.', { exact: false });
+    expect(boton('desestimar')).toBeNull();
+    expect(boton('desestimar-si')).toBeDisabled();
+    expect(boton('desestimar-no')).toBeDisabled();
+    await fireEvent.press(boton('desestimar-si')!);
+    expect(cambiarMock).not.toHaveBeenCalled();
+  });
+
+  it('«No» cierra la pregunta sin mandar nada', async () => {
+    await montar(leido(presupuesto()));
+    await fireEvent.press(await screen.findByTestId('detalle-presupuesto-desestimar'));
+    await waitFor(() => expect(boton('desestimar-no')).toBeEnabled());
+    await fireEvent.press(boton('desestimar-no')!);
+    expect(boton('desestimar-pregunta')).toBeNull();
+    expect(boton('desestimar')).not.toBeNull();
+    expect(cambiarMock).not.toHaveBeenCalled();
+  });
+
+  it('confirmar dos veces manda un solo pedido y mientras marca no se puede facturar', async () => {
+    cambiarMock.mockReturnValue(new Promise(() => {}));
+    await montar(leido(presupuesto()));
+    await confirmarDesestimado();
+    await fireEvent.press(boton('desestimar-si')!);
+
+    expect(cambiarMock).toHaveBeenCalledTimes(1);
+    expect(boton('facturar')).toBeDisabled();
+    expect(boton('desestimar-no')).toBeDisabled();
+  });
+
+  it('mientras se factura no se puede marcar', async () => {
+    facturarMock.mockReturnValue(new Promise(() => {}));
+    await montar(leido(presupuesto()));
+    await fireEvent.press(await screen.findByTestId('detalle-presupuesto-desestimar'));
+    await waitFor(() => expect(boton('desestimar-si')).toBeEnabled());
+    await fireEvent.press(boton('facturar')!);
+    expect(boton('desestimar-si')).toBeDisabled();
+  });
+
+  it('si llega que ya se facturó, la pregunta se cierra', async () => {
+    facturarMock.mockResolvedValue({ status: 'ya_facturado', facturaId: 'f-1' });
+    await montar(leido(presupuesto()));
+    await fireEvent.press(await screen.findByTestId('detalle-presupuesto-desestimar'));
+    await fireEvent.press(boton('facturar')!);
+    await screen.findByTestId('detalle-presupuesto-ya-facturado');
+    expect(boton('desestimar-pregunta')).toBeNull();
+    expect(boton('desestimar')).toBeNull();
+  });
+
+  it('si falla, la pregunta queda abierta con el error, una sola vez', async () => {
+    cambiarMock.mockRejectedValue(new TypeError('Network request failed'));
+    await montar(leido(presupuesto()));
+    await confirmarDesestimado();
+    await screen.findByTestId('detalle-presupuesto-motivo-estado');
+    expect(screen.getAllByText('No pudimos marcar el presupuesto. Probá de nuevo.')).toHaveLength(1);
+    expect(boton('desestimar-si')).toBeEnabled();
+  });
+
+  it('una lectura que llega después de marcar no pisa el estado', async () => {
+    let contestar!: (r: Awaited<ReturnType<typeof obtenerPresupuesto>>) => void;
+    const uno = leido(presupuesto());
+    const vista = (p: Presupuesto) => (
+      <ThemeProvider>
+        <DetallePresupuesto presupuesto={p} onCerrar={() => {}} onFacturar={() => {}} onCorregir={() => {}} />
+      </ThemeProvider>
+    );
+    const { rerender } = await render(vista(uno));
+    await screen.findByTestId('detalle-presupuesto-desestimar');
+    obtenerMock.mockReturnValue(new Promise((ok) => { contestar = ok; }));
+    await rerender(vista(presupuesto({ id: 4 })));
+
+    await confirmarDesestimado();
+    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-estado').props.children).toBe('No te lo tomaron'));
+    await act(async () => contestar({ status: 'ok', presupuesto: presupuesto({ id: 4 }) }));
+
+    expect(screen.getByTestId('detalle-presupuesto-estado').props.children).toBe('No te lo tomaron');
+  });
+});
+
+describe('DetallePresupuesto — desestimado', () => {
+  it('no ofrece facturar ni continuar la factura, y dice qué hacer', async () => {
+    await montar(leido(presupuesto({ estado: 'desestimado', facturaId: 'f-1' })));
+    await screen.findByTestId('detalle-presupuesto-hacer-nuevo');
+    expect(boton('facturar')).toBeNull();
+    expect(boton('continuar-factura')).toBeNull();
+  });
+
+  it('si además está facturado, no invita a hacer otro', async () => {
+    await montar(leido(presupuesto({ estado: 'desestimado', facturado: true })));
+    await screen.findByTestId('detalle-presupuesto-facturado');
+    expect(boton('hacer-nuevo')).toBeNull();
+  });
+});
+
+describe('DetallePresupuesto — sin el detalle no se manda ni se corrige', () => {
+  it('cargando: sin ítems no se manda ni se corrige; facturar sigue', async () => {
+    pendienteParaSiempre();
+    await montar(presupuesto());
+    expect(boton('corregir')).toBeDisabled();
+    expect(boton('compartir')).toBeDisabled();
+    expect(boton('facturar')).toBeEnabled();
+    expect(boton('items-error')).toBeNull();
+  });
+
+  it('caído: lo dice, no dibuja la vista previa, y «Probar de nuevo» lo completa', async () => {
+    obtenerMock.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await montar(presupuesto());
+    await screen.findByTestId('detalle-presupuesto-items-error');
+    expect(boton('corregir')).toBeDisabled();
+    expect(boton('compartir')).toBeDisabled();
+    expect(boton('hoja')).toBeNull();
+
+    obtenerMock.mockResolvedValue({ status: 'ok', presupuesto: presupuesto({ items: ITEMS }) });
+    await fireEvent.press(boton('items-error-reintentar')!);
+
+    await screen.findByTestId('detalle-presupuesto-item-1');
+    expect(boton('items-error')).toBeNull();
+    expect(boton('corregir')).toBeEnabled();
+    expect(boton('compartir')).toBeEnabled();
+    expect(boton('hoja')).not.toBeNull();
+  });
+
+  it('caído con documento de Google: el documento se puede mandar, pero no corregir', async () => {
+    await montar(presupuesto({ docLink: 'https://docs.google.com/d/1' }));
+    await screen.findByTestId('detalle-presupuesto-items-error');
+    expect(boton('compartir')).toBeEnabled();
+    expect(boton('corregir')).toBeDisabled();
+  });
+
+  it('no encontrado: lo dice y no ofrece reintentar', async () => {
+    obtenerMock.mockResolvedValue({ status: 'no_encontrado' });
+    await montar(presupuesto());
+    await screen.findByTestId('detalle-presupuesto-no-encontrado');
+    expect(boton('items-error-reintentar')).toBeNull();
+    expect(boton('compartir')).toBeDisabled();
+  });
+
+  it('leído y sin ítems: no hay aviso ni nada apagado', async () => {
+    await montar(leido(presupuesto()));
+    await screen.findByTestId('detalle-presupuesto-desestimar');
+    expect(boton('items-error')).toBeNull();
+    expect(boton('corregir')).toBeEnabled();
+    expect(boton('compartir')).toBeEnabled();
+  });
+
+  it('recién guardado, con ítems y la relectura caída: se puede mandar y corregir', async () => {
+    obtenerMock.mockRejectedValue(new TypeError('Network request failed'));
+    await montar(presupuesto({ items: ITEMS }));
+    await waitFor(() => expect(obtenerMock).toHaveBeenCalled());
+    expect(boton('items-error')).toBeNull();
+    expect(boton('corregir')).toBeEnabled();
+    expect(boton('compartir')).toBeEnabled();
+    expect(boton('desestimar')).toBeNull();
   });
 });

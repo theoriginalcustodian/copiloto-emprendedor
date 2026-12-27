@@ -63,6 +63,12 @@ const DEMORA_TECLADO_MS = 120;
  */
 const DEMORA_POST_TECLADO_MS = 60;
 
+/**
+ * Lo que esperan los botones de una pregunta antes de habilitarse: que termine de acomodarse a la vista,
+ * para que un doble toque no confirme. Vive acá porque lo que se espera es este scroll.
+ */
+export const ACOMODAR_MS = 600;
+
 export interface ScrollFormularioProps extends PropsWithChildren {
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
