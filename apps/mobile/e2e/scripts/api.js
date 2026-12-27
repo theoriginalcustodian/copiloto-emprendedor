@@ -147,7 +147,12 @@ function prepararListas() {
 
 // Fotos de E1.131: primero un importe común en «Mercadería»; después se completa hasta doce cifras.
 function sembrarE131Chico() {
-  sesionUnica().mandar('/gastos', { monto: '3555', categoria: 'mercaderia', origen: 'manual', proveedor: 'Proveedor' });
+  const s = sesionUnica();
+  // La cuenta vacía nace sin alta: se completa por la API para entrar derecho a la app.
+  s.mandar('/perfil-negocio', { nombre_comercial: 'Prueba de recorrido', que_vende: 'Cosas de prueba' });
+  s.mandar('/me/legal/aceptar', { version: '2026-11-13' });
+  s.mandar('/me/onboarding/completar', {});
+  s.mandar('/gastos', { monto: '3555', categoria: 'mercaderia', origen: 'manual', proveedor: 'Proveedor' });
 }
 function sembrarE131Grande() {
   const s = sesionUnica();
