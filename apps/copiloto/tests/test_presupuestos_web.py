@@ -13,6 +13,7 @@ import uuid
 from types import SimpleNamespace
 
 import httpx
+import psycopg2
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -24,8 +25,8 @@ from afip_factura_workflow import FacturaWorkflow
 from gasto_store import hoy_del_negocio
 from importes import decimal_exacto
 from paginado import formatear_cursor
-from presupuesto_store import (APROBADO, DESESTIMADO, PENDIENTE, TRANSICIONES, PresupuestoStore,
-                               TransicionInvalida)
+from presupuesto_store import (APROBADO, DESESTIMADO, PENDIENTE, TRANSICIONES, PresupuestoFacturado,
+                               PresupuestoStore, TransicionInvalida)
 from presupuestos_web import create_presupuestos_app
 from test_confirmar_devuelve_si_valio import COLA, _actividades
 from tool_catalog import _run_registrar_presupuesto
@@ -840,3 +841,240 @@ def test_E1109_lo_que_propone_el_chat_se_guarda_igual(conn_de_tenant, tenant_rea
 
     assert guardado["items"][0]["cantidad"] == "0.125"
     assert guardado["total"] == "125.00"
+
+
+# --- E1.106: un presupuesto con factura vigente no se marca «no me lo tomaron» -------------------
+
+_CUIT = "20111111112"
+_NO_TOMADO = "El presupuesto ya tiene una factura emitida: no se puede marcar como no tomado."
+
+
+@pytest.fixture
+def facturable(conn_de_tenant, tenant_real):
+    """`(cliente_http, cid, id)` de un presupuesto ya atado a su borrador, sobre la base real."""
+    cli = TestClient(_app_real(conn_de_tenant, tenant_real))
+    pid = cli.post("/presupuestos", json=_BODY).json()["presupuesto"]["id"]
+    PresupuestoStore(conn_de_tenant(tenant_real), tenant_real).marcar_factura(pid, f"presu-{pid}")
+    yield cli, tenant_real, pid
+    conn = conn_de_tenant(tenant_real)()
+    with conn.cursor() as cur:
+        for tabla in ("afip_comprobantes", "afip_credentials"):
+            cur.execute(f"DELETE FROM uc_factory.{tabla} WHERE cliente_id = %s", (tenant_real,))
+    conn.close()
+
+
+_INSERT_COMPROBANTE = (
+    "INSERT INTO uc_factory.afip_comprobantes (cliente_id, cuit, tipo_cbte, punto_venta, nro, cae, total, "
+    "estado, ambiente, workflow_id) VALUES (%s, %s, 11, 1, 1, 'C-1', 100, %s, %s, %s)")
+
+
+def _facturar(conn_de_tenant, cid, pid, *, estado="emitida", ambiente=None, de=None):
+    """Deja el comprobante del presupuesto `pid` de `cid` en el libro (de la cuenta `de`, si es otra)."""
+    de = de or cid
+    with conn_de_tenant(de)() as conn, conn.cursor() as cur:
+        cur.execute(_INSERT_COMPROBANTE, (de, _CUIT, estado, ambiente, _wf_id_factura(cid, f"presu-{pid}")))
+
+
+def _marcar(cli, pid, estado="desestimado"):
+    return cli.patch(f"/presupuestos/{pid}/estado", json={"estado": estado})
+
+
+def _leer(conn_de_tenant, cid, pid):
+    return PresupuestoStore(conn_de_tenant(cid), cid).detalle(pid)
+
+
+@necesita_pg
+def test_E1106_con_factura_vigente_es_409_y_la_fila_no_cambia(conn_de_tenant, facturable):
+    cli, cid, pid = facturable
+    _facturar(conn_de_tenant, cid, pid)
+    antes = _leer(conn_de_tenant, cid, pid)
+
+    r = _marcar(cli, pid)
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == {"codigo": "presupuesto_ya_facturado", "mensaje": _NO_TOMADO, "estado": "pendiente"}
+    assert _leer(conn_de_tenant, cid, pid) == antes
+    assert PresupuestoStore(conn_de_tenant(cid), cid).ids_con_factura_vigente() == {pid}
+
+
+@necesita_pg
+@pytest.mark.parametrize("comprobante", [{"estado": "anulada"}, {"ambiente": "dev"}])
+def test_E1106_una_factura_anulada_o_de_prueba_no_bloquea(conn_de_tenant, facturable, comprobante):
+    cli, cid, pid = facturable
+    with conn_de_tenant(cid)() as conn, conn.cursor() as cur:
+        cur.execute("INSERT INTO uc_factory.afip_credentials (cliente_id, cuit, cert_enc, key_enc, ambiente, "
+                    "activo, ws_autorizados) VALUES (%s,%s,'x','y','prod',true,'[]')", (cid, _CUIT))
+    _facturar(conn_de_tenant, cid, pid, **comprobante)
+    assert PresupuestoStore(conn_de_tenant(cid), cid).ids_con_factura_vigente() == set()
+
+    r = _marcar(cli, pid)
+
+    assert r.status_code == 200, r.text
+    assert r.json()["presupuesto"]["estado"] == "desestimado"
+
+
+@necesita_pg
+def test_E1106_ya_desestimado_y_facturado_es_200_sin_tocar_nada(conn_de_tenant, facturable):
+    cli, cid, pid = facturable
+    primero = _marcar(cli, pid).json()["presupuesto"]
+    _facturar(conn_de_tenant, cid, pid)
+
+    r = _marcar(cli, pid)
+
+    assert r.status_code == 200
+    assert r.json()["presupuesto"]["estado_actualizado_en"] == primero["estado_actualizado_en"]
+
+
+@necesita_pg
+def test_E1106_ADVERSARIAL_el_presupuesto_ajeno_es_404_y_la_factura_ajena_no_bloquea(conn_de_tenant, facturable):
+    cli, cid, pid = facturable
+    otro = str(uuid.uuid4())
+    _facturar(conn_de_tenant, cid, pid, de=otro)
+    try:
+        assert _marcar(TestClient(_app_real(conn_de_tenant, otro)), pid).status_code == 404
+
+        # En producción el rol saltea RLS. Acá se imita en una transacción que se revierte: así la conexión ve las
+        # dos cuentas y sólo queda el filtro del SQL.
+        duena = psycopg2.connect(os.environ["DATABASE_URL"])
+        try:
+            with duena.cursor() as cur:
+                for tabla in ("copiloto_presupuestos", "afip_comprobantes", "copiloto_eventos"):
+                    cur.execute(f"ALTER TABLE uc_factory.{tabla} NO FORCE ROW LEVEL SECURITY")
+                cur.execute("SELECT count(*) FROM uc_factory.afip_comprobantes WHERE cliente_id=%s", (otro,))
+                assert cur.fetchone()[0] == 1, "la conexión tiene que ver la factura ajena"
+            sin_cerrar = SimpleNamespace(cursor=duena.cursor, close=lambda: None, autocommit=False)
+            store = PresupuestoStore(lambda: sin_cerrar, cid)
+            store.detalle = lambda _pid: {"estado": "desestimado"}
+            assert store.ids_con_factura_vigente() == set()
+            assert store.cambiar_estado(pid, "desestimado") == {"estado": "desestimado"}
+            with duena.cursor() as cur:
+                cur.execute("SELECT estado FROM uc_factory.copiloto_presupuestos WHERE id=%s", (pid,))
+                assert cur.fetchone()[0] == "desestimado"
+        finally:
+            duena.rollback()
+            duena.close()
+    finally:
+        with conn_de_tenant(otro)() as conn, conn.cursor() as cur:
+            cur.execute("DELETE FROM uc_factory.afip_comprobantes WHERE cliente_id = %s", (otro,))
+
+
+@necesita_pg
+def test_E1106_ADVERSARIAL_los_ids_con_factura_no_traen_los_de_otra_cuenta(conn_de_tenant, facturable):
+    """La otra cuenta tiene SU presupuesto facturado: sin el filtro del SQL, aparece."""
+    _, cid, _ = facturable
+    otro = str(uuid.uuid4())
+    ajeno = TestClient(_app_real(conn_de_tenant, otro)).post("/presupuestos", json=_BODY).json()["presupuesto"]["id"]
+    PresupuestoStore(conn_de_tenant(otro), otro).marcar_factura(ajeno, f"presu-{ajeno}")
+    _facturar(conn_de_tenant, otro, ajeno)
+    duena = psycopg2.connect(os.environ["DATABASE_URL"])
+    try:
+        with duena.cursor() as cur:  # como en producción: sin RLS, en una transacción que se revierte
+            for tabla in ("copiloto_presupuestos", "afip_comprobantes"):
+                cur.execute(f"ALTER TABLE uc_factory.{tabla} NO FORCE ROW LEVEL SECURITY")
+        sin_cerrar = SimpleNamespace(cursor=duena.cursor, close=lambda: None, autocommit=False)
+        assert PresupuestoStore(lambda: sin_cerrar, cid).ids_con_factura_vigente() == set()
+    finally:
+        duena.rollback()
+        duena.close()
+        with conn_de_tenant(otro)() as conn, conn.cursor() as cur:
+            for tabla in ("afip_comprobantes", "copiloto_presupuesto_items", "copiloto_presupuestos",
+                          "copiloto_eventos"):
+                cur.execute(f"DELETE FROM uc_factory.{tabla} WHERE cliente_id = %s", (otro,))
+
+
+@necesita_pg
+def test_E1106_aprobar_uno_facturado_sigue_igual(conn_de_tenant, facturable):
+    cli, cid, pid = facturable
+    _facturar(conn_de_tenant, cid, pid)
+    assert _marcar(cli, pid, "aprobado").status_code == 200
+
+
+class _Cursor:
+    """El cursor real, que antes del `UPDATE` del estado mete la factura en el libro."""
+
+    def __init__(self, cur, antes_del_update):
+        self._cur, self._antes = cur, antes_del_update
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self._cur.close()
+
+    def __getattr__(self, nombre):
+        return getattr(self._cur, nombre)
+
+    def execute(self, sql, params=None):
+        if sql.startswith("UPDATE") and "SET estado=" in sql:
+            self._antes(self._cur)
+        self._cur.execute(sql, params)
+
+
+@necesita_pg
+def test_E1106_la_factura_que_entra_entre_la_lectura_y_la_escritura_tambien_frena(conn_de_tenant, facturable):
+    _, cid, pid = facturable
+
+    def emitir(cur):
+        cur.execute(_INSERT_COMPROBANTE, (cid, _CUIT, "emitida", None, _wf_id_factura(cid, f"presu-{pid}")))
+
+    class _Conn:
+        def __init__(self):
+            self._conn = conn_de_tenant(cid)()
+
+        def cursor(self):
+            return _Cursor(self._conn.cursor(), emitir)
+
+        def close(self):
+            self._conn.close()
+
+    with pytest.raises(PresupuestoFacturado):
+        PresupuestoStore(_Conn, cid).cambiar_estado(pid, "desestimado")
+    assert _leer(conn_de_tenant, cid, pid)["estado"] == "pendiente"
+
+
+def test_E1106_el_simulado_devuelve_la_cantidad_entera_como_el_store_real():
+    cli, *_ = _app()
+    creado = cli.post("/presupuestos", json=_por_peso("1.125", "1000")).json()["presupuesto"]
+    assert (creado["items"][0]["cantidad"], creado["total"]) == ("1.125", "1125.00")
+
+
+# --- E1.106 (i) y (j): el borrador que nace de «Facturar» ----------------------------------------
+
+_DOS_ITEMS = {"concepto": "Obra", "receptor": _CONSUMIDOR,
+              "items": [{"descripcion": "Mano de obra", "cantidad": "1", "precio_unitario": "300"},
+                        {"descripcion": "Materiales", "cantidad": "1", "precio_unitario": "150"}]}
+
+
+def _borrador_tras(conn_de_tenant, cid, facturar, envolver_signal=lambda s: s):
+    """Corre `facturar(cli_http, id)` contra Temporal y devuelve `(respuestas, items del borrador)`."""
+    async def correr():
+        async with await WorkflowEnvironment.start_time_skipping() as env:
+            async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
+                              activities=_actividades([])):
+                app = _app_real(
+                    conn_de_tenant, cid,
+                    abrir_borrador=make_abrir_borrador_de_presupuesto(env.client, task_queue=COLA),
+                    signal_factura=envolver_signal(make_signal_factura(env.client)))
+                async with httpx.AsyncClient(
+                        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                        base_url="http://t") as cli:
+                    pid = (await cli.post("/presupuestos", json=_DOS_ITEMS)).json()["presupuesto"]["id"]
+                    respuestas = await facturar(cli, pid)
+                h = env.client.get_workflow_handle(_wf_id_factura(cid, f"presu-{pid}"))
+                estado = await h.query("estado")
+                return respuestas, [i["descripcion"] for i in estado["items"]]
+
+    return asyncio.run(correr())
+
+
+@necesita_pg
+def test_E1106_dos_facturar_a_la_vez_dejan_un_borrador_y_cada_item_una_vez(conn_de_tenant, tenant_real):
+    async def dos_a_la_vez(cli, pid):
+        return await asyncio.gather(*[cli.post(f"/presupuestos/{pid}/facturar") for _ in range(2)])
+
+    respuestas, items = _borrador_tras(conn_de_tenant, tenant_real, dos_a_la_vez)
+
+    assert [r.status_code for r in respuestas] == [200, 200]
+    assert sorted(r.json()["borrador_nuevo"] for r in respuestas) == [False, True]
+    assert len({r.json()["factura_id"] for r in respuestas}) == 1
+    assert items == ["Mano de obra", "Materiales"]

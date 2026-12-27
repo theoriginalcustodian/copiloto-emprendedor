@@ -85,10 +85,14 @@ class _CobroFake:
 
 
 class _PresupuestoFake:
-    def __init__(self, cliente_id="tenant-a", *, filas=None):
+    def __init__(self, cliente_id="tenant-a", *, filas=None, facturados=()):
         self.cliente_id = cliente_id
         self._filas = filas if filas is not None else []
+        self._facturados = set(facturados)
         self.cambios = []
+
+    def ids_con_factura_vigente(self):
+        return set(self._facturados)
 
     def listar(self, *, limit=50, incluir_reemplazados=False):
         return list(self._filas)
@@ -558,6 +562,58 @@ def test_la_transicion_invalida_NO_explota_el_loop():
                   presupuesto=store)
     assert res.status == "ok"
     assert "movió recién" in res.observation["result"]
+
+
+# ── E1.106: lo facturado no se marca «no me lo tomaron» ──────────────────────────────────────────
+
+_MOTIVO = "El presupuesto ya tiene una factura emitida: no se puede marcar como no tomado."
+
+
+def _dos_de_la_panaderia(**kw):
+    return _PresupuestoFake(filas=[_presu(1, 87, "Panadería Los Tilos", total="50000.00"),
+                                   _presu(2, 90, "Panadería Los Tilos", total="20000.00")], **kw)
+
+
+@pytest.mark.parametrize("args", [{"presupuesto": "panadería"}, {}])
+def test_E1106_si_se_saco_uno_facturado_pregunta_aunque_quede_uno_solo(args):
+    store = _dos_de_la_panaderia(facturados={1})
+    res = _correr("marcar_presupuesto", {**args, "estado": "desestimado"}, presupuesto=store)
+    assert store.cambios == [], "descartar no tiene vuelta: no elige el chat"
+    assert [c["numero"] for c in res.observation["candidatos"]] == [90], "el facturado no se ofrece"
+    assert "Preguntale" in res.observation["result"]
+
+
+@pytest.mark.parametrize("numero, cambios", [("1", []), ("2", [(2, "desestimado")])])
+def test_E1106_el_numero_exacto_no_se_confunde_con_un_importe(numero, cambios):
+    store = _PresupuestoFake(filas=[_presu(1, 1, "Kiosco", total="12000.00"),
+                                    _presu(2, 2, "Panadería", total="11500.00")], facturados={1})
+    res = _correr("marcar_presupuesto", {"presupuesto": numero, "estado": "desestimado"}, presupuesto=store)
+    assert store.cambios == cambios
+    assert cambios or res.observation == {"result": _MOTIVO}
+
+
+@pytest.mark.parametrize("frase", ["87", "el de la panadería"])
+def test_E1106_si_lo_nombrado_esta_facturado_dice_el_motivo(frase):
+    store = _dos_de_la_panaderia(facturados={1, 2})
+    res = _correr("marcar_presupuesto", {"presupuesto": frase, "estado": "desestimado"}, presupuesto=store)
+    assert store.cambios == [] and res.observation == {"result": _MOTIVO}
+
+
+def test_E1106_aprobar_un_facturado_sigue_igual():
+    store = _dos_de_la_panaderia(facturados={1})
+    _correr("marcar_presupuesto", {"presupuesto": "87", "estado": "aprobado"}, presupuesto=store)
+    assert store.cambios == [(1, "aprobado")]
+
+
+def test_E1106_la_factura_que_entra_al_escribir_tambien_dice_el_motivo():
+    class _Carrera(_PresupuestoFake):
+        def cambiar_estado(self, presupuesto_id, nuevo):
+            from presupuesto_store import PresupuestoFacturado
+            raise PresupuestoFacturado("pendiente", nuevo)
+
+    store = _Carrera(filas=[_presu(1, 87, "Panadería")])
+    res = _correr("marcar_presupuesto", {"presupuesto": "87", "estado": "desestimado"}, presupuesto=store)
+    assert res.status == "ok" and res.observation == {"result": _MOTIVO}
 
 
 # ── el aislamiento, con control ──────────────────────────────────────────────────────────────────
