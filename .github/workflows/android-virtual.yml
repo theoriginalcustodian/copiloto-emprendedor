@@ -63,6 +63,11 @@ jobs:
           retention-days: 1
   recorrer:
     needs: compilar
+    name: recorrer (forma ${{ matrix.forma }})
+    strategy:
+      fail-fast: false
+      matrix:
+        forma: [hoy, nueva]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -92,6 +97,15 @@ jobs:
         run: |
           mkdir -p salida
           df -h / | tee salida/disco.txt
+          if [ '${{ matrix.forma }}' = nueva ]; then
+            python3 - <<'PY'
+          p='apps/mobile/e2e/flujos/_entrar.yaml';s=open(p).read()
+          a='- launchApp:\n    clearState: true\n'
+          assert s.count(a)==1
+          open(p,'w').write(s.replace(a,'- stopApp\n- waitForAnimationToEnd\n- clearState\n- launchApp\n'))
+          PY
+          fi
+          grep -A5 '^---' apps/mobile/e2e/flujos/_entrar.yaml
           free -m | tee salida/memoria.txt
           echo "INICIO_EMULADOR=$(date +%s)" >> "$GITHUB_ENV"
       - name: Prender el Android y correr los recorridos
@@ -113,10 +127,14 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -timezone America/Argentina/Buenos_Aires > salida/emulador.txt 2>&1
+          pre-emulator-launch-script: nohup adb -s emulator-5554 wait-for-device logcat > salida/logcat-arranque.txt 2>&1 &
           script: bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"
+      - name: Contar reaperturas
+        if: always()
+        run: python3 apps/mobile/e2e/prueba/contar.py salida/logcat-arranque.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-recorridos
+          name: android-recorridos-${{ matrix.forma }}
           path: salida
           retention-days: 7

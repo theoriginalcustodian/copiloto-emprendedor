@@ -1,0 +1,16 @@
+# Prueba de E1.98 (no mergear): entrar, abrir Gastos y volver a entrar, seis veces.
+appId: app.copiloto.emprendedor.e2e
+name: reabrir-9
+tags: [gasto]
+---
+- repeat:
+    times: 6
+    commands:
+      - runFlow:
+          file: _entrar.yaml
+          env:
+            CORREO: completo@copiloto.test
+      - runFlow:
+          file: _abrir_funcion.yaml
+          env:
+            FUNCION: gastos
