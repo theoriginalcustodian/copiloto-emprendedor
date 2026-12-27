@@ -1,0 +1,55 @@
+# Prueba de E1.93 (no mergear): que lo último se vea entero con el teclado abierto y en un hilo largo.
+appId: app.copiloto.emprendedor.e2e
+name: rec-50
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: _rec-alta.yaml
+- runFlow: _rec-abrir-chat.yaml
+- repeat:
+    times: 6
+    commands:
+      - runFlow:
+          file: _rec-envio.yaml
+          env:
+            ESPERA: "1"
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "gaste 2750 en nafta"
+- extendedWaitUntil:
+    visible:
+      id: gasto-guardar
+    timeout: 60000
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1500"
+- takeScreenshot: g1-gasto-con-teclado
+- repeat:
+    times: 20
+    commands:
+      - runFlow:
+          file: _rec-decir.yaml
+          env:
+            TEXTO: "un mensaje de relleno bastante largo para que la charla crezca mucho mas que la pantalla"
+      - runFlow:
+          file: _rec-espera.yaml
+          env:
+            MS: "3000"
+- takeScreenshot: h1-hilo-largo
+- runFlow: _rec-reabrir.yaml
+- takeScreenshot: h2-reabierta-0s
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: h3-reabierta-3s
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "5000"
+- takeScreenshot: h4-reabierta-8s
