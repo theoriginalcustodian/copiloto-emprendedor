@@ -78,3 +78,30 @@ describe('ResumenFacturado (mapeo `factura`)', () => {
     expect(screen.getByTestId('facturacion-resumen-cifra')).toHaveTextContent('$250,00');
   });
 });
+
+describe('ResumenFacturado — relecturas (E1.113)', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each(['contesta', 'falla'])('la primera lectura %s después de la segunda: queda la segunda', async (modo) => {
+    let resolver!: (r: ReturnType<typeof portada>) => void;
+    let rechazar!: (e: Error) => void;
+    mockLeer
+      .mockReturnValueOnce(
+        new Promise((si, no) => {
+          resolver = si;
+          rechazar = no;
+        }),
+      )
+      .mockResolvedValueOnce(portada('200.00'));
+    const ref = createRef<ResumenFacturadoHandle>();
+    await montar(ref);
+    await act(async () => {
+      await ref.current!.recargar();
+    });
+    await act(async () => {
+      if (modo === 'contesta') resolver(portada('100.00'));
+      else rechazar(new Error('red'));
+    });
+    expect(screen.getByTestId('facturacion-resumen-cifra')).toHaveTextContent('$200,00');
+  });
+});

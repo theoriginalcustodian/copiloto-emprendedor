@@ -1285,3 +1285,50 @@ describe('PantallaFacturacion — las listas tras emitir (E1.107)', () => {
     expect(mockLeer).not.toHaveBeenCalled();
   });
 });
+
+describe('PantallaFacturacion (web) — ningún botón sin efecto (E1.113)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    mockEstadoAfip.mockReset().mockResolvedValue(estadoAfipMock());
+    mockCrearFactura.mockReset().mockResolvedValue({ status: 'ok', ok: true, facturaId: 'factura-1' });
+    mockEsperarEstadoEstable.mockReset().mockResolvedValue({ convergio: true, estado: estadoMock() });
+  });
+
+  async function tocarNueva() {
+    await waitFor(() => expect(screen.getByTestId('facturacion-nueva-factura-pill')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('facturacion-nueva-factura-pill'));
+  }
+
+  it.each([null, 'condicion_iva_no_soportada' as const])(
+    'cuenta bloqueada (motivo %s): no está «Nueva factura» y sí las listas',
+    async (motivo) => {
+      mockEstadoAfip.mockResolvedValue(estadoAfipMock({ puedeFacturar: false, motivoNoPuedeFacturar: motivo }));
+      render(<PantallaFacturacion />);
+      await waitFor(() => expect(screen.getByTestId('facturacion-me-deben')).toBeInTheDocument());
+      expect(screen.queryByTestId('facturacion-nueva-factura-pill')).not.toBeInTheDocument();
+    },
+  );
+
+  it('falló crear el borrador: «Nueva factura» vuelve a intentar, con la misma clave', async () => {
+    mockCrearFactura.mockResolvedValueOnce({ status: 'no_disponible' });
+    render(<PantallaFacturacion />);
+    await tocarNueva();
+    await waitFor(() => expect(screen.getByTestId('facturacion-error-borrador')).toBeInTheDocument());
+
+    await tocarNueva();
+
+    await waitFor(() => expect(screen.getByTestId('facturacion-paso-datos-venta')).toBeInTheDocument());
+    expect(mockCrearFactura).toHaveBeenCalledTimes(2);
+    expect(mockCrearFactura.mock.calls[1]![1]).toBe(mockCrearFactura.mock.calls[0]![1]);
+  });
+
+  it('sin error, tocar «Nueva factura» dos veces no manda un pedido de más', async () => {
+    mockCrearFactura.mockReturnValue(new Promise(() => {}));
+    render(<PantallaFacturacion />);
+    await tocarNueva();
+    await tocarNueva();
+    await act(async () => {});
+    expect(mockCrearFactura).toHaveBeenCalledTimes(1);
+  });
+});

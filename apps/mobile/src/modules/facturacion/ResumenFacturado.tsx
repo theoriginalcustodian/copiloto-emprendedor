@@ -31,12 +31,14 @@ export interface ResumenFacturadoProps {
 export const ResumenFacturado = forwardRef<ResumenFacturadoHandle, ResumenFacturadoProps>(
   function ResumenFacturado({ testID = 'facturacion-resumen' }, ref) {
     const [facturado, setFacturado] = useState<string | null>(null);
-    const vivo = useRef(true);
+    const ultimoPedido = useRef(0);
 
     const cargar = useCallback(async () => {
+      const pedido = ++ultimoPedido.current;
       try {
         const res = await leerPortada();
-        if (!vivo.current) return;
+        // Una respuesta vieja no pisa a una nueva.
+        if (pedido !== ultimoPedido.current) return;
         // Un fallo NO borra lo que ya se mostró: una cifra vieja es mejor que una que parpadea.
         if (res.status === 'ok') setFacturado(res.portada.mes.facturado);
       } catch {
@@ -47,11 +49,7 @@ export const ResumenFacturado = forwardRef<ResumenFacturadoHandle, ResumenFactur
     useImperativeHandle(ref, () => ({ recargar: cargar }), [cargar]);
 
     useEffect(() => {
-      vivo.current = true;
       void cargar();
-      return () => {
-        vivo.current = false;
-      };
     }, [cargar]);
 
     if (facturado == null) return null;

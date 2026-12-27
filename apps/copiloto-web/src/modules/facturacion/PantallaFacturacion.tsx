@@ -546,9 +546,11 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     setDatosVentaLocal(null);
     setClienteLocal(null);
     setPasoEdicion(null);
+    // Si lo que falló fue crear el borrador, nada de lo de arriba vuelve a disparar el efecto 3.
+    if (errorBorrador) setReintentoBorrador((t) => t + 1);
     setErrorBorrador(false);
     setVista('wizard');
-  }, []);
+  }, [errorBorrador]);
 
   const cuitConocido = gate.tipo === 'listo' || gate.tipo === 'bloqueado' ? gate.cuit : null;
 
@@ -643,17 +645,20 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
               comprobantes"), este rótulo lo reemplaza para no duplicar el encabezado. */}
           <div className="facturacion-screen__fila-lbl">
             <span className="facturacion-screen__lista-lbl">Últimas emitidas</span>
-            <button
-              type="button"
-              className="facturacion-screen__pill-nueva"
-              onClick={nuevaFactura}
-              data-testid="facturacion-nueva-factura-pill"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              Nueva factura
-            </button>
+            {/* Sólo si se puede facturar: con la cuenta bloqueada el botón no haría nada. */}
+            {gate.tipo === 'listo' && (
+              <button
+                type="button"
+                className="facturacion-screen__pill-nueva"
+                onClick={nuevaFactura}
+                data-testid="facturacion-nueva-factura-pill"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                Nueva factura
+              </button>
+            )}
           </div>
 
           <SeccionMisComprobantes ref={refComprobantes} cuit={cuitConocido} onVerDetalle={setDetalleComprobante} />

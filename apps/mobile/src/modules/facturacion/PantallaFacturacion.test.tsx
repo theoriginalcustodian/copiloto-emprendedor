@@ -1744,3 +1744,77 @@ describe('E1.110 · «atrás» cierra el detalle del comprobante, no Facturació
     expect(await atras()).toBe(false);
   });
 });
+
+describe('PantallaFacturacion (mobile) — ningún botón sin efecto (E1.113)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(almacenClave.leer).mockImplementation(async (clave: string) =>
+      clave === CLAVE_CUIT_AFIP ? CUIT : null,
+    );
+    jest.mocked(almacenClave.guardar).mockResolvedValue(undefined);
+    jest.mocked(almacenClave.borrar).mockResolvedValue(undefined);
+    jest.mocked(estadoAfip).mockReset().mockResolvedValue(estadoAfipMock());
+    jest.mocked(crearFactura).mockReset().mockResolvedValue({ status: 'ok', ok: true, facturaId: 'factura-1' });
+    jest.mocked(esperarEstadoEstable).mockReset().mockResolvedValue({ estado: estadoMock(), convergio: true });
+    jest.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'ok', comprobantes: [] });
+    jest.mocked(guardarItem).mockReset();
+  });
+
+  async function tocarNueva() {
+    await waitFor(() => expect(screen.getByTestId('facturacion-nueva-factura-pill')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('facturacion-nueva-factura-pill'));
+  }
+
+  it('un ítem se corrige desde el resumen: misma clave y sin un ítem de más', async () => {
+    const item = { clave: 'c-1', descripcion: 'Cable', cantidad: '1', precioUnitario: '2500.00', subtotal: '2500.00' };
+    const estado = estadoMock({ estado: 'esperando_confirmacion', items: [item], total: '2500.00', tokenConfirmacion: 't' });
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado, convergio: true });
+    jest.mocked(guardarItem).mockResolvedValue({ ...estado, items: [{ ...item, precioUnitario: '3000.00', subtotal: '3000.00' }] });
+    await montar({ facturaIdInicial: 'presu-12' });
+
+    await waitFor(() => expect(screen.getByTestId('facturacion-paso-resumen-editar')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('facturacion-paso-resumen-editar'));
+    await fireEvent.press(screen.getByTestId('facturacion-paso-resumen-editar-items'));
+    await fireEvent.press(screen.getByTestId('facturacion-paso-items-editar-0'));
+    await fireEvent.changeText(screen.getByTestId('facturacion-paso-items-precio-unitario-input'), '3000');
+    await fireEvent.press(screen.getByTestId('facturacion-paso-items-agregar'));
+
+    await waitFor(() => expect(guardarItem).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(guardarItem).mock.calls[0]![1]).toMatchObject({ clave: 'c-1', precioUnitario: '3000' });
+    await waitFor(() => expect(screen.queryByTestId('facturacion-paso-items-editar-cancelar')).toBeNull());
+    expect(screen.queryByTestId('facturacion-paso-items-fila-1')).toBeNull();
+  });
+
+  it.each([null, 'condicion_iva_no_soportada' as const])(
+    'cuenta bloqueada (motivo %s): no está «Nueva factura» y sí las listas',
+    async (motivo) => {
+      jest.mocked(estadoAfip).mockResolvedValue(estadoAfipMock({ cuit: CUIT, puedeFacturar: false, motivoNoPuedeFacturar: motivo }));
+      await montar();
+      await waitFor(() => expect(screen.getByTestId('facturacion-me-deben')).toBeTruthy());
+      expect(screen.queryByTestId('facturacion-nueva-factura-pill')).toBeNull();
+    },
+  );
+
+  it('falló crear el borrador: «Nueva factura» vuelve a intentar, con la misma clave', async () => {
+    jest.mocked(crearFactura).mockResolvedValueOnce({ status: 'no_disponible' });
+    await montar();
+    await tocarNueva();
+    await waitFor(() => expect(screen.getByTestId('facturacion-error-borrador')).toBeTruthy());
+
+    await tocarNueva();
+
+    await waitFor(() => expect(screen.getByTestId('facturacion-paso-datos-venta')).toBeTruthy());
+    expect(crearFactura).toHaveBeenCalledTimes(2);
+    expect(jest.mocked(crearFactura).mock.calls[1]![1]).toBe(jest.mocked(crearFactura).mock.calls[0]![1]);
+  });
+
+  it('sin error, tocar «Nueva factura» dos veces no manda un pedido de más', async () => {
+    jest.mocked(crearFactura).mockReturnValue(new Promise(() => {}));
+    await montar();
+    await tocarNueva();
+    await waitFor(() => expect(crearFactura).toHaveBeenCalledTimes(1));
+    await tocarNueva();
+    await act(async () => {});
+    expect(crearFactura).toHaveBeenCalledTimes(1);
+  });
+});

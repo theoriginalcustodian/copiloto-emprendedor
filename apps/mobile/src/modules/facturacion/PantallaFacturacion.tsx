@@ -661,9 +661,11 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     setDatosVentaLocal(null);
     setClienteLocal(null);
     setPasoEdicion(null);
+    // Si lo que falló fue crear el borrador, nada de lo de arriba vuelve a disparar el efecto 3.
+    if (errorBorrador) setReintentoBorrador((t) => t + 1);
     setErrorBorrador(false);
     setVista('wizard');
-  }, []);
+  }, [errorBorrador]);
 
   // SM-P19 (orden 2026-11-06) — la card de factura se PRELLENA DENTRO de la función, sin pasar por el chat (mismo camino
   // que Gastos/Ingresos/Presupuestos/Clientes: `dictado:factura`). El backend PROPONE un borrador (nunca emite) y devuelve
@@ -783,22 +785,23 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
             {/* `factura` (mapeo 2026-10-12): el resumen del mes abre la pantalla, como en el prototipo.
                 La cifra viene del backend (`portada.mes.facturado`) — ver `ResumenFacturado.tsx`. */}
             <ResumenFacturado ref={refResumen} />
-            {/* H-A4-5: fila FIJA (no condicionada a `vista`, igual que web) -- reusa `nuevaFactura`, el
-                mismo handler que ya resetea el wizard para arrancar otra factura desde los estados
-                terminales (comprobante/rechazada/cancelada). Siempre visible con `cuitConocido`: es la
-                MISMA acción que abandona un wizard a medio hacer y arranca uno nuevo, no sólo la puerta
-                de entrada desde el listado. Mismo testID que web (`facturacion-nueva-factura-pill`)
+            {/* H-A4-5: la fila no depende de `vista` (igual que web) -- reusa `nuevaFactura`, el mismo handler
+                que ya resetea el wizard desde los estados terminales: abandona una factura a medio hacer y
+                arranca otra. Sólo está si se puede facturar: con la cuenta bloqueada no haría nada (las listas
+                sí quedan, muestran lo ya emitido). Mismo testID que web (`facturacion-nueva-factura-pill`)
                 para la paridad que audita `scripts/ci/testid-paridad-excepciones.json`. */}
             {/* Mismo criterio que Gastos (Martin 14/11, ver `BotonAcceso`): la vía manual va callada, en tarjeta
                 blanca; la terracota queda para el micrófono del dock. */}
-            <View testID="facturacion-nueva-factura-fila">
-              <BotonAcceso
-                testID="facturacion-nueva-factura-pill"
-                onPress={nuevaFactura}
-                icono={<IconoLapiz color={tema.color.acentoTinta} />}
-                etiqueta="Nueva factura"
-              />
-            </View>
+            {gate.tipo === 'listo' && (
+              <View testID="facturacion-nueva-factura-fila">
+                <BotonAcceso
+                  testID="facturacion-nueva-factura-pill"
+                  onPress={nuevaFactura}
+                  icono={<IconoLapiz color={tema.color.acentoTinta} />}
+                  etiqueta="Nueva factura"
+                />
+              </View>
+            )}
             {/* Martin 15/11: «Nueva factura» subió y queda pegada a la cifra, como las vías de alta de Gastos. */}
             {/* «Te deben» ANTES del listado completo: es la pregunta que se hace primero al abrir
                 Facturación. Sección de esta misma pantalla y no destino aparte — lo que se debe SON
@@ -968,6 +971,7 @@ function PasoActivo({
           onAgregar={onAgregarItem}
           onQuitar={onQuitarItem}
           onActualizar={onActualizarItems}
+          permiteEditar
           modoEdicion={enEdicionDesdeResumen}
           onVolverResumen={onVolverResumen}
         />
