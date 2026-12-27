@@ -27,6 +27,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Dimensions, Keyboard, Platform, StyleSheet, TextInput, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useMargenBarraSistema } from '../theme/MargenBarraSistema';
 import Animated, {
   Easing,
   runOnJS,
@@ -380,8 +382,9 @@ export function opacidadPieFijo(panelY: number, recorrido: number): number {
  * se suma.
  * 🔴 **No se usa `endCoordinates.height`**: Samsung emite un 2º `keyboardDidShow` con `height` 310 y el MISMO `screenY`
  * (495) que el 1º (height 358) — medido en device (scale 1,875, ventana 853 dp). Con 310 el campo quedaba 48 dp detrás
- * del teclado; `screenY` es el que no miente. Tampoco se resta la barra de navegación: la ventana la incluye y el teclado
- * se dibuja hasta el borde, así que el campo ya trae su propio aire inferior.
+ * del teclado; `screenY` es el que no miente.
+ * E1.119: la ventana incluye la franja de la barra del sistema, pero el panel ya termina por encima de ella
+ * (`MargenBarraSistema`), así que a `teclado` hay que restarle ese margen o el campo queda despegado del teclado.
  * Limitación: si algún dispositivo SÍ achicara la ventana, `recorrido` bajaría y esto sumaría de más; no se midió ninguno.
  */
 export function levantarPorTeclado(panelY: number, recorrido: number, teclado: number): number {
@@ -466,9 +469,11 @@ export function PanelDeslizable({
   const arrastreCuerpo = useMemo(() => ({ enTope, refGestoCuerpo }), [enTope, refGestoCuerpo]);
   // SM-P5: alto del teclado visible (0 = cerrado). Ver `levantarPorTeclado`. `keyboardDid*` porque Android no emite `Will*`.
   const teclado = useSharedValue(0);
+  const margenBarra = useMargenBarraSistema();
   useEffect(() => {
     const abre = Keyboard.addListener('keyboardDidShow', (e) => {
-      teclado.value = alturaDeTecladoPlausible(Dimensions.get('window').height, e.endCoordinates.screenY);
+      const alto = alturaDeTecladoPlausible(Dimensions.get('window').height, e.endCoordinates.screenY);
+      teclado.value = Math.max(alto - margenBarra, 0);
     });
     const cierra = Keyboard.addListener('keyboardDidHide', () => {
       teclado.value = 0;
@@ -487,7 +492,7 @@ export function PanelDeslizable({
       cierra.remove();
       clearInterval(reconciliador);
     };
-  }, [teclado]);
+  }, [teclado, margenBarra]);
   /**
    * Recorrido real, medido con `onLayout` de la raíz. Vive en un shared value porque lo leen los
    * worklets del gesto (hilo de UI), no React.

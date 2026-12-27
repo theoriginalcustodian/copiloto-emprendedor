@@ -913,3 +913,64 @@ def test_una_factura_ya_anulada_solo_dice_eso():
     errores = validar_anulacion(_factura_c(fiscal=None, nota_credito_nro=7))
 
     assert [e.codigo for e in errores] == ["ya_anulada"]
+
+
+# ---------------------------------------------------------------------------
+# E1.105 — un DNI o un CUIL que no puede existir
+# ---------------------------------------------------------------------------
+
+
+def _receptor_con(tipo, numero):
+    return Receptor(condicion_iva=CondicionIVA.CONSUMIDOR_FINAL, tipo_doc=tipo, nro_doc=numero)
+
+
+@pytest.mark.parametrize("tipo,numero", [
+    (TipoDoc.DNI, "123"), (TipoDoc.DNI, "123456"), (TipoDoc.DNI, "123456789"), (TipoDoc.DNI, "0000000"),
+    (TipoDoc.DNI, "00000000"), (TipoDoc.DNI, "0000123"),       # a ARCA iría el «123»
+    (TipoDoc.CUIL, "123"), (TipoDoc.CUIL, "201111111120"), (TipoDoc.CUIL, "20111111113"),
+    (TipoDoc.CUIL, "00000000000"),
+])
+def test_un_documento_imposible_no_llega_a_confirmarse_ni_a_arca(tipo, numero):
+    borrador = borrador_valido(receptor=_receptor_con(tipo, numero))
+    perfil = perfil_monotributo()
+
+    errores = validar_receptor(borrador.receptor, total=Decimal("100"))
+
+    assert [(e.codigo, e.campo) for e in errores] == [("documento_receptor_invalido", "receptor.nro_doc")]
+    assert errores[0].mensaje == {
+        TipoDoc.DNI: "El DNI del cliente tiene que tener 7 u 8 números.",
+        TipoDoc.CUIL: "El CUIL del cliente no es válido."}[tipo]
+    assert errores[0] in validar_factura_completa(perfil, borrador, hoy=HOY)
+    estado = siguiente_estado(EstadoFactura.BORRADOR, perfil=perfil, borrador=borrador, hoy=HOY)
+    assert estado is EstadoFactura.ITEMS_OK
+    with pytest.raises(ValueError, match="documento_receptor_invalido"):
+        armar_payload_wsfe(perfil, borrador, hoy=HOY)
+
+
+@pytest.mark.parametrize("tipo,numero", [
+    (TipoDoc.DNI, "1234567"), (TipoDoc.DNI, "12345678"), (TipoDoc.DNI, "05123456"),
+    (TipoDoc.CUIL, "20111111112"),
+])
+def test_un_documento_posible_pasa(tipo, numero):
+    borrador = borrador_valido(receptor=_receptor_con(tipo, numero))
+
+    assert validar_receptor(borrador.receptor, total=Decimal("100")) == []
+    assert armar_payload_wsfe(perfil_monotributo(), borrador, hoy=HOY)["DocNro"] == int(numero)
+
+
+def test_la_regla_anterior_sigue_disponible_para_lo_ya_confirmado():
+    borrador = borrador_valido(receptor=_receptor_con(TipoDoc.DNI, "123"))
+    perfil = perfil_monotributo()
+
+    assert validar_factura_completa(perfil, borrador, hoy=HOY, documento_estricto=False) == []
+    estado = siguiente_estado(EstadoFactura.BORRADOR, perfil=perfil, borrador=borrador, hoy=HOY,
+                              documento_estricto=False)
+    assert estado is EstadoFactura.ESPERANDO_CONFIRMACION
+    assert armar_payload_wsfe(perfil, borrador, hoy=HOY, documento_estricto=False)["DocNro"] == 123
+
+
+def test_el_importe_del_aviso_del_tope_sale_con_formato():
+    errores = validar_receptor(Receptor(condicion_iva=CondicionIVA.CONSUMIDOR_FINAL),
+                               total=Decimal("2000000000.00"))
+
+    assert errores[0].mensaje.startswith("Por el monto ($2.000.000.000) hay que")

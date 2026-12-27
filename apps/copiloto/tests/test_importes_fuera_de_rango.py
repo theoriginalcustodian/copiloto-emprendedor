@@ -171,3 +171,37 @@ def test_el_maximo_exacto_pasa_y_uno_mas_no():
     for valor in ("1000000000000.00", "-1000000000000", "1." + "0" * 31):
         with pytest.raises(ImporteInvalido):
             leer_decimal(valor, "x")
+
+
+# -- E1.105: el aviso de un dato mal cargado se borra cuando ese dato llega bien ----------------
+
+VENTA_MALA = ("cargar_datos_venta", {"fecha": None, "concepto": 1}, "datos_venta_invalidos")
+ITEM_MALO = ("agregar_item", {**BUENO, "precio_unitario": "abc"}, "item_invalido")
+CLIENTE_MALO = ("cargar_cliente", {"tipo_doc": 80, "nro_doc": "1", "condicion_iva": "x"}, "cliente_invalido")
+CLIENTE_BUENO = ("cargar_cliente", {"tipo_doc": 99, "nro_doc": "0"})
+
+
+@pytest.mark.asyncio
+async def test_el_aviso_se_va_con_su_dato_y_no_con_otro():
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        async with Worker(env.client, task_queue=COLA, workflows=[FacturaWorkflow],
+                          activities=_actividades([])):
+            h = await env.client.start_workflow(
+                FacturaWorkflow.run, args=["t1", CUIT, "i"], id=f"f-{uuid.uuid4()}", task_queue=COLA)
+            hoy = hoy_del_negocio(await env.get_current_time()).isoformat()
+            buenos = {"cargar_datos_venta": {"fecha": hoy, "concepto": 1, "condicion_venta": "contado"},
+                      "agregar_item": BUENO, "cargar_cliente": CLIENTE_BUENO[1]}
+
+            async def aviso():
+                estado = await h.query("estado")
+                return estado["motivo_codigo"], estado["motivo"] is None
+
+            for senial, malo, codigo in (VENTA_MALA, ITEM_MALO, CLIENTE_MALO):
+                await h.signal(senial, malo)
+                assert await aviso() == (codigo, False)
+                for otra, bueno in buenos.items():
+                    if otra != senial:
+                        await h.signal(otra, bueno)
+                        assert await aviso() == (codigo, False), (senial, otra)
+                await h.signal(senial, buenos[senial])
+                assert await aviso() == (None, True), senial

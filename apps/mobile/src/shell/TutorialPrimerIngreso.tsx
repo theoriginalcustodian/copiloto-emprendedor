@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Burbuja } from '../modules/chat/Burbuja';
 import { ALTO_COMPOSER_REPOSO } from '../modules/chat/Composer';
 import { pressableStyle } from '../theme/glass/presion';
+import { useMargenBarraSistema } from '../theme/MargenBarraSistema';
 import { useMovimientoReducido } from '../theme/movimientoReducido';
 import { useTema } from '../theme/ThemeProvider';
 import { ALTO_HANDLE } from './PanelDeslizable';
@@ -96,7 +97,8 @@ export interface TutorialPrimerIngresoProps {
 export function TutorialPrimerIngreso({ muestraFunciones, onFin, senalAtras }: TutorialPrimerIngresoProps) {
   const tema = useTema();
   const insets = useSafeAreaInsets();
-  const { height: altoPantalla } = useWindowDimensions();
+  // E1.119: esta capa termina por encima de la barra del sistema; la ventana no.
+  const altoPantalla = useWindowDimensions().height - useMargenBarraSistema();
   const [indice, setIndice] = useState(0);
   const paso = PASOS_TUTORIAL[indice];
   const ultimo = indice === PASOS_TUTORIAL.length - 1;

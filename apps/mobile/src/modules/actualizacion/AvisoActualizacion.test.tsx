@@ -7,7 +7,8 @@
  */
 import { configurarApi, type PeticionHttp, type RespuestaHttp } from '@copiloto/core';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AppState, Linking, Platform } from 'react-native';
+import { AppState, Linking, Platform, StyleSheet } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '0.1.0' } } }));
 jest.mock('expo-router', () => {
@@ -30,6 +31,7 @@ jest.mock('@expo-google-fonts/inter', () => ({
 }));
 
 import LayoutRaiz from '../../../app/_layout';
+import { MargenBarraSistema } from '../../theme/MargenBarraSistema';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { AvisoActualizacion } from './AvisoActualizacion';
 
@@ -191,6 +193,29 @@ describe('AvisoActualizacion', () => {
     expect(enviar).toHaveBeenCalledTimes(1);
     await volverAlFrente(51);
     expect(enviar).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([48, 24, 0])('E1.119: es otra ventana y reserva él mismo los %i de la barra', async (margen) => {
+    enviar.mockResolvedValue(pide(true));
+    await render(
+      <SafeAreaInsetsContext.Provider value={{ top: 24, left: 0, right: 0, bottom: margen }}>
+        <ThemeProvider>
+          <MargenBarraSistema>
+            <AvisoActualizacion />
+          </MargenBarraSistema>
+        </ThemeProvider>
+      </SafeAreaInsetsContext.Provider>,
+    );
+    await asentar();
+    const rellenos: number[] = [];
+    let nodo = screen.getByText('Hay una versión nueva de Odobi').parent;
+    while (nodo != null) {
+      const r = (StyleSheet.flatten(nodo.props.style) as { paddingBottom?: number } | undefined)?.paddingBottom;
+      if (r != null && typeof nodo.type === 'string') rellenos.push(r);
+      nodo = nodo.parent;
+    }
+    // En jest el `Modal` dibuja adentro del árbol: el primero es el suyo y el segundo el de la raíz.
+    expect(rellenos).toEqual([margen, margen]);
   });
 
   it('en iPhone no consulta', async () => {

@@ -22,29 +22,22 @@ from mi_dia_detector import (REGLA_CAE_POR_VENCER, REGLA_CERTIFICADO_POR_VENCER,
                              REGLA_TRABAJO_MARGEN_NEGATIVO, REGLA_TRABAJO_SIN_INGRESO,
                              REGLAS_AUTO_CIERRE, REGLAS_REARMAN_AL_BAJAR, AvisosEmitidosStore,
                              detectar_todos)
+from mi_dia_presentacion import titulo
 from mi_dia_tarjeta_store import TarjetaStore
 
 
-def _texto_certificado(d: dict) -> str:
-    """Tres estados bien distintos. Decirlos con una sola frase mentiría en dos: "vence en -12
-    días" no es un aviso, es un bug a la vista del emprendedor."""
-    if d.get("ilegible"):
-        return ("No pudimos leer tu certificado de ARCA. Revisalo: si está dañado, no vas a poder "
-                "facturar.")
-    dias = d.get("dias")
-    if d.get("vencido"):
-        return (f"Tu certificado de ARCA venció hace {abs(dias or 0)} días. Hasta que lo renueves "
-                f"no vas a poder facturar.")
-    return (f"Tu certificado de ARCA vence en {dias} días. Renovalo antes de esa fecha para no "
-            f"quedarte sin facturar.")
+def _con_dias(regla: str, sin_dias: Callable[[dict], str]) -> Callable[[dict], str]:
+    """Las reglas con días redactan con `titulo`, la misma que se usa al leer; `sin_dias` sólo si no hay."""
+    return lambda d: titulo(regla, d) or sin_dias(d)
+
 
 _PLANTILLAS = {
     REGLA_PRESUPUESTOS_ENFRIANDOSE:
         lambda d: (f"El presupuesto {d.get('numero') or ''} de {d.get('cliente') or 'un cliente'} "
                   f"lleva más de 30 días sin respuesta."),
-    REGLA_FACTURAS_IMPAGAS_VIEJAS:
-        lambda d: (f"La factura {d.get('nro') or ''} de {d.get('cliente') or 'un cliente'} sigue "
-                  f"impaga hace {d.get('dias')} días."),
+    REGLA_FACTURAS_IMPAGAS_VIEJAS: _con_dias(
+        REGLA_FACTURAS_IMPAGAS_VIEJAS,
+        lambda d: f"La factura {d.get('nro') or ''} de {d.get('cliente') or 'un cliente'} sigue impaga."),
     REGLA_TRABAJO_MARGEN_NEGATIVO:
         lambda d: f"El trabajo de {d.get('etiqueta') or 'un cliente'} te dejó ${d.get('margen')} en contra.",
     REGLA_TRABAJO_SIN_INGRESO:
@@ -53,9 +46,11 @@ _PLANTILLAS = {
     REGLA_GASTO_MES_ALTO:
         lambda d: (f"Este mes gastaste ${d.get('gasto_actual')}, contra ${d.get('gasto_anterior')} "
                   f"el mes pasado."),
-    REGLA_CAE_POR_VENCER:
-        lambda d: f"La factura {d.get('nro') or ''} tiene el CAE por vencer en {d.get('dias')} días.",
-    REGLA_CERTIFICADO_POR_VENCER: _texto_certificado,
+    REGLA_CAE_POR_VENCER: _con_dias(
+        REGLA_CAE_POR_VENCER, lambda d: f"La factura {d.get('nro') or ''} tiene el CAE por vencer."),
+    REGLA_CERTIFICADO_POR_VENCER: _con_dias(
+        REGLA_CERTIFICADO_POR_VENCER,
+        lambda d: "Revisá el vencimiento de tu certificado de ARCA para no quedarte sin facturar."),
     REGLA_CONEXION_CAIDA:
         lambda d: (f"Se me cayó la conexión con {d.get('nombre') or 'un servicio'}"
                    + (", así que los cobros de hoy pueden estar incompletos."

@@ -1,4 +1,5 @@
-"""Qué número se acepta como importe o cantidad (E1.42). Regla pura: la usan las rutas y el workflow."""
+"""Qué número se acepta como importe o cantidad (E1.42) y cómo se escribe la plata. Puro: lo usan las rutas, las
+reglas y el workflow."""
 from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -33,3 +34,19 @@ def leer_decimal(valor: object, campo: str, *, maximo: Decimal = MONTO_MAXIMO) -
 def leer_monto(valor: object, campo: str) -> Decimal:
     """Un importe tal como se guarda y se muestra: a centavos. El signo lo mira quien llama."""
     return leer_decimal(valor, campo).quantize(CENTAVO, rounding=ROUND_HALF_UP)
+
+
+def plata(monto: str) -> str:
+    """`"123456.00"` → `"$123.456,00"`. Miles con punto y decimales con coma, que es como se escribe
+    la plata acá — y como el LLM la va a leer en voz alta."""
+    entero, _, decimales = str(monto).partition(".")
+    negativo = entero.startswith("-")
+    miles = f"{int(entero.lstrip('-') or 0):,}".replace(",", ".")
+    return f"{'-' if negativo else ''}${miles},{(decimales or '00')[:2]:0<2}"
+
+
+def plata_corta(monto: str) -> str:
+    """Como `plata()` pero sin `,00` cuando los centavos son cero: `"50000.00"` → `"$50.000"`, `"50000.50"` →
+    `"$50.000,50"`. Es lo que el mapa pide en las frases que el LLM relaya al usuario (SM-H5)."""
+    texto = plata(monto)
+    return texto[:-3] if texto.endswith(",00") else texto

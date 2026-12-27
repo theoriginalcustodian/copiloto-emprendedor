@@ -17,6 +17,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Callable, Iterable
 
+from gasto_store import hoy_del_negocio
+from mi_dia_presentacion import dia_de_vence_at
+
 DIAS_VENTANA_DEFAULT = 7
 
 
@@ -28,8 +31,10 @@ def _iso(v) -> str | None:
     return v[:10] if isinstance(v, str) and v else None
 
 
-def armar(caes: Iterable[dict], certificados: Iterable[dict], dias: int = DIAS_VENTANA_DEFAULT) -> list[dict]:
+def armar(caes: Iterable[dict], certificados: Iterable[dict], dias: int = DIAS_VENTANA_DEFAULT,
+          hoy: date | None = None) -> list[dict]:
     """Pura: une las dos fuentes, filtra por ventana y ordena (vence antes arriba; ilegibles al final)."""
+    hoy = hoy or hoy_del_negocio()
     items: list[dict] = []
     for c in caes:
         d = c.get("dias_para_vencer")
@@ -40,13 +45,15 @@ def armar(caes: Iterable[dict], certificados: Iterable[dict], dias: int = DIAS_V
                       "titulo": f"CAE de la factura N° {nro}" if nro is not None else "CAE de una factura",
                       "fecha": _iso(c.get("cae_vto")), "dias": d, "vencido": d < 0})
     for k in certificados:
-        d = k.get("dias_para_vencer")
+        # Los días de la tarjeta: calendario argentino, no los períodos de 24 h del store.
+        dia = dia_de_vence_at(k.get("vence_at"))
+        d = (dia - hoy).days if dia else k.get("dias_para_vencer")
         if not k.get("ilegible") and (d is None or d > dias):
             continue
         items.append({"tipo": "certificado", "id": str(k.get("cuit")),
                       "titulo": ("No se pudo leer el certificado de ARCA" if k.get("ilegible")
                                  else "Certificado de ARCA"),
-                      "fecha": _iso(k.get("vence_at")), "dias": d, "vencido": d is not None and d < 0})
+                      "fecha": _iso(dia), "dias": d, "vencido": d is not None and d < 0})
     return sorted(items, key=lambda i: (i["dias"] is None, i["dias"] if i["dias"] is not None else 0))
 
 

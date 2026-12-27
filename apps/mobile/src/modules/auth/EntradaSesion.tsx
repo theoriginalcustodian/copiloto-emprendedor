@@ -4,6 +4,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { TEXTOS_REVEAL, type LegalKind } from '@copiloto/core';
 
+import { useMargenBarraSistema } from '../../theme/MargenBarraSistema';
 import { useTema } from '../../theme/ThemeProvider';
 import { PantallaLegal } from '../ajustes/PantallaLegal';
 import { PantallaLogin } from './PantallaLogin';
@@ -40,6 +41,7 @@ type Paso =
  */
 export function EntradaSesion() {
   const tema = useTema();
+  const margenBarra = useMargenBarraSistema();
   const [textoLegal, setTextoLegal] = useState<LegalKind | null>(null);
   const cerrarLegal = useCallback(() => setTextoLegal(null), []);
 
@@ -50,7 +52,8 @@ export function EntradaSesion() {
     <>
       <PasoEntrada onVerLegal={setTextoLegal} />
       <Modal visible={textoLegal != null} animationType="slide" onRequestClose={cerrarLegal}>
-        <GestureHandlerRootView style={[styles.legal, { backgroundColor: tema.color.fondo }]}>
+        {/* E1.119: el `Modal` es otra ventana, el margen de la raíz no la alcanza. */}
+        <GestureHandlerRootView style={[styles.legal, { backgroundColor: tema.color.fondo, paddingBottom: margenBarra }]}>
           {textoLegal != null && <PantallaLegal kind={textoLegal} onVolver={cerrarLegal} />}
         </GestureHandlerRootView>
       </Modal>
