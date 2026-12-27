@@ -18,21 +18,33 @@
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from 'react-native-gesture-handler';
 
-import { formatearImporte, listarImpagos, type ComprobanteImpago } from '@copiloto/core';
+import {
+  formatearImporte,
+  listarImpagos,
+  obtenerComprobante,
+  type Comprobante,
+  type ComprobanteImpago,
+} from '@copiloto/core';
 
 import { useTema } from '../../theme/ThemeProvider';
 import { elevacion } from '../../theme/BloqueCifra';
 import { conAlfa } from '../../theme/glass/conAlfa';
+import { pressableStyle } from '../../theme/glass/presion';
 
 type EstadoLista = 'cargando' | 'ok' | 'no_disponible';
 
 export interface SeccionMeDebenHandle {
   /** Vuelve a preguntar. La usa la pantalla después de un cobro y en el tirón-para-actualizar. */
   recargar: () => Promise<void>;
+  /** Invalida la factura que se está pidiendo: la pantalla ya pasó a otra cosa y no debe abrirse encima. */
+  olvidarApertura: () => void;
 }
 
 export interface SeccionMeDebenProps {
+  /** Tocar una fila pide esa factura y, si llega, la entrega. El detalle lo dibuja la PANTALLA. */
+  onVerDetalle?: (c: Comprobante) => void;
   testID?: string;
 }
 
@@ -51,7 +63,7 @@ function antiguedad(dias: number | null): string | null {
 }
 
 export const SeccionMeDeben = forwardRef<SeccionMeDebenHandle, SeccionMeDebenProps>(
-  function SeccionMeDeben({ testID = 'facturacion-me-deben' }, ref) {
+  function SeccionMeDeben({ onVerDetalle, testID = 'facturacion-me-deben' }, ref) {
     const tema = useTema();
     const [estado, setEstado] = useState<EstadoLista>('cargando');
     const [filas, setFilas] = useState<readonly ComprobanteImpago[]>([]);
@@ -78,7 +90,46 @@ export const SeccionMeDeben = forwardRef<SeccionMeDebenHandle, SeccionMeDebenPro
       setEstado('no_disponible');
     }, []);
 
-    useImperativeHandle(ref, () => ({ recargar: cargar }), [cargar]);
+    // La factura que se está abriendo. `turno` sube con cada pedido y con cada `olvidarApertura`: la
+    // respuesta que vuelve con otro turno ya no abre nada.
+    const [apertura, setApertura] = useState<{ id: number; fallo: boolean } | null>(null);
+    const turno = useRef(0);
+    const pidiendo = useRef<number | null>(null);
+    const montada = useRef(true);
+    useEffect(() => {
+      montada.current = true;
+      return () => {
+        montada.current = false;
+      };
+    }, []);
+
+    const olvidarApertura = useCallback(() => {
+      turno.current += 1;
+      pidiendo.current = null;
+      setApertura(null);
+    }, []);
+
+    async function abrir(id: number) {
+      // Dos toques en la misma fila: un solo pedido.
+      if (!onVerDetalle || pidiendo.current === id) return;
+      const mio = ++turno.current;
+      pidiendo.current = id;
+      setApertura({ id, fallo: false });
+      let res: Awaited<ReturnType<typeof obtenerComprobante>> | null;
+      try {
+        res = await obtenerComprobante(id);
+      } catch {
+        res = null;
+      }
+      if (mio !== turno.current || !montada.current) return;
+      pidiendo.current = null;
+      if (res?.status === 'ok') {
+        setApertura(null);
+        onVerDetalle(res.comprobante);
+      } else setApertura({ id, fallo: true });
+    }
+
+    useImperativeHandle(ref, () => ({ recargar: cargar, olvidarApertura }), [cargar, olvidarApertura]);
 
     useEffect(() => {
       void cargar();
@@ -138,27 +189,43 @@ export const SeccionMeDeben = forwardRef<SeccionMeDebenHandle, SeccionMeDebenPro
                   <View
                     key={f.id}
                     testID={`${testID}-fila-${f.id}`}
-                    style={[styles.fila, n > 0 && { borderTopWidth: 1, borderTopColor: conAlfa(tema.color.texto, 0.12) }]}
+                    style={n > 0 && { borderTopWidth: 1, borderTopColor: conAlfa(tema.color.texto, 0.12) }}
                   >
-                    <View style={styles.textos}>
-                      <Text numberOfLines={2} style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base, lineHeight: 21 }}>
-                        {/* Sin nombre de receptor no se inventa «Cliente»: los comprobantes anteriores
-                            al 2026-07-21 no lo tienen, y el número identifica igual. */}
-                        {f.receptorNombre ?? (f.nro != null ? `N° ${f.nro}` : 'Sin datos del cliente')}
-                      </Text>
-                      {bajo !== '' && (
-                        <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>{bajo}</Text>
+                    {/* `Pressable` de RNGH y no de `react-native`: la lista vive dentro del scroll de gestos. */}
+                    <Pressable
+                      testID={`${testID}-abrir-${f.id}`}
+                      accessibilityRole="button"
+                      onPress={() => void abrir(f.id)}
+                      style={pressableStyle(styles.fila)}
+                    >
+                      <View style={styles.textos}>
+                        <Text numberOfLines={2} style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base, lineHeight: 21 }}>
+                          {/* Sin nombre de receptor no se inventa «Cliente»: los comprobantes anteriores
+                              al 2026-07-21 no lo tienen, y el número identifica igual. */}
+                          {f.receptorNombre ?? (f.nro != null ? `N° ${f.nro}` : 'Sin datos del cliente')}
+                        </Text>
+                        {bajo !== '' && (
+                          <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>{bajo}</Text>
+                        )}
+                        {apertura?.id === f.id && !apertura.fallo && (
+                          <ActivityIndicator testID={`${testID}-abriendo-${f.id}`} color={tema.color.acento} size="small" style={styles.abriendo} />
+                        )}
+                        {apertura?.id === f.id && apertura.fallo && (
+                          <Text testID={`${testID}-error-abrir`} accessibilityRole="alert" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
+                            No pudimos abrir esa factura. Probá de nuevo.
+                          </Text>
+                        )}
+                      </View>
+                      {/* El SALDO, no el total: si le pagaron la mitad, lo que le deben es la otra mitad. */}
+                      {f.saldo != null && (
+                        <Text
+                          testID={`${testID}-saldo-${f.id}`}
+                          style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.base, lineHeight: 21 }}
+                        >
+                          {formatearImporte(f.saldo)}
+                        </Text>
                       )}
-                    </View>
-                    {/* El SALDO, no el total: si le pagaron la mitad, lo que le deben es la otra mitad. */}
-                    {f.saldo != null && (
-                      <Text
-                        testID={`${testID}-saldo-${f.id}`}
-                        style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.base, lineHeight: 21 }}
-                      >
-                        {formatearImporte(f.saldo)}
-                      </Text>
-                    )}
+                    </Pressable>
                   </View>
                 );
               })}
@@ -178,4 +245,5 @@ const styles = StyleSheet.create({
   // `flex: 1` para que el saldo quede pegado al borde derecho y los textos cedan ancho, no al revés:
   // el importe empujado fuera de la fila es justo el dato que la sección existe para mostrar.
   textos: { flex: 1, gap: 2 },
+  abriendo: { alignSelf: 'flex-start' },
 });

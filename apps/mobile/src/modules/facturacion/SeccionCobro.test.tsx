@@ -236,3 +236,22 @@ describe('SeccionCobro — deshacer pregunta antes (E1.129)', () => {
     }
   });
 });
+
+describe('SeccionCobro — la fila de un cobro (E1.127)', () => {
+  const COBRO = { id: 3, monto: '1234567.00', fecha: '2026-12-26', medio: 'transferencia' } as never;
+
+  it('la fecha se lee «26 dic 2026»', async () => {
+    listarMock.mockResolvedValue({ status: 'ok', cobros: [COBRO], comprobante: estado() });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('cobro-item-3')).toHaveTextContent('26 dic 2026', { exact: false }));
+    expect(screen.queryByText(/2026-12-26/)).toBeNull();
+  });
+
+  it('con letra grande el texto se achica y «Deshacer» no', async () => {
+    listarMock.mockResolvedValue({ status: 'ok', cobros: [COBRO], comprobante: estado() });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('cobro-item-3')).toBeTruthy());
+    expect(screen.getByText(/transferencia/)).toHaveStyle({ flexShrink: 1 });
+    expect(screen.getByTestId('cobro-deshacer-3')).toHaveStyle({ flexShrink: 0 });
+  });
+});

@@ -5,8 +5,9 @@
  * (el permanente antes que el que vence), qué aviso acompaña a cada caso, y que un comprobante viejo
  * —sin receptor— no rompa la pantalla.
  */
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Linking } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Comprobante } from '@copiloto/core';
 
@@ -133,5 +134,28 @@ describe('DetalleComprobante', () => {
 
     await fireEvent.press(screen.getByTestId('detalle-comprobante-scrim'));
     expect(onCerrar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DetalleComprobante — se lee entero con letra grande (E1.127)', () => {
+  const ID = 'detalle-comprobante';
+
+  it('deja libres la hora y la barra de abajo, y no pasa del alto que queda', async () => {
+    jest.mocked(useSafeAreaInsets).mockReturnValue({ top: 40, bottom: 24, left: 0, right: 0 });
+    await montar(comprobante());
+    expect(screen.getByTestId(`${ID}-scrim`)).toHaveStyle({ paddingTop: 60, paddingBottom: 44, paddingHorizontal: 20 });
+    expect(screen.getByTestId(ID)).toHaveStyle({ maxHeight: '100%', flexShrink: 1 });
+  });
+
+  it('el título y «Cerrar» quedan fuera de lo que se desplaza; los datos y los botones, adentro', async () => {
+    await montar(comprobante({ pdfUrl: 'https://afipsdk/f.pdf' }));
+    const desplazable = within(screen.getByTestId(`${ID}-desplazable`));
+    expect(desplazable.queryByTestId(`${ID}-titulo`)).toBeNull();
+    expect(desplazable.queryByTestId(`${ID}-cerrar`)).toBeNull();
+    for (const dentro of ['cae', 'total', 'estado', 'guardar', 'compartir']) {
+      expect(desplazable.getByTestId(`${ID}-${dentro}`)).toBeTruthy();
+    }
+    expect(screen.getByTestId(`${ID}-desplazable`)).toHaveStyle({ flexGrow: 0, flexShrink: 1 });
+    expect(screen.getByTestId(`${ID}-cuerpo`)).toHaveStyle({ flexShrink: 1 });
   });
 });

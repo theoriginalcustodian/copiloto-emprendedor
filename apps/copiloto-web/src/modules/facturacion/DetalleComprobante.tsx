@@ -10,7 +10,7 @@
  * 🔴 **No pide datos FISCALES.** Todo lo del comprobante —número, CAE, total, receptor, estado— sale
  * de la fila que `listarComprobantes` ya trajo: sin spinner, sin error de red en el medio.
  */
-import type { Comprobante } from '@copiloto/core';
+import { formatearFechaLarga, formatearImporte, type Comprobante } from '@copiloto/core';
 
 import { nombreTipoComprobante } from './etiquetasComprobante';
 import { SeccionCobro } from './SeccionCobro';
@@ -138,9 +138,9 @@ export function DetalleComprobante({
 
         <Dato etiqueta="Número" valor={numeroFormateado(c.puntoVenta, c.nro)} testID={`${testID}-numero`} />
         <Dato etiqueta="CAE" valor={c.cae} destacado testID={`${testID}-cae`} />
-        {c.caeVto != null && <Dato etiqueta="Vence el" valor={c.caeVto} />}
-        {c.fechaEmision != null && <Dato etiqueta="Emitida el" valor={c.fechaEmision} />}
-        <Dato etiqueta="Total" valor={c.total} testID={`${testID}-total`} />
+        {c.caeVto != null && <Dato etiqueta="Vence el" valor={formatearFechaLarga(c.caeVto)} />}
+        {c.fechaEmision != null && <Dato etiqueta="Emitida el" valor={formatearFechaLarga(c.fechaEmision)} />}
+        <Dato etiqueta="Total" valor={formatearImporte(c.total)} testID={`${testID}-total`} />
 
         {/* Los comprobantes anteriores al 2026-07-21 no tienen receptor: el dato no existía todavía.
             No es un vacío que haya que explicar -- simplemente no se dibuja la fila. */}

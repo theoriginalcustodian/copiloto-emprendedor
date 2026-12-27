@@ -17,6 +17,9 @@ vi.mock('@copiloto/core', async (importOriginal) => {
     leerPortada: vi.fn(),
     listarComprobantes: vi.fn(original.listarComprobantes),
     listarImpagos: vi.fn(original.listarImpagos),
+    obtenerComprobante: vi.fn(),
+    listarCobros: vi.fn(),
+    registrarCobro: vi.fn(),
     quitarItemYLeer: vi.fn(),
     setCliente: vi.fn(),
     setDatosVenta: vi.fn(),
@@ -45,6 +48,9 @@ import {
   leerPortada,
   listarComprobantes,
   listarImpagos,
+  listarCobros,
+  obtenerComprobante,
+  registrarCobro,
   ApiError,
   MOTIVO_EN_DUDA,
   tomarPendiente,
@@ -254,7 +260,7 @@ describe('PantallaFacturacion (web) — adoptar un borrador ya creado (facturaId
 /**
  * 🔴 **H-A4-5 (auditoría 2026-09-22).** Antes de este fix, abrir la pantalla SIN un borrador externo
  * (`facturaIdInicial`) creaba uno solo -- el efecto 3 llamaba `crearFactura` apenas el gate resolvía
- * `puedeFacturar:true`, así que el aterrizaje era el wizard, no «Te deben»/«Últimas emitidas». El
+ * `puedeFacturar:true`, así que el aterrizaje era el wizard, no «Te deben»/«Mis comprobantes». El
  * mockup fuente (`Prototipo frontend/odobi-ui/mockups/05-facturacion/DECISIONES.md`) es explícito:
  * la pantalla standalone de Facturación es historial/listado, no flujo de creación -- crear vive en el
  * chat. Control negativo: con el código viejo, `mockCrearFactura` SÍ se llama sin ninguna acción del
@@ -270,7 +276,7 @@ describe('PantallaFacturacion (web) — aterrizaje en listado, wizard detrás de
   it('sin facturaIdInicial -- aterriza en el listado y NO crea un borrador solo', async () => {
     render(<PantallaFacturacion />);
 
-    // El pill "Nueva factura" (de «Últimas emitidas») es la señal de que el listado ya pintó.
+    // El pill "Nueva factura" (de «Mis comprobantes») es la señal de que el listado ya pintó.
     await waitFor(() => expect(screen.getByTestId('facturacion-nueva-factura-pill')).toBeInTheDocument());
 
     expect(mockCrearFactura).not.toHaveBeenCalled();
@@ -1467,5 +1473,102 @@ describe('PantallaFacturacion (web) — lo que contesta la factura anterior no t
     await pedido.contestar({ ok: true });
     expect(estadoFactura).toHaveBeenCalled();
     laNuevaIntacta();
+  });
+});
+
+describe('PantallaFacturacion (web) — «Te deben» abre la factura (E1.127)', () => {
+  const FILA = 'facturacion-me-deben-abrir-99';
+  const OTRA = 'facturacion-mis-comprobantes-detalle-11-6-8';
+  const comprobante = (id: number, nro: number) => ({
+    id, cuit: '20111111112', tipoCbte: 11, puntoVenta: 6, nro, cae: '86294776469171', caeVto: '2026-08-01',
+    fechaEmision: '2026-07-21', total: '1000.00', estado: 'emitida', pdfUrl: null, cbteAsocNro: null,
+    driveFileId: null, driveLink: null, receptorNombre: null, docTipo: null, docNro: null,
+  });
+  let cobrada = false;
+  let llegar!: () => Promise<void>;
+  const tocar = (id: string) => act(async () => void fireEvent.click(screen.getByTestId(id)));
+  const detalle = () => screen.queryByTestId('detalle-comprobante');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cobrada = false;
+    window.localStorage.clear();
+    vi.mocked(estadoAfip).mockReset().mockResolvedValue(estadoAfipMock());
+    vi.mocked(crearFactura).mockReset().mockReturnValue(new Promise(() => {}));
+    vi.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'ok', comprobantes: [comprobante(8, 8)] });
+    vi.mocked(listarImpagos).mockReset().mockImplementation(async () => ({
+      status: 'ok',
+      totalAdeudado: cobrada ? '0.00' : '1000.00',
+      comprobantes: cobrada ? [] : [{
+        id: 99, nro: 18, receptorNombre: null, fechaEmision: '2026-07-21', total: '1000.00',
+        cobrado: '0.00', saldo: '1000.00', estadoCobro: 'impaga', dias: 0,
+      }],
+    }) as never);
+    vi.mocked(obtenerComprobante).mockReset().mockImplementation(
+      () => new Promise((si) => {
+        llegar = () => act(async () => si({ status: 'ok', comprobante: comprobante(99, 18) }));
+      }),
+    );
+    vi.mocked(listarCobros).mockReset().mockImplementation(async () => ({
+      status: 'ok',
+      cobros: cobrada ? [{ id: 1, monto: '1000.00', fecha: '2026-12-26', medio: 'transferencia' } as never] : [],
+      comprobante: { id: 99, total: '1000.00', saldo: cobrada ? '0.00' : '1000.00', estadoCobro: cobrada ? 'cobrada' : 'impaga' } as never,
+    }));
+    vi.mocked(registrarCobro).mockReset().mockImplementation(async () => {
+      cobrada = true;
+      return { status: 'ok', cobro: null, comprobante: null } as never;
+    });
+  });
+
+  async function pedir() {
+    const vista = render(<PantallaFacturacion />);
+    await waitFor(() => expect(screen.getByTestId(FILA)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId(OTRA)).toBeInTheDocument());
+    await tocar(FILA);
+    return vista;
+  }
+
+  it('abre esa factura; cobrada desde ahí, se va de «Te deben» y «Mis comprobantes» se relee', async () => {
+    await pedir();
+    await llegar();
+    expect(screen.getByTestId('detalle-comprobante-numero')).toHaveTextContent('0006-00000018');
+    expect(screen.getByTestId('detalle-comprobante-total')).toHaveTextContent('$1.000,00');
+    expect(screen.getByText('21 jul 2026')).toBeInTheDocument();
+    expect(screen.getByText('1 ago 2026')).toBeInTheDocument();
+    const antes = vi.mocked(listarComprobantes).mock.calls.length;
+    await waitFor(() => expect(screen.getByTestId('detalle-comprobante-cobro-marcar')).toBeInTheDocument());
+    await tocar('detalle-comprobante-cobro-marcar');
+    await waitFor(() => expect(screen.queryByTestId(FILA)).toBeNull());
+    expect(vi.mocked(listarComprobantes).mock.calls.length).toBeGreaterThan(antes);
+    expect(screen.getByText(/26 dic 2026/)).toBeInTheDocument();
+  });
+
+  it('empezar una factura mientras llega: no se abre nada encima', async () => {
+    await pedir();
+    await tocar('facturacion-nueva-factura-pill');
+    await llegar();
+    expect(detalle()).toBeNull();
+  });
+
+  it('abrir otro comprobante mientras llega: queda el otro, también después de cerrarlo', async () => {
+    await pedir();
+    await tocar(OTRA);
+    await llegar();
+    expect(screen.getByTestId('detalle-comprobante-numero')).toHaveTextContent('0006-00000008');
+    await tocar('detalle-comprobante-cerrar');
+    expect(detalle()).toBeNull();
+  });
+
+  it('salir mientras llega: no se abre nada', async () => {
+    const vista = await pedir();
+    vista.unmount();
+    await llegar();
+    expect(detalle()).toBeNull();
+  });
+
+  it('el rótulo de la lista es «Mis comprobantes», como en el chat', async () => {
+    render(<PantallaFacturacion />);
+    await waitFor(() => expect(screen.getByText('Mis comprobantes')).toBeInTheDocument());
+    expect(screen.queryByText(/Últimas emitidas/)).toBeNull();
   });
 });

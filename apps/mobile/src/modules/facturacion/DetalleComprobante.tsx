@@ -27,6 +27,8 @@
  * no un scrim inventado (la app no tiene token de scrim y un hex propio violaría la regla cero-hex).
  */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { formatearFechaLarga, formatearImporte, type Comprobante } from '@copiloto/core';
 
@@ -36,7 +38,7 @@ import { useTema } from '../../theme/ThemeProvider';
 import { CristalVidrio } from '../../theme/glass/CristalVidrio';
 import { FilaBotones } from '../../theme/glass/campos';
 import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
-import { nombreTipoComprobante, numeroFormateado } from './etiquetasComprobante';
+import { nombreEstadoComprobante, nombreTipoComprobante, numeroFormateado } from './etiquetasComprobante';
 import { SeccionCobro } from './SeccionCobro';
 
 /**
@@ -53,14 +55,6 @@ const ETIQUETA_DOC: Record<number, string> = {
   99: 'Consumidor final',
 };
 
-const ETIQUETA_ESTADO: Record<string, string> = {
-  emitida: 'Emitida',
-  anulada: 'Anulada',
-  nota_credito: 'Nota de crédito',
-};
-
-// El mapeo vive en `etiquetasComprobante.ts`: tenerlo acá adentro fue lo que hizo que la LISTA
-// imprimiera el código crudo de la AFIP — no estaba a mano para reusar.
 const nombreTipo = nombreTipoComprobante;
 
 export interface DetalleComprobanteProps {
@@ -110,6 +104,7 @@ export function DetalleComprobante({
   testID = 'detalle-comprobante',
 }: DetalleComprobanteProps) {
   const tema = useTema();
+  const insets = useSafeAreaInsets();
 
   /**
    * 🔴 **El orden importa y no es estético.** `driveLink` primero porque NO vence; `pdfUrl` es de
@@ -138,7 +133,10 @@ export function DetalleComprobante({
     <Pressable
       testID={`${testID}-scrim`}
       onPress={onCerrar}
-      style={[styles.scrim, { backgroundColor: tema.color.superficieAlta }]}
+      style={[
+        styles.scrim,
+        { backgroundColor: tema.color.superficieAlta, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 },
+      ]}
     >
       {/* `onPress` vacío: sin esto, un toque DENTRO del panel burbujea al scrim y cierra la hoja
           justo cuando el usuario está leyéndola. */}
@@ -152,11 +150,11 @@ export function DetalleComprobante({
             `PanelDeslizable`), no para envolver contenido que define la suya. Poniéndolo de fondo,
             el contenido manda la altura y el vidrio se estira detrás. */}
         <CristalVidrio nivel="informe" style={styles.panel} />
-        <View style={{ padding: tema.espacio.lg, gap: tema.espacio.md }}>
+        <View testID={`${testID}-cuerpo`} style={[styles.cuerpo, { padding: tema.espacio.lg, gap: tema.espacio.md }]}>
             <View style={styles.encabezado}>
               <Text
                 testID={`${testID}-titulo`}
-                style={{ color: tema.color.texto, fontFamily: tema.fuente.uiBold, fontSize: tema.tipo.titulo }}
+                style={[styles.titulo, { color: tema.color.texto, fontFamily: tema.fuente.uiBold, fontSize: tema.tipo.titulo }]}
               >
                 {nombreTipo(c.tipoCbte)}
               </Text>
@@ -164,87 +162,90 @@ export function DetalleComprobante({
                 testID={`${testID}-cerrar`}
                 onPress={onCerrar}
                 hitSlop={12}
-                style={pressableStyle(undefined, PRESS_FADE)}
+                style={pressableStyle(styles.cerrar, PRESS_FADE)}
               >
                 <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold }}>Cerrar</Text>
               </Pressable>
             </View>
 
-            <Dato
-              etiqueta="Número"
-              valor={numeroFormateado(c.puntoVenta, c.nro)}
-              testID={`${testID}-numero`}
-            />
-            <Dato etiqueta="CAE" valor={c.cae} destacado testID={`${testID}-cae`} />
-            {c.caeVto != null && <Dato etiqueta="Vence el" valor={formatearFechaLarga(c.caeVto)} />}
-            {c.fechaEmision != null && <Dato etiqueta="Emitida el" valor={formatearFechaLarga(c.fechaEmision)} />}
-            <Dato etiqueta="Total" valor={formatearImporte(c.total)} testID={`${testID}-total`} />
-
-            {/* 🔴 Los comprobantes anteriores al 2026-07-21 no tienen receptor: el dato no existía
-                todavía. No es un error ni un vacío que haya que explicar — simplemente no se dibuja
-                la fila. Inventar un "Sin datos" pondría el foco en una carencia nuestra. */}
-            {c.receptorNombre != null && c.receptorNombre !== '' && (
-              <Dato etiqueta="Cliente" valor={c.receptorNombre} testID={`${testID}-receptor`} />
-            )}
-            {c.docTipo != null && (
+            {/* El título y «Cerrar» quedan fijos; lo demás se desplaza, con los botones adentro. */}
+            <ScrollView testID={`${testID}-desplazable`} style={styles.desplazable} contentContainerStyle={{ gap: tema.espacio.md }}>
               <Dato
-                etiqueta="Documento"
-                valor={
-                  c.docNro != null && c.docNro !== ''
-                    ? `${ETIQUETA_DOC[c.docTipo] ?? `Tipo ${c.docTipo}`} ${c.docNro}`
-                    : (ETIQUETA_DOC[c.docTipo] ?? `Tipo ${c.docTipo}`)
-                }
-                testID={`${testID}-documento`}
+                etiqueta="Número"
+                valor={numeroFormateado(c.puntoVenta, c.nro)}
+                testID={`${testID}-numero`}
               />
-            )}
+              <Dato etiqueta="CAE" valor={c.cae} destacado testID={`${testID}-cae`} />
+              {c.caeVto != null && <Dato etiqueta="Vence el" valor={formatearFechaLarga(c.caeVto)} />}
+              {c.fechaEmision != null && <Dato etiqueta="Emitida el" valor={formatearFechaLarga(c.fechaEmision)} />}
+              <Dato etiqueta="Total" valor={formatearImporte(c.total)} testID={`${testID}-total`} />
 
-            <Dato
-              etiqueta="Estado"
-              valor={ETIQUETA_ESTADO[c.estado] ?? c.estado}
-              testID={`${testID}-estado`}
-            />
-            {/* 🔴 Sólo sobre una factura EMITIDA. Una anulada o una nota de crédito no son plata que
-                alguien deba: ofrecer «ya me la pagaron» ahí contradice al propio documento que la
-                ficha está mostrando dos líneas más arriba. */}
-            {/* `id` es opcional en el tipo porque el payload que alimenta activities de Temporal no lo
-                trae; las dos consultas que llegan a la app SÍ. Sin id no hay a qué preguntarle por el
-                cobro, así que la sección no se dibuja — inventar una consulta a `/undefined/cobros`
-                daría un 404 y la ficha diría "no pudimos consultar" sobre algo que ni se intentó. */}
-            {c.id != null && (
-              <SeccionCobro
-                comprobanteId={c.id}
-                cobrable={c.estado === 'emitida' && c.tipoCbte !== TIPO_NOTA_CREDITO}
-                onCambio={onCobroCambiado}
-                testID={`${testID}-cobro`}
+              {/* 🔴 Los comprobantes anteriores al 2026-07-21 no tienen receptor: el dato no existía
+                  todavía. No es un error ni un vacío que haya que explicar — simplemente no se dibuja
+                  la fila. Inventar un "Sin datos" pondría el foco en una carencia nuestra. */}
+              {c.receptorNombre != null && c.receptorNombre !== '' && (
+                <Dato etiqueta="Cliente" valor={c.receptorNombre} testID={`${testID}-receptor`} />
+              )}
+              {c.docTipo != null && (
+                <Dato
+                  etiqueta="Documento"
+                  valor={
+                    c.docNro != null && c.docNro !== ''
+                      ? `${ETIQUETA_DOC[c.docTipo] ?? `Tipo ${c.docTipo}`} ${c.docNro}`
+                      : (ETIQUETA_DOC[c.docTipo] ?? `Tipo ${c.docTipo}`)
+                  }
+                  testID={`${testID}-documento`}
+                />
+              )}
+
+              <Dato
+                etiqueta="Estado"
+                valor={nombreEstadoComprobante(c.estado)}
+                testID={`${testID}-estado`}
               />
-            )}
+              {/* 🔴 Sólo sobre una factura EMITIDA. Una anulada o una nota de crédito no son plata que
+                  alguien deba: ofrecer «ya me la pagaron» ahí contradice al propio documento que la
+                  ficha está mostrando dos líneas más arriba. */}
+              {/* `id` es opcional en el tipo porque el payload que alimenta activities de Temporal no lo
+                  trae; las dos consultas que llegan a la app SÍ. Sin id no hay a qué preguntarle por el
+                  cobro, así que la sección no se dibuja — inventar una consulta a `/undefined/cobros`
+                  daría un 404 y la ficha diría "no pudimos consultar" sobre algo que ni se intentó. */}
+              {c.id != null && (
+                <SeccionCobro
+                  comprobanteId={c.id}
+                  cobrable={c.estado === 'emitida' && c.tipoCbte !== TIPO_NOTA_CREDITO}
+                  onCambio={onCobroCambiado}
+                  testID={`${testID}-cobro`}
+                />
+              )}
 
-            {c.cbteAsocNro != null && (
-              <Text testID={`${testID}-anulada-por`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
-                Anulada por la nota de crédito N° {c.cbteAsocNro}.
+              {c.cbteAsocNro != null && (
+                <Text testID={`${testID}-anulada-por`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+                  Anulada por la nota de crédito N° {c.cbteAsocNro}.
+                </Text>
+              )}
+
+              {/* El aviso cuelga del HECHO de estar en Drive, no del ajuste: con el ajuste prendido y
+                  el archivado fallado, el usuario creería que su copia está a salvo. Ver `ArchivoDrive`. */}
+              <Text
+                testID={`${testID}-aviso-copia`}
+                style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}
+              >
+                {enDrive
+                  ? 'Guardada en tu Drive. Ese link no vence.'
+                  : 'El PDF de ARCA está disponible por 24 horas desde la emisión. Después vas a poder descargarlo desde el portal de ARCA con el CAE.'}
               </Text>
-            )}
 
-            {/* El aviso cuelga del HECHO de estar en Drive, no del ajuste: con el ajuste prendido y
-                el archivado fallado, el usuario creería que su copia está a salvo. Ver `ArchivoDrive`. */}
-            <Text
-              testID={`${testID}-aviso-copia`}
-              style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}
-            >
-              {enDrive
-                ? 'Guardada en tu Drive. Ese link no vence.'
-                : 'El PDF de ARCA está disponible por 24 horas desde la emisión. Después vas a poder descargarlo desde el portal de ARCA con el CAE.'}
-            </Text>
-
-            {link != null && (
-              <FilaBotones
-                testID={`${testID}-botones`}
-                botones={[
-                  { etiqueta: 'Guardar', onPress: guardar, variante: 'primario', testID: `${testID}-guardar` },
-                  { etiqueta: 'Compartir', onPress: compartir, variante: 'secundario', testID: `${testID}-compartir` },
-                ]}
-              />
-            )}
+              {link != null && (
+                <FilaBotones
+                  testID={`${testID}-botones`}
+                  botones={[
+                    { etiqueta: 'Guardar', onPress: guardar, variante: 'primario', testID: `${testID}-guardar` },
+                    { etiqueta: 'Compartir', onPress: compartir, variante: 'secundario', testID: `${testID}-compartir` },
+                  ]}
+                />
+              )}
+            </ScrollView>
         </View>
       </Pressable>
     </Pressable>
@@ -252,11 +253,17 @@ export function DetalleComprobante({
 }
 
 const styles = StyleSheet.create({
-  scrim: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 20 },
-  contenedorPanel: { width: '100%', maxWidth: 460 },
+  scrim: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
+  // El alto máximo y los `flexShrink` en cadena son lo que deja desplazar con letra grande. Sin `flex: 1`:
+  // dentro de un panel de alto automático el scroll mediría 0.
+  contenedorPanel: { width: '100%', maxWidth: 460, maxHeight: '100%', flexShrink: 1 },
+  cuerpo: { flexShrink: 1 },
+  titulo: { flexShrink: 1 },
+  cerrar: { flexShrink: 0 },
+  desplazable: { flexGrow: 0, flexShrink: 1 },
   // El vidrio se estira detrás del contenido; el radio y el recorte los pone el primitivo.
   panel: { ...StyleSheet.absoluteFill },
-  encabezado: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  encabezado: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   dato: { gap: 2 },
   etiqueta: { fontSize: 10, letterSpacing: 1.2, textTransform: 'uppercase' },
 });

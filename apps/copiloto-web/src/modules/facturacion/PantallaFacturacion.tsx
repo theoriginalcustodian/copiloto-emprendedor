@@ -177,7 +177,7 @@ type EstadoGate =
  * Facturación en Apps queda como historial/listado, no como flujo de creación"* -- crear una factura
  * es un acto del chat, no de esta pantalla. Antes de este fix, el efecto 3 (más abajo) creaba un
  * borrador SOLO por abrir la pantalla, así que el aterrizaje era el wizard, no el listado. `vista`
- * decide si se muestra el listado (resumen + «Te deben» + «Últimas emitidas») o el wizard; sólo entra
+ * decide si se muestra el listado (resumen + «Te deben» + «Mis comprobantes») o el wizard; sólo entra
  * a `'wizard'` una acción explícita del usuario (el pill "Nueva factura", que reusa `nuevaFactura` --
  * mismo handler para "arrancar desde el listado" y "hacer otra factura tras terminar una", porque las
  * dos son literalmente la misma acción). Con `facturaIdInicial` (adoptar un borrador de un presupuesto)
@@ -232,6 +232,11 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   const refComprobantes = useRef<SeccionMisComprobantesHandle>(null);
   const refResumen = useRef<ResumenFacturacionHandle>(null);
   const refMeDeben = useRef<SeccionMeDebenHandle>(null);
+  /** Abrir un comprobante deja sin efecto al que «Te deben» todavía estaba pidiendo. */
+  const abrirDetalle = useCallback((c: Comprobante) => {
+    refMeDeben.current?.olvidarApertura();
+    setDetalleComprobante(c);
+  }, []);
   /** `idem_key` en vuelo -- ver docstring de `leerClaveIdemGuardada` más arriba. */
   const claveIdem = useRef<string | null>(null);
 
@@ -311,6 +316,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   const completarAMano = useCallback(
     (id: string) => {
       dictado.limpiar();
+      refMeDeben.current?.olvidarApertura();
       setFacturaId(id);
       setEstadoFacturaActual(null);
       setVista('wizard');
@@ -580,6 +586,8 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
    * estados terminales (comprobante/rechazada/cancelada, hacer otra) -- misma acción, dos lugares.
    */
   const nuevaFactura = useCallback(() => {
+    // Ni la factura que «Te deben» estaba pidiendo se abre encima de la nueva.
+    refMeDeben.current?.olvidarApertura();
     // Ya desde acá, sin esperar al render: lo que conteste la anterior no se anota.
     facturaALaVista.current = null;
     setFacturaId(null);
@@ -634,7 +642,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
           </Button>
         </div>
       ) : vista === 'listado' ? (
-        // H-A4-5: aterrizaje en el listado -- nada que pintar acá, «Te deben» + «Últimas emitidas»
+        // H-A4-5: aterrizaje en el listado -- nada que pintar acá, «Te deben» + «Mis comprobantes»
         // (con el pill "Nueva factura" que entra al wizard) van más abajo, fuera de este bloque.
         null
       ) : facturaId !== null && borradorPerdido === facturaId ? (
@@ -685,17 +693,17 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
         <>
           <ResumenFacturacion ref={refResumen} />
 
-          <SeccionMeDeben ref={refMeDeben} />
+          <SeccionMeDeben ref={refMeDeben} onVerDetalle={abrirDetalle} />
 
           {/* Rótulo de sección + alta (CLAUDE.md §5): pill blanco con el verbo textual del repo,
               NUNCA un FAB -- compite con el mic. Reusa `nuevaFactura`, la MISMA función que ya
               resetea el wizard para arrancar otra factura desde los estados terminales
               (comprobante/rechazada/cancelada) -- tocarla acá no inventa un camino nuevo, sólo le
               agrega una segunda entrada. Va inmediatamente ANTES de `SeccionMisComprobantes`, que
-              es la lista que rotula -- ese componente ya NO lleva su propio `<h2>` ("Mis
-              comprobantes"), este rótulo lo reemplaza para no duplicar el encabezado. */}
+              es la lista que rotula -- ese componente ya NO lleva su propio `<h2>`, para no duplicar el
+              encabezado. */}
           <div className="facturacion-screen__fila-lbl">
-            <span className="facturacion-screen__lista-lbl">Últimas emitidas</span>
+            <span className="facturacion-screen__lista-lbl">Mis comprobantes</span>
             {/* Sólo si se puede facturar: con la cuenta bloqueada el botón no haría nada. */}
             {gate.tipo === 'listo' && (
               <button
@@ -712,7 +720,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
             )}
           </div>
 
-          <SeccionMisComprobantes ref={refComprobantes} cuit={cuitConocido} onVerDetalle={setDetalleComprobante} />
+          <SeccionMisComprobantes ref={refComprobantes} cuit={cuitConocido} onVerDetalle={abrirDetalle} />
         </>
       )}
 
@@ -723,7 +731,10 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
         <DetalleComprobante
           comprobante={detalleComprobante}
           onCerrar={() => setDetalleComprobante(null)}
-          onCobroCambiado={() => void refMeDeben.current?.recargar()}
+          onCobroCambiado={() => {
+            void refMeDeben.current?.recargar();
+            void refComprobantes.current?.recargar();
+          }}
         />
       )}
 
