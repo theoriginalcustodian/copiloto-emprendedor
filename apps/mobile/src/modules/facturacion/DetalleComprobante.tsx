@@ -263,7 +263,7 @@ const styles = StyleSheet.create({
   desplazable: { flexGrow: 0, flexShrink: 1 },
   // El vidrio se estira detrás del contenido; el radio y el recorte los pone el primitivo.
   panel: { ...StyleSheet.absoluteFill },
-  encabezado: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  encabezado: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   dato: { gap: 2 },
   etiqueta: { fontSize: 10, letterSpacing: 1.2, textTransform: 'uppercase' },
 });
