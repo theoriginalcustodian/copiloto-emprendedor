@@ -30,7 +30,7 @@ onFlowComplete:
       MS: "1500"
 - takeScreenshot: g1-gasto-con-teclado
 - repeat:
-    times: 20
+    times: 8
     commands:
       - runFlow:
           file: _rec-decir.yaml
@@ -41,15 +41,26 @@ onFlowComplete:
           env:
             MS: "3000"
 - takeScreenshot: h1-hilo-largo
-- runFlow: _rec-reabrir.yaml
-- takeScreenshot: h2-reabierta-0s
+- launchApp:
+    stopApp: true
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "8000"
+- takeScreenshot: h2-reabierta
+# Si abre en Mi día, se sube la charla arrastrando.
+- runFlow:
+    when:
+      visible:
+        id: chat-composer-tocar
+    commands:
+      - swipe:
+          start: 50%, 82%
+          end: 50%, 10%
+          duration: 400
+- takeScreenshot: h3-al-subir
 - runFlow:
     file: _rec-espera.yaml
     env:
       MS: "3000"
-- takeScreenshot: h3-reabierta-3s
-- runFlow:
-    file: _rec-espera.yaml
-    env:
-      MS: "5000"
-- takeScreenshot: h4-reabierta-8s
+- takeScreenshot: h4-a-los-3s
