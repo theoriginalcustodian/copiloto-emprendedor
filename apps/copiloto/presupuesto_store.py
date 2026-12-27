@@ -25,6 +25,7 @@ from typing import Callable
 
 import psycopg2.errors
 
+from afip_rules import facturado_filtro_sql
 from evento_store import registrar_evento
 from importes import decimal_exacto
 from paginado import cursor_siguiente
@@ -106,6 +107,13 @@ class TransicionInvalida(Exception):
         super().__init__(f"un presupuesto {desde} no puede pasar a {hacia}")
         self.desde, self.hacia = desde, hacia
 
+
+class PresupuestoFacturado(TransicionInvalida):
+    """No se marca «no me lo tomaron» un presupuesto con una factura vigente. `MOTIVO` se le muestra a la persona."""
+
+    MOTIVO = "El presupuesto ya tiene una factura emitida: no se puede marcar como no tomado."
+
+
 def workflow_id_de_factura(cliente_id: str, factura_id: str) -> str:
     """El `workflow_id` que `afip_comprobantes` guarda para una factura.
 
@@ -154,10 +162,17 @@ def presupuesto_de_workflow(cliente_id: str, workflow_id: str | None) -> int | N
 # `facturado` cruza contra el comprobante REAL (el que tiene CAE), no contra el borrador. El link no
 # necesitó ninguna columna nueva ni tocar el workflow de facturación: `afip_comprobantes.workflow_id`
 # ya existía. Se arma en SQL el mismo id que construye `workflow_id_de_factura`.
+_DE_ESTE_PRESUPUESTO = ("c.cliente_id = p.cliente_id "
+                        "AND c.workflow_id = 'factura-' || p.cliente_id::text || '-' || p.factura_id")
+
+# Factura VIGENTE: la que impide desestimar. Es más estricta que `facturado`: una anulada o una de prueba con la
+# cuenta en producción dejan el presupuesto libre.
+_FACTURA_VIGENTE = (f"EXISTS (SELECT 1 FROM {_COMPROBANTES} c WHERE {_DE_ESTE_PRESUPUESTO} "
+                    f"AND c.estado <> 'anulada' AND {facturado_filtro_sql('c')})")
+
 _DERIVADOS = f"""
     EXISTS (SELECT 1 FROM {_COMPROBANTES} c
-             WHERE c.cliente_id = p.cliente_id
-               AND c.workflow_id = 'factura-' || p.cliente_id::text || '-' || p.factura_id)
+             WHERE {_DE_ESTE_PRESUPUESTO})
         AS facturado,
     (SELECT r.id FROM {_TABLE} r
       WHERE r.cliente_id = p.cliente_id AND r.reemplaza_a = p.id
@@ -365,6 +380,9 @@ class PresupuestoStore:
         y después escribir: entre la lectura y la escritura entra la otra request —el emprendedor
         desestimando desde el teléfono mientras el copiloto aprueba por voz— y las dos verían
         `pendiente`. Con el estado esperado en el `WHERE`, la segunda toca 0 filas y se entera.
+
+        Desestimar uno con factura vigente levanta `PresupuestoFacturado` (→ 409). La condición va en el mismo
+        `UPDATE`, así la factura que entra después de la lectura también lo frena.
         """
         if nuevo not in ESTADOS:
             raise ValueError(f"estado desconocido: {nuevo!r}")
@@ -378,15 +396,18 @@ class PresupuestoStore:
             if nuevo != actual:      # idempotente: re-marcar lo mismo no es error y no toca nada
                 if nuevo not in TRANSICIONES.get(actual, ()):
                     raise TransicionInvalida(actual, nuevo)
-                cur.execute(f"UPDATE {_TABLE} SET estado=%s, estado_actualizado_en=now() "
-                            f"WHERE cliente_id=%s AND id=%s AND estado=%s",
+                sin_factura = f" AND NOT {_FACTURA_VIGENTE}" if nuevo == DESESTIMADO else ""
+                cur.execute(f"UPDATE {_TABLE} p SET estado=%s, estado_actualizado_en=now() "
+                            f"WHERE p.cliente_id=%s AND p.id=%s AND p.estado=%s{sin_factura}",
                             (nuevo, self._cid, presupuesto_id, actual))
                 if cur.rowcount == 0:
-                    # Alguien lo movió entre el SELECT y el UPDATE. Se relee y se decide con el valor real
-                    # en vez de responder un éxito que no ocurrió.
-                    cur.execute(f"SELECT estado FROM {_TABLE} WHERE cliente_id=%s AND id=%s",
-                                (self._cid, presupuesto_id))
+                    # Alguien lo movió entre el SELECT y el UPDATE, o tiene factura. Se relee y se decide con el
+                    # valor real en vez de responder un éxito que no ocurrió.
+                    cur.execute(f"SELECT p.estado, {_FACTURA_VIGENTE} FROM {_TABLE} p "
+                                f"WHERE p.cliente_id=%s AND p.id=%s", (self._cid, presupuesto_id))
                     otro = cur.fetchone()
+                    if nuevo == DESESTIMADO and otro and otro[1]:
+                        raise PresupuestoFacturado(otro[0], nuevo)
                     raise TransicionInvalida((otro[0] if otro else actual), nuevo)
                 # `ESTADO_PRESUPUESTO` cambió (§2.2): el derivador invalida la arista de estado anterior y
                 # crea la nueva. Se loggea sólo acá —después del UPDATE que sí movió una fila—: el camino
@@ -396,6 +417,13 @@ class PresupuestoStore:
         return self.detalle(presupuesto_id)
 
     # --- lectura -----------------------------------------------------------------
+
+    def ids_con_factura_vigente(self) -> set[int]:
+        """Los presupuestos que no se pueden desestimar."""
+        conn = self._conn_factory()
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT p.id FROM {_TABLE} p WHERE p.cliente_id=%s AND {_FACTURA_VIGENTE}", (self._cid,))
+            return {fila[0] for fila in cur.fetchall()}
 
     def _where(self, incluir_reemplazados: bool, estado: str | None = None) -> tuple[str, list]:
         """El filtro del listado, UNO solo: `listar` y `contar` lo comparten, así que el `total` que

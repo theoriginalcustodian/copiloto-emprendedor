@@ -37,8 +37,8 @@ from errores_web import (CONCEPTO_DUPLICADO, FALTA_CUIT,
                          PRESUPUESTO_NO_FACTURABLE,
                          PRESUPUESTO_YA_FACTURADO, TRANSICION_INVALIDA, conflicto)
 from log_estructurado import log_error
-from presupuesto_store import (APROBADO, ESTADOS, PENDIENTE, TRANSICIONES, TransicionInvalida,
-                               factura_id_de_presupuesto)
+from presupuesto_store import (APROBADO, ESTADOS, PENDIENTE, TRANSICIONES, PresupuestoFacturado,
+                               TransicionInvalida, factura_id_de_presupuesto)
 
 _log = logging.getLogger(__name__)
 
@@ -488,7 +488,8 @@ def create_presupuestos_app(
 
         Códigos: 400 estado desconocido · 404 no es de este tenant · 409 la transición no existe
         (`desestimado → aprobado` se resuelve emitiendo un presupuesto nuevo, y **volver a
-        `pendiente` no existe**: borraría información que alguien declaró).
+        `pendiente` no existe**: borraría información que alguien declaró). 409 también si se quiere desestimar
+        uno con factura vigente.
 
         Re-marcar el estado que ya tiene devuelve 200, no 409: repetir la misma orden no es un
         conflicto, y la app puede reintentar sin miedo si se le cortó la red.
@@ -499,6 +500,8 @@ def create_presupuestos_app(
         store = presupuesto_store_factory(cliente_id)
         try:
             presupuesto = await asyncio.to_thread(store.cambiar_estado, presupuesto_id, body.estado)
+        except PresupuestoFacturado as exc:
+            raise conflicto(PRESUPUESTO_YA_FACTURADO, exc.MOTIVO, estado=exc.desde) from None
         except TransicionInvalida as exc:
             raise conflicto(TRANSICION_INVALIDA, str(exc), estado=exc.desde) from None
         if presupuesto is None:

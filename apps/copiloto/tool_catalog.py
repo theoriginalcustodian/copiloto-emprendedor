@@ -55,7 +55,7 @@ from cobro_store import COBRADA, ORIGEN_MANUAL  # noqa: E402
 from mi_dia_tarjeta_store import HACIENDO, HECHA, PARA_HOY, EstadoInvalido  # noqa: E402
 from presupuesto_sugerencias import sugerencia_de_aprobacion  # noqa: E402
 from presupuesto_store import (APROBADO, DESESTIMADO, TRANSICIONES,  # noqa: E402
-                               TransicionInvalida)
+                               PresupuestoFacturado, TransicionInvalida)
 from cliente_store import (DOC_CUIT, DOC_DNI, LIMITES as LIMITES_CLIENTE,  # noqa: E402
                           documento_incoherente, es_consumidor_final, es_nombre_real,
                           inferir_doc_tipo, normalizar_documento)
@@ -1586,9 +1586,17 @@ def _run_marcar_presupuesto(arguments, ctx, idem_key, presupuesto_store_factory)
     # en vez de trabajar sobre el que está esperando respuesta.
     abiertos = [p for p in store.listar(limit=100)
                 if p["estado"] in TRANSICIONES and nuevo in TRANSICIONES[p["estado"]]]
+    facturados = store.ids_con_factura_vigente() if nuevo == DESESTIMADO else set()
     candidatos = ([p for p in abiertos if _coincide(referencia, p["numero"], p["receptor"]["nombre"],
                                                     p["concepto"], p["total"])]
                   if referencia else abiertos)
+    # Los facturados no se ofrecen. Si lo que nombró era sólo eso, se dice por qué.
+    frenados = [p for p in candidatos if p["id"] in facturados]
+    candidatos = [p for p in candidatos if p["id"] not in facturados]
+    motivo = ToolResult(tool_call_id=idem_key, is_write=False, status="ok",
+                        observation={"result": PresupuestoFacturado.MOTIVO})
+    if referencia and frenados and not candidatos:
+        return motivo
 
     presupuesto, problema = _elegir_uno(
         candidatos, f"ningún presupuesto que se pueda marcar como {nuevo}",
@@ -1602,6 +1610,8 @@ def _run_marcar_presupuesto(arguments, ctx, idem_key, presupuesto_store_factory)
                                                       for p in candidatos[:6]]})
     try:
         actualizado = store.cambiar_estado(presupuesto["id"], nuevo)
+    except PresupuestoFacturado:
+        return motivo
     except TransicionInvalida:
         # Se movió entre que lo listamos y lo escribimos (él desde el teléfono, el copiloto por voz).
         # Error de NEGOCIO como observación, nunca excepción: una excepción acá dispara el retry del

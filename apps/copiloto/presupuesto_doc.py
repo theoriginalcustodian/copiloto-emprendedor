@@ -18,9 +18,14 @@ sin log. El `documentId` es **camelCase**, dentro de `data`.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
+from importes import plata
+
 SLUG_CREAR_DOC = "GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN"
+# Lo que se puede reescribir. Cualquier otra cosa sale tal como vino.
+_NUMERO = re.compile(r"-?\d+(\.\d+)?")
 
 
 @dataclass(frozen=True)
@@ -64,12 +69,15 @@ def markdown_del_presupuesto(presupuesto: dict, *, perfil_negocio: dict | None =
         lineas.append(f"**Domicilio:** {receptor['domicilio']}")
     lineas.append("")
     lineas.append("### Detalle")
+    moneda = presupuesto.get("moneda") or "ARS"
+    simbolo = "$" if moneda == "ARS" else f"{moneda} "
     for it in presupuesto.get("items") or []:
         subtotal = _subtotal(it)
-        lineas.append(f"- {it.get('descripcion')} — {it.get('cantidad')} × "
-                      f"{it.get('precio_unitario')} = {subtotal}")
+        lineas.append(f"- {it.get('descripcion')} — {_cantidad(it.get('cantidad'))} × "
+                      f"{_importe(it.get('precio_unitario'), simbolo)} = "
+                      f"{_importe(subtotal, simbolo) if subtotal else ''}")
     lineas.append("")
-    lineas.append(f"### Total: {presupuesto.get('total')} {presupuesto.get('moneda') or ''}".rstrip())
+    lineas.append(f"### Total: {_importe(presupuesto.get('total'), simbolo)}")
     if perfil.get("horario_atencion"):
         lineas.append("")
         lineas.append(f"_Horario de atención: {perfil['horario_atencion']}_")
@@ -83,6 +91,35 @@ def _subtotal(item: dict) -> str:
                     * Decimal(str(item.get("precio_unitario", 0)))).quantize(Decimal("0.01")))
     except Exception:  # noqa: BLE001 — el subtotal es cosmético; nunca romper el documento por él
         return ""
+
+
+def _partes(valor) -> tuple[str, str] | None:
+    """`(entero con puntos de miles, decimales)`, o None si no es un número escrito así."""
+    texto = str(valor).strip()
+    if not _NUMERO.fullmatch(texto):
+        return None
+    entero, _, decimales = texto.partition(".")
+    return plata(entero)[:-len(",00")].replace("$", ""), decimales
+
+
+def _importe(valor, simbolo: str) -> str:
+    """`"11500.00"` → `"$11.500,00"`. No redondea: un precio con tres decimales los muestra todos (E1.109)."""
+    partes = _partes(valor)
+    if partes is None:
+        return str(valor)
+    miles, decimales = partes
+    signo = "-" if miles.startswith("-") else ""
+    return f"{signo}{simbolo}{miles.lstrip('-')},{decimales:0<2}"
+
+
+def _cantidad(valor) -> str:
+    """`"2.00"` → `"2"`, `"11500.00"` → `"11.500"`: la regla de `formatearCantidad` de `core`."""
+    partes = _partes(valor)
+    if partes is None:
+        return str(valor)
+    miles, decimales = partes
+    decimales = decimales.rstrip("0")
+    return f"{miles},{decimales}" if decimales else miles
 
 
 def _primer(res, *claves):
