@@ -16,56 +16,33 @@ onFlowComplete:
     env:
       ACCION: presupuesto
       CORREO: ${CORREO}
-      CONCEPTO: "Recorrida estados"
-- runFlow:
-    when:
-      notVisible:
-        id: tile-presupuestos
-    commands:
-      - tapOn:
-          id: panel-funciones-pestana
-          optional: true
-      - waitForAnimationToEnd
-- tapOn:
-    id: tile-presupuestos
-    optional: true
-- extendedWaitUntil:
-    visible:
-      id: presupuestos-nuevo
-    timeout: 60000
-    optional: true
+      CONCEPTO: "Rec estados"
+- runFlow: _rec-ir-presupuestos.yaml
+- runFlow: _rec-abrir.yaml
 - waitForAnimationToEnd
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: presupuesto-card-${output.presuId}-abrir
-- extendedWaitUntil:
-    visible:
-      id: detalle-presupuesto
-    timeout: 30000
-    optional: true
-- waitForAnimationToEnd
-- takeScreenshot: 01-pendiente
+- takeScreenshot: est-01-pendiente
 - scrollUntilVisible:
     element:
       id: detalle-presupuesto-desestimar
     timeout: 15000
     optional: true
 - waitForAnimationToEnd
-- takeScreenshot: 02-acciones
+- waitForAnimationToEnd
+- takeScreenshot: est-02-acciones
 - tapOn:
     id: detalle-presupuesto-desestimar
-    optional: true
+    repeat: 2
+    delay: 80
 - waitForAnimationToEnd
 - waitForAnimationToEnd
 - waitForAnimationToEnd
-- takeScreenshot: 03-un-toque
+- takeScreenshot: est-03-doble-toque
 - runScript:
     file: ../scripts/rec-datos.js
     env:
       ACCION: contar_presupuestos
       CORREO: ${CORREO}
-      TEXTO: "Recorrida estados"
+      TEXTO: "Rec estados"
 - scrollUntilVisible:
     element:
       id: detalle-presupuesto-estado
@@ -73,17 +50,50 @@ onFlowComplete:
     timeout: 15000
     optional: true
 - waitForAnimationToEnd
-- takeScreenshot: 04-estado
-- tapOn:
-    id: detalle-presupuesto-facturar
+- takeScreenshot: est-04-estado
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: detalle-presupuesto-cerrar
+- scrollUntilVisible:
+    element:
+      id: presupuesto-card-${output.presuId}-estado
+    timeout: 15000
     optional: true
 - waitForAnimationToEnd
 - waitForAnimationToEnd
+- takeScreenshot: est-05-lista
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+    optional: true
 - waitForAnimationToEnd
-- takeScreenshot: 05-facturar-desestimado
-- tapOn:
-    id: detalle-presupuesto-cerrar
+- runFlow: _rec-ir-presupuestos.yaml
+- scrollUntilVisible:
+    element:
+      id: presupuesto-card-${output.presuId}-estado
+    timeout: 15000
     optional: true
 - waitForAnimationToEnd
 - waitForAnimationToEnd
-- takeScreenshot: 06-lista-con-estado
+- takeScreenshot: est-06-lista-reabierta
+- runFlow: _rec-abrir.yaml
+- waitForAnimationToEnd
+- takeScreenshot: est-07-detalle-reabierto
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: detalle-presupuesto-facturar
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: est-08-facturar-desestimado
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Rec estados"

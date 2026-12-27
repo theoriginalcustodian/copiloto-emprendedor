@@ -16,36 +16,11 @@ onFlowComplete:
     env:
       ACCION: presupuesto
       CORREO: ${CORREO}
-      CONCEPTO: "Recorrida corregir"
-- runFlow:
-    when:
-      notVisible:
-        id: tile-presupuestos
-    commands:
-      - tapOn:
-          id: panel-funciones-pestana
-          optional: true
-      - waitForAnimationToEnd
-- tapOn:
-    id: tile-presupuestos
-    optional: true
-- extendedWaitUntil:
-    visible:
-      id: presupuestos-nuevo
-    timeout: 60000
-    optional: true
+      CONCEPTO: "Rec corregir"
+- runFlow: _rec-ir-presupuestos.yaml
+- runFlow: _rec-abrir.yaml
 - waitForAnimationToEnd
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: presupuesto-card-${output.presuId}-abrir
-- extendedWaitUntil:
-    visible:
-      id: detalle-presupuesto
-    timeout: 30000
-    optional: true
-- waitForAnimationToEnd
-- takeScreenshot: 01-detalle
+- takeScreenshot: cor-01-detalle
 - runFlow:
     file: _rec-tocar.yaml
     env:
@@ -56,12 +31,8 @@ onFlowComplete:
     timeout: 30000
     optional: true
 - waitForAnimationToEnd
-- takeScreenshot: 02-corregir
-- scrollUntilVisible:
-    element:
-      id: formulario-presupuesto-item-0-precio
-    timeout: 15000
-    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: cor-02-formulario
 - runFlow:
     file: _rec-tocar.yaml
     env:
@@ -70,11 +41,61 @@ onFlowComplete:
 - inputText: "2000"
 - pressKey: Enter
 - waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: cor-03-precio-cambiado
+- back
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: cor-04-atras
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Rec corregir"
+- runFlow:
+    when:
+      notVisible:
+        id: detalle-presupuesto
+    commands:
+      - runFlow: _rec-ir-presupuestos.yaml
+      - runFlow: _rec-abrir.yaml
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: detalle-presupuesto-corregir
+- extendedWaitUntil:
+    visible:
+      id: formulario-presupuesto
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: cor-05-reabrir-formulario
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-presupuesto-item-0-precio
+- eraseText: 20
+- inputText: "2000"
+- pressKey: Enter
+- waitForAnimationToEnd
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: formulario-presupuesto-item-1-descripcion
+- eraseText: 30
+- inputText: "Pintura nueva"
+- pressKey: Enter
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element:
       id: formulario-presupuesto-guardar
     timeout: 15000
     optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: cor-06-antes-de-guardar
 - runFlow:
     file: _rec-tocar.yaml
     env:
@@ -85,50 +106,54 @@ onFlowComplete:
     timeout: 60000
     optional: true
 - waitForAnimationToEnd
-- takeScreenshot: 03-detalle-nuevo
+- waitForAnimationToEnd
+- takeScreenshot: cor-07-detalle-nuevo
 - runScript:
     file: ../scripts/rec-datos.js
     env:
       ACCION: contar_presupuestos
       CORREO: ${CORREO}
-      TEXTO: "Recorrida corregir"
+      TEXTO: "Rec corregir"
 - scrollUntilVisible:
     element:
       id: detalle-presupuesto-reemplaza-a
     timeout: 15000
     optional: true
 - waitForAnimationToEnd
-- takeScreenshot: 04-reemplaza-a
-- tapOn:
-    id: detalle-presupuesto-cerrar
-    optional: true
 - waitForAnimationToEnd
+- takeScreenshot: cor-08-reemplaza-a
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: presupuestos-toggle-historial
+      ID: detalle-presupuesto-cerrar
+- waitForAnimationToEnd
+- takeScreenshot: cor-09-lista
+- scrollUntilVisible:
+    element:
+      id: presupuestos-toggle-historial
+    timeout: 90000
+    speed: 80
+    centerElement: true
+    optional: true
+- takeScreenshot: cor-09b-boton-historial
+- tapOn:
+    id: presupuestos-toggle-historial
+    optional: true
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
-      id: presupuestos-nuevo
-    direction: UP
+      id: presupuesto-card-${output.presuId}-abrir
     timeout: 15000
     optional: true
 - waitForAnimationToEnd
-- takeScreenshot: 05-historial
-- tapOn:
-    text: "Recorrida corregir|Cliente de recorrida"
-    index: 1
-    optional: true
-- extendedWaitUntil:
-    visible:
-      id: detalle-presupuesto
-    timeout: 30000
-    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: cor-10-historial
+- runFlow: _rec-abrir.yaml
 - scrollUntilVisible:
     element:
       id: detalle-presupuesto-reemplazado-por
     timeout: 15000
     optional: true
 - waitForAnimationToEnd
-- takeScreenshot: 06-el-viejo
+- waitForAnimationToEnd
+- takeScreenshot: cor-11-viejo

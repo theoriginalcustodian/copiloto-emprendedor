@@ -1,0 +1,17 @@
+# Abre el presupuesto creado por el guion.
+appId: app.copiloto.emprendedor.e2e
+---
+- scrollUntilVisible:
+    element:
+      id: presupuesto-card-${output.presuId}-abrir
+    timeout: 20000
+    centerElement: true
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    id: presupuesto-card-${output.presuId}-abrir
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto
+    timeout: 30000
+- waitForAnimationToEnd

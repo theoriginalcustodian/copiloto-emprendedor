@@ -16,38 +16,15 @@ onFlowComplete:
     env:
       ACCION: presupuesto
       CORREO: ${CORREO}
-      CONCEPTO: "Recorrida facturar"
-- runFlow:
-    when:
-      notVisible:
-        id: tile-presupuestos
-    commands:
-      - tapOn:
-          id: panel-funciones-pestana
-          optional: true
-      - waitForAnimationToEnd
-- tapOn:
-    id: tile-presupuestos
-    optional: true
-- extendedWaitUntil:
-    visible:
-      id: presupuestos-nuevo
-    timeout: 60000
-    optional: true
+      CONCEPTO: "Rec facturar"
+- runFlow: _rec-ir-presupuestos.yaml
+- runFlow: _rec-abrir.yaml
 - waitForAnimationToEnd
-- runFlow:
-    file: _rec-tocar.yaml
-    env:
-      ID: presupuesto-card-${output.presuId}-abrir
-- extendedWaitUntil:
-    visible:
-      id: detalle-presupuesto
-    timeout: 30000
-    optional: true
+- takeScreenshot: fac-01-detalle
 - tapOn:
     id: detalle-presupuesto-facturar
-    optional: true
-- waitForAnimationToEnd
+    repeat: 2
+    delay: 80
 - extendedWaitUntil:
     visible:
       id: pantalla-facturacion
@@ -55,24 +32,14 @@ onFlowComplete:
     optional: true
 - waitForAnimationToEnd
 - waitForAnimationToEnd
-- takeScreenshot: 01-factura
-- scroll
 - waitForAnimationToEnd
-- takeScreenshot: 02-factura-pie
+- takeScreenshot: fac-02-borrador
 - runScript:
     file: ../scripts/rec-datos.js
     env:
       ACCION: contar_presupuestos
       CORREO: ${CORREO}
-      TEXTO: "Recorrida facturar"
-- back
-- waitForAnimationToEnd
-- waitForAnimationToEnd
-- takeScreenshot: 03-atras
-- back
-- waitForAnimationToEnd
-- waitForAnimationToEnd
-- takeScreenshot: 04-atras-2
+      TEXTO: "Rec facturar"
 - stopApp
 - launchApp:
     clearState: false
@@ -82,34 +49,125 @@ onFlowComplete:
     timeout: 60000
     optional: true
 - waitForAnimationToEnd
+- runFlow: _rec-ir-presupuestos.yaml
+- runFlow: _rec-abrir.yaml
+- waitForAnimationToEnd
+- takeScreenshot: fac-04-detalle-con-borrador
 - runFlow:
-    when:
-      notVisible:
-        id: tile-presupuestos
-    commands:
-      - tapOn:
-          id: panel-funciones-pestana
-          optional: true
-      - waitForAnimationToEnd
-- tapOn:
-    id: tile-presupuestos
-    optional: true
+    file: _rec-tocar.yaml
+    env:
+      ID: detalle-presupuesto-continuar-factura|detalle-presupuesto-facturar
 - extendedWaitUntil:
     visible:
-      id: presupuestos-nuevo
+      id: pantalla-facturacion
     timeout: 60000
     optional: true
 - waitForAnimationToEnd
 - waitForAnimationToEnd
-- takeScreenshot: 05-lista
+- takeScreenshot: fac-05-continuar
+- runFlow:
+    when:
+      visible:
+        id: facturacion-paso-datos-venta-fecha-dia
+    commands:
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-dia
+      - inputText: ${DIA}
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-mes
+      - inputText: ${MES}
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-anio
+      - inputText: ${ANIO}
+      - pressKey: Enter
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-datos-venta-condicion-venta-opcion-contado
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-datos-venta-continuar
+      - waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: fac-06-paso-siguiente
+- runFlow:
+    when:
+      visible:
+        id: facturacion-paso-items-continuar|facturacion-paso-items-siguiente
+    commands:
+      - takeScreenshot: fac-07-items
+      - tapOn:
+          id: facturacion-paso-items-continuar|facturacion-paso-items-siguiente
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      visible:
+        id: facturacion-paso-cliente-continuar
+    commands:
+      - takeScreenshot: fac-08-cliente
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-cliente-condicion-iva-opcion-5
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-cliente-tipo-doc-opcion-99
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-cliente-continuar
+      - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-resumen-confirmar
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: fac-09-resumen
 - runFlow:
     file: _rec-tocar.yaml
     env:
-      ID: presupuesto-card-${output.presuId}-abrir
+      ID: facturacion-paso-resumen-confirmar
 - extendedWaitUntil:
     visible:
-      id: detalle-presupuesto
-    timeout: 30000
+      text: "CAE: [0-9]+"
+    timeout: 90000
     optional: true
 - waitForAnimationToEnd
-- takeScreenshot: 06-detalle-despues
+- takeScreenshot: fac-11-emitida
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_comprobantes
+      CORREO: ${CORREO}
+      TEXTO: "7321"
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- runFlow: _rec-ir-presupuestos.yaml
+- scrollUntilVisible:
+    element:
+      id: presupuesto-card-${output.presuId}-badge-facturado
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: fac-12-lista
+- runFlow: _rec-abrir.yaml
+- waitForAnimationToEnd
+- takeScreenshot: fac-13-detalle-facturado
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Rec facturar"
