@@ -254,6 +254,7 @@ export function DetallePresupuesto({
   const completo = lectura === 'ok' || p.items.length > 0;
   // Con un borrador sin emitir sí se ofrece: el borrador pudo cancelarse.
   const puedeDesestimar = lectura === 'ok' && !yaFacturado && p.estado !== 'desestimado';
+  const propsFacturar = { onClick: () => void facturar(), disabled: estadoFacturar === 'enviando' || marcando };
 
   return (
     <div ref={foco} tabIndex={-1} className="detalle-presupuesto" data-testid="detalle-presupuesto">
@@ -382,15 +383,17 @@ export function DetallePresupuesto({
         )}
 
         <div className="detalle-presupuesto__acciones" data-testid="detalle-presupuesto-acciones">
-          {p.estado !== 'desestimado' && !yaFacturado && (
-            <Button
-              onClick={() => void facturar()}
-              disabled={estadoFacturar === 'enviando' || marcando}
-              data-testid={hayBorradorPendiente ? 'detalle-presupuesto-continuar-factura' : 'detalle-presupuesto-facturar'}
-            >
-              {estadoFacturar === 'enviando' ? 'Preparando…' : hayBorradorPendiente ? 'Continuar la factura' : 'Facturar'}
-            </Button>
-          )}
+          {/* Dos ids literales, una sola acción: el control de paridad con mobile sólo lee literales. */}
+          {p.estado !== 'desestimado' && !yaFacturado &&
+            (hayBorradorPendiente ? (
+              <Button {...propsFacturar} data-testid="detalle-presupuesto-continuar-factura">
+                {estadoFacturar === 'enviando' ? 'Preparando…' : 'Continuar la factura'}
+              </Button>
+            ) : (
+              <Button {...propsFacturar} data-testid="detalle-presupuesto-facturar">
+                {estadoFacturar === 'enviando' ? 'Preparando…' : 'Facturar'}
+              </Button>
+            ))}
           <Button variant="cancel" onClick={() => onCorregir(p)} disabled={!completo || marcando || recienMarcado} data-testid="detalle-presupuesto-corregir">
             Corregir
           </Button>
