@@ -121,10 +121,10 @@ export function AnilloCategorias({ porciones, epigrafe, testID }: { porciones: r
               style={pressableStyle([styles.fila, i > 0 && { borderTopWidth: 1, borderTopColor: conAlfa(tema.color.texto, 0.12) }], PRESS_FADE)}
             >
               <View style={[styles.muestra, { backgroundColor: a.color }]} />
-              {/* Con letra grande el importe baja debajo del nombre en vez de cortarlo. */}
+              {/* Si no entran los dos, bajan las cifras: el nombre no se achica (en Android se partía letra por letra). */}
               <View style={styles.filaContenido}>
               <Text
-                style={{ flexGrow: 1, flexShrink: 1, color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: activa ? tema.fuente.uiSemibold : tema.fuente.ui }}
+                style={{ flexGrow: 1, flexShrink: 0, maxWidth: '100%', color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: activa ? tema.fuente.uiSemibold : tema.fuente.ui }}
               >
                 {a.categoria}
               </Text>

@@ -246,7 +246,8 @@ export function PantallaInteligencia() {
             // sin dato el chip no se dibuja — nunca una fecha fabricada.
             chip={chipDeCaja(portada.caja) ?? undefined}
           >
-            <View style={styles.filaEntre}>
+            {/* Con doce cifras los dos importes se tocaban. */}
+            <View style={[styles.filaEntre, { columnGap: 16 }]}>
               {(
                 [
                   ['Entró', portada.mes.ingresos],
