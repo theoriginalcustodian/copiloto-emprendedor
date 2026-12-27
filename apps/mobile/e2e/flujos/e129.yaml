@@ -1,7 +1,7 @@
 # Sólo para las fotos de E1.129. Esta rama no se mergea.
 appId: app.copiloto.emprendedor.e2e
 name: e129
-tags: [e129]
+tags: [fotos]
 ---
 - runScript:
     file: ../scripts/e129.js
