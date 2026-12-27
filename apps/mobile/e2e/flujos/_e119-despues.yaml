@@ -1,13 +1,12 @@
 appId: app.copiloto.emprendedor.e2e
 ---
-- back
+- tapOn:
+    id: glass-volver
 - extendedWaitUntil:
     visible:
-      id: metodo-mail
+      id: registro-email
     timeout: 60000
 - waitForAnimationToEnd
-- tapOn:
-    id: metodo-mail
 - tapOn:
     id: registro-email
 - inputText: ${CORREO}

@@ -51,7 +51,6 @@ if [ "$E119_QUE" = medir ]; then
   cerrar_teclado; sleep 5; medir midia-5s-despues chat-composer chat-enviar chat-composer-tocar
   paso chat-teclado; medir chat-con-teclado chat-composer chat-enviar; foto claro-chat-teclado
   cerrar_teclado; sleep 5; medir chat-5s-despues chat-composer chat-enviar
-  adb shell input tap 540 300 >/dev/null; sleep 1
   paso conexion; cerrar_teclado; sleep 5; medir ahora-no sheet-requiere-conexion-ahora-no sheet-requiere-conexion-conectar; foto claro-ahora-no
   paso funcion-teclado; medir funcion-con-teclado chat-composer chat-enviar; foto claro-funcion-teclado
   cerrar_teclado; sleep 5; medir funcion-5s-despues chat-composer chat-enviar chat-composer-tocar; foto claro-funcion

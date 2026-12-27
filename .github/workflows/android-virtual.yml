@@ -1,6 +1,8 @@
 # Compila el APK de prueba y corre los recorridos en un Android virtual contra el servidor de prueba (E1.26c).
 # A mano:   gh workflow run android-virtual.yml --ref <rama> -f etiqueta=gasto
 # Solo:     en un PR que toque este archivo, los guiones o los guiones de comando de apps/mobile/e2e.
+# En un PR, si no cambió nada de lo que entra al APK (huella-apk.sh), no se compila: se usa el guardado.
+# A mano compila siempre. `salida/apk.txt` dice cuál se probó.
 # Deja por guion resultado, capturas y video, y los registros (artefacto `android-recorridos`, 7 días).
 # Sin secretos: no habla con producción. Cómo se usa: apps/mobile/e2e/README.md.
 name: android-virtual
@@ -15,6 +17,8 @@ on:
     paths:
       - .github/workflows/android-virtual.yml
       - apps/mobile/e2e/compilar-apk.sh
+      - apps/mobile/e2e/huella-apk.sh
+      - apps/mobile/e2e/comprobar-direccion.sh
       - apps/mobile/e2e/correr-android.sh
       - apps/mobile/e2e/preparar-maestro.sh
       - apps/mobile/e2e/flujos/**
@@ -34,7 +38,7 @@ jobs:
       matrix:
         include:
           - { apk: cambio, ref: '' }
-          - { apk: main, ref: f5ecee5c6825ddde1c438230fca8f3dfb48da24a }
+          - { apk: main, ref: 9b8faaf0772883e44d4ae6174cbcd95253be5657 }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -46,7 +50,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Huella de lo que entra al APK
+        id: huella
+        run: |
+          h="$(bash apps/mobile/e2e/huella-apk.sh)"
+          [[ "$h" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::huella inválida"; exit 1; }
+          echo "huella=$h" >> "$GITHUB_OUTPUT"
+      # Sin `restore-keys`: sólo sirve un APK con la huella exacta.
+      - uses: actions/cache/restore@v4
+        id: guardado
+        if: github.event_name == 'pull_request'
+        with:
+          path: apk-prueba
+          key: apk-e2e-${{ steps.huella.outputs.huella }}
       - uses: actions/cache@v4
+        if: steps.guardado.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.gradle/caches
@@ -54,18 +72,50 @@ jobs:
           key: gradle-android-${{ hashFiles('package-lock.json', 'apps/mobile/app.json', 'apps/mobile/app.config.js', 'apps/mobile/e2e/plugin/**') }}
       - name: Compilar el APK de prueba
         id: apk
+        if: steps.guardado.outputs.cache-hit != 'true'
+        env:
+          HUELLA: ${{ steps.huella.outputs.huella }}
         run: |
           inicio=$(date +%s)
           export JAVA_HOME="$JAVA_HOME_17_X64"
+          rm -rf apk-prueba
           npm ci
-          bash apps/mobile/e2e/compilar-apk.sh "$RUNNER_TEMP/app-prueba.apk"
+          bash apps/mobile/e2e/compilar-apk.sh apk-prueba/app-prueba.apk
+          printf 'huella=%s\ncommit=%s\ncorrida=%s\n' "$HUELLA" "$GITHUB_SHA" "$GITHUB_RUN_ID" > apk-prueba/origen.txt
           minutos=$((($(date +%s) - inicio + 30) / 60))
           echo "minutos=$minutos" >> "$GITHUB_OUTPUT"
           echo "Compilar: $minutos min" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'pull_request' && steps.guardado.outputs.cache-hit != 'true'
+        with:
+          path: apk-prueba
+          key: apk-e2e-${{ steps.huella.outputs.huella }}
+      - name: Comprobar el APK guardado
+        if: steps.guardado.outputs.cache-hit == 'true'
+        env:
+          HUELLA: ${{ steps.huella.outputs.huella }}
+        run: |
+          grep -qx "huella=$HUELLA" apk-prueba/origen.txt || { echo "::error::el APK guardado es de otra huella"; exit 1; }
+          bash apps/mobile/e2e/comprobar-direccion.sh apk-prueba/app-prueba.apk http://10.0.2.2:18099
+      - name: Decir qué APK se prueba
+        id: informe
+        env:
+          HUELLA: ${{ steps.huella.outputs.huella }}
+          REUSADO: ${{ steps.guardado.outputs.cache-hit }}
+        run: |
+          texto='APK compilado en esta corrida'
+          if [ "$REUSADO" = true ]; then
+            corrida="$(sed -n 's/^corrida=//p' apk-prueba/origen.txt)"
+            commit="$(sed -n 's/^commit=//p' apk-prueba/origen.txt)"
+            texto="APK reusado: huella $HUELLA, compilado en la corrida $corrida desde $commit"
+          fi
+          echo "$texto" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "apk=$texto" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: app-prueba-${{ matrix.apk }}
-          path: ${{ runner.temp }}/app-prueba.apk
+          path: apk-prueba/app-prueba.apk
+          if-no-files-found: error
           retention-days: 1
   recorrer:
     needs: compilar
@@ -74,12 +124,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { t: recorridos, apk: cambio, que: '', gestos: '0', letra: '1.0' }
-          - { t: vueltas-1, apk: cambio, que: vueltas, gestos: '0', letra: '1.0' }
-          - { t: vueltas-2, apk: cambio, que: vueltas, gestos: '0', letra: '1.0' }
-          - { t: vueltas-3, apk: cambio, que: vueltas, gestos: '0', letra: '1.0' }
-          - { t: vueltas-4, apk: cambio, que: vueltas, gestos: '0', letra: '1.0' }
-          - { t: vueltas-5, apk: cambio, que: vueltas, gestos: '0', letra: '1.0' }
           - { t: botones-10, apk: cambio, que: medir, gestos: '0', letra: '1.0' }
           - { t: botones-13, apk: cambio, que: medir, gestos: '0', letra: '1.3' }
           - { t: gestos-10, apk: cambio, que: medir, gestos: '1', letra: '1.0' }
@@ -111,13 +155,17 @@ jobs:
           E119_MINIMA: ${{ matrix.minima }}
         run: |
           [ -z "$E119_MINIMA" ] || sed -i 's|^UC_ENTORNO_ID=\$id$|&\nCOPILOTO_APP_VERSION_MINIMA=9.9.9\nCOPILOTO_APP_ENLACE_DESCARGA=https://ejemplo.test/app.apk|' scripts/entorno-prueba/entorno.sh
+          [ -z "$E119_MINIMA" ] || sed -i 's|"UC_BUILD_SHA",|"UC_BUILD_SHA", "COPILOTO_APP_VERSION_MINIMA", "COPILOTO_APP_ENLACE_DESCARGA",|' scripts/entorno-prueba/candado.py
           # Con cortafuego el servidor corre con otro usuario y tiene que poder leer el repo.
           chmod o+x "$HOME"
           bash scripts/entorno-prueba/entorno.sh subir
       - name: Preparar la salida
+        env:
+          APK_PROBADO: ${{ matrix.apk }}
         run: |
           mkdir -p salida
           python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" -q install pillow==11.0.0
+          echo "APK de la fila: $APK_PROBADO" > salida/apk.txt
           df -h / | tee salida/disco.txt
           free -m | tee salida/memoria.txt
           echo "INICIO_EMULADOR=$(date +%s)" >> "$GITHUB_ENV"

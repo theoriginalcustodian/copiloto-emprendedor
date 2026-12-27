@@ -11,6 +11,5 @@ appId: app.copiloto.emprendedor.e2e
     file: _abrir_funcion.yaml
     env:
       FUNCION: gastos
-- tapOn:
-    id: chat-composer-tocar
+- tapOn: "Anotá un gasto.*"
 - waitForAnimationToEnd
