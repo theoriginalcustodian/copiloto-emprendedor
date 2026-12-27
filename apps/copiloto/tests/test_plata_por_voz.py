@@ -587,6 +587,14 @@ def test_E1106_si_lo_nombrado_esta_facturado_dice_el_motivo(frase):
     assert store.cambios == [] and res.observation == {"result": _MOTIVO}
 
 
+def test_E1106_nombrar_por_numero_uno_facturado_no_descarta_otro_que_contiene_ese_digito():
+    """«1» también está en «11500.00»: sin el facturado queda un solo candidato, y descartar no tiene vuelta."""
+    store = _PresupuestoFake(filas=[_presu(1, 1, "Ana", total="50000.00"), _presu(2, 2, "Beto", total="11500.00")],
+                             facturados={1})
+    res = _correr("marcar_presupuesto", {"presupuesto": "1", "estado": "desestimado"}, presupuesto=store)
+    assert store.cambios == [] and res.observation == {"result": _MOTIVO}
+
+
 def test_E1106_aprobar_un_facturado_sigue_igual():
     store = _dos_de_la_panaderia(facturados={1})
     _correr("marcar_presupuesto", {"presupuesto": "87", "estado": "aprobado"}, presupuesto=store)

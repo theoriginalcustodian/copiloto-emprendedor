@@ -959,6 +959,30 @@ def test_E1106_ADVERSARIAL_el_presupuesto_ajeno_es_404_y_la_factura_ajena_no_blo
 
 
 @necesita_pg
+def test_E1106_ADVERSARIAL_los_ids_con_factura_no_traen_los_de_otra_cuenta(conn_de_tenant, facturable):
+    """La otra cuenta tiene SU presupuesto facturado: sin el filtro del SQL, aparece."""
+    _, cid, _ = facturable
+    otro = str(uuid.uuid4())
+    ajeno = TestClient(_app_real(conn_de_tenant, otro)).post("/presupuestos", json=_BODY).json()["presupuesto"]["id"]
+    PresupuestoStore(conn_de_tenant(otro), otro).marcar_factura(ajeno, f"presu-{ajeno}")
+    _facturar(conn_de_tenant, otro, ajeno)
+    duena = psycopg2.connect(os.environ["DATABASE_URL"])
+    try:
+        with duena.cursor() as cur:  # como en producción: sin RLS, en una transacción que se revierte
+            for tabla in ("copiloto_presupuestos", "afip_comprobantes"):
+                cur.execute(f"ALTER TABLE uc_factory.{tabla} NO FORCE ROW LEVEL SECURITY")
+        sin_cerrar = SimpleNamespace(cursor=duena.cursor, close=lambda: None, autocommit=False)
+        assert PresupuestoStore(lambda: sin_cerrar, cid).ids_con_factura_vigente() == set()
+    finally:
+        duena.rollback()
+        duena.close()
+        with conn_de_tenant(otro)() as conn, conn.cursor() as cur:
+            for tabla in ("afip_comprobantes", "copiloto_presupuesto_items", "copiloto_presupuestos",
+                          "copiloto_eventos"):
+                cur.execute(f"DELETE FROM uc_factory.{tabla} WHERE cliente_id = %s", (otro,))
+
+
+@necesita_pg
 def test_E1106_aprobar_uno_facturado_sigue_igual(conn_de_tenant, facturable):
     cli, cid, pid = facturable
     _facturar(conn_de_tenant, cid, pid)

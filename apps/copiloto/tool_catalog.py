@@ -1595,7 +1595,8 @@ def _run_marcar_presupuesto(arguments, ctx, idem_key, presupuesto_store_factory)
     candidatos = [p for p in candidatos if p["id"] not in facturados]
     motivo = ToolResult(tool_call_id=idem_key, is_write=False, status="ok",
                         observation={"result": PresupuestoFacturado.MOTIVO})
-    if referencia and frenados and not candidatos:
+    nombro_un_frenado = any(re.fullmatch(rf"0*{p['numero']}", referencia) for p in frenados)
+    if referencia and frenados and (not candidatos or nombro_un_frenado):
         return motivo
 
     presupuesto, problema = _elegir_uno(
