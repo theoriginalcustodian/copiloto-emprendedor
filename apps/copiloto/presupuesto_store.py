@@ -26,6 +26,7 @@ from typing import Callable
 import psycopg2.errors
 
 from evento_store import registrar_evento
+from importes import decimal_exacto
 from paginado import cursor_siguiente
 
 
@@ -479,7 +480,7 @@ class PresupuestoStore:
                 f"WHERE cliente_id=%s AND presupuesto_id=%s ORDER BY orden",
                 (self._cid, presupuesto_id))
             presupuesto["items"] = [
-                {"orden": o, "descripcion": d, "cantidad": dos_decimales(c),
-                 "precio_unitario": dos_decimales(p), "codigo": cod or ""}
+                {"orden": o, "descripcion": d, "cantidad": decimal_exacto(c),
+                 "precio_unitario": decimal_exacto(p), "codigo": cod or ""}
                 for o, d, c, p, cod in cur.fetchall()]
         return presupuesto
