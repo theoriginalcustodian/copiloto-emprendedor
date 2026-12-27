@@ -6,6 +6,7 @@ import { avisosDelFormulario, textoDeFalloAlGuardar, type DatosVentaInput, type 
 import { useTema } from '../../theme/ThemeProvider';
 import { CampoFecha, CampoSelect, FilaBotones, useRevelarCampo } from '../../theme/glass/campos';
 import { OPCIONES_CONCEPTO, OPCIONES_CONDICION_VENTA } from './catalogos';
+import { useSalidaDelPaso, type SalidaPaso } from './salidaDelPaso';
 
 /**
  * Paso 1 — Datos de venta. `fecha` + `concepto` (Productos/Servicios/Ambos) + `condicionVenta`, y con
@@ -26,6 +27,8 @@ export interface PasoDatosVentaProps {
   /** `true` cuando se llegó acá desde "Editar y confirmar" del resumen -- suma el botón de volver. */
   modoEdicion?: boolean;
   onVolverResumen?: () => void;
+  /** Sin esto el paso no atiende «atrás». */
+  salida?: SalidaPaso;
   testID?: string;
 }
 
@@ -34,6 +37,7 @@ export function PasoDatosVenta({
   onGuardar,
   modoEdicion = false,
   onVolverResumen,
+  salida,
   testID = 'facturacion-paso-datos-venta',
 }: PasoDatosVentaProps) {
   const tema = useTema();
@@ -48,6 +52,16 @@ export function PasoDatosVenta({
   const [enviando, setEnviando] = useState(false);
   const [fallo, setFallo] = useState<string | null>(null);
   const [sinEco, setSinEco] = useState(false);
+
+  const actual = JSON.stringify([fecha, concepto, condicionVenta, fechaServicioDesde, fechaServicioHasta, fechaVtoPago]);
+  const [inicial] = useState(actual);
+  const [guardado, setGuardado] = useState(actual);
+  useSalidaDelPaso(salida, {
+    // Un `motivo` tras guardar es que el servidor no tomó el dato.
+    cambios: actual !== guardado || (guardado !== inicial && estado.motivo != null),
+    ocupado: enviando,
+    alResumen: modoEdicion ? onVolverResumen : undefined,
+  });
 
   const requiereFechasServicio = concepto === '2' || concepto === '3';
   const listoLocal =
@@ -69,6 +83,7 @@ export function PasoDatosVenta({
         fechaVtoPago: requiereFechasServicio ? fechaVtoPago : null,
       });
       setSinEco(visto === false);
+      if (visto !== false) setGuardado(actual);
     } catch (err) {
       setFallo(textoDeFalloAlGuardar(err));
     } finally {

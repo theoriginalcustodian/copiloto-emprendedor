@@ -24,6 +24,7 @@ import {
   OPCIONES_TIPO_DOC,
   TIPO_DOC_CONSUMIDOR_FINAL,
 } from './catalogos';
+import { useSalidaDelPaso, type SalidaPaso } from './salidaDelPaso';
 
 type PasoEditable = 'datos_venta' | 'items' | 'cliente';
 
@@ -69,6 +70,8 @@ export interface PasoResumenProps {
   onConfirmar: () => Promise<ConfirmarResultado>;
   onCancelar: () => Promise<void>;
   onEditar: (paso: PasoEditable) => void;
+  /** Sin esto el paso no atiende «atrás». */
+  salida?: SalidaPaso;
   testID?: string;
 }
 
@@ -80,12 +83,15 @@ export function PasoResumen({
   onConfirmar,
   onCancelar,
   onEditar,
+  salida,
   testID = 'facturacion-paso-resumen',
 }: PasoResumenProps) {
   const tema = useTema();
   const [enviando, setEnviando] = useState(false);
   const [avisoNoOp, setAvisoNoOp] = useState<string | null>(null);
   const [eligiendoPaso, setEligiendoPaso] = useState(false);
+
+  useSalidaDelPaso(salida, { cambios: false, ocupado: enviando });
 
   async function confirmar() {
     setEnviando(true);

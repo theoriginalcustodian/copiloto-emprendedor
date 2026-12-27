@@ -114,6 +114,15 @@ function nombreMesActual(): string {
 
 type PasoEditable = Extract<PasoVisible, 'datos_venta' | 'items' | 'cliente'>;
 
+/** Lo que un pedido dejó para mostrar. */
+interface Anotacion {
+  estado?: EstadoFacturaResp;
+  datosVenta?: DatosVentaInput;
+  cliente?: ReceptorInput;
+  /** El paso que se editaba quedó guardado: se vuelve al resumen. */
+  alResumen?: boolean;
+}
+
 type EstadoGate =
   | { tipo: 'verificando' }
   | { tipo: 'sin_cuit' }
@@ -419,13 +428,25 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     if (salio) void refMeDeben.current?.recargar();
   }, [facturaId, salio]);
 
+  /**
+   * Único que anota lo que contestó un pedido sobre una factura, y sólo si sigue a la vista: la respuesta
+   * de una anterior no toca la nueva.
+   */
+  const anotar = useCallback((id: string, nuevo: Anotacion) => {
+    if (!vivo.current || facturaALaVista.current !== id) return;
+    if (nuevo.datosVenta) setDatosVentaLocal(nuevo.datosVenta);
+    if (nuevo.cliente) setClienteLocal(nuevo.cliente);
+    if (nuevo.estado) setEstadoFacturaActual(nuevo.estado);
+    if (nuevo.alResumen) setPasoEdicion(null);
+  }, []);
+
   /** Relectura simple, sin esperar nada. Para refrescos que NO siguen a un signal. */
   const actualizarEstado = useCallback(async () => {
     if (!facturaId) throw new Error('no hay una factura activa');
     const nuevo = await consultarEstadoFactura(facturaId);
-    if (vivo.current) setEstadoFacturaActual(nuevo);
+    anotar(facturaId, { estado: nuevo });
     return nuevo;
-  }, [facturaId]);
+  }, [facturaId, anotar]);
 
   /**
    * 🔴 **Relectura DESPUÉS DE UN SIGNAL — no alcanza con leer una vez.** Los `POST` de esta pantalla no
@@ -437,10 +458,10 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     async (previo: EstadoFacturaResp | null) => {
       if (!facturaId) return;
       const eco = await esperarEcoDelSignal(facturaId, previo);
-      if (vivo.current) setEstadoFacturaActual(eco.estado);
+      anotar(facturaId, { estado: eco.estado });
       return eco;
     },
-    [facturaId],
+    [facturaId, anotar],
   );
 
   /** Tras guardar un paso: visto el cambio (o no había ninguno) y sin nada pendiente, se vuelve al Resumen. */
@@ -450,10 +471,10 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       const visto = sinCambios || eco?.cambio !== false;
       // Un `motivo` nuevo es que el servidor no tomó el dato: el paso queda abierto y lo dice.
       const rechazado = eco?.estado.motivo != null && eco.estado.motivo !== previo?.motivo;
-      if (vivo.current && visto && !rechazado && eco?.estado.estado === 'esperando_confirmacion') setPasoEdicion(null);
+      if (facturaId && visto && !rechazado && eco?.estado.estado === 'esperando_confirmacion') anotar(facturaId, { alResumen: true });
       return visto;
     },
-    [actualizarEstadoTrasSignal],
+    [facturaId, anotar, actualizarEstadoTrasSignal],
   );
 
   const guardarDatosVenta = useCallback(
@@ -461,30 +482,30 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       if (!facturaId) return;
       const previo = estadoFacturaActual;
       await setDatosVenta(facturaId, datos);
-      if (vivo.current) setDatosVentaLocal(datos);
+      anotar(facturaId, { datosVenta: datos });
       return verPasoGuardado(previo, mismosDatos(datos, previo?.datosVenta));
     },
-    [facturaId, verPasoGuardado, estadoFacturaActual],
+    [facturaId, anotar, verPasoGuardado, estadoFacturaActual],
   );
 
   const agregarItemYActualizar = useCallback(
     async (item: NuevoItem) => {
       if (!facturaId || !estadoFacturaActual) throw new Error('no hay una factura activa');
       const leido = await guardarItem(facturaId, item, estadoFacturaActual);
-      if (leido && vivo.current) setEstadoFacturaActual(leido);
+      anotar(facturaId, { estado: leido ?? undefined });
       return leido;
     },
-    [facturaId, estadoFacturaActual],
+    [facturaId, anotar, estadoFacturaActual],
   );
 
   const quitarItemYActualizar = useCallback(
     async (item: ItemFactura, indice: number) => {
       if (!facturaId || !estadoFacturaActual) throw new Error('no hay una factura activa');
       const leido = await quitarItemYLeer(facturaId, item, indice, estadoFacturaActual);
-      if (leido && vivo.current) setEstadoFacturaActual(leido);
+      anotar(facturaId, { estado: leido ?? undefined });
       return leido;
     },
-    [facturaId, estadoFacturaActual],
+    [facturaId, anotar, estadoFacturaActual],
   );
 
   const guardarClienteYActualizar = useCallback(
@@ -492,10 +513,10 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       if (!facturaId) return;
       const previo = estadoFacturaActual;
       await setCliente(facturaId, receptor);
-      if (vivo.current) setClienteLocal(receptor);
+      anotar(facturaId, { cliente: receptor });
       return verPasoGuardado(previo, mismoReceptor(receptor, previo?.receptor));
     },
-    [facturaId, verPasoGuardado, estadoFacturaActual],
+    [facturaId, anotar, verPasoGuardado, estadoFacturaActual],
   );
 
   const confirmarYEmitir = useCallback(async (): Promise<ConfirmarResultado> => {
@@ -541,7 +562,11 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
    * estados terminales (comprobante/rechazada/cancelada, hacer otra) -- misma acción, dos lugares.
    */
   const nuevaFactura = useCallback(() => {
+    // Ya desde acá, sin esperar al render: lo que conteste la anterior no se anota.
+    facturaALaVista.current = null;
     setFacturaId(null);
+    // Corta la lectura del borrador adoptado: si llega tarde no pisa al nuevo.
+    setBorradorAdoptar(null);
     setEstadoFacturaActual(null);
     setDatosVentaLocal(null);
     setClienteLocal(null);

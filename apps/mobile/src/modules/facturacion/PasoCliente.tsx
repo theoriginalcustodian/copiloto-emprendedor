@@ -6,6 +6,7 @@ import { avisosDelFormulario, textoDeFalloAlGuardar, type EstadoFacturaResp, typ
 import { useTema } from '../../theme/ThemeProvider';
 import { CampoSelect, CampoTexto, FilaBotones, useRevelarCampo } from '../../theme/glass/campos';
 import { OPCIONES_CONDICION_IVA_RECEPTOR, OPCIONES_TIPO_DOC, TIPO_DOC_CONSUMIDOR_FINAL } from './catalogos';
+import { useSalidaDelPaso, type SalidaPaso } from './salidaDelPaso';
 
 /**
  * Paso 3 — Cliente (receptor). Se muestra tanto en `items_ok` como en `cliente_ok` -- ver el docstring
@@ -19,6 +20,8 @@ export interface PasoClienteProps {
   onGuardar: (receptor: ReceptorInput) => Promise<boolean | void>;
   modoEdicion?: boolean;
   onVolverResumen?: () => void;
+  /** Sin esto el paso no atiende «atrás». */
+  salida?: SalidaPaso;
   testID?: string;
 }
 
@@ -27,6 +30,7 @@ export function PasoCliente({
   onGuardar,
   modoEdicion = false,
   onVolverResumen,
+  salida,
   testID = 'facturacion-paso-cliente',
 }: PasoClienteProps) {
   const tema = useTema();
@@ -40,6 +44,16 @@ export function PasoCliente({
   const [enviando, setEnviando] = useState(false);
   const [fallo, setFallo] = useState<string | null>(null);
   const [sinEco, setSinEco] = useState(false);
+
+  const actual = JSON.stringify([condicionIva, tipoDoc, nroDoc, nombre, domicilio]);
+  const [inicial] = useState(actual);
+  const [guardado, setGuardado] = useState(actual);
+  useSalidaDelPaso(salida, {
+    // Un `motivo` tras guardar es que el servidor no tomó el dato.
+    cambios: actual !== guardado || (guardado !== inicial && estado.motivo != null),
+    ocupado: enviando,
+    alResumen: modoEdicion ? onVolverResumen : undefined,
+  });
 
   /**
    * 🔴 **Sólo se exige lo que el backend exige. Ni un campo más.**
@@ -81,6 +95,7 @@ export function PasoCliente({
         domicilio,
       });
       setSinEco(visto === false);
+      if (visto !== false) setGuardado(actual);
     } catch (err) {
       setFallo(textoDeFalloAlGuardar(err));
     } finally {
