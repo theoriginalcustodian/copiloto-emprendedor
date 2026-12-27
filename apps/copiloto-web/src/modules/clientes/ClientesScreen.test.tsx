@@ -102,6 +102,16 @@ describe('ClientesScreen — BL-J6 (chip de cartera independiente de la paginaci
     expect(screen.getByTestId('clientes-resumen-cifra')).toHaveTextContent('42');
   });
 
+  it('el bloque dice «En tu cartera»: la cifra cuenta clientes, no ventas', async () => {
+    mockListar.mockResolvedValue({ status: 'ok', clientes: [cliente()], total: 60, agregadosEsteMes: null });
+
+    render(<ClientesScreen />);
+
+    const bloque = await screen.findByTestId('clientes-resumen');
+    expect(bloque).toHaveTextContent('En tu cartera');
+    expect(bloque).not.toHaveTextContent('Le vendiste');
+  });
+
   it('sin agregado del backend (null) no hay chip — nunca «0 se agregaron»', async () => {
     mockListar.mockResolvedValue({ status: 'ok', clientes: [cliente()], total: 1, agregadosEsteMes: null });
 

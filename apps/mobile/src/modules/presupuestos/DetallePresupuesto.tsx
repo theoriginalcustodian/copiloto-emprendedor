@@ -26,6 +26,7 @@ import {
   cambiarEstadoPresupuesto,
   facturarPresupuesto,
   formatearFechaLarga,
+  formatearCantidad,
   formatearImporte,
   mailtoMandarPresupuesto,
   obtenerPresupuesto,
@@ -396,7 +397,7 @@ export function DetallePresupuesto({
                     {item.descripcion}
                   </Text>
                   <Text style={[tenue, styles.cifras]}>
-                    {item.cantidad} × {formatearImporte(item.precioUnitario)}
+                    {formatearCantidad(item.cantidad)} × {formatearImporte(item.precioUnitario)}
                   </Text>
                 </View>
               ))}
@@ -443,12 +444,12 @@ export function DetallePresupuesto({
               )}
               {p.reemplazaA != null && (
                 <Text testID={`${testID}-reemplaza-a`} style={tenue}>
-                  Reemplaza al presupuesto anterior (N° {p.reemplazaA}).
+                  Reemplaza a un presupuesto anterior.
                 </Text>
               )}
               {p.reemplazadoPor != null && (
                 <Text testID={`${testID}-reemplazado-por`} style={tenue}>
-                  Este presupuesto fue reemplazado por otro más nuevo (N° {p.reemplazadoPor}). Ya no es el vigente.
+                  Este presupuesto fue reemplazado por otro más nuevo. Ya no es el vigente.
                 </Text>
               )}
               {p.facturado && (
@@ -624,7 +625,7 @@ function HojaPresupuesto({
           {p.items.map((item) => (
             <View key={item.orden} style={styles.hojaFila}>
               <Text style={[styles.hojaDescripcion, { color: tema.color.texto, fontSize: 12, lineHeight: 17 }]}>{item.descripcion}</Text>
-              <Text style={[styles.hojaCantidad, styles.cifras, { color: tema.color.texto, fontSize: 12, lineHeight: 17 }]}>{item.cantidad}</Text>
+              <Text style={[styles.hojaCantidad, styles.cifras, { color: tema.color.texto, fontSize: 12, lineHeight: 17 }]}>{formatearCantidad(item.cantidad)}</Text>
               <Text style={[styles.hojaPrecio, styles.cifras, { color: tema.color.texto, fontSize: 12, lineHeight: 17 }]}>
                 {formatearImporte(item.precioUnitario)}
               </Text>
@@ -673,7 +674,7 @@ const styles = StyleSheet.create({
   hojaBloque: { borderTopWidth: 1, paddingVertical: 12, gap: 3 },
   hojaFila: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
   hojaDescripcion: { flex: 1 },
-  hojaCantidad: { width: 38, textAlign: 'right' },
+  hojaCantidad: { width: 64, textAlign: 'right' },
   hojaPrecio: { width: 92, textAlign: 'right' },
   hojaTotal: { borderTopWidth: 1.5, marginTop: 4, paddingTop: 12, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
 });

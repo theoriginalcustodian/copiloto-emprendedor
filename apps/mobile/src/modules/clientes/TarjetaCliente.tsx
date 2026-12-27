@@ -94,7 +94,7 @@ export function TarjetaCliente({ cliente, onPress, conDivisor = false }: Tarjeta
       <View style={styles.izquierda}>
         <View style={styles.nombre}>
           <Text
-            numberOfLines={1}
+            numberOfLines={2}
             style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base, lineHeight: 21, flexShrink: 1 }}
             testID={`cliente-${cliente.id}-nombre`}
           >
@@ -126,7 +126,7 @@ export function TarjetaCliente({ cliente, onPress, conDivisor = false }: Tarjeta
           </Text>
         )}
         {estado != null && (
-          <Text numberOfLines={1} style={tenue} testID={`cliente-${cliente.id}-estado`}>
+          <Text numberOfLines={2} style={[tenue, styles.estado]} testID={`cliente-${cliente.id}-estado`}>
             {estado.texto}
           </Text>
         )}
@@ -169,5 +169,6 @@ const styles = StyleSheet.create({
   casilla: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   izquierda: { flex: 1, gap: 2 },
   nombre: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  estado: { maxWidth: 110, textAlign: 'right' },
   derecha: { alignItems: 'flex-end', gap: 2, maxWidth: '45%' },
 });

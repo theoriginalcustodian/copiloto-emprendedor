@@ -456,9 +456,9 @@ describe('PantallaPresupuestos', () => {
       fireEvent.press(screen.getByTestId('presupuesto-card-12-abrir'));
 
       await waitFor(() =>
-        expect(screen.getByTestId('detalle-presupuesto-reemplazado-por')).toHaveTextContent('N° 15', {
-          exact: false,
-        }),
+        expect(screen.getByTestId('detalle-presupuesto-reemplazado-por')).toHaveTextContent(
+          'Este presupuesto fue reemplazado por otro más nuevo. Ya no es el vigente.',
+        ),
       );
     });
   });

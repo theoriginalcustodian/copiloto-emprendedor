@@ -595,7 +595,7 @@ describe('PantallaClientes — el bloque de la cartera', () => {
   it('muestra el tamaño de la cartera y cuántos entraron solos', async () => {
     await montar();
     await waitFor(() => expect(screen.getByTestId('clientes-resumen-cifra')).toBeTruthy());
-    expect(screen.getByTestId('clientes-resumen-rotulo')).toHaveTextContent('Le vendiste a');
+    expect(screen.getByTestId('clientes-resumen-rotulo')).toHaveTextContent('En tu cartera');
     expect(screen.getByTestId('clientes-resumen-chip')).toBeTruthy();
   });
 

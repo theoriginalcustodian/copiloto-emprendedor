@@ -36,6 +36,19 @@ describe('textoPresupuesto', () => {
     );
   });
 
+  it('la cantidad se lee sin ceros de relleno: el cliente no recibe «11500.00 ×»', () => {
+    const texto = textoPresupuesto(
+      presupuesto({
+        items: [
+          { orden: 1, descripcion: 'Cable', cantidad: '11500.00', precioUnitario: '10.00', codigo: '' },
+          { orden: 2, descripcion: 'Horas', cantidad: '2.00', precioUnitario: '10.00', codigo: '' },
+        ],
+      }),
+    );
+    expect(texto).toContain('• Cable — 11.500 × $10');
+    expect(texto).toContain('• Horas — 2 × $10');
+  });
+
   it('sin ítems (el listado no los trae) los omite, no los inventa', () => {
     const texto = textoPresupuesto(presupuesto({ items: [] }));
     expect(texto).not.toMatch(/•/);

@@ -127,6 +127,15 @@ export function formatearImporteSinCentavosCero(valor: string, simbolo = '$'): s
 }
 
 /**
+ * La cantidad de un ítem para LEER: `"11500.00"` → `"11.500"`, `"1.50"` → `"1,5"`. Sin ceros de relleno
+ * ni redondeo. Lo que no es un número se devuelve tal cual.
+ */
+export function formatearCantidad(valor: string): string {
+  const formateada = formatearImporte(valor, '');
+  return formateada === valor || !formateada.includes(SEPARADOR_DECIMAL) ? formateada : formateada.replace(/,?0+$/, '');
+}
+
+/**
  * `"2026-07-21T22:14:03.120Z"` → `"21 jul"`. Para las cards, donde el año casi siempre sobra.
  *
  * Una fecha ilegible se devuelve `''` en vez de `Invalid Date`: la card simplemente no muestra fecha,
