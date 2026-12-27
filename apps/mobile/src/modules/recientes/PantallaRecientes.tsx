@@ -1,6 +1,8 @@
-import { listarActividad } from '@copiloto/core';
+import { listarActividad, type ActividadItem } from '@copiloto/core';
 
+import { destinoDe } from '../actividad/destinoActividad';
 import { ListaActividad } from '../actividad/ListaActividad';
+import { empujarUnaVez } from '../../navegacion/empujarUnaVez';
 import { MarcoGlass } from '../../theme/glass/MarcoGlass';
 
 /**
@@ -30,12 +32,19 @@ import { MarcoGlass } from '../../theme/glass/MarcoGlass';
  * un closure nuevo por render (que re-dispararía la carga en loop). Al no pasar `funcion`/`q`, trae la
  * actividad completa.
  */
+/** Lo mismo que abre «Actividad reciente». `desde` dice que Recientes ya es un destino que lanza otro. */
+function abrirItem(item: ActividadItem) {
+  const destino = destinoDe(item);
+  if (destino != null) empujarUnaVez(destino, '/recientes');
+}
+
 export function PantallaRecientes() {
   return (
     <MarcoGlass titulo="Recientes" icono="actividadReciente" sinIcono testID="pantalla-recientes">
       <ListaActividad
         fuente={listarActividad}
         testIDBase="recientes"
+        onAbrirItem={abrirItem}
         textoVacio="Todavía no hay movimientos. Lo que factures, presupuestes o gastes va a aparecer acá."
       />
     </MarcoGlass>

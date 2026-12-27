@@ -52,9 +52,11 @@ jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => {
 });
 
 import type { ComponentProps } from 'react';
-import { fireEvent, render, screen, within, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react-native';
 
 import { Alert } from 'react-native';
+
+import { ACOMODAR_MS } from '../../theme/glass/campos/ScrollFormulario';
 
 import {
   borrarTarjetaMiDia,
@@ -67,6 +69,7 @@ import {
   listarCatalogo,
 } from '@copiloto/core';
 
+import { TarjetaMiDiaRow } from './TarjetaMiDiaRow';
 import { PantallaTuDia } from './PantallaTuDia';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { atras, preguntas, registrados, responder, simularSalida } from '../../navegacion/pruebaSinGuardar';
@@ -454,6 +457,7 @@ describe('PantallaTuDia — swipe (wiring, no el gesto físico)', () => {
     await waitFor(() => expect(screen.getByTestId('midia-tarjeta-t1')).toBeTruthy());
 
     await fireEvent.press(screen.getByTestId('midia-tarjeta-t1-borrar'));
+    await confirmar('t1');
 
     expect(borrarMock).toHaveBeenCalledWith('t1');
     await waitFor(() => expect(leerMock).toHaveBeenCalledTimes(2));
@@ -689,6 +693,7 @@ describe('PantallaTuDia — hitl (a): el verbo lleva el aviso al chat', () => {
     // Martin 15/11: la manual desplegada ofrece Realizado · Editar · Borrar; ninguno es un pedido al agente.
     expect(screen.queryByTestId('midia-tarjeta-p-verbo')).toBeNull();
     await fireEvent.press(screen.getByTestId('midia-tarjeta-p-borrar-manual'));
+    await confirmar('p');
     expect(onAvisoAlChat).not.toHaveBeenCalled();
     expect(borrarMock).toHaveBeenCalledWith('p');
   });
@@ -929,6 +934,7 @@ describe('PantallaTuDia — SM-I1: la pantalla propia del tablero', () => {
     await waitFor(() => expect(screen.getByTestId('midia-tarjeta-anotada')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('midia-tarjeta-anotada'));
     await fireEvent.press(screen.getByTestId('midia-tarjeta-anotada-borrar-manual'));
+    await confirmar('anotada');
     expect(borrarMock).toHaveBeenCalledWith('anotada');
     // «Realizado» la manda derecho a «Hechas», sin pasar por «Haciendo».
     await fireEvent.press(screen.getByTestId('midia-tarjeta-anotada-realizado'));
@@ -1054,5 +1060,83 @@ describe('PantallaTuDia — la nota sin guardar y el banner del certificado (E1.
     await fireEvent.press(screen.getByTestId('midia-alerta-cert-accion'));
     expect(onDestino).toHaveBeenCalledWith({ tipo: 'certificado' });
     expect(onAjustes).not.toHaveBeenCalled();
+  });
+});
+
+/** Lo que tardan los botones de una pregunta en habilitarse. */
+async function acomodar() {
+  await act(() => new Promise<void>((listo) => setTimeout(listo, ACOMODAR_MS + 50)));
+}
+
+async function confirmar(id: string) {
+  await acomodar();
+  await fireEvent.press(screen.getByTestId(`midia-tarjeta-${id}-borrar-si`));
+}
+
+describe('PantallaTuDia — borrar pregunta antes (E1.129)', () => {
+  async function montarCon(...ids: string[]) {
+    leerMock.mockResolvedValue({ status: 'ok', tablero: tableroCon(ids.map((id) => tarjetaDe(id, { regla: null }))) });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId(`midia-tarjeta-${ids[0]}`)).toBeTruthy());
+  }
+
+  it.each(['borrar', 'borrar-manual'])('«%s»: el primer toque no borra, «No» tampoco', async (entrada) => {
+    await montarCon('a');
+    if (entrada === 'borrar-manual') await fireEvent.press(screen.getByTestId('midia-tarjeta-a'));
+    await fireEvent.press(screen.getByTestId(`midia-tarjeta-a-${entrada}`));
+    expect(screen.getByText('¿Borramos esta tarjeta? No se puede deshacer.')).toBeTruthy();
+    expect(borrarMock).not.toHaveBeenCalled();
+    await acomodar();
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a-borrar-no'));
+    expect(screen.queryByTestId('midia-tarjeta-a-borrar-si')).toBeNull();
+    expect(borrarMock).not.toHaveBeenCalled();
+  });
+
+  it('«Sí» antes de acomodarse no hace nada; después borra una sola vez, con la pregunta ya cerrada', async () => {
+    await montarCon('a');
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a-borrar'));
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a-borrar-si'));
+    expect(borrarMock).not.toHaveBeenCalled();
+    await confirmar('a');
+    expect(borrarMock.mock.calls).toEqual([['a']]);
+    expect(screen.queryByTestId('midia-tarjeta-a-borrar-si')).toBeNull();
+  });
+
+  it('preguntar por una cierra la otra, y «Sí» borra la preguntada', async () => {
+    await montarCon('a', 'b');
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a-borrar'));
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-b-borrar'));
+    expect(screen.queryByTestId('midia-tarjeta-a-borrar-si')).toBeNull();
+    await confirmar('b');
+    expect(borrarMock.mock.calls).toEqual([['b']]);
+  });
+
+  it('si el borrado falla se avisa y se puede volver a intentar', async () => {
+    const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    borrarMock.mockResolvedValue({ status: 'no_disponible' } as never);
+    await montarCon('a');
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a-borrar'));
+    await confirmar('a');
+    await waitFor(() => expect(alerta).toHaveBeenCalledWith('No se pudo borrar la tarjeta', expect.anything()));
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-a-borrar'));
+    await confirmar('a');
+    expect(borrarMock).toHaveBeenCalledTimes(2);
+    alerta.mockRestore();
+  });
+});
+
+describe('TarjetaMiDiaRow — el verbo «Borrar» también pregunta (E1.129)', () => {
+  it('sin acciones de manual, tocar el verbo no borra hasta el «Sí»', async () => {
+    const onBorrar = jest.fn();
+    const tarjeta = tarjetaDe('v', { regla: null, verbo: 'Borrar' }) as never;
+    await render(
+      <ThemeProvider>
+        <TarjetaMiDiaRow tarjeta={tarjeta} expandida onPress={() => {}} onBorrar={onBorrar} />
+      </ThemeProvider>,
+    );
+    await fireEvent.press(screen.getByTestId('midia-tarjeta-v-verbo'));
+    expect(onBorrar).not.toHaveBeenCalled();
+    await confirmar('v');
+    expect(onBorrar).toHaveBeenCalledTimes(1);
   });
 });

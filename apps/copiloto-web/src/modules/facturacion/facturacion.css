@@ -923,3 +923,17 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+
+.seccion-cobro__pregunta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.seccion-cobro__pregunta-texto {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--text);
+  margin: 0;
+}

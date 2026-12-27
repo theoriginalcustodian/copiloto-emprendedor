@@ -37,6 +37,7 @@ import {
 
 import { useTema } from '../../theme/ThemeProvider';
 import { FilaBotones } from '../../theme/glass/campos';
+import { ACOMODAR_MS, useRevelarCampo } from '../../theme/glass/campos/ScrollFormulario';
 import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
 import { generarId } from '../../util/id';
 
@@ -71,6 +72,42 @@ export interface SeccionCobroProps {
 
 type Consulta = 'cargando' | 'ok' | 'sin_dato' | 'no_encontrado';
 
+/** La pregunta antes de deshacer un cobro, debajo de su fila. Los botones esperan a que termine de acomodarse. */
+function PreguntaDeshacer({ testID, monto, enviando, onSi, onNo }: {
+  testID: string;
+  monto: string;
+  enviando: boolean;
+  onSi: () => void;
+  onNo: () => void;
+}) {
+  const tema = useTema();
+  const revelar = useRevelarCampo();
+  const caja = useRef<View>(null);
+  const [quieta, setQuieta] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <View
+      ref={caja}
+      testID={`${testID}-confirmar`}
+      onLayout={() => caja.current != null && revelar(caja.current)}
+      style={styles.pregunta}
+    >
+      <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+        ¿Deshacemos este cobro de {formatearImporte(monto)}? Deja de contar como cobrado.
+      </Text>
+      <FilaBotones
+        botones={[
+          { etiqueta: 'Sí, deshacer', onPress: onSi, variante: 'peligro', deshabilitado: !quieta || enviando, testID: `${testID}-si` },
+          { etiqueta: 'No', onPress: onNo, deshabilitado: !quieta || enviando, testID: `${testID}-no` },
+        ]}
+      />
+    </View>
+  );
+}
+
 export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobro' }: SeccionCobroProps) {
   const tema = useTema();
   const [consulta, setConsulta] = useState<Consulta>('cargando');
@@ -78,6 +115,9 @@ export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobr
   const [cobros, setCobros] = useState<readonly Cobro[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // El cobro por el que se está preguntando: uno solo. La referencia corta el segundo «Sí» del mismo turno.
+  const [preguntando, setPreguntando] = useState<number | null>(null);
+  const preguntaActual = useRef<number | null>(null);
   const vivo = useRef(true);
 
   /**
@@ -169,6 +209,17 @@ export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobr
     }
   }
 
+  function preguntar(cobroId: number | null) {
+    preguntaActual.current = cobroId;
+    setPreguntando(cobroId);
+  }
+
+  function confirmarDeshacer(cobroId: number) {
+    if (preguntaActual.current !== cobroId) return;
+    preguntar(null);
+    void deshacer(cobroId);
+  }
+
   if (!cobrable) return null;
 
   const estadoCobro = estado?.estadoCobro ?? null;
@@ -219,24 +270,36 @@ export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobr
       {cobros.length > 0 && (
         <View testID={`${testID}-lista`} style={styles.lista}>
           {cobros.map((c) => (
-            <View key={c.id} testID={`${testID}-item-${c.id}`} style={styles.filaCobro}>
-              <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
-                {formatearImporte(c.monto)}
-                {c.fecha !== '' ? ` · ${c.fecha}` : ''}
-                {c.medio != null ? ` · ${c.medio}` : ''}
-              </Text>
-              {/* Existe porque alguien se equivoca. Sin esto, el único arreglo sería tocar la base. */}
-              <Pressable
-                testID={`${testID}-deshacer-${c.id}`}
-                onPress={() => void deshacer(c.id)}
-                disabled={enviando}
-                hitSlop={10}
-                style={pressableStyle(undefined, PRESS_FADE)}
-              >
-                <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.chico }}>
-                  Deshacer
+            <View key={c.id}>
+              <View testID={`${testID}-item-${c.id}`} style={styles.filaCobro}>
+                <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+                  {formatearImporte(c.monto)}
+                  {c.fecha !== '' ? ` · ${c.fecha}` : ''}
+                  {c.medio != null ? ` · ${c.medio}` : ''}
                 </Text>
-              </Pressable>
+                {/* Existe porque alguien se equivoca. Sin esto, el único arreglo sería tocar la base. */}
+                <Pressable
+                  testID={`${testID}-deshacer-${c.id}`}
+                  onPress={() => preguntar(c.id)}
+                  disabled={enviando}
+                  hitSlop={10}
+                  style={pressableStyle(undefined, PRESS_FADE)}
+                >
+                  <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.chico }}>
+                    Deshacer
+                  </Text>
+                </Pressable>
+              </View>
+              {preguntando === c.id && (
+                <PreguntaDeshacer
+                  key={c.id}
+                  testID={`${testID}-deshacer-${c.id}`}
+                  monto={c.monto}
+                  enviando={enviando}
+                  onSi={() => confirmarDeshacer(c.id)}
+                  onNo={() => preguntar(null)}
+                />
+              )}
             </View>
           ))}
         </View>
@@ -271,5 +334,6 @@ const styles = StyleSheet.create({
   etiqueta: { fontSize: 10, letterSpacing: 1.2, textTransform: 'uppercase' },
   fila: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   lista: { gap: 4, marginTop: 4 },
+  pregunta: { gap: 8, paddingVertical: 8 },
   filaCobro: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
 });

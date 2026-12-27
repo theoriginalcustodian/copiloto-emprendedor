@@ -6,7 +6,20 @@ jest.mock('@copiloto/core', () => {
   return { ...actual, listarActividad: jest.fn() };
 });
 
+jest.mock('expo-router', () => {
+  const actual = jest.requireActual('expo-router');
+  return {
+    ...actual,
+    router: { ...actual.router, push: jest.fn() },
+    useFocusEffect: (cb: () => void) => require('react').useEffect(cb, [cb]),
+  };
+});
+
 import { listarActividad, type ActividadItem } from '@copiloto/core';
+import { router } from 'expo-router';
+
+import PantallaRecientesRoute from '../../../app/recientes';
+import { empujarUnaVez, reabrirNavegacion } from '../../navegacion/empujarUnaVez';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { PantallaRecientes } from './PantallaRecientes';
@@ -142,5 +155,65 @@ describe('PantallaRecientes', () => {
     });
 
     expect(mockListar).toHaveBeenLastCalledWith({ limit: 20 });
+  });
+});
+
+describe('PantallaRecientes — tocar un movimiento lo abre (E1.129)', () => {
+  const push = router.push as jest.Mock;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    reabrirNavegacion();
+  });
+
+  async function montarCon(...items: ActividadItem[]) {
+    mockListar.mockResolvedValue({ status: 'ok', items, cursor: null });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId(`actividad-${items[0].id}`)).toBeTruthy());
+  }
+
+  it.each([
+    ['factura:42', 'factura', '/facturacion', { comprobanteId: '42' }],
+    ['nota_credito:43', 'nota_credito', '/facturacion', { comprobanteId: '43' }],
+    ['presupuesto:5', 'presupuesto', '/presupuestos', { presupuestoId: '5' }],
+    ['gasto:7', 'gasto', '/gastos', { gastoId: '7' }],
+    ['cliente:3', 'cliente', '/clientes', { clienteId: '3' }],
+    ['ticket:8:2', 'ticket_respuesta', '/soporte-ticket', { ticketId: '8' }],
+  ])('%s abre su destino, y dos toques navegan una sola vez', async (id, tipo, pathname, params) => {
+    await montarCon(item({ id, tipo: tipo as ActividadItem['tipo'] }));
+    await fireEvent.press(screen.getByTestId(`actividad-${id}`));
+    await fireEvent.press(screen.getByTestId(`actividad-${id}`));
+    expect(push.mock.calls).toEqual([[{ pathname, params }]]);
+  });
+
+  it('un `ingreso` no tiene destino: no es un botón ni navega', async () => {
+    await montarCon(item({ id: 'ingreso:9', tipo: 'ingreso' }));
+    expect(screen.getByTestId('actividad-ingreso:9').props.accessibilityRole).toBeUndefined();
+    await fireEvent.press(screen.getByTestId('actividad-ingreso:9'));
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('al volver (la ruta reabre la navegación) se puede abrir otro', async () => {
+    await montarCon(item({ id: 'gasto:7', tipo: 'gasto' }), item({ id: 'cliente:3', tipo: 'cliente' }));
+    await fireEvent.press(screen.getByTestId('actividad-gasto:7'));
+    reabrirNavegacion('/recientes');
+    await fireEvent.press(screen.getByTestId('actividad-cliente:3'));
+    expect(push).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ruta /recientes', () => {
+  it('al ganar foco reabre la navegación', async () => {
+    const push = router.push as jest.Mock;
+    push.mockClear();
+    reabrirNavegacion();
+    empujarUnaVez('/gastos', '/recientes');
+    await render(
+      <ThemeProvider>
+        <PantallaRecientesRoute />
+      </ThemeProvider>,
+    );
+    empujarUnaVez('/clientes');
+    expect(push).toHaveBeenCalledTimes(2);
   });
 });

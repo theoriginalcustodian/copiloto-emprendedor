@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -36,6 +36,7 @@ import {
 } from '@copiloto/core';
 
 import { MidiaScreen } from './MidiaScreen';
+import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
 import midiaScreenSource from './MidiaScreen.tsx?raw';
 
 const leerMock = vi.mocked(leerTablero);
@@ -443,5 +444,51 @@ describe('MidiaScreen — anotar una tarjeta a mano (SM-E3)', () => {
     await waitFor(() => expect(screen.getByTestId('midia-error')).toBeInTheDocument());
     // Limpiar el campo ante un fallo le borra el texto al emprendedor y encima le sugiere que anduvo.
     expect(screen.getByTestId('midia-alta-texto')).toHaveValue('Llamar al proveedor');
+  });
+});
+
+/** Lo que tardan los botones de una pregunta en habilitarse. */
+async function acomodar() {
+  await act(() => new Promise<void>((listo) => setTimeout(listo, ACOMODAR_MS + 50)));
+}
+
+describe('MidiaScreen — borrar pregunta antes (E1.129)', () => {
+  const dos = {
+    solapas: TABLERO.solapas.map((s) =>
+      s.id === 'para_hoy' ? { ...s, tarjetas: [s.tarjetas[0], { ...s.tarjetas[0], id: 't9', texto: 'Otra' }] } : s,
+    ),
+  };
+  const tocar = (id: string) => fireEvent.click(screen.getByTestId(id));
+  async function montarDos() {
+    leerMock.mockResolvedValue({ status: 'ok', tablero: dos });
+    render(<MidiaScreen />);
+    await screen.findByTestId('midia-tarjeta-t9');
+  }
+
+  it('el primer toque no borra, y «No» tampoco', async () => {
+    await montarDos();
+    tocar('midia-tarjeta-t1-borrar');
+    expect(screen.getByText('¿Borramos esta tarjeta? No se puede deshacer.')).toBeInTheDocument();
+    await acomodar();
+    tocar('midia-tarjeta-t1-borrar-no');
+    expect(screen.queryByTestId('midia-tarjeta-t1-borrar-si')).not.toBeInTheDocument();
+    expect(borrarMock).not.toHaveBeenCalled();
+  });
+
+  it('una sola pregunta; «Sí» enseguida no hace nada; después borra esa una vez y, si falla, se ve el error', async () => {
+    borrarMock.mockResolvedValue({ status: 'no_disponible' } as never);
+    await montarDos();
+    tocar('midia-tarjeta-t1-borrar');
+    tocar('midia-tarjeta-t9-borrar');
+    expect(screen.queryByTestId('midia-tarjeta-t1-borrar-si')).not.toBeInTheDocument();
+    tocar('midia-tarjeta-t9-borrar-si');
+    expect(borrarMock).not.toHaveBeenCalled();
+    await acomodar();
+    tocar('midia-tarjeta-t9-borrar-si');
+    expect(screen.queryByTestId('midia-tarjeta-t9-borrar-si')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('midia-error')).toBeInTheDocument();
+    expect(borrarMock.mock.calls).toEqual([['t9']]);
+    tocar('midia-tarjeta-t9-borrar');
+    expect(screen.getByTestId('midia-tarjeta-t9-borrar-si')).toBeInTheDocument();
   });
 });

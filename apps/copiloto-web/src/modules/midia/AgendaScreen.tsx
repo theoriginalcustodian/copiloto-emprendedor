@@ -6,6 +6,7 @@ import {
   leerAgenda,
   leerVencimientos,
   listarCatalogo,
+  formatearFechaLarga,
   plazoVencimiento,
   rangoAgenda,
   TEXTO_NUEVO_EVENTO,
@@ -191,7 +192,7 @@ export function AgendaScreen({ onVolver, onAbrirChat }: AgendaScreenProps) {
               >
                 <span className="midia-screen__calendario-hora">{v.tipo === 'cae' ? 'CAE' : 'ARCA'}</span>
                 <span className="midia-screen__calendario-titulo">
-                  {v.titulo} · {v.fecha != null ? `${plazoVencimiento(v)} · ${v.fecha}` : plazoVencimiento(v)}
+                  {[v.titulo, plazoVencimiento(v), formatearFechaLarga(v.fecha ?? '')].filter(Boolean).join(' · ')}
                 </span>
               </div>
             ))}
