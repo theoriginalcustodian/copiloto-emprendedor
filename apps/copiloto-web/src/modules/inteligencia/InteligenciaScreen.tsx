@@ -8,6 +8,8 @@ import { GraficosInteligencia } from './graficos/GraficosInteligencia';
 import './inteligencia.css';
 
 const SKELETON_ROWS = 3;
+/** El botón es `<id>-reintentar`, armado igual que en `AvisoReintentar` de la app. */
+const ID_SIN_ACTUALIZAR = 'inteligencia-sin-actualizar';
 
 type EstadoLista = 'cargando' | 'ok' | 'error' | 'no_disponible';
 /** `viejo` = contestó después de que saliera otro pedido: no se usa para nada. */
@@ -177,7 +179,7 @@ export function InteligenciaScreen({ onAbrirChat }: { onAbrirChat: () => void })
               variant="cancel"
               onClick={() => void actualizar()}
               disabled={actualizando}
-              data-testid="inteligencia-sin-actualizar-reintentar"
+              data-testid={`${ID_SIN_ACTUALIZAR}-reintentar`}
             >
               Probar de nuevo
             </Button>
