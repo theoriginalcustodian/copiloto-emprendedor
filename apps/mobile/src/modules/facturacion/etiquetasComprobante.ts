@@ -39,6 +39,17 @@ export function nombreTipoComprobante(tipo: number): string {
   return NOMBRE_TIPO_CBTE[tipo] ?? `Comprobante tipo ${tipo}`;
 }
 
+const ETIQUETA_ESTADO: Record<string, string> = {
+  emitida: 'Emitida',
+  anulada: 'Anulada',
+  nota_credito: 'Nota de crédito',
+};
+
+/** El estado como se lee. Uno que no está en la tabla se muestra tal cual, igual que un tipo nuevo. */
+export function nombreEstadoComprobante(estado: string): string {
+  return ETIQUETA_ESTADO[estado] ?? estado;
+}
+
 /** `0006-00000015` — el formato con el que AFIP identifica un comprobante. */
 export function numeroFormateado(puntoVenta: number, nro: number): string {
   return `${String(puntoVenta).padStart(4, '0')}-${String(nro).padStart(8, '0')}`;

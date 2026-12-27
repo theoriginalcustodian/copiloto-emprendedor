@@ -336,3 +336,26 @@ describe('SeccionMisComprobantes — falla la recarga en segundo plano', () => {
     await waitFor(() => expect(screen.queryByText('No pudimos actualizar tus comprobantes.')).toBeNull());
   });
 });
+
+describe('SeccionMisComprobantes — lo que se lee (E1.127)', () => {
+  beforeEach(() => {
+    jest.mocked(estadoAnulacion).mockReset().mockRejectedValue(new ApiError(404, 'anulación no encontrada'));
+  });
+
+  it('dice «Nota de crédito», nunca `nota_credito`', async () => {
+    jest.mocked(listarComprobantes).mockReset().mockResolvedValue({
+      status: 'ok',
+      comprobantes: [comprobanteMock({ tipoCbte: 13, estado: 'nota_credito' })],
+    });
+    await montar();
+    await waitFor(() => expect(screen.getByText(/· Nota de crédito$/)).toBeTruthy());
+    expect(screen.queryByText(/nota_credito/)).toBeNull();
+  });
+
+  it('la pregunta de anular no muestra «--»', async () => {
+    jest.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'ok', comprobantes: [comprobanteMock()] });
+    await montar();
+    await abrirAnulacion();
+    await waitFor(() => expect(screen.getByTestId(`${TESTID}-anulacion-${CLAVE}-aviso`)).toHaveTextContent('Anular emite una nota de crédito: otro comprobante fiscal que neutraliza esta factura. No se borra.'));
+  });
+});

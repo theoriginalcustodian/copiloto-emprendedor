@@ -246,6 +246,11 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   const refComprobantes = useRef<SeccionMisComprobantesHandle>(null);
   const refMeDeben = useRef<SeccionMeDebenHandle>(null);
   const refResumen = useRef<ResumenFacturadoHandle>(null);
+  /** Abrir un comprobante deja sin efecto al que «Te deben» todavía estaba pidiendo. */
+  const abrirDetalle = useCallback((c: Comprobante) => {
+    refMeDeben.current?.olvidarApertura();
+    setDetalleComprobante(c);
+  }, []);
   /** `idem_key` en vuelo -- ver docstring de `leerClaveIdemGuardada` más arriba. */
   const claveIdem = useRef<string | null>(null);
   const [refrescandoLista, setRefrescandoLista] = useState(false);
@@ -703,6 +708,8 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
    * estados terminales (comprobante/rechazada/cancelada) -- misma acción, dos lugares.
    */
   const reiniciarAsistente = useCallback(() => {
+    // Ni la factura que «Te deben» estaba pidiendo se abre encima de la nueva.
+    refMeDeben.current?.olvidarApertura();
     // Ya desde acá, sin esperar al render: lo que conteste la anterior no se anota.
     facturaALaVista.current = null;
     setFacturaId(null);
@@ -735,8 +742,11 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   const alDictarFactura = useCallback(
     async (texto: string) => {
       setErrorMic(null);
+      refMeDeben.current?.olvidarApertura();
       const propuesta = await dictado.dictar(texto);
       if (propuesta !== null) {
+        // La fila pudo tocarse mientras el dictado se resolvía.
+        refMeDeben.current?.olvidarApertura();
         setEstadoFacturaActual(null);
         setDatosVentaLocal(null);
         setClienteLocal(null);
@@ -879,7 +889,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
                 Facturación. Sección de esta misma pantalla y no destino aparte — lo que se debe SON
                 las facturas emitidas, y separarlas obligaría a preguntarse en cuál de los dos
                 lugares está una factura concreta. */}
-            <SeccionMeDeben ref={refMeDeben} />
+            <SeccionMeDeben ref={refMeDeben} onVerDetalle={abrirDetalle} />
             {/* 🔴 Decisión C: el buscador envuelve SÓLO «Mis comprobantes» —no «Te deben» (otra
                 pregunta) ni el wizard—. Sin query, la sección rica (con anular, PDF, CAE) se muestra
                 intacta; con query pega a `/actividad?funcion=facturacion&q=` (cruza factura +
@@ -895,7 +905,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
               <SeccionMisComprobantes
                 ref={refComprobantes}
                 cuit={cuitConocido}
-                onVerDetalle={setDetalleComprobante}
+                onVerDetalle={abrirDetalle}
                 onVacio={setSinComprobantes}
               />
             </BuscadorActividad>
@@ -932,7 +942,10 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
         <DetalleComprobante
           comprobante={detalleComprobante}
           onCerrar={() => setDetalleComprobante(null)}
-          onCobroCambiado={() => void refMeDeben.current?.recargar()}
+          onCobroCambiado={() => {
+            void refMeDeben.current?.recargar();
+            void refComprobantes.current?.recargar();
+          }}
         />
       )}
     </MarcoGlass>

@@ -631,13 +631,22 @@
 }
 
 .facturacion-me-deben__fila {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--label) 8%, transparent);
+}
+
+.facturacion-me-deben__abrir {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  width: 100%;
   padding: 13px 14px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--label) 8%, transparent);
+  border: none;
+  border-radius: inherit;
+  background: none;
+  text-align: left;
+  cursor: pointer;
 }
 
 .facturacion-me-deben__fila-textos {

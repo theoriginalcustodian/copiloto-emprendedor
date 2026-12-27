@@ -27,6 +27,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import {
   borrarCobro,
+  formatearFechaLarga,
   formatearImporte,
   listarCobros,
   registrarCobro,
@@ -272,9 +273,9 @@ export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobr
           {cobros.map((c) => (
             <View key={c.id}>
               <View testID={`${testID}-item-${c.id}`} style={styles.filaCobro}>
-                <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+                <Text style={[styles.textoCobro, { color: tema.color.textoTenue, fontSize: tema.tipo.chico }]}>
                   {formatearImporte(c.monto)}
-                  {c.fecha !== '' ? ` · ${c.fecha}` : ''}
+                  {c.fecha !== '' ? ` · ${formatearFechaLarga(c.fecha)}` : ''}
                   {c.medio != null ? ` · ${c.medio}` : ''}
                 </Text>
                 {/* Existe porque alguien se equivoca. Sin esto, el único arreglo sería tocar la base. */}
@@ -283,7 +284,7 @@ export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobr
                   onPress={() => preguntar(c.id)}
                   disabled={enviando}
                   hitSlop={10}
-                  style={pressableStyle(undefined, PRESS_FADE)}
+                  style={pressableStyle(styles.deshacer, PRESS_FADE)}
                 >
                   <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.chico }}>
                     Deshacer
@@ -336,4 +337,7 @@ const styles = StyleSheet.create({
   lista: { gap: 4, marginTop: 4 },
   pregunta: { gap: 8, paddingVertical: 8 },
   filaCobro: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  // En React Native `flexShrink` es 0 si no se dice: sin esto un cobro largo empuja «Deshacer» afuera.
+  textoCobro: { flexShrink: 1 },
+  deshacer: { flexShrink: 0 },
 });

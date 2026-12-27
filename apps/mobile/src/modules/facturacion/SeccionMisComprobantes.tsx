@@ -24,7 +24,7 @@ import { useTema } from '../../theme/ThemeProvider';
 import { CargarMas } from '../paginas/CargarMas';
 import { usePaginas } from '../paginas/usePaginas';
 import { DIBUJO_FACTURA } from './dibujoFactura';
-import { tituloComprobante } from './etiquetasComprobante';
+import { nombreEstadoComprobante, tituloComprobante } from './etiquetasComprobante';
 import { FilaBotones } from '../../theme/glass/campos';
 import { pressableStyle } from '../../theme/glass/presion';
 import { elevacion } from '../../theme/BloqueCifra';
@@ -420,7 +420,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
                       </Text>
                     )}
                     <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}>
-                      CAE {c.cae} · {c.estado}
+                      CAE {c.cae} · {nombreEstadoComprobante(c.estado)}
                     </Text>
                   </Pressable>
                   {esAnulable(c) && !esteEsElObjetivo && (
@@ -481,7 +481,7 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
                   {consultaPrevia == null && anulacionId == null && (
                     <>
                       <Text testID={`${testID}-anulacion-${clave}-aviso`} style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
-                        Anular emite una nota de crédito -- otro comprobante fiscal que neutraliza esta
+                        Anular emite una nota de crédito: otro comprobante fiscal que neutraliza esta
                         factura. No se borra.
                       </Text>
                       <FilaBotones
