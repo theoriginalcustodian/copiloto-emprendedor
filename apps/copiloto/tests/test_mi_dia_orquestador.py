@@ -144,3 +144,28 @@ def test_GUARD_toda_regla_del_detector_tiene_su_plantilla():
     assert not faltan, (
         f"reglas sin plantilla: {sorted(faltan)}. Sin ella el usuario ve 'Aviso: <slug>'. "
         f"Agregá su texto en `mi_dia_orquestador._PLANTILLAS`.")
+
+
+def test_el_texto_guardado_sale_de_la_misma_funcion_que_el_leido():
+    from mi_dia_presentacion import titulo
+
+    datos = {"nro": "9", "dias": 1}
+    assert orq._redactar_plantilla("cae_por_vencer", datos) == titulo("cae_por_vencer", datos)
+    assert orq._redactar_plantilla("cae_por_vencer", datos) == "La factura 9 tiene el CAE por vencer en 1 día."
+    for regla in ("facturas_impagas_viejas", "cae_por_vencer", "certificado_afip_por_vencer"):
+        assert "None" not in orq._redactar_plantilla(regla, {}), regla
+
+
+def test_certificado_a_30_dias_y_23_horas_sigue_disparando_y_no_se_cierra(monkeypatch):
+    import datetime
+
+    from mi_dia_detector import REGLA_CERTIFICADO_POR_VENCER, _evaluar_certificado_por_vencer
+
+    vence = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30, hours=23)
+    candidatos = _evaluar_certificado_por_vencer(
+        [{"cuit": "1", "ambiente": "prod", "vence_at": vence, "ilegible": False,
+          "dias_para_vencer": (vence - datetime.datetime.now(datetime.timezone.utc)).days}])
+    tarjetas = _TarjetasFake()
+    _correr(monkeypatch, {REGLA_CERTIFICADO_POR_VENCER: candidatos}, _AvisosFake(), tarjetas)
+    assert len(tarjetas.creadas) == 1
+    assert dict(tarjetas.cierres)[REGLA_CERTIFICADO_POR_VENCER] == frozenset({"1:prod"})

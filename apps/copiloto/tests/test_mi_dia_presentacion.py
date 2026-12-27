@@ -130,9 +130,10 @@ def test_cae_rotula_vence_y_detectado_y_el_dia_detectado_es_el_LOCAL():
 
 def test_certificado_rotula_vence_cuit_y_ambiente():
     cert = presentar("certificado_afip_por_vencer", *CASOS["certificado_afip_por_vencer"], _ts(0), HOY)
-    assert cert["chip"] == {"texto": "Certificado vence en 20 días", "tono": "critico"}
-    assert cert["prosa"] == "El certificado de ARCA vence en 20 días."
-    assert cert["kv"] == [{"k": "Vence", "v": "2 de noviembre"}, {"k": "CUIT", "v": "20111111112"},
+    # `vence_at` 00:00Z del 2/11 es todavía 1/11 en Argentina (E1.86): 19 días.
+    assert cert["chip"] == {"texto": "Certificado vence en 19 días", "tono": "critico"}
+    assert cert["prosa"] == "El certificado de ARCA vence en 19 días."
+    assert cert["kv"] == [{"k": "Vence", "v": "1 de noviembre"}, {"k": "CUIT", "v": "20111111112"},
                           {"k": "Ambiente", "v": "homologacion"}]
     assert cert["accion"]["destino"] == {"tipo": "certificado", "id": "20111111112:homologacion"}
 
@@ -307,3 +308,142 @@ def test_detector_guarda_fecha_emision_de_la_factura_y_fecha_ISO_del_presupuesto
     ("0", "$0"), (None, None), ("", None), ("abc", None), ("NaN", None), ("Infinity", None)])
 def test_pesos_es_AR_y_no_inventa_cuando_no_es_numero(v, esperado):
     assert mp._pesos(v) == esperado
+
+
+# ── E1.86: el título dice los mismos días que chip y prosa ──────────────────────────────────────
+
+def _reloj(monkeypatch, instante: datetime.datetime):
+    """Fija el «ahora» con el que `_fila_a_dict` calcula título y presentación."""
+    import types
+
+    import mi_dia_tarjeta_store as ts
+
+    class _Fijo(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instante.astimezone(tz)
+
+    monkeypatch.setattr(ts, "datetime", types.SimpleNamespace(datetime=_Fijo, timezone=datetime.timezone))
+
+
+def _leida(monkeypatch, ahora, regla, datos, *, creada=None, estado="para_hoy", movida=None):
+    _reloj(monkeypatch, ahora)
+    return _fila_a_dict((1, regla, "x", "1", "GUARDADO", estado, datos, creada or _ts(9), movida or ahora))
+
+
+AHORA = datetime.datetime(2026, 10, 13, 15, 0, tzinfo=UTC)
+FACTURA = {"nro": "7", "cliente": "Ana", "saldo": "500", "dias": 31, "fecha_emision": "2026-08-29"}
+CAE = {"nro": "9", "cae_vto": "2026-10-20", "dias": 14}
+
+
+def _cert(vence_at, **extra):
+    return {"cuit": "1", "ambiente": "produccion", "dias": 29, "ilegible": False, "vencido": False,
+            "vence_at": vence_at, **extra}
+
+
+@pytest.mark.parametrize("regla,datos,texto,chip", [
+    ("facturas_impagas_viejas", FACTURA, "La factura 7 de Ana sigue impaga hace 45 días.",
+     "Emitida hace 45 días"),
+    ("cae_por_vencer", CAE, "La factura 9 tiene el CAE por vencer en 7 días.", "CAE vence en 7 días"),
+    ("certificado_afip_por_vencer", _cert("2026-10-23T15:00:00+00:00"),
+     "Tu certificado de ARCA vence en 10 días. Renovalo antes de esa fecha para no quedarte sin facturar.",
+     "Certificado vence en 10 días"),
+])
+def test_titulo_chip_y_prosa_dicen_el_mismo_numero_dias_despues_de_creada(monkeypatch, regla, datos, texto, chip):
+    t = _leida(monkeypatch, AHORA, regla, datos)
+    assert t["texto"] == texto
+    assert t["presentacion"]["chip"]["texto"] == chip
+    numero = chip.split(" días")[0].split()[-1]
+    assert f"{numero} días" in t["presentacion"]["prosa"]
+    assert t["datos"] == datos
+
+
+@pytest.mark.parametrize("vence_at,dia,n", [
+    ("2026-10-23T02:59:00+00:00", "22 de octubre", "9 días"),
+    ("2026-10-23T03:00:00+00:00", "23 de octubre", "10 días"),
+])
+def test_el_dia_de_vence_at_es_el_argentino(monkeypatch, vence_at, dia, n):
+    t = _leida(monkeypatch, AHORA, "certificado_afip_por_vencer", _cert(vence_at))
+    assert f"vence en {n}." in t["texto"]
+    assert t["presentacion"]["chip"]["texto"] == f"Certificado vence en {n}"
+    assert t["presentacion"]["kv"][0] == {"k": "Vence", "v": dia}
+
+
+def test_a_las_22_argentinas_hoy_todavia_es_hoy(monkeypatch):
+    noche = datetime.datetime(2026, 10, 14, 1, 0, tzinfo=UTC)
+    assert "hace 45 días" in _leida(monkeypatch, noche, "facturas_impagas_viejas", FACTURA)["texto"]
+    assert "en 7 días" in _leida(monkeypatch, noche, "cae_por_vencer", CAE)["texto"]
+
+
+@pytest.mark.parametrize("vto,esperado", [
+    ("2026-10-14", "La factura 9 tiene el CAE por vencer en 1 día."),
+    ("2026-10-13", "La factura 9: el CAE vence hoy."),
+    ("2026-10-12", "La factura 9: el CAE venció hace 1 día."),
+])
+def test_cae_en_el_borde(monkeypatch, vto, esperado):
+    assert _leida(monkeypatch, AHORA, "cae_por_vencer", {**CAE, "cae_vto": vto})["texto"] == esperado
+
+
+@pytest.mark.parametrize("vence_at,inicio,chip", [
+    ("2026-10-14T15:00:00+00:00", "Tu certificado de ARCA vence en 1 día.", "Certificado vence en 1 día"),
+    ("2026-10-13T20:00:00+00:00", "Tu certificado de ARCA vence hoy.", "Certificado vence hoy"),
+    ("2026-10-13T14:00:00+00:00", "Tu certificado de ARCA venció hoy.", "Certificado vencido"),
+    ("2026-10-12T14:00:00+00:00", "Tu certificado de ARCA venció hace 1 día.", "Certificado vencido"),
+])
+def test_certificado_vencido_se_decide_por_el_instante_y_no_por_la_foto(monkeypatch, vence_at, inicio, chip):
+    for foto in (True, False):
+        t = _leida(monkeypatch, AHORA, "certificado_afip_por_vencer", _cert(vence_at, vencido=foto))
+        assert t["texto"].startswith(inicio), t["texto"]
+        assert t["presentacion"]["chip"]["texto"] == chip
+        assert ("está vencido" in t["presentacion"]["prosa"]) == (chip == "Certificado vencido")
+
+
+def test_factura_de_hoy_no_dice_hace_0_dias(monkeypatch):
+    t = _leida(monkeypatch, AHORA, "facturas_impagas_viejas", {**FACTURA, "fecha_emision": "2026-10-13"})
+    assert t["texto"] == "La factura 7 de Ana sigue impaga desde hoy."
+    assert t["presentacion"]["chip"]["texto"] == "Emitida hoy"
+    assert "0 días" not in str(t["presentacion"])
+
+
+def test_tarjeta_vieja_sin_fecha_cuenta_con_los_dias_de_la_foto(monkeypatch):
+    f = _leida(monkeypatch, AHORA, "facturas_impagas_viejas", {"nro": "7", "dias": 31})
+    assert f["texto"] == "La factura 7 de un cliente sigue impaga hace 40 días."
+    assert f["presentacion"]["chip"]["texto"] == "Emitida hace 40 días"
+    c = _leida(monkeypatch, AHORA, "cae_por_vencer", {"nro": "9", "dias": 14})
+    assert c["texto"] == "La factura 9 tiene el CAE por vencer en 5 días."
+
+
+@pytest.mark.parametrize("datos", [{}, None, {"dias": "x", "fecha_emision": "x", "cae_vto": "x", "vence_at": "x"}])
+@pytest.mark.parametrize("regla", ["facturas_impagas_viejas", "cae_por_vencer", "certificado_afip_por_vencer"])
+def test_sin_dias_queda_el_texto_guardado(monkeypatch, regla, datos):
+    assert _leida(monkeypatch, AHORA, regla, datos)["texto"] == "GUARDADO"
+
+
+def test_certificado_ilegible_y_vencido_sin_fecha(monkeypatch):
+    ileg = _leida(monkeypatch, AHORA, "certificado_afip_por_vencer", _cert(None, ilegible=True, dias=None))
+    assert ileg["texto"].startswith("No pudimos leer tu certificado de ARCA.")
+    sin = _leida(monkeypatch, AHORA, "certificado_afip_por_vencer", _cert(None, vencido=True, dias=-3))
+    assert sin["texto"] == "GUARDADO" and sin["presentacion"]["chip"]["texto"] == "Certificado vencido"
+
+
+@pytest.mark.parametrize("regla,datos", [
+    ("facturas_impagas_viejas", FACTURA), ("cae_por_vencer", CAE),
+    ("certificado_afip_por_vencer", _cert("2026-10-23T15:00:00+00:00"))])
+def test_en_Hechas_no_crece_y_en_haciendo_sigue(monkeypatch, regla, datos):
+    despues = AHORA + datetime.timedelta(days=15)
+    al_cerrar = _leida(monkeypatch, AHORA, regla, datos)
+    hecha = _leida(monkeypatch, despues, regla, datos, estado="hecha", movida=AHORA)
+    assert (hecha["texto"], hecha["presentacion"]) == (al_cerrar["texto"], al_cerrar["presentacion"])
+    haciendo = _leida(monkeypatch, despues, regla, datos, estado="haciendo", movida=AHORA)
+    assert haciendo["texto"] != al_cerrar["texto"]
+    assert haciendo["presentacion"]["prosa"] != al_cerrar["presentacion"]["prosa"]
+
+
+def test_en_Hechas_las_otras_reglas_usan_el_hoy_real(monkeypatch):
+    despues = AHORA + datetime.timedelta(days=1)
+    manual = _leida(monkeypatch, despues, None, None, creada=AHORA, estado="hecha", movida=AHORA)
+    assert manual["presentacion"]["kv"] == [{"k": "Anotado", "v": "Ayer, 12:00"}]
+    caida = _leida(monkeypatch, despues, "conexion_caida",
+                   {"servicio": "mercadopago", "nombre": "Mercado Pago", "desde": AHORA.isoformat()},
+                   estado="hecha", movida=AHORA)
+    assert caida["presentacion"]["kv"][1] == {"k": "Se cayó", "v": "Ayer, 12:00"}
