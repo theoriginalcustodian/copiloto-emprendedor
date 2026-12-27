@@ -621,7 +621,7 @@ class FacturaWorkflow:
     def _item_dict(item: Item) -> dict:
         return {"descripcion": item.descripcion, "cantidad": str(item.cantidad),
                 "precio_unitario": str(item.precio_unitario), "subtotal": str(item.subtotal),
-                "clave": item.clave}
+                "codigo": item.codigo, "clave": item.clave}
 
     @staticmethod
     def _receptor_dict(r: Receptor | None) -> dict | None:

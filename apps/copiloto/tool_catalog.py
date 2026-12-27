@@ -1622,8 +1622,8 @@ def _run_marcar_presupuesto(arguments, ctx, idem_key, presupuesto_store_factory,
     try:
         actualizado = (asyncio.run(desestimar(store, cancelar_factura, ctx.cliente_id, presupuesto["id"]))
                        if nuevo == DESESTIMADO else store.cambiar_estado(presupuesto["id"], nuevo))
-    except PresupuestoFacturado:
-        return motivo
+    except PresupuestoFacturado as exc:
+        return ToolResult(tool_call_id=idem_key, is_write=False, status="ok", observation={"result": exc.motivo})
     except TransicionInvalida:
         # Se movió entre que lo listamos y lo escribimos (él desde el teléfono, el copiloto por voz).
         # Error de NEGOCIO como observación, nunca excepción: una excepción acá dispara el retry del
