@@ -67,6 +67,8 @@ export function BloqueCifra({ rotulo, cifra, chip, children, style, testID }: Bl
 
       <Text
         testID={testID ? `${testID}-cifra` : undefined}
+        numberOfLines={1}
+        adjustsFontSizeToFit
         style={[styles.cifra, { color: tema.color.bloqueTexto, fontFamily: tema.fuente.display, fontSize: tema.tipo.cifra }]}
       >
         {cifra}

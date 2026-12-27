@@ -80,3 +80,10 @@ describe('tokens del bloque', () => {
 // `useTema` se importa para documentar de dónde salen los tokens en runtime; el test los lee de
 // `SKINS` directo para poder comparar las dos pieles sin montar dos árboles.
 void useTema;
+
+it('el número grande va en un solo renglón y se achica (E1.128)', async () => {
+  await montar({ cifra: '$987.654.321,00' });
+  const cifra = screen.getByTestId('bloque-cifra');
+  expect(cifra.props.numberOfLines).toBe(1);
+  expect(cifra.props.adjustsFontSizeToFit).toBe(true);
+});

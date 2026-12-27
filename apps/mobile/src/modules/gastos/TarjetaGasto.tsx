@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ETIQUETA_CATEGORIA, formatearFechaCorta, formatearImporte, type CategoriaGasto, type Gasto } from '@copiloto/core';
+import { ETIQUETA_CATEGORIA, formatearFechaDeLista, formatearImporte, hoyArgentinaISO, type CategoriaGasto, type Gasto } from '@copiloto/core';
 
 import { conAlfa } from '../../theme/glass/conAlfa';
 import { Glifo } from '../../theme/glass/Glifo';
@@ -70,31 +70,33 @@ export function TarjetaGasto({ gasto, onPress, conDivisor = false }: TarjetaGast
       <View accessible={false} style={[styles.tile, { backgroundColor: t.arena }]}>
         <Glifo nombre={GLIFO[gasto.categoria]} size={20} color={t.tinta} />
       </View>
+      {/* Con letra grande el importe baja debajo del nombre en vez de cortarlo. */}
+      <View style={styles.contenido}>
       <View style={styles.textos}>
         <Text
-          numberOfLines={2}
           style={{ color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: tema.fuente.uiSemibold, lineHeight: 21 }}
           testID={`gasto-${gasto.id}-titulo`}
         >
           {titulo}
         </Text>
         <Text
-          numberOfLines={1}
+          numberOfLines={2}
           style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, lineHeight: 18 }}
           testID={`gasto-${gasto.id}-sub`}
         >
           {/* H-A4-6: `gasto.fecha` llega "YYYY-MM-DD" (sin hora) del backend — ISO crudo si se
               pinta tal cual. */}
-          {ETIQUETA_CATEGORIA[gasto.categoria]} · {formatearFechaCorta(gasto.fecha)}
+          {ETIQUETA_CATEGORIA[gasto.categoria]} · {formatearFechaDeLista(gasto.fecha, hoyArgentinaISO(Date.now()))}
           {origen != null ? ` · ${origen}` : ''}
         </Text>
       </View>
       <Text
-        style={{ color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: tema.fuente.display, lineHeight: 21 }}
+        style={[styles.importe, { color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: tema.fuente.display, lineHeight: 21 }]}
         testID={`gasto-${gasto.id}-monto`}
       >
         {formatearImporte(gasto.monto)}
       </Text>
+      </View>
     </Pressable>
   );
 }
@@ -102,5 +104,7 @@ export function TarjetaGasto({ gasto, onPress, conDivisor = false }: TarjetaGast
 const styles = StyleSheet.create({
   fila: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, paddingVertical: 16 },
   tile: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  textos: { flex: 1, gap: 2 },
+  contenido: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 },
+  textos: { flex: 1, minWidth: 120, gap: 2 },
+  importe: { marginLeft: 'auto' },
 });

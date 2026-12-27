@@ -95,3 +95,16 @@ describe('TarjetaMargenTrabajo (web) - el margen nunca se muestra solo', () => {
     expect(screen.queryByTestId('inteligencia-grafico-margen-trabajo-imputacion')).toBeNull();
   });
 });
+
+describe('GraficosInteligencia (web) — el período son meses (E1.128)', () => {
+  it.each([
+    ['2026-12', 'Diciembre'],
+    ['2026-08..2026-12', 'Agosto a diciembre'],
+  ])('%s → %s', async (periodo, texto) => {
+    leerGraficoCategorias.mockResolvedValue({
+      status: 'ok', modo: 'serie', tipo: 'torta', periodo, serie: [{ categoria: 'servicios', total: '1.00' }],
+    });
+    render(<GraficosInteligencia />);
+    expect(await screen.findByText(texto)).toBeTruthy();
+  });
+});

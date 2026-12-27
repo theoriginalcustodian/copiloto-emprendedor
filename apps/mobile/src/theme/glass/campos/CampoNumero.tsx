@@ -15,23 +15,28 @@ import { CampoTexto, type CampoTextoProps } from './CampoTexto';
 export type CampoNumeroProps = Omit<
   CampoTextoProps,
   'keyboardType' | 'multiline' | 'autoCapitalize' | 'secureTextEntry' | 'autoCorrect' | 'textContentType'
->;
+> & {
+  /** Deja el signo menos (y las rayas que se le parecen) para que quien guarda lo rechace con un aviso. */
+  conSigno?: boolean;
+};
 
 /**
  * Deja dígitos, puntos y comas, todos: descartar el segundo separador convertiría un `1,234,567` pegado
  * en `1,234`. Qué número es lo decide `normalizarDecimal` al guardar. Nunca produce ni consume `number`.
+ *
+ * Con `conSigno` quedan además el guion y las rayas: borrarlos convertiría «-50» en «50» sin avisar.
  */
-function filtrarNumerico(texto: string): string {
-  return texto.replace(/[^0-9.,]/g, '');
+function filtrarNumerico(texto: string, conSigno: boolean): string {
+  return texto.replace(conSigno ? /[^0-9.,\-\u2010-\u2015\u2212\uFE63\uFF0D]/g : /[^0-9.,]/g, '');
 }
 
-export function CampoNumero({ onChange, testID = 'campo-numero', ...resto }: CampoNumeroProps) {
+export function CampoNumero({ onChange, testID = 'campo-numero', conSigno = false, ...resto }: CampoNumeroProps) {
   return (
     <CampoTexto
       {...resto}
       testID={testID}
       keyboardType="decimal-pad"
-      onChange={(texto) => onChange(filtrarNumerico(texto))}
+      onChange={(texto) => onChange(filtrarNumerico(texto, conSigno))}
     />
   );
 }

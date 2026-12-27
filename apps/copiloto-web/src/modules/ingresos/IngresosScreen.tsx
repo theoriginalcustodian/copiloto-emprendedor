@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { ApiError, borrarIngreso, esResultadoIncierto, formatearFechaCorta, listarIngresos, obtenerResumenIngresos, type Ingreso, type ResumenIngresos as ResumenIngresosDato } from '@copiloto/core';
+import { ApiError, borrarIngreso, esResultadoIncierto, formatearMesDePeriodo, listarIngresos, obtenerResumenIngresos, type Ingreso, type ResumenIngresos as ResumenIngresosDato } from '@copiloto/core';
 
 import { Button, Skeleton } from '../../design-system';
 import { CargarMas } from '../paginas/CargarMas';
@@ -197,8 +197,8 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
           )}
         </span>
         {/* H-A4-6: `resumen.periodo` llega "YYYY-MM" (sin día) del backend — ISO crudo si se pinta
-            tal cual. `formatearFechaCorta` ya resuelve un período sin día como su día 1. */}
-        {resumen != null && <span className="ingresos-screen__periodo">{formatearFechaCorta(resumen.periodo)}</span>}
+            tal cual. Es un mes: no se le inventa un día. */}
+        {resumen != null && <span className="ingresos-screen__periodo">{formatearMesDePeriodo(resumen.periodo)}</span>}
       </header>
 
       {estadoVisible === 'cargando' && (

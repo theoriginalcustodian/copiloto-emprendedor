@@ -809,3 +809,14 @@ describe('E1.114 · el detalle del gasto queda a la vista', () => {
     expect(desplazable).not.toContainElement(detalle);
   });
 });
+
+describe('GastosScreen — mes del encabezado y año en la lista (E1.128)', () => {
+  it('dice «Diciembre», y la fecha de otro año trae el año', async () => {
+    const gasto = { id: 9, monto: '10.00', fecha: '2030-10-26', categoria: 'otros', origen: 'manual', proveedor: null } as never;
+    mockListar.mockResolvedValue({ status: 'ok', gastos: [gasto], total: 1 });
+    mockResumen.mockResolvedValue({ status: 'ok', resumen: { periodo: '2026-12', total: '10.00', porCategoria: [], mesAnterior: null } });
+    render(<GastosScreen />);
+    expect(await screen.findByText('Diciembre')).toBeTruthy();
+    expect(screen.getByTestId('gasto-9-sub')).toHaveTextContent('26 oct 2030');
+  });
+});

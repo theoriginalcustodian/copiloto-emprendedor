@@ -13,6 +13,7 @@ import {
   esDecimalPositivo,
   esResultadoIncierto,
   formatearImporte,
+  hoyArgentinaISO,
   normalizarDecimal,
   type CambiosGasto,
   type CategoriaGasto,
@@ -113,6 +114,15 @@ export function FormularioGasto({
     vivo.current = true;
     return () => { vivo.current = false; };
   }, []);
+
+  // Se avisa y se deja guardar: puede ser un pago ya agendado.
+  const hoy = hoyArgentinaISO(Date.now());
+  const avisoFecha =
+    fecha <= hoy
+      ? null
+      : fecha.slice(0, 7) > hoy.slice(0, 7)
+        ? 'Esa fecha todavía no llegó: no va a contar en este mes.'
+        : 'Esa fecha todavía no llegó.';
 
   const puedeGuardar = esDecimalPositivo(monto) && !guardando && (corrige == null || fecha !== '');
 
@@ -300,6 +310,11 @@ export function FormularioGasto({
             disabled={guardando}
           />
         </label>
+      )}
+      {corrige != null && avisoFecha != null && (
+        <p data-testid="gasto-fecha-futura" role="status">
+          {avisoFecha}
+        </p>
       )}
 
       <label className="formulario-gasto__campo">
