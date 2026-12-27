@@ -97,3 +97,25 @@ def test_aislamiento_A_no_puede_borrar_la_tarjeta_de_B(conn_de_tenant, tenants):
     assert borrada is False
     tablero_b = store.TarjetaStore(conn_de_tenant(b), b).listar_tablero()
     assert tablero_b[store.PARA_HOY][0]["id"] == creada["id"]
+
+
+@necesita_pg
+def test_mover_por_voz_usa_el_numero_que_se_ve(conn_de_tenant, tenants):
+    import datetime
+
+    import tool_catalog
+    from gasto_store import hoy_del_negocio
+
+    a, _ = tenants
+    s = store.TarjetaStore(conn_de_tenant(a), a)
+    s.crear_si_no_existe("facturas_impagas_viejas", "comprobante", "1", "sigue impaga hace 31 días",
+                         {"nro": "7", "cliente": "Ana",
+                          "fecha_emision": (hoy_del_negocio() - datetime.timedelta(days=45)).isoformat()})
+    ctx = type("Ctx", (), {"cliente_id": a, "composio_user_id": "1", "mp_gateway": None, "mp_cred_store": None,
+                           "mp_seller_user_id": None, "mp_webhook_base": None})()
+    ejecutar = tool_catalog.make_tool_executor(None, now_iso_provider=lambda: "2026-07-23T10:00:00",
+                                               tarjeta_store_factory=lambda cid: s)
+    res = ejecutar("mover_tarjeta_mi_dia", {"tarjeta": "45 días", "estado": "hecha"}, ctx,
+                   confirmed=False, idem_key="tc-1")
+    assert res.is_write and "impaga hace 45 días" in res.observation["result"]
+    assert "hace 45 días" in s.listar_tablero()[store.HECHA][0]["texto"]

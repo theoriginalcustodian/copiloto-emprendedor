@@ -16,8 +16,9 @@ import os
 from typing import Callable
 
 from catalog import TIPO_DESTINO_CONEXION, destino_conexion
+from gasto_store import hoy_del_negocio
 from mi_dia_clasificacion import clasificar
-from mi_dia_presentacion import dias_para_vencer, presentar
+from mi_dia_presentacion import REGLAS_CON_TITULO, dias_para_vencer, presentar, titulo
 
 _SCHEMA = "uc_factory"
 _TABLE = f"{_SCHEMA}.copiloto_mi_dia_tarjetas"
@@ -62,7 +63,13 @@ def _fila_a_dict(fila: tuple) -> dict:
     # acción), derivado de la regla igual que `clasificar()`. Cuelga de la TARJETA, hermana de `datos`
     # (D2); `datos` NO se toca: normalizar `monto`/`fecha` ahí fue rechazado por H12 (una forma cerrada
     # viviendo en la bolsa sin forma es lo que dejó esas filas inalcanzables).
-    presentacion = presentar(regla, entidad_id, datos, creada)
+    # Un solo «hoy» para título y presentación. En «Hechas», las reglas con días quedan al día del cierre.
+    ahora = datetime.datetime.now(datetime.timezone.utc)
+    if estado == HECHA and regla in REGLAS_CON_TITULO and movida:
+        ahora = movida
+    hoy = hoy_del_negocio(ahora)
+    presentacion = presentar(regla, entidad_id, datos, creada, hoy, ahora)
+    texto = titulo(regla, datos, creada, hoy, ahora) or texto
     return {
         # `str(id_)`: el id es SERIAL (int) en la DB, pero el contrato del wire lo espera string
         # (packages/core/src/api/miDia.ts:91 descarta en silencio toda tarjeta con `id` no-string —
