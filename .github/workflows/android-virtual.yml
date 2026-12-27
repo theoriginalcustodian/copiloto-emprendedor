@@ -1,3 +1,4 @@
+# Prueba E1.133: este renglón dispara los recorridos sobre el commit que se compila. No se mergea.
 # Compila el APK de prueba y corre los recorridos en un Android virtual contra el servidor de prueba (E1.26c).
 # A mano:   gh workflow run android-virtual.yml --ref <rama> -f etiqueta=gasto
 # Solo:     en un PR que toque este archivo, los guiones o los guiones de comando de apps/mobile/e2e.
