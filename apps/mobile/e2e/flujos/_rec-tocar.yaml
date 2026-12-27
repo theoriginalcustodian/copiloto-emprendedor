@@ -1,0 +1,13 @@
+# Desliza hasta algo y lo toca. ID.
+appId: app.copiloto.emprendedor.e2e
+---
+- scrollUntilVisible:
+    element:
+      id: ${ID}
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- tapOn:
+    id: ${ID}
+    optional: true
+- waitForAnimationToEnd

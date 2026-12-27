@@ -1,0 +1,244 @@
+# alto-web: 2600
+appId: app.copiloto.emprendedor.e2e
+name: rec-pre-facturar
+tags: [recorrida]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: presupuesto
+      CORREO: ${CORREO}
+      CONCEPTO: "Rec facturar"
+- runFlow: _rec-ir-presupuestos.yaml
+- runFlow: _rec-abrir.yaml
+- waitForAnimationToEnd
+- takeScreenshot: fac-01-detalle
+- tapOn:
+    id: detalle-presupuesto-facturar
+    repeat: 2
+    delay: 80
+- extendedWaitUntil:
+    visible:
+      id: pantalla-facturacion
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: fac-02-borrador
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Rec facturar"
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- runFlow: _rec-ir-presupuestos.yaml
+- runFlow: _rec-abrir.yaml
+- waitForAnimationToEnd
+- takeScreenshot: fac-04-detalle-con-borrador
+- runFlow:
+    file: _rec-tocar.yaml
+    env:
+      ID: detalle-presupuesto-continuar-factura|detalle-presupuesto-facturar
+- extendedWaitUntil:
+    visible:
+      id: pantalla-facturacion
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: fac-05-continuar
+- runFlow:
+    when:
+      visible:
+        id: facturacion-paso-datos-venta-fecha-dia
+    commands:
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-dia
+      - inputText: ${DIA}
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-mes
+      - inputText: ${MES}
+      - tapOn:
+          id: facturacion-paso-datos-venta-fecha-anio
+      - inputText: ${ANIO}
+      - pressKey: Enter
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-datos-venta-condicion-venta-opcion-contado
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-datos-venta-continuar
+      - waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: fac-06-paso-siguiente
+- runFlow:
+    when:
+      visible:
+        id: facturacion-paso-items-continuar|facturacion-paso-items-siguiente
+    commands:
+      - takeScreenshot: fac-07-items
+      - tapOn:
+          id: facturacion-paso-items-continuar|facturacion-paso-items-siguiente
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      visible:
+        id: facturacion-paso-cliente-continuar
+    commands:
+      - takeScreenshot: fac-08-cliente
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-cliente-condicion-iva-opcion-5
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-cliente-tipo-doc-opcion-99
+      - runFlow:
+          file: _rec-tocar.yaml
+          env:
+            ID: facturacion-paso-cliente-continuar
+      - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-resumen-confirmar
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: fac-09-resumen
+- scrollUntilVisible:
+    element:
+      id: facturacion-paso-resumen-confirmar
+    centerElement: true
+    timeout: 20000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: fac-10-boton-emitir
+- tapOn:
+    id: facturacion-paso-resumen-confirmar
+    optional: true
+- extendedWaitUntil:
+    visible:
+      text: "CAE: [0-9]+"
+    timeout: 90000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: fac-11-emitida
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_comprobantes
+      CORREO: ${CORREO}
+      TEXTO: "7321"
+      ESPERA: "1"
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- runFlow: _rec-ir-presupuestos.yaml
+- scrollUntilVisible:
+    element:
+      id: presupuesto-card-${output.presuId}-badge-facturado
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: fac-12-lista
+- runFlow: _rec-abrir.yaml
+- waitForAnimationToEnd
+- takeScreenshot: fac-13-detalle-facturado
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Rec facturar"
+      ESPERA: "1"
+# Facturado: se ve la nota y la fila de acciones, sin «No me lo tomaron».
+- scrollUntilVisible:
+    element:
+      id: detalle-presupuesto-corregir
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: fac-14-facturado-acciones
+- assertNotVisible:
+    id: detalle-presupuesto-desestimar
+# Otro sin facturar: la pregunta se abre con la fila al pie, para ver que se lleva sola a la vista.
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: presupuesto
+      CORREO: ${CORREO}
+      CONCEPTO: "Rec marcar"
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
+- runFlow: _rec-ir-presupuestos.yaml
+- runFlow: _rec-abrir.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: detalle-presupuesto-desestimar
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: fac-15-fila
+- tapOn:
+    id: detalle-presupuesto-desestimar
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: fac-16-pregunta
+- assertVisible:
+    id: detalle-presupuesto-desestimar-si
+    enabled: true
+- assertVisible:
+    id: detalle-presupuesto-desestimar-no
+    enabled: true
+- tapOn:
+    id: detalle-presupuesto-desestimar-si
+- extendedWaitUntil:
+    visible:
+      id: detalle-presupuesto-hacer-nuevo
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: fac-17-marcado
+- assertNotVisible:
+    id: detalle-presupuesto-facturar
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Rec marcar"
+      ESPERA: "1"

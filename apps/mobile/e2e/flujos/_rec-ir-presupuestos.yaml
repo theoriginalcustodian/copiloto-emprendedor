@@ -1,0 +1,20 @@
+# De la pantalla principal a Presupuestos.
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    when:
+      notVisible:
+        id: tile-presupuestos
+    commands:
+      - tapOn:
+          id: panel-funciones-pestana
+          optional: true
+      - waitForAnimationToEnd
+- tapOn:
+    id: tile-presupuestos
+- extendedWaitUntil:
+    visible:
+      id: presupuestos-nuevo
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd

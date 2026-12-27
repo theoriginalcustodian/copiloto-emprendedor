@@ -1,0 +1,82 @@
+# alto-web: 2600
+appId: app.copiloto.emprendedor.e2e
+name: rec-pre-sinred
+tags: [recorrida, solo-android]
+env:
+  CORREO: completo@copiloto.test
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow:
+    file: _entrar.yaml
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: presupuesto
+      CORREO: ${CORREO}
+      CONCEPTO: "Rec sinred"
+- runFlow: _rec-ir-presupuestos.yaml
+- setAirplaneMode: enabled
+- runFlow: _rec-abrir.yaml
+- waitForAnimationToEnd
+- waitForAnimationToEnd
+- takeScreenshot: red-01-detalle
+- assertVisible:
+    id: detalle-presupuesto-items-error
+- assertVisible:
+    id: detalle-presupuesto-items-error-reintentar
+- scrollUntilVisible:
+    element:
+      id: detalle-presupuesto-corregir
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: red-02-inhabilitados
+- assertVisible:
+    id: detalle-presupuesto-corregir
+    enabled: false
+- assertVisible:
+    id: detalle-presupuesto-compartir
+    enabled: false
+- assertNotVisible:
+    id: detalle-presupuesto-desestimar
+- tapOn:
+    id: detalle-presupuesto-compartir
+- waitForAnimationToEnd
+- takeScreenshot: red-03-tras-tocar-enviar
+- assertVisible:
+    id: detalle-presupuesto
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: no-existe
+    timeout: 12000
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: detalle-presupuesto-items-error-reintentar
+    direction: UP
+    timeout: 15000
+- waitForAnimationToEnd
+- tapOn:
+    id: detalle-presupuesto-items-error-reintentar
+- extendedWaitUntil:
+    visible:
+      text: "Mano de obra"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: red-04-con-items
+- assertNotVisible:
+    id: detalle-presupuesto-items-error
+- assertVisible:
+    id: detalle-presupuesto-compartir
+    enabled: true
+- runScript:
+    file: ../scripts/rec-datos.js
+    env:
+      ACCION: contar_presupuestos
+      CORREO: ${CORREO}
+      TEXTO: "Rec sinred"
+      ESPERA: "1"
