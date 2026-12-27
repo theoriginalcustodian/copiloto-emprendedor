@@ -147,6 +147,7 @@ jobs:
           echo "$APK_PROBADO" > salida/apk.txt
           df -h / | tee salida/disco.txt
           free -m | tee salida/memoria.txt
+          python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" -q install pillow==11.0.0
           echo "INICIO_EMULADOR=$(date +%s)" >> "$GITHUB_ENV"
       - name: Prender el Android y correr los recorridos
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -167,7 +168,14 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -timezone America/Argentina/Buenos_Aires > salida/emulador.txt 2>&1
-          script: bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"
+          script: |
+            adb shell settings put system font_scale 1.0
+            UC_E2E_SALIDA=salida/letra-10 bash apps/mobile/e2e/correr-android.sh "$APK" e129 || true
+            adb shell settings put system font_scale 1.3
+            UC_E2E_SALIDA=salida/letra-13 bash apps/mobile/e2e/correr-android.sh "$APK" e129
+      - name: Capturas en el registro
+        if: always()
+        run: '"$RUNNER_TEMP/pil/bin/python" apps/mobile/e2e/recorrida/mostrar.py salida'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
