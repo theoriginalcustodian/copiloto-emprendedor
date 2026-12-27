@@ -36,3 +36,14 @@ describe('CristalVidrio — alto del cuerpo', () => {
     expect(estilo.overflow).toBe('hidden'); // el radio sigue recortando
   });
 });
+
+describe('CristalVidrio — quién se encoge (E1.121)', () => {
+  it('el cuerpo con `alturaAuto` se encoge si el llamador topa el alto', async () => {
+    expect((await cuerpo(true)).flexShrink).toBe(1);
+  });
+
+  it('los demás usos, sin cambios: ni el cuerpo por defecto ni el contenedor externo suman estilos', async () => {
+    expect(await cuerpo()).not.toHaveProperty('flexShrink');
+    expect(StyleSheet.flatten(screen.getByTestId('cristal-test').props.style)).not.toHaveProperty('flexShrink');
+  });
+});

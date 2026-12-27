@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
 import { despacharTextoAlChat } from '../../navegacion/despachoAlChat';
@@ -964,9 +964,31 @@ describe('ChatView -- sheet «conectá X»: debe pintar ENCIMA del composer y de
     await renderChatView();
     const orden = ordenDePintado();
     expect(orden).toContain('sheet-requiere-conexion-ancla');
-    // SM-N25: el dock (y la lista) viven DENTRO de `chat-area`, hermano anterior al ancla del sheet.
-    expect(orden).toContain('chat-area');
-    expect(orden.indexOf('sheet-requiere-conexion-ancla')).toBeGreaterThan(orden.indexOf('chat-area'));
+    expect(orden).toContain('chat-dock-flotante');
+    expect(orden.at(-1)).toBe('sheet-requiere-conexion-ancla');
+  });
+
+  it('E1.121: el ancla vive en `chat-area`, que se achica con el teclado; colgada de la raíz quedaba detrás', async () => {
+    jest.mocked(useConexionRequerida).mockReturnValue(CONEXION as any);
+    await renderChatView();
+    expect(within(screen.getByTestId('chat-area')).getByTestId('sheet-requiere-conexion-ancla')).toBeTruthy();
+  });
+
+  it('E1.121: el tope de la hoja es el margen de la pestaña; con el chip de contexto, 0 (el chip ya bajó el área)', async () => {
+    jest.mocked(useConexionRequerida).mockReturnValue(CONEXION as any);
+    const top = () => StyleSheet.flatten(screen.getByTestId('sheet-requiere-conexion-ancla').props.style).top;
+    const vista = await render(
+      <ThemeProvider>
+        <ChatView margenSuperior={44} />
+      </ThemeProvider>,
+    );
+    expect(top()).toBe(44);
+    await vista.rerender(
+      <ThemeProvider>
+        <ChatView margenSuperior={44} avisoEntrante={{ aviso: { tarjetaId: 't', texto: 'x', contexto: 'Desde tu aviso' }, id: 1 }} />
+      </ThemeProvider>,
+    );
+    expect(top()).toBe(0);
   });
 });
 
