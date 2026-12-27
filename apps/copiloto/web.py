@@ -361,20 +361,20 @@ def make_abrir_borrador_de_presupuesto(temporal_client, *,
     llamada; `False` si ya había uno corriendo y hay que reusarlo.
 
     Difiere de `make_iniciar_factura` en las dos cosas que importan acá: el id lo pone el llamador
-    (deriva del presupuesto) y la política de conflicto es **FAIL**, no USE_EXISTING. USE_EXISTING
-    devolvería un handle indistinguible de uno recién creado, y el endpoint volvería a mandarle los
-    signals de carga: el borrador terminaría con los ítems DUPLICADOS — un modo de fallo peor que el
-    que se está arreglando, porque una factura con el doble de todo parece normal.
+    (deriva del presupuesto) y la política de conflicto es **FAIL**, no USE_EXISTING, que devolvería un
+    handle indistinguible de uno recién creado. `contenido` (cliente e ítems) viaja en el arranque: un
+    borrador abierto está cargado entero, y reusar el que ya corre no le agrega ni le pisa nada.
 
     El `WorkflowAlreadyStartedError` es la única señal atómica de "ya existía": la da el servidor al
     rechazar el arranque, sin ventana entre consultar y crear.
     """
 
-    async def abrir_borrador(cliente_id: str, cuit: str, factura_id: str) -> bool:
+    async def abrir_borrador(cliente_id: str, cuit: str, factura_id: str,
+                             contenido: dict | None = None) -> bool:
         try:
             await temporal_client.start_workflow(
                 "FacturaWorkflow",
-                args=[cliente_id, cuit, factura_id],
+                args=[cliente_id, cuit, factura_id, *([] if contenido is None else [contenido])],
                 id=_wf_id_factura(cliente_id, factura_id),
                 task_queue=task_queue,
                 id_conflict_policy=WorkflowIDConflictPolicy.FAIL,
@@ -842,6 +842,11 @@ def _es_cuenta_google(claims: dict) -> bool:
     if meta.get("provider"):
         proveedores.add(meta["provider"])
     return "google" in proveedores
+
+
+# Largo mínimo de una contraseña nueva: el mismo que piden la app y la web.
+# Es más alto que el de GoTrue. No se aplica a la contraseña actual ni al login: hay cuentas anteriores con menos.
+MINIMO_CONTRASENA = 8
 
 
 class CambiarContrasenaIn(BaseModel):
@@ -1631,6 +1636,10 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
             if not email:
                 raise HTTPException(status_code=400, detail={
                     "codigo": "cuenta_sin_email", "mensaje": "Esta cuenta no tiene un email asociado."})
+            if len(body.contrasena_nueva) < MINIMO_CONTRASENA:
+                raise HTTPException(status_code=422, detail={
+                    "codigo": "contrasena_invalida",
+                    "mensaje": f"La contraseña nueva necesita al menos {MINIMO_CONTRASENA} caracteres."})
             try:
                 gotrue.password_grant(email, body.contrasena_actual)
             except InvalidCredentials:
@@ -1643,7 +1652,7 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
                 if e.codigo == "same_password":
                     mensaje = "La contraseña nueva tiene que ser distinta de la actual."
                 elif e.codigo == "weak_password":
-                    mensaje = "La contraseña nueva es muy débil: usá al menos 6 caracteres."
+                    mensaje = "La contraseña nueva es muy débil: probá con otra más larga."
                 else:
                     raise HTTPException(status_code=502, detail={
                         "codigo": "no_se_pudo_cambiar", "mensaje": "No pudimos cambiar la contraseña ahora."})

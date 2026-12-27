@@ -94,9 +94,11 @@ TEMPLATE_POR_TIPO = {11: "invoice-c", 6: "invoice-b", 1: "invoice-a"}
 
 @workflow.defn
 class FacturaWorkflow:
-    def __init__(self) -> None:
-        self._cliente_id = ""
-        self._cuit = ""
+    @workflow.init
+    def __init__(self, cliente_id: str, cuit: str, idem_key: str,
+                 contenido: dict | None = None) -> None:
+        self._cliente_id = cliente_id
+        self._cuit = cuit
         self._perfil: PerfilFiscal | None = None
         # `True` cuando `cargar_contexto_factura` ya devolvió. Antes de eso `_perfil` es None porque
         # NADIE lo cargó todavía, no porque falte: sin esta marca, quien consulta el estado en esa
@@ -131,6 +133,13 @@ class FacturaWorkflow:
         # texto en español: cualquier retoque de copy rompe su `if` sin que ningún test lo note.
         # (Hallazgo de la sesión frontend, 2026-07-21.)
         self._motivo_codigo: str | None = None
+        # El borrador que nace de un presupuesto trae su contenido en el arranque: o existe entero o no
+        # existe. Cargarlo después, señal por señal, dejaba facturas a medias si la red se cortaba. Va
+        # acá y no en `run`: una señal que llega antes que `run` tiene que caer sobre lo ya cargado.
+        if contenido is not None:
+            self.cargar_cliente(contenido["cliente"])
+            for item in contenido["items"]:
+                self.agregar_item(item)
 
     # -- consultas ----------------------------------------------------------
 
@@ -331,7 +340,8 @@ class FacturaWorkflow:
     # -- ejecución ----------------------------------------------------------
 
     @workflow.run
-    async def run(self, cliente_id: str, cuit: str, idem_key: str) -> dict:
+    async def run(self, cliente_id: str, cuit: str, idem_key: str,
+                  contenido: dict | None = None) -> dict:
         self._cliente_id, self._cuit = cliente_id, cuit
 
         contexto = await workflow.execute_activity(

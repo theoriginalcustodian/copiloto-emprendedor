@@ -539,10 +539,8 @@ def create_afip_app(
     # después, el segmento textual "resumen" cae en la ruta del id, no parsea como entero, y muere
     # con `422 int_parsing` sobre un parámetro que el cliente nunca mandó — de los errores que mandan
     # a buscar el bug del lado equivocado. Es exactamente el registro que dejó `gastos_web.py:105`
-    # (lo midió frontend contra `/presupuestos/resumen` antes de que ese archivo existiera). Hoy las
-    # rutas con `{ingreso_id}` son DELETE y PATCH, así que un GET no colisiona todavía — pero el día
-    # que alguien agregue `GET /ingresos/{id}` debajo, esto sigue funcionando sólo por estar acá
-    # arriba. `test_ingresos_web.py` lo ejercita por HTTP, donde el routing sí participa.
+    # (lo midió frontend contra `/presupuestos/resumen` antes de que ese archivo existiera). Hay un
+    # `GET /ingresos/{ingreso_id}` más abajo y «resumen» funciona sólo por estar declarada antes.
     @app.get("/ingresos/resumen")
     async def resumen_ingresos(periodo: str | None = None,
                                cliente_id: str = Depends(require_tenant)) -> dict:
@@ -568,6 +566,14 @@ def create_afip_app(
         desde = leer_cursor(cursor, date)
         return await asyncio.to_thread(
             lambda: _cobros(cliente_id).listar_ingresos(limite=limite, desde=desde))
+
+    @app.get("/ingresos/{ingreso_id}")
+    async def ver_ingreso(ingreso_id: int, cliente_id: str = Depends(require_tenant)) -> dict:
+        """Relee un ingreso viejo que no entra en la primera página. Misma fila que `GET /ingresos`."""
+        ingreso = await asyncio.to_thread(_cobros(cliente_id).ingreso, ingreso_id)
+        if ingreso is None:
+            raise HTTPException(status_code=404, detail="ingreso no encontrado")
+        return {"ingreso": ingreso}
 
     @app.delete("/ingresos/{ingreso_id}")
     async def borrar_ingreso(ingreso_id: int, cliente_id: str = Depends(require_tenant)) -> dict:
@@ -624,7 +630,8 @@ def create_afip_app(
             if not body.confirmar_duplicado:
                 candidato = await asyncio.to_thread(
                     lambda: store.posible_duplicado(monto=body.monto,
-                                                    cliente_nombre=body.cliente_nombre or ""))
+                                                    cliente_nombre=body.cliente_nombre or "",
+                                                    idem_key=body.idem_key))
                 if candidato:
                     raise conflicto(
                         INGRESO_DUPLICADO_PROBABLE,

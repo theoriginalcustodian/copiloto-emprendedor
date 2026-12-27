@@ -169,6 +169,15 @@ def _snapshot_grafo(fila: dict) -> dict:
                                      "domicilio", "email", "telefono", "origen")}
 
 
+def _es_la_misma_alta(pedido: dict, ficha: dict) -> bool:
+    """¿Lo pedido coincide con lo guardado? Sólo los campos que vinieron, normalizados como al guardar."""
+    def norma(campo, valor):
+        if campo == "doc_nro":
+            return normalizar_documento(valor)
+        return "" if valor is None else valor       # `_fila` devuelve el vacío como `None`
+    return all(norma(c, v) == norma(c, ficha.get(c)) for c, v in pedido.items())
+
+
 def normalizar_nombre(nombre: str) -> str:
     """La clave de deduplicación cuando NO hay documento: minúsculas, sin tildes, sin puntuación,
     espacios colapsados. `"Panadería  Los Tilos."` → `panaderia los tilos`.
@@ -490,9 +499,40 @@ class ClienteStore:
                         f"AND (doc_nro IS NULL OR doc_nro = '')", (self._cliente_id, normalizado))
             return int(cur.fetchone()[0])
 
+    def _por_idem_key(self, idem_key: str) -> dict | None:
+        with self._conn_factory() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT {', '.join(_COLS)} FROM {_TABLE} "
+                        f"WHERE cliente_id = %s AND idem_key = %s", (self._cliente_id, idem_key))
+            row = cur.fetchone()
+            return self._fila(row) if row else None
+
+    def crear_idem(self, *, idem_key: str, forzar: bool = False, **pedido) -> dict:
+        """Alta con clave de reintento. `pedido` son los campos que vinieron.
+
+        Con una ficha ya creada con esa clave: igual → se devuelve (sin insertar ni loggear); distinta
+        → `ClienteDuplicado` con esa ficha, o con `forzar` otra fila SIN clave. La carrera la cierra el
+        índice: `crear` choca y acá se relee por la clave antes de dar el choque por bueno."""
+        previo = self._por_idem_key(idem_key)
+        if previo is None:
+            try:
+                return self.crear(forzar=forzar, idem_key=idem_key, **pedido)
+            except ClienteDuplicado:
+                previo = self._por_idem_key(idem_key)
+                if previo is None:
+                    raise                   # choque de documento o de nombre, no de la clave
+        if _es_la_misma_alta(pedido, previo):
+            return previo
+        if not forzar:
+            # «documento» sólo si lo pedido ES el documento de esa ficha: con ese motivo la app cierra
+            # el formulario, y una corrección del número se perdería.
+            doc = normalizar_documento(pedido.get("doc_nro"))
+            mismo = bool(doc) and (pedido.get("doc_tipo"), doc) == (previo["doc_tipo"], previo["doc_nro"])
+            raise ClienteDuplicado(previo, "documento" if mismo else "nombre")
+        return self.crear(forzar=True, **pedido)
+
     def crear(self, *, nombre: str, doc_tipo=None, doc_nro: str = "", condicion_iva=None,
               domicilio: str = "", email: str = "", telefono: str = "", notas: str = "",
-              origen: str = "manual", forzar: bool = False) -> dict:
+              origen: str = "manual", forzar: bool = False, idem_key: str | None = None) -> dict:
         """Alta. Si la clave ya existe, levanta `ClienteDuplicado` con la ficha del dueño.
 
         🔴 **El duplicado lo detecta el ÍNDICE, no un `SELECT` previo.** Un «busco y si no está, lo
@@ -519,11 +559,11 @@ class ClienteStore:
                     cur.execute(
                         f"INSERT INTO {_TABLE} (cliente_id, nombre, nombre_normalizado, doc_tipo, "
                         f"doc_nro, condicion_iva, domicilio, email, telefono, notas, origen, "
-                        f"homonimo) "
-                        f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {', '.join(_COLS)}",
+                        f"homonimo, idem_key) "
+                        f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {', '.join(_COLS)}",
                         (self._cliente_id, nombre, normalizado, doc_tipo, doc, condicion_iva,
                          domicilio or "", email or "", telefono or "", notas or "", origen,
-                         homonimo))
+                         homonimo, idem_key))
                     fila = self._fila(cur.fetchone())
                     # El nodo `Cliente` del grafo nace acá (`TIENE_CLIENTE`). Sólo en el INSERT real:
                     # el choque 23505 sale por el except y no loggea — el cliente ya existía. Cubre

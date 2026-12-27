@@ -38,6 +38,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS copiloto_clientes_tenant_nombre_hom_ux
     ON uc_factory.copiloto_clientes (cliente_id, nombre_normalizado, homonimo)
     WHERE doc_nro IS NULL OR doc_nro = '';
 
+-- ── El reintento del alta ───────────────────────────────────────────────────────────────────────
+-- Repetir un alta cuya respuesta se perdió (incluido «crearlo igual») no suma otro homónimo.
+-- Parcial: el backfill, la voz y las apps viejas no mandan clave.
+CREATE UNIQUE INDEX IF NOT EXISTS copiloto_clientes_idem_uk
+    ON uc_factory.copiloto_clientes (cliente_id, idem_key)
+    WHERE idem_key IS NOT NULL;
+
 -- ── El vínculo con lo que ya está vivo (§5, strangler) ──────────────────────────────────────────
 -- `copiloto_presupuestos.cliente_ref` la agrega `provision.py::_ensure_presupuestos_cliente_ref_column`
 -- (tiene que correr ANTES del pase estándar, ver ahí). Acá va sólo su índice: la ficha del cliente
