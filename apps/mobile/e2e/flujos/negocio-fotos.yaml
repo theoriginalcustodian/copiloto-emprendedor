@@ -8,6 +8,9 @@ tags: [negocio]
     env:
       CORREO: completo@copiloto.test
 - tapOn:
+    id: panel-funciones-pestana
+- waitForAnimationToEnd
+- tapOn:
     id: escritorio-avatar
 - waitForAnimationToEnd
 - tapOn:
