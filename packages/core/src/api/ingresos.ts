@@ -293,11 +293,16 @@ export type CambiosIngreso = Partial<Pick<RegistrarIngresoRequest, 'monto' | 'me
 /**
  * Qué difiere entre el ingreso que devolvió el servidor y lo que está escrito. `{}` = nada.
  * `siempre` son los campos de una corrección que salió y no se sabe cómo terminó.
+ *
+ * `loTocado` es para la tarjeta del chat: al volver a dibujarse no recuerda qué había mandado, así que sólo
+ * puede cambiar `campos` (lo que la persona tocó) y sólo vacía un dato si ella misma lo había mandado
+ * escrito (`conTexto`). Lo demás manda el servidor: lo dictado pisaría una corrección ya guardada.
  */
 export function diferenciasDeIngreso(
   devuelto: Ingreso,
   escrito: { monto: string; medio: string; clienteNombre: string; concepto: string },
   siempre: ReadonlySet<keyof CambiosIngreso> = new Set(),
+  loTocado?: { campos: ReadonlySet<keyof CambiosIngreso>; conTexto: ReadonlySet<keyof CambiosIngreso> },
 ): CambiosIngreso {
   const cambios: CambiosIngreso = {};
   const monto = normalizarDecimal(escrito.monto);
@@ -305,6 +310,11 @@ export function diferenciasDeIngreso(
   for (const campo of ['medio', 'clienteNombre', 'concepto'] as const) {
     const nuevo = escrito[campo].trim();
     if (siempre.has(campo) || nuevo !== (devuelto[campo] ?? '')) cambios[campo] = nuevo;
+  }
+  if (loTocado === undefined) return cambios;
+  for (const campo of Object.keys(cambios) as (keyof CambiosIngreso)[]) {
+    const vaciaSinSaber = cambios[campo] === '' && !loTocado.conTexto.has(campo);
+    if (!loTocado.campos.has(campo) || vaciaSinSaber) delete cambios[campo];
   }
   return cambios;
 }
@@ -391,8 +401,8 @@ export async function obtenerResumenIngresos(
  */
 export async function releerIngreso(id: number): Promise<Ingreso | undefined> {
   try {
-    const res = await listarIngresos({ limite: 100 });
-    return res.status === 'ok' ? res.ingresos.find((i) => i.id === id) : undefined;
+    const ingreso = ingresoDeLaRespuesta(await apiClient.get<unknown>(`/ingresos/${id}`));
+    return ingreso?.id === id ? ingreso : undefined;
   } catch {
     return undefined;
   }

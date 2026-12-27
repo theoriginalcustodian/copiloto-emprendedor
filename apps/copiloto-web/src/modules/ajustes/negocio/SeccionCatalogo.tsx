@@ -39,6 +39,13 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const vivo = useRef(true);
+  /** Lo que hay ahora en el formulario, para compararlo con lo que se mandó cuando llegue la respuesta. */
+  const enPantalla = useRef({ editando, nombre, precio });
+  enPantalla.current = { editando, nombre, precio };
+  const cambioDesde = (envio: { editando: number | null; nombre: string; precio: string }) =>
+    enPantalla.current.editando !== envio.editando ||
+    enPantalla.current.nombre !== envio.nombre ||
+    enPantalla.current.precio !== envio.precio;
 
   const cargar = useCallback(async () => {
     let res;
@@ -90,6 +97,7 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
       setAviso('Revisá el precio: escribilo como 1.500,50.');
       return;
     }
+    const envio = { editando, nombre, precio };
     setGuardando(true);
     setAviso(null);
     try {
@@ -100,7 +108,7 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
           : await crearConcepto({ nombre: limpio, ...(p !== undefined ? { precioReferencia: p } : {}) });
       if (!vivo.current) return;
       if (res.status === 'ok') {
-        limpiar();
+        if (!cambioDesde(envio)) limpiar();
         await cargar();
         return;
       }

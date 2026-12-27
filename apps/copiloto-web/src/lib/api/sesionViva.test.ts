@@ -279,7 +279,7 @@ describe('renovación: rechazada vs. sin confirmar', () => {
     expect(estado.terminado).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(estado.error).toBeInstanceOf(ApiError);
-    expect(estado.error).toMatchObject({ status: 408, detail: 'timeout' });
+    expect(estado.error).toMatchObject({ status: 408, detail: 'la conexión tardó demasiado; probá de nuevo' });
   }
 
   it('(g) la renovación que no contesta se corta a los 20 segundos y da 408', async () => {

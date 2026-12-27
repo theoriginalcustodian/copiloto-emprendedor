@@ -19,7 +19,7 @@ import {
   type PerfilNegocio,
 } from '@copiloto/core';
 
-import { SinGuardar } from '../../../navegacion/useSinGuardar';
+import { SinGuardar, useSalidaCuidada, type RegistroSinGuardar } from '../../../navegacion/useSinGuardar';
 import {
   CampoSelect,
   CampoTexto,
@@ -263,6 +263,11 @@ function EjemploTarjeta() {
       </Text>
     </View>
   );
+}
+
+/** La ficha convive con el alta de «Lo que vendo»: salir de ella pregunta. Va en un hijo de `MarcoGlass`. */
+function ConSalidaCuidada({ children }: { children: (salir: RegistroSinGuardar['salir']) => React.ReactNode }) {
+  return <>{children(useSalidaCuidada())}</>;
 }
 
 /** Resumen de la fila que lleva a «Cómo hablarle»: «Cercano · Breve · Copi». */
@@ -647,6 +652,8 @@ export function PantallaPerfilNegocio() {
             {mensajes}
           </Seccion>
           ) : (
+          <ConSalidaCuidada>
+          {(salir) => (
           <>
           <View style={{ gap: 10 }}>
             <View style={styles.cabecera}>
@@ -661,12 +668,16 @@ export function PantallaPerfilNegocio() {
                 accessibilityRole="button"
                 accessibilityLabel="Editar los datos de tu negocio"
                 hitSlop={12}
-                onPress={() => {
-                  setEstadoGuardado('idle');
-                  setErrorGuardado(null);
-                  setEditando(true);
-                }}
-                style={pressableStyle(null, PRESS_FADE)}
+                // Con un guardado en curso, su respuesta caería sobre el formulario a medio editar.
+                disabled={enviando}
+                onPress={() =>
+                  salir(() => {
+                    setEstadoGuardado('idle');
+                    setErrorGuardado(null);
+                    setEditando(true);
+                  })
+                }
+                style={pressableStyle(enviando ? styles.apagado : null, PRESS_FADE)}
               >
                 <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base }}>Editar</Text>
               </Pressable>
@@ -688,7 +699,7 @@ export function PantallaPerfilNegocio() {
               «A quién le vendés» es un select de 3 valores porque el backend lo guarda como enum, y la
               validación de largo mínimo del prototipo NO se porta (el backend no la exige). */}
           <GrupoFilas rotulo="Cómo trabaja Odobi">
-            <FilaGrupo primera testID="perfil-negocio-modo-fila" onPress={() => setVerModo(true)} accessibilityLabel="Antes de guardar">
+            <FilaGrupo primera testID="perfil-negocio-modo-fila" onPress={() => salir(() => setVerModo(true))} accessibilityLabel="Antes de guardar">
               <View style={styles.dato}>
                 <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>Antes de guardar</Text>
                 <Text testID="perfil-negocio-estado-modo" style={{ color: tema.color.texto, fontSize: tema.tipo.base, lineHeight: 22 }}>
@@ -697,7 +708,7 @@ export function PantallaPerfilNegocio() {
               </View>
               <Chevron />
             </FilaGrupo>
-            <FilaGrupo testID="perfil-negocio-tono-fila" onPress={() => setVerTono(true)} accessibilityLabel="Tono y forma">
+            <FilaGrupo testID="perfil-negocio-tono-fila" onPress={() => salir(() => setVerTono(true))} accessibilityLabel="Tono y forma">
               <View style={styles.dato}>
                 <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>Cómo te habla</Text>
                 <Text testID="perfil-negocio-tono-resumen" style={{ color: tema.color.texto, fontSize: tema.tipo.base, lineHeight: 22 }}>
@@ -721,6 +732,8 @@ export function PantallaPerfilNegocio() {
           </Text>
           </>
           )}
+          </ConSalidaCuidada>
+          )}
         </ScrollFormulario>
       )}
     </MarcoGlass>
@@ -729,6 +742,7 @@ export function PantallaPerfilNegocio() {
 
 const styles = StyleSheet.create({
   centro: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  apagado: { opacity: 0.5 },
   cabecera: { flexDirection: 'row', alignItems: 'baseline', paddingHorizontal: 4 },
   dato: { flex: 1, minWidth: 0, gap: 2 },
   burbuja: { alignSelf: 'flex-end', maxWidth: '85%', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10 },

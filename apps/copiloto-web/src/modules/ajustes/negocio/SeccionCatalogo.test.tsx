@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: sólo la red. */
@@ -7,7 +7,7 @@ vi.mock('@copiloto/core', async (importOriginal) => {
   return { ...original, listarConceptos: vi.fn(), crearConcepto: vi.fn(), editarConcepto: vi.fn() };
 });
 
-import { crearConcepto, listarConceptos } from '@copiloto/core';
+import { crearConcepto, editarConcepto, listarConceptos } from '@copiloto/core';
 
 import { SeccionCatalogo } from './SeccionCatalogo';
 
@@ -49,5 +49,45 @@ describe('SeccionCatalogo — importes con punto de miles (E1.45)', () => {
     await montar();
     fireEvent.click(screen.getByTestId('catalogo-editar-1'));
     expect(screen.getByTestId('catalogo-precio')).toHaveValue('8000,00');
+  });
+});
+
+describe.each([
+  ['el alta', crearConcepto, () => {}],
+  ['la edición', editarConcepto, () => fireEvent.click(screen.getByTestId('catalogo-editar-1'))],
+])('SeccionCatalogo — lo escrito mientras se guarda %s (E1.130)', (_caso, mock, abrir) => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockListar.mockResolvedValue({ status: 'ok', conceptos: [CORTE] });
+  });
+
+  const nombre = () => screen.getByTestId('catalogo-nombre');
+
+  async function guardando() {
+    let soltar: () => void = () => {};
+    vi.mocked(mock as typeof crearConcepto).mockReturnValue(
+      new Promise((r) => {
+        soltar = () => r({ status: 'ok', concepto: CORTE });
+      }),
+    );
+    render(<SeccionCatalogo />);
+    await screen.findByTestId('catalogo-fila-1');
+    abrir();
+    fireEvent.change(nombre(), { target: { value: 'Barba' } });
+    fireEvent.click(screen.getByTestId('catalogo-guardar'));
+    return () => act(async () => soltar());
+  }
+
+  it('sin tocar nada se limpia', async () => {
+    const contestar = await guardando();
+    await contestar();
+    await waitFor(() => expect(nombre()).toHaveValue(''));
+  });
+
+  it('escribiendo en el medio queda', async () => {
+    const contestar = await guardando();
+    fireEvent.change(nombre(), { target: { value: 'Barba y bigote' } });
+    await contestar();
+    expect(nombre()).toHaveValue('Barba y bigote');
   });
 });

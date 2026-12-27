@@ -75,10 +75,13 @@ function esCorteDeTiempo(error: unknown): boolean {
   return name === 'TimeoutError' || name === 'AbortError';
 }
 
+/** El detalle es el mismo texto: varias pantallas muestran `error.detail` tal cual. */
+const CONEXION_LENTA = 'la conexión tardó demasiado; probá de nuevo';
+
 /** El corte por tiempo como error del cliente; cualquier otro fallo sale tal cual. */
 function traducirCorte(error: unknown): unknown {
   if (!esCorteDeTiempo(error)) return error;
-  return new ApiError(408, 'la conexión tardó demasiado; probá de nuevo', 'timeout');
+  return new ApiError(408, CONEXION_LENTA, CONEXION_LENTA);
 }
 
 // Single-flight: si varias requests dan 401 a la vez, un SOLO refresh corre (GoTrue ROTA el

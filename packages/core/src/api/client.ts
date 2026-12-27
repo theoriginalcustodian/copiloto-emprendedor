@@ -169,6 +169,9 @@ function esCorteDeTiempo(error: unknown): boolean {
   );
 }
 
+/** El detalle es el mismo texto: varias pantallas muestran `error.detail` tal cual. */
+const CONEXION_LENTA = 'la conexión tardó demasiado; probá de nuevo';
+
 /**
  * Envía y convierte el corte por tiempo en un error del dominio del cliente.
  *
@@ -183,7 +186,7 @@ async function enviarConCorte(peticion: PeticionHttp): Promise<RespuestaHttp> {
     return await http.enviar(peticion);
   } catch (error) {
     if (!esCorteDeTiempo(error)) throw error;
-    throw new ApiError(408, 'la conexión tardó demasiado; probá de nuevo', 'timeout');
+    throw new ApiError(408, CONEXION_LENTA, CONEXION_LENTA);
   }
 }
 

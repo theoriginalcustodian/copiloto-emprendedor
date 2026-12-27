@@ -394,11 +394,42 @@ describe('corregir el monto tras un corte (E1.111)', () => {
 });
 
 describe('releerIngreso (E1.111)', () => {
-  it('devuelve la fila pedida, y nada si no está o no se puede leer', async () => {
-    responder = () => respuesta(200, { ingresos: [{ id: 7, monto: '1500.00' }], total: '1500.00' });
+  it('pide la fila por su número', async () => {
+    responder = () => respuesta(200, { ingreso: { id: 7, monto: '1500.00' } });
     expect((await releerIngreso(7))?.monto).toBe('1500.00');
-    expect(await releerIngreso(8)).toBeUndefined();
-    responder = () => respuesta(500, {});
+    expect(JSON.stringify(peticiones.at(-1))).toContain('/ingresos/7"');
+  });
+
+  it.each([404, 500])('con %i no afirma nada', async (status) => {
+    responder = () => respuesta(status, {});
     expect(await releerIngreso(7)).toBeUndefined();
+  });
+
+  it('sin red, con otro número o sin fila, tampoco', async () => {
+    responder = () => respuesta(200, { ingreso: { id: 8, monto: '1500.00' } });
+    expect(await releerIngreso(7)).toBeUndefined();
+    responder = () => respuesta(200, { ingresos: [{ id: 7 }] });
+    expect(await releerIngreso(7)).toBeUndefined();
+    responder = () => {
+      throw new TypeError('Network request failed');
+    };
+    expect(await releerIngreso(7)).toBeUndefined();
+  });
+});
+
+describe('diferenciasDeIngreso de una tarjeta redibujada (E1.130)', () => {
+  const fila = { monto: '1500.00', medio: 'transferencia', clienteNombre: null, concepto: 'pintura' } as never;
+  const dictado = { monto: '1000', medio: 'efectivo', clienteNombre: '', concepto: '' };
+
+  it('sin nada tocado no corrige; tocado, sólo eso', () => {
+    const nada = { campos: new Set<never>(), conTexto: new Set<never>() };
+    expect(diferenciasDeIngreso(fila, dictado, new Set(), nada)).toEqual({});
+    expect(diferenciasDeIngreso(fila, dictado, new Set(), { campos: new Set(['medio']), conTexto: new Set() })).toEqual({ medio: 'efectivo' });
+  });
+
+  it('vacía un dato sólo si se había mandado escrito desde acá', () => {
+    const campos = new Set(['concepto'] as const);
+    expect(diferenciasDeIngreso(fila, dictado, new Set(), { campos, conTexto: new Set() })).toEqual({});
+    expect(diferenciasDeIngreso(fila, dictado, new Set(), { campos, conTexto: campos })).toEqual({ concepto: '' });
   });
 });

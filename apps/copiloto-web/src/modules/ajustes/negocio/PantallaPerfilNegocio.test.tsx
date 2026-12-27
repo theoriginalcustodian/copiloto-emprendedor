@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: sólo la red. El catálogo (otra sección de la pantalla) se apaga como no disponible. */
@@ -163,5 +163,49 @@ describe('PantallaPerfilNegocio — fila-resumen de tono (K-15 / BL-X7)', () => 
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(screen.getByTestId('pantalla-perfil-negocio').contains(document.activeElement)).toBe(true);
     expect(['INPUT', 'SELECT', 'TEXTAREA']).toContain(document.activeElement?.tagName);
+  });
+});
+
+describe('PantallaPerfilNegocio — la respuesta tardía de «Antes de guardar» (E1.130)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockLeer.mockResolvedValue({ status: 'ok', perfil: { ...PERFIL, modoCeremonia: 'automatico' } });
+  });
+
+  async function volviendo() {
+    let soltar: () => void = () => {};
+    mockGuardar.mockReturnValue(
+      new Promise((r) => {
+        soltar = () => r({ status: 'ok', perfil: PERFIL });
+      }),
+    );
+    await montar();
+    fireEvent.click(screen.getByTestId('perfil-negocio-volver-confirmacion'));
+    return () => act(async () => soltar());
+  }
+
+  it('no pisa lo escrito ni lo da por guardado', async () => {
+    const contestar = await volviendo();
+    fireEvent.change(screen.getByTestId('perfil-negocio-que-vende'), { target: { value: 'Plomería' } });
+    await contestar();
+    expect(screen.getByTestId('perfil-negocio-que-vende')).toHaveValue('Plomería');
+    expect(screen.getByTestId('perfil-negocio-modo')).toHaveTextContent('Pedir confirmación');
+    expect(screen.queryByTestId('perfil-negocio-guardado')).toBeNull();
+  });
+
+  it('con algo sin guardar de antes tampoco dice «guardado»', async () => {
+    mockGuardar.mockResolvedValue({ status: 'ok', perfil: PERFIL });
+    await montar();
+    fireEvent.change(screen.getByTestId('perfil-negocio-que-vende'), { target: { value: 'Plomería' } });
+    fireEvent.click(screen.getByTestId('perfil-negocio-volver-confirmacion'));
+    await waitFor(() => expect(screen.getByTestId('perfil-negocio-modo')).toHaveTextContent('Pedir confirmación'));
+    expect(screen.queryByTestId('perfil-negocio-guardado')).toBeNull();
+    expect(screen.getByTestId('perfil-negocio-que-vende')).toHaveValue('Plomería');
+  });
+
+  it('sin nada a medias, sí', async () => {
+    const contestar = await volviendo();
+    await contestar();
+    expect(screen.getByTestId('perfil-negocio-guardado')).toBeInTheDocument();
   });
 });

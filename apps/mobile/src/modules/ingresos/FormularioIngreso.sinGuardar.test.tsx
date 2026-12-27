@@ -4,7 +4,7 @@ jest.mock('@copiloto/core', () => {
   return { ...actual, registrarIngreso: jest.fn(), completarIngreso: jest.fn() };
 });
 
-import { fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 
 import { completarIngreso, registrarIngreso, type Ingreso } from '@copiloto/core';
 
@@ -124,4 +124,55 @@ it('completando, «Así está bien» no sale', async () => {
   await fireEvent.press(screen.getByTestId('ingreso-form-completar'));
   await fireEvent.press(screen.getByTestId('ingreso-form-listo'));
   expect(onListo).not.toHaveBeenCalled();
+});
+
+const CAMPOS = ['monto', 'cliente', 'medio', 'concepto'];
+const apagados = () => CAMPOS.map((c) => screen.getByTestId(`ingreso-form-${c}-input`).props.editable === false);
+
+/** Deja la respuesta en el aire y devuelve cómo contestar con el ingreso. */
+function demorar(mock: typeof registrarMock | typeof completarMock, falta: string[]) {
+  let soltar: () => void = () => {};
+  mock.mockReturnValue(
+    new Promise((r) => {
+      soltar = () => r({ status: 'ok', ingreso: { id: 1, monto: '100', falta } as unknown as Ingreso });
+    }) as never,
+  );
+  return () => act(async () => soltar());
+}
+
+it('anotando, los cuatro campos están apagados; ya completo siguen así y no pregunta (E1.130)', async () => {
+  const contestar = demorar(registrarMock, []);
+  const { onListo } = await montar();
+  await escribir('100');
+  await fireEvent.press(screen.getByTestId('ingreso-form-guardar'));
+  expect(apagados()).toEqual([true, true, true, true]);
+  await contestar();
+  expect(apagados()).toEqual([true, true, true, true]);
+  await atras();
+  expect(preguntas()).toHaveLength(0);
+  expect(onListo).toHaveBeenCalledTimes(1);
+});
+
+it('completando, los cuatro campos están apagados; con algo que falta vuelven a encenderse (E1.130)', async () => {
+  registrarMock.mockResolvedValue({ status: 'ok', ingreso: { id: 1, monto: '100', falta: ['cliente'] } as unknown as Ingreso });
+  const contestar = demorar(completarMock, ['concepto']);
+  await montar();
+  await escribir('100');
+  await fireEvent.press(screen.getByTestId('ingreso-form-guardar'));
+  expect(apagados()).toEqual([false, false, false, false]);
+  await fireEvent.changeText(screen.getByTestId('ingreso-form-cliente-input'), 'Ana');
+  await fireEvent.press(screen.getByTestId('ingreso-form-completar'));
+  expect(apagados()).toEqual([true, true, true, true]);
+  await contestar();
+  expect(apagados()).toEqual([false, false, false, false]);
+});
+
+it('completo en el resumen, donde los campos siguen abiertos: escribir no pregunta (E1.130)', async () => {
+  registrarMock.mockResolvedValue({ status: 'ok', ingreso: { id: 1, monto: '100', falta: [] } as unknown as Ingreso });
+  await montarEnMarco(<FormularioIngreso resumido iniciales={{ monto: '100', cliente: 'Ana' }} onGuardado={jest.fn()} onCancelar={jest.fn()} />);
+  await fireEvent.press(screen.getByTestId('ingreso-form-guardar'));
+  await fireEvent.press(screen.getByTestId('ingreso-form-cliente-cambiar'));
+  await fireEvent.changeText(screen.getByTestId('ingreso-form-cliente-input'), 'Beto');
+  await atras();
+  expect(preguntas()).toHaveLength(0);
 });
