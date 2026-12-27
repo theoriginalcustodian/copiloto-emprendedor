@@ -33,15 +33,20 @@ env:
   ANDROID_API: '34'
 jobs:
   compilar:
+    name: compilar (${{ matrix.apk }})
+    strategy:
+      matrix:
+        include:
+          - { apk: cambio, ref: 69d0f41b6e26e6743d50f57510e7918481cefc82 }
+          - { apk: main, ref: fc598f81ad7b4cc46f268be3992255e03507bd78 }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    outputs:
-      minutos: ${{ steps.apk.outputs.minutos }}
-      apk: ${{ steps.informe.outputs.apk }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ matrix.ref }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -76,7 +81,7 @@ jobs:
           rm -rf apk-prueba
           npm ci
           bash apps/mobile/e2e/compilar-apk.sh apk-prueba/app-prueba.apk
-          printf 'huella=%s\ncommit=%s\ncorrida=%s\n' "$HUELLA" "$GITHUB_SHA" "$GITHUB_RUN_ID" > apk-prueba/origen.txt
+          printf 'huella=%s\ncommit=%s\ncorrida=%s\n' "$HUELLA" "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" > apk-prueba/origen.txt
           minutos=$((($(date +%s) - inicio + 30) / 60))
           echo "minutos=$minutos" >> "$GITHUB_OUTPUT"
           echo "Compilar: $minutos min" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -108,21 +113,30 @@ jobs:
           echo "apk=$texto" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: app-prueba
-          path: apk-prueba/app-prueba.apk
+          name: app-prueba-${{ matrix.apk }}
+          path: |
+            apk-prueba/app-prueba.apk
+            apk-prueba/origen.txt
           if-no-files-found: error
           retention-days: 1
   recorrer:
     needs: compilar
+    name: recorrer (${{ matrix.apk }}, ${{ matrix.pantalla }})
+    strategy:
+      fail-fast: false
+      matrix:
+        apk: [cambio, main]
+        pantalla: [pixel5, chica]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/download-artifact@v4
         with:
-          name: app-prueba
+          name: app-prueba-${{ matrix.apk }}
           path: ${{ runner.temp }}
       - name: Habilitar KVM
         run: |
@@ -141,10 +155,11 @@ jobs:
           bash scripts/entorno-prueba/entorno.sh subir
       - name: Preparar la salida
         env:
-          APK_PROBADO: ${{ needs.compilar.outputs.apk }}
+          APK_PROBADO: ${{ matrix.apk }}
         run: |
           mkdir -p salida
-          echo "$APK_PROBADO" > salida/apk.txt
+          python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" -q install pillow==11.0.0
+          { echo "apk=$APK_PROBADO"; cat "$RUNNER_TEMP/origen.txt"; } | tee salida/apk.txt
           df -h / | tee salida/disco.txt
           free -m | tee salida/memoria.txt
           echo "INICIO_EMULADOR=$(date +%s)" >> "$GITHUB_ENV"
@@ -154,7 +169,9 @@ jobs:
           APK: ${{ runner.temp }}/app-prueba.apk
           ETIQUETA: ${{ inputs.etiqueta }}
           UC_E2E_SALIDA: salida
-          MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
+          E1121_PANTALLA: ${{ matrix.pantalla }}
+          E1121_ROTULO: ${{ matrix.apk }}-${{ matrix.pantalla }}
+          E1121_PY: ${{ runner.temp }}/pil/bin/python
         with:
           api-level: ${{ env.ANDROID_API }}
           emulator-build: 16970787 # 37.3.10.0, el mismo de android-arranque.yml
@@ -171,6 +188,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-recorridos
+          name: android-recorridos-${{ matrix.apk }}-${{ matrix.pantalla }}
           path: salida
           retention-days: 7

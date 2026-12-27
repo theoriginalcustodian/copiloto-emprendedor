@@ -1,0 +1,15 @@
+# Con la charla ya abierta y la hoja cerrada.
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: chat-composer
+- waitForAnimationToEnd
+- inputText: ${PEDIDO}
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: sheet-requiere-conexion-conectar
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd

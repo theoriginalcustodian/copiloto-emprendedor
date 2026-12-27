@@ -1,0 +1,20 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: chat-composer-tocar
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: chat-composer-tocar
+- waitForAnimationToEnd
+- inputText: ${PEDIDO}
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: sheet-requiere-conexion-conectar
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd
