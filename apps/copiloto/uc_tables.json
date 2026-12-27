@@ -138,7 +138,8 @@
     "origen text NOT NULL DEFAULT 'manual'",
     "homonimo integer NOT NULL DEFAULT 0",
     "archivado_en timestamptz",
-    "created_at timestamptz DEFAULT now()"
+    "created_at timestamptz DEFAULT now()",
+    "idem_key text"
   ],
   "afip_comprobantes": [
     "cuit text NOT NULL",

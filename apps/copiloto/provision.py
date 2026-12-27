@@ -288,6 +288,15 @@ def _ensure_clientes_archivado_en_column(conn) -> None:
           flush=True)
 
 
+def _ensure_clientes_idem_key_column(conn) -> None:
+    """Migración aditiva de `copiloto_clientes.idem_key text` (reintento del alta). Como en gastos:
+    corre ANTES del pase estándar y el índice único parcial vive en `clientes_migrations.sql`."""
+    cur = conn.cursor()
+    cur.execute(f"ALTER TABLE IF EXISTS {SCHEMA}.copiloto_clientes "
+                f"ADD COLUMN IF NOT EXISTS idem_key text;")
+    print(f"OK {SCHEMA}.copiloto_clientes.idem_key (columna aditiva text, idempotente)", flush=True)
+
+
 def _ensure_clientes_email_telefono(conn) -> None:
     """`copiloto_clientes.email` y `.telefono`, **y la migración del `contacto` que ya existía**.
 
@@ -675,6 +684,7 @@ def provision(conn) -> dict:
     _ensure_gastos_idem_key_column(conn)            # ídem para `copiloto_gastos.idem_key` (IDEM).
     _ensure_clientes_homonimo_column(conn)          # ídem para `copiloto_clientes.homonimo`.
     _ensure_clientes_archivado_en_column(conn)      # ídem para `copiloto_clientes.archivado_en`.
+    _ensure_clientes_idem_key_column(conn)          # ídem para `copiloto_clientes.idem_key`.
     _ensure_clientes_email_telefono(conn)           # ídem + migra el `contacto` viejo.
     _ensure_clientes_contacto_drop(conn)            # paso 2/2: borra `contacto` (OK operador 2026-08-04).
     _ensure_presupuesto_estado(conn)                # ídem para `copiloto_presupuestos.estado`.
