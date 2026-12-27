@@ -37,6 +37,8 @@ import {
   type ReceptorInput,
   esSesionCambiada,
   MOTIVO_EN_DUDA,
+  AVISO_ERA_LA_MISMA,
+  repetidaSinVer,
 } from '@copiloto/core';
 
 import { almacenClave } from '../../adapters/almacen';
@@ -283,6 +285,8 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   // La factura de la que no se sabe si la confirmación entró; vale sólo mientras sea la que se muestra.
   const [facturaEnDuda, setFacturaEnDuda] = useState<string | null>(null);
   const enDuda = facturaId !== null && facturaEnDuda === facturaId;
+  /** La factura que se canceló contestando «No, era la misma». */
+  const [eraLaMisma, setEraLaMisma] = useState<string | null>(null);
   const facturaALaVista = useRef(facturaId);
   facturaALaVista.current = facturaId;
   useEffect(() => () => {
@@ -495,7 +499,10 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
         .then((nuevo) => {
           if (detenido || !vivo.current) return;
           // En duda la persona puede estar editando: una lectura atrasada no le pisa lo que ve.
-          if (mirandoDuda && !confirmacionTomada(nuevo) && nuevo.estado !== 'cancelada') return;
+          // Una `repetida` que no se había visto no es atrasada: la frenó, y se sabe que no salió.
+          const frenada = mirandoDuda && repetidaSinVer(nuevo, estadoFacturaActual);
+          if (mirandoDuda && !frenada && !confirmacionTomada(nuevo) && nuevo.estado !== 'cancelada') return;
+          if (frenada) setFacturaEnDuda(null);
           setEstadoFacturaActual(nuevo);
         })
         .catch(() => {
@@ -506,7 +513,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       detenido = true;
       clearInterval(intervalo);
     };
-  }, [facturaId, enDuda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado]);
+  }, [facturaId, enDuda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado, estadoFacturaActual?.repetida?.id]);
 
   /**
    * 6. La factura recién emitida entra en "Mis comprobantes".
@@ -674,8 +681,10 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
 
   const cancelarYActualizar = useCallback(async () => {
     if (!facturaId) return;
+    const eraRepetida = estadoFacturaActual?.repetida != null;
     try {
       await cancelarFactura(facturaId);
+      if (eraRepetida) setEraLaMisma(facturaId);
       await actualizarEstado();
     } catch (error) {
       if (esSesionCambiada(error)) throw error;
@@ -684,8 +693,9 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       // Sin relectura no se sabe cómo quedó: un error que no es `ApiError` se dice como «sin confirmar».
       if (!nuevo) throw new Error('cancelacion_sin_confirmar');
       if (nuevo.estado !== 'cancelada' && !confirmacionTomada(nuevo)) throw error;
+      if (eraRepetida && nuevo.estado === 'cancelada') setEraLaMisma(facturaId); // entró y se perdió la respuesta
     }
-  }, [facturaId, actualizarEstado]);
+  }, [facturaId, actualizarEstado, estadoFacturaActual]);
 
   /**
    * Entra al wizard y arranca un borrador nuevo. Es el ÚNICO camino de entrada (H-A4-5): lo usa tanto
@@ -820,6 +830,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
             onGuardarCliente={guardarClienteYActualizar}
             onConfirmar={confirmarYEmitir}
             onCancelar={cancelarYActualizar}
+            eraLaMisma={facturaId !== null && eraLaMisma === facturaId}
             onEditar={setPasoEdicion}
             onVolverResumen={() => setPasoEdicion(null)}
             onNuevaFactura={nuevaFactura}
@@ -981,6 +992,7 @@ interface PasoActivoProps {
   onGuardarCliente: (receptor: ReceptorInput) => Promise<boolean | void>;
   onConfirmar: () => Promise<ConfirmarResultado>;
   onCancelar: () => Promise<void>;
+  eraLaMisma: boolean;
   onEditar: (paso: PasoEditable) => void;
   onVolverResumen: () => void;
   onNuevaFactura: () => void;
@@ -1007,6 +1019,7 @@ function PasoActivo({
   onGuardarCliente,
   onConfirmar,
   onCancelar,
+  eraLaMisma,
   onEditar,
   onVolverResumen,
   onNuevaFactura,
@@ -1105,6 +1118,11 @@ function PasoActivo({
           <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.grande }}>
             Factura cancelada
           </Text>
+          {eraLaMisma && (
+            <Text testID="facturacion-cancelada-era-la-misma" style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+              {AVISO_ERA_LA_MISMA}
+            </Text>
+          )}
           <FilaBotones
             testID="facturacion-cancelada-botones"
             botones={[{ etiqueta: 'Nueva factura', onPress: onNuevaFactura, testID: 'facturacion-cancelada-nueva' }]}
