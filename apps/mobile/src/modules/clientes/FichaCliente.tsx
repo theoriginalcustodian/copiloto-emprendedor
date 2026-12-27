@@ -22,6 +22,7 @@ import {
 } from '@copiloto/core';
 
 import { abrirContacto } from '../../util/abrirYCompartir';
+import { useSinGuardar } from '../../navegacion/useSinGuardar';
 import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { BloqueCifra, elevacion } from '../../theme/BloqueCifra';
 import { Glifo } from '../../theme/glass/Glifo';
@@ -275,6 +276,9 @@ export function FichaCliente({ cliente, onCerrar, onEditar, onCambio }: FichaCli
   if (datos.telefono != null) pares.push({ rotulo: 'Teléfono', valor: datos.telefono });
   if (datos.email != null) pares.push({ rotulo: 'Mail', valor: datos.email });
   if (datos.domicilio != null) pares.push({ rotulo: 'Domicilio', valor: datos.domicilio });
+
+  // Es una capa y no una ruta: sin esto «atrás» sale de toda la función.
+  useSinGuardar({ sucio: false, ocupado: false, alCerrar: onCerrar });
 
   return (
     <View style={[styles.overlay, { backgroundColor: tema.color.fondo }]} testID="ficha-cliente">

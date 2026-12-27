@@ -485,7 +485,7 @@ export function PantallaClientes({ clienteIdInicial }: PantallaClientesProps = {
       )}
 
       {/* Fuera del scroll — ver el docstring de `FichaCliente`. */}
-      {ficha != null && (
+      {ficha != null && formulario == null && (
         <FichaCliente
           cliente={ficha}
           onCerrar={() => setFicha(null)}

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import { BackHandler, StyleSheet } from 'react-native';
 
 // Jest (jest-expo) -- describe/it/expect/jest son globales. `render`/`fireEvent` de RNTL 14 son
 // ASYNC acá (devuelven Promise) -- hay que `await`-earlos, mismo criterio que
@@ -1706,5 +1706,41 @@ describe('PantallaFacturacion — las listas tras emitir (E1.107)', () => {
     await montar({ facturaIdInicial: 'presu-12' });
     await avanzar(10000);
     expect(mockLeer).not.toHaveBeenCalled();
+  });
+});
+
+/** `BackHandler` simulado: manda el último que se registró, como en Android. */
+function simularAtras() {
+  let manejadores: Parameters<typeof BackHandler.addEventListener>[1][] = [];
+  beforeEach(() => {
+    manejadores = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_evento, fn) => {
+      manejadores.push(fn);
+      return { remove: () => { manejadores = manejadores.filter((m) => m !== fn); } };
+    });
+  });
+  afterEach(() => jest.mocked(BackHandler.addEventListener).mockRestore());
+  /** `false` = nadie lo tomó: sale de la ruta. */
+  return async () => {
+    let tomado = false;
+    await act(async () => { tomado = manejadores.at(-1)?.({} as never) === true; });
+    return tomado;
+  };
+}
+
+describe('E1.110 · «atrás» cierra el detalle del comprobante, no Facturación', () => {
+  const atras = simularAtras();
+
+  it('(a) cierra el detalle y queda la lista; el segundo «atrás» ya sale', async () => {
+    jest.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'ok', comprobantes: [comprobanteMock()] });
+    jest.mocked(estadoAfip).mockReset().mockResolvedValue(estadoAfipMock());
+    jest.mocked(almacenClave.leer).mockReset().mockImplementation(async (clave: string) => (clave === CLAVE_CUIT_AFIP ? CUIT : null));
+    await montar();
+    await fireEvent.press(await screen.findByTestId('facturacion-mis-comprobantes-detalle-11-6-8'));
+    expect(screen.getByTestId('detalle-comprobante')).toBeTruthy();
+    expect(await atras()).toBe(true);
+    expect(screen.queryByTestId('detalle-comprobante')).toBeNull();
+    expect(screen.getByTestId('facturacion-mis-comprobantes-detalle-11-6-8')).toBeTruthy();
+    expect(await atras()).toBe(false);
   });
 });

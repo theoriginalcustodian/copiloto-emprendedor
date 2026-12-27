@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Alert, BackHandler } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 
 /**
@@ -1293,5 +1294,141 @@ describe('PantallaGastos — al cambiar de vista la pantalla vuelve arriba (E1.7
     await act(async () => { fireEvent.changeText(screen.getByTestId('gasto-monto-input'), '12'); });
     expect(screen.getByTestId('gasto-monto-input').props.value).toBe('12');
     expect(new Set(mockContenidos.slice(antes - 1))).toEqual(new Set(['formulario']));
+  });
+});
+
+/** `BackHandler` simulado: manda el último que se registró, como en Android. */
+function simularAtras() {
+  let manejadores: Parameters<typeof BackHandler.addEventListener>[1][] = [];
+  beforeEach(() => {
+    manejadores = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_evento, fn) => {
+      manejadores.push(fn);
+      return { remove: () => { manejadores = manejadores.filter((m) => m !== fn); } };
+    });
+  });
+  afterEach(() => jest.mocked(BackHandler.addEventListener).mockRestore());
+  /** `false` = nadie lo tomó: sale de la ruta. */
+  return async () => {
+    let tomado = false;
+    await act(async () => { tomado = manejadores.at(-1)?.({} as never) === true; });
+    return tomado;
+  };
+}
+
+describe('E1.110 · «atrás» cierra el detalle del gasto, no la función', () => {
+  const atras = simularAtras();
+  const borrarMock = borrarGasto as jest.MockedFunction<typeof borrarGasto>;
+  const mockDictar = jest.fn();
+  let espiaPan: ReturnType<typeof jest.spyOn>;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseDictado.mockReset().mockReturnValue({ ocupado: false, aviso: null, dictar: mockDictar });
+    mockDictar.mockReset().mockResolvedValue(null);
+    mockListar.mockResolvedValue({ status: 'ok', gastos: [gasto()], total: 1 });
+    mockResumen.mockResolvedValue({ status: 'ok', resumen: resumen() });
+    mockDetalle.mockResolvedValue({ status: 'ok', gasto: gasto() });
+    mockVoz.fase = 'inactivo';
+    mockVoz.tomar.mockReturnValue({ nombre: 'voz.m4a', mime: 'audio/m4a', datos: 'file:///cache/voz.m4a' });
+    mockTranscribir.mockResolvedValue({ transcript: 'nafta 5000' });
+    espiaPan = jest.spyOn(Gesture, 'Pan');
+  });
+  afterEach(() => {
+    espiaPan.mockRestore();
+    mockUseDictado.mockReset();
+  });
+
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  async function abrirDetalle() {
+    await tocar('gasto-2');
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto-corregir')).toBeTruthy());
+  }
+  async function empezar() {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('gasto-2')).toBeTruthy());
+  }
+
+  it('(a) cierra el detalle y queda la lista; el segundo «atrás» ya sale', async () => {
+    await empezar();
+    await abrirDetalle();
+    expect(await atras()).toBe(true);
+    expect(screen.queryByTestId('detalle-gasto')).toBeNull();
+    expect(screen.getByTestId('gasto-2')).toBeTruthy();
+    expect(await atras()).toBe(false);
+  });
+
+  it('(b) con un borrado incierto, «atrás» relee la lista', async () => {
+    borrarMock.mockRejectedValue(new TypeError('Network request failed'));
+    await empezar();
+    await abrirDetalle();
+    await tocar('detalle-gasto-borrar');
+    await tocar('detalle-gasto-borrar-si');
+    const antes = mockListar.mock.calls.length;
+    expect(await atras()).toBe(true);
+    expect(screen.queryByTestId('detalle-gasto')).toBeNull();
+    expect(mockListar).toHaveBeenCalledTimes(antes + 1);
+  });
+
+  it('(a) con el borrado en curso, «atrás» cierra igual, como el botón', async () => {
+    borrarMock.mockReturnValue(new Promise(() => {}));
+    await empezar();
+    await abrirDetalle();
+    await tocar('detalle-gasto-borrar');
+    await tocar('detalle-gasto-borrar-si');
+    expect(await atras()).toBe(true);
+    expect(screen.queryByTestId('detalle-gasto')).toBeNull();
+  });
+
+  /** Un dictado que contesta cuando el detalle ya está abierto. */
+  async function dictadoConDetalleAbierto() {
+    let contestar: (v: null) => void = () => {};
+    mockDictar.mockReturnValue(new Promise<null>((r) => { contestar = r; }));
+    await empezar();
+    await dictar(espiaPan);
+    await abrirDetalle();
+    await act(async () => { contestar(null); });
+  }
+
+  it('(d) un dictado que contesta con el detalle abierto: se ve sólo el formulario y «atrás» actúa sobre él', async () => {
+    await dictadoConDetalleAbierto();
+    expect(screen.getByTestId('formulario-gasto')).toBeTruthy();
+    expect(screen.queryByTestId('detalle-gasto')).toBeNull();
+    // Lo dictado cuenta como cargado: «atrás» pregunta, no cierra el detalle tapado.
+    const pregunta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    expect(await atras()).toBe(true);
+    expect(pregunta).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('formulario-gasto')).toBeTruthy();
+    pregunta.mockRestore();
+  });
+
+  it('(d) el borrado incierto que el dictado tapó se relee al volver al detalle', async () => {
+    borrarMock.mockRejectedValue(new TypeError('Network request failed'));
+    let contestar: (v: null) => void = () => {};
+    mockDictar.mockReturnValue(new Promise<null>((r) => { contestar = r; }));
+    await empezar();
+    await dictar(espiaPan);
+    await abrirDetalle();
+    await tocar('detalle-gasto-borrar');
+    await tocar('detalle-gasto-borrar-si');
+    await act(async () => { contestar(null); });
+    const antes = mockListar.mock.calls.length;
+    await tocar('gasto-cancelar');
+    expect(screen.getByTestId('detalle-gasto')).toBeTruthy();
+    expect(mockListar).toHaveBeenCalledTimes(antes + 1);
+  });
+
+  it('(e) «Corregir» y «atrás» hace lo mismo que Cancelar: vuelve al detalle', async () => {
+    await empezar();
+    await abrirDetalle();
+    await tocar('detalle-gasto-corregir');
+    expect(screen.queryByTestId('detalle-gasto')).toBeNull();
+    expect(await atras()).toBe(true);
+    expect(screen.queryByTestId('formulario-gasto')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto')).toBeTruthy());
+    expect(await atras()).toBe(true);
+    expect(screen.queryByTestId('detalle-gasto')).toBeNull();
   });
 });

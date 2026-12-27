@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { Alert, BackHandler } from 'react-native';
 import { Profiler } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 
@@ -1303,5 +1304,94 @@ describe('E1.81 · buscar no desmonta el campo', () => {
     expect(screen.getByTestId('chat-composer').props.value).toBe('un borrador');
     await r.contestar(conCartera());
     expect(screen.getByTestId('chat-composer').props.value).toBe('un borrador');
+  });
+});
+
+/** `BackHandler` simulado: manda el último que se registró, como en Android. */
+function simularAtras() {
+  let manejadores: Parameters<typeof BackHandler.addEventListener>[1][] = [];
+  beforeEach(() => {
+    manejadores = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_evento, fn) => {
+      manejadores.push(fn);
+      return { remove: () => { manejadores = manejadores.filter((m) => m !== fn); } };
+    });
+  });
+  afterEach(() => jest.mocked(BackHandler.addEventListener).mockRestore());
+  /** `false` = nadie lo tomó: sale de la ruta. */
+  return async () => {
+    let tomado = false;
+    await act(async () => { tomado = manejadores.at(-1)?.({} as never) === true; });
+    return tomado;
+  };
+}
+
+describe('E1.110 · «atrás» cierra la ficha del cliente, no la función', () => {
+  const atras = simularAtras();
+  const mockDictar = jest.fn();
+  let espiaPan: ReturnType<typeof jest.spyOn>;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseDictado.mockReset().mockReturnValue({ ocupado: false, aviso: null, dictar: mockDictar });
+    mockDictar.mockReset().mockResolvedValue(null);
+    mockListar.mockResolvedValue({ status: 'ok', clientes: [cliente()], total: 1, agregadosEsteMes: null });
+    mockFicha.mockResolvedValue({ status: 'ok', ficha: ficha() });
+    mockVoz.fase = 'inactivo';
+    mockVoz.tomar.mockReturnValue({ nombre: 'voz.m4a', mime: 'audio/m4a', datos: 'file:///cache/voz.m4a' });
+    mockTranscribir.mockResolvedValue({ transcript: 'nuevo cliente La Esquina' });
+    espiaPan = jest.spyOn(Gesture, 'Pan');
+  });
+  afterEach(() => {
+    espiaPan.mockRestore();
+    mockUseDictado.mockReset();
+  });
+
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  async function empezar() {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('cliente-12')).toBeTruthy());
+  }
+  async function abrirFicha() {
+    await tocar('cliente-12');
+    await waitFor(() => expect(screen.getByTestId('ficha-cliente-editar')).toBeTruthy());
+  }
+
+  it('(a) cierra la ficha y queda la lista; el segundo «atrás» ya sale', async () => {
+    await empezar();
+    await abrirFicha();
+    expect(await atras()).toBe(true);
+    expect(screen.queryByTestId('ficha-cliente')).toBeNull();
+    expect(screen.getByTestId('cliente-12')).toBeTruthy();
+    expect(await atras()).toBe(false);
+  });
+
+  it('(d) un dictado que contesta con la ficha abierta: se ve sólo el formulario y «atrás» actúa sobre él', async () => {
+    let contestar: (v: null) => void = () => {};
+    mockDictar.mockReturnValue(new Promise<null>((r) => { contestar = r; }));
+    await empezar();
+    await dictar(espiaPan);
+    await abrirFicha();
+    await act(async () => { contestar(null); });
+    expect(screen.getByTestId('formulario-cliente')).toBeTruthy();
+    expect(screen.queryByTestId('ficha-cliente')).toBeNull();
+    const pregunta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    expect(await atras()).toBe(true);
+    expect(pregunta).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('formulario-cliente')).toBeTruthy();
+    pregunta.mockRestore();
+  });
+
+  it('(e) «Editar» y «atrás» hace lo mismo que Cancelar', async () => {
+    await empezar();
+    await abrirFicha();
+    await tocar('ficha-cliente-editar');
+    expect(await atras()).toBe(true);
+    expect(screen.queryByTestId('formulario-cliente')).toBeNull();
+    expect(screen.queryByTestId('ficha-cliente')).toBeNull();
+    expect(screen.getByTestId('cliente-12')).toBeTruthy();
+    expect(await atras()).toBe(false);
   });
 });
