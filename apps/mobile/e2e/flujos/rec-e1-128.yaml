@@ -26,6 +26,29 @@ onFlowComplete:
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: 01-gastos
+- scrollUntilVisible:
+    element:
+      text: ".*987\\.654\\.321.*"
+    visibilityPercentage: 100
+    optional: true
+- takeScreenshot: 01b-lista
+- swipe:
+    start: 50%, 70%
+    end: 50%, 50%
+- takeScreenshot: 01c-lista
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+- waitForAnimationToEnd
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: gastos
+- waitForAnimationToEnd
 - tapOn:
     id: gastos-nuevo
 - waitForAnimationToEnd
@@ -33,6 +56,10 @@ onFlowComplete:
     id: gasto-monto-input
 - inputText: "-50"
 # Salir del campo es lo que muestra el aviso.
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: gasto-proveedor-input
 - tapOn:
     id: gasto-proveedor-input
 - hideKeyboard
@@ -62,18 +89,30 @@ onFlowComplete:
 - scrollUntilVisible:
     element:
       id: inteligencia-clientes
-    visibilityPercentage: 100
+- swipe:
+    start: 50%, 70%
+    end: 50%, 35%
+    duration: 800
 - takeScreenshot: 05-clientes
+- swipe:
+    start: 50%, 60%
+    end: 50%, 45%
+    duration: 800
+- takeScreenshot: 05b-clientes
 - scrollUntilVisible:
     element:
       id: grafico-categorias-epigrafe
+    visibilityPercentage: 100
     optional: true
 - takeScreenshot: 06-categorias
-- scrollUntilVisible:
-    element:
-      id: inteligencia-caja
-    direction: UP
-    visibilityPercentage: 100
+- repeat:
+    times: 6
+    commands:
+      - swipe:
+          start: 50%, 35%
+          end: 50%, 80%
+          duration: 200
+- waitForAnimationToEnd
 - setAirplaneMode: enabled
 - swipe:
     start: 50%, 35%
