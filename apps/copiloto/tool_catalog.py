@@ -1590,19 +1590,27 @@ def _run_marcar_presupuesto(arguments, ctx, idem_key, presupuesto_store_factory)
     candidatos = ([p for p in abiertos if _coincide(referencia, p["numero"], p["receptor"]["nombre"],
                                                     p["concepto"], p["total"])]
                   if referencia else abiertos)
-    # Los facturados no se ofrecen. Si lo que nombró era sólo eso, se dice por qué.
+    # Los facturados no se ofrecen. Si lo que nombró era sólo eso, se dice por qué. Con uno facturado en el
+    # medio, el número exacto manda: «1» es el N° 1 y no el que vale 11500.
+    if any(p["id"] in facturados for p in candidatos):
+        candidatos = [p for p in candidatos if str(p["numero"]) == referencia] or candidatos
     frenados = [p for p in candidatos if p["id"] in facturados]
     candidatos = [p for p in candidatos if p["id"] not in facturados]
     motivo = ToolResult(tool_call_id=idem_key, is_write=False, status="ok",
                         observation={"result": PresupuestoFacturado.MOTIVO})
-    nombro_un_frenado = any(re.fullmatch(rf"0*{p['numero']}", referencia) for p in frenados)
-    if referencia and frenados and (not candidatos or nombro_un_frenado):
+    if referencia and frenados and not candidatos:
         return motivo
+
+    def como_se_llama(p):
+        return f"«{p['numero']} de {p['receptor']['nombre'] or 'sin nombre'} por {_plata_corta(p['total'])}»"
 
     presupuesto, problema = _elegir_uno(
         candidatos, f"ningún presupuesto que se pueda marcar como {nuevo}",
-        lambda p: f"«{p['numero']} de {p['receptor']['nombre'] or 'sin nombre'} "
-                  f"por {_plata_corta(p['total'])}»")
+        como_se_llama)
+    if presupuesto and frenados:
+        # Descartar no tiene vuelta: si quedó uno solo porque se sacó uno facturado, no lo eligió la persona.
+        problema = (f"Entre los que coinciden hay uno ya facturado, que no se puede descartar. Queda "
+                    f"{como_se_llama(presupuesto)}. Preguntale si es ése. NO elijas vos.")
     if problema:
         return ToolResult(tool_call_id=idem_key, is_write=False, status="ok",
                           observation={"result": problema,

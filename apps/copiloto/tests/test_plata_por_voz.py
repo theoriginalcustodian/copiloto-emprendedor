@@ -574,24 +574,28 @@ def _dos_de_la_panaderia(**kw):
                                    _presu(2, 90, "Panadería Los Tilos", total="20000.00")], **kw)
 
 
-def test_E1106_el_facturado_no_se_ofrece_entre_los_candidatos():
+@pytest.mark.parametrize("args", [{"presupuesto": "panadería"}, {}])
+def test_E1106_si_se_saco_uno_facturado_pregunta_aunque_quede_uno_solo(args):
     store = _dos_de_la_panaderia(facturados={1})
-    _correr("marcar_presupuesto", {"presupuesto": "panadería", "estado": "desestimado"}, presupuesto=store)
-    assert store.cambios == [(2, "desestimado")]
+    res = _correr("marcar_presupuesto", {**args, "estado": "desestimado"}, presupuesto=store)
+    assert store.cambios == [], "descartar no tiene vuelta: no elige el chat"
+    assert [c["numero"] for c in res.observation["candidatos"]] == [90], "el facturado no se ofrece"
+    assert "Preguntale" in res.observation["result"]
+
+
+@pytest.mark.parametrize("numero, cambios", [("1", []), ("2", [(2, "desestimado")])])
+def test_E1106_el_numero_exacto_no_se_confunde_con_un_importe(numero, cambios):
+    store = _PresupuestoFake(filas=[_presu(1, 1, "Kiosco", total="12000.00"),
+                                    _presu(2, 2, "Panadería", total="11500.00")], facturados={1})
+    res = _correr("marcar_presupuesto", {"presupuesto": numero, "estado": "desestimado"}, presupuesto=store)
+    assert store.cambios == cambios
+    assert cambios or res.observation == {"result": _MOTIVO}
 
 
 @pytest.mark.parametrize("frase", ["87", "el de la panadería"])
 def test_E1106_si_lo_nombrado_esta_facturado_dice_el_motivo(frase):
     store = _dos_de_la_panaderia(facturados={1, 2})
     res = _correr("marcar_presupuesto", {"presupuesto": frase, "estado": "desestimado"}, presupuesto=store)
-    assert store.cambios == [] and res.observation == {"result": _MOTIVO}
-
-
-def test_E1106_nombrar_por_numero_uno_facturado_no_descarta_otro_que_contiene_ese_digito():
-    """«1» también está en «11500.00»: sin el facturado queda un solo candidato, y descartar no tiene vuelta."""
-    store = _PresupuestoFake(filas=[_presu(1, 1, "Ana", total="50000.00"), _presu(2, 2, "Beto", total="11500.00")],
-                             facturados={1})
-    res = _correr("marcar_presupuesto", {"presupuesto": "1", "estado": "desestimado"}, presupuesto=store)
     assert store.cambios == [] and res.observation == {"result": _MOTIVO}
 
 
