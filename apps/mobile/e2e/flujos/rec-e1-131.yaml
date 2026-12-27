@@ -1,0 +1,51 @@
+# Fotos de E1.131: «Entró» y «Salió» con doce cifras y «En qué se me va» con «Mercadería» entera. No se mergea.
+appId: app.copiloto.emprendedor.e2e
+name: rec-e1-131
+tags: [recorrida]
+env:
+  CORREO: vacio@copiloto.test
+---
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: e131_chico
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: inteligencia
+- extendedWaitUntil:
+    visible:
+      id: inteligencia-caja
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      text: "Mercadería"
+    timeout: 60000
+    centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: 01-comun-categoria
+- runScript:
+    file: ../scripts/api.js
+    env:
+      ACCION: e131_grande
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: inteligencia
+- extendedWaitUntil:
+    visible:
+      id: inteligencia-caja
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 02-entro-salio
+- scrollUntilVisible:
+    element:
+      text: "Mercadería"
+    timeout: 60000
+    centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: 03-grande-categoria

@@ -145,7 +145,19 @@ function prepararListas() {
   }
 }
 
+// Fotos de E1.131: primero un importe común en «Mercadería»; después se completa hasta doce cifras.
+function sembrarE131Chico() {
+  sesionUnica().mandar('/gastos', { monto: '3555', categoria: 'mercaderia', origen: 'manual', proveedor: 'Proveedor' });
+}
+function sembrarE131Grande() {
+  const s = sesionUnica();
+  s.mandar('/gastos', { monto: '987656650766', categoria: 'mercaderia', origen: 'manual', proveedor: 'Proveedor' });
+  s.mandar('/ingresos', { monto: '987656654321', cliente_nombre: 'Cliente', concepto: 'Venta', idem_key: 'e131-' + Date.now(), confirmar_duplicado: true });
+}
+
 const ACCIONES = {
+  e131_chico: sembrarE131Chico,
+  e131_grande: sembrarE131Grande,
   terminos: () => hasta(() => pedir('/me'), (m) => m.legal_aceptado === true, 'la cuenta no tiene los términos aceptados'),
   total_antes: () => {
     output.totalAntes = pedir('/gastos/resumen').total;
