@@ -10,6 +10,7 @@ import { pressableStyle } from '../../theme/glass/presion';
 import { useMovimientoReducido } from '../../theme/movimientoReducido';
 import { useTema } from '../../theme/ThemeProvider';
 import { tonoBotonEntrada, tonoBotonFoto } from './tonoBotonEntrada';
+import { anotar, mirarBoton, mirarComposer } from './e108';
 
 /** Fork del composer de DocuMed (`_staging/documed/apps/mobile/src/modules/chat/Composer.tsx`): el
  *  avión de papel como botón de envío = ícono, no la palabra "Enviar". */
@@ -182,7 +183,10 @@ export function Composer({
     ultimaSemilla.current = semilla.id;
     setBorrador((previo) => (previo.trim() === '' ? semilla.texto : `${semilla.texto}\n\n${previo}`));
   }, [semilla]);
-  const puedeEnviar = !disabled && borrador.trim() !== '' && sendStatus !== 'sending';
+  // PRUEBA E1.108: un texto que empieza con «apagado» apaga el botón a propósito (el control).
+  const puedeEnviar = !disabled && borrador.trim() !== '' && sendStatus !== 'sending' && !borrador.startsWith('apagado');
+  const delChat = !enfocarAlTocar && onTocarCampo == null;
+  if (delChat) mirarComposer(puedeEnviar, sendStatus);
   const hint = textoEstado(sendStatus, motivoFallo);
   const capturando = enLugarDelCampo != null;
   // Con una captura en curso el mic se queda aunque haya borrador: es el botón que el dedo está apretando.
@@ -190,6 +194,7 @@ export function Composer({
 
   function enviar() {
     if (!puedeEnviar) return;
+    anotar('env');
     const texto = borrador;
     setBorrador('');
     onSend(texto);
@@ -298,7 +303,13 @@ export function Composer({
             accessibilityRole="button"
             accessibilityLabel="Enviar"
             disabled={!puedeEnviar}
-            onPress={enviar}
+            ref={delChat ? mirarBoton : undefined}
+            onPressIn={() => anotar('in')}
+            onPressOut={() => anotar('out')}
+            onPress={() => {
+              anotar('pr');
+              enviar();
+            }}
             style={pressableStyle([
               styles.enviar,
               { backgroundColor: tonoBotonEntrada(tema, puedeEnviar).fondo },

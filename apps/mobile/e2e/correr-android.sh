@@ -231,6 +231,16 @@ for guion in "${guiones[@]}"; do
   cortar_grabacion
   detalle=""
   [ "$rc" = 0 ] || contar_falla "$carpeta"
+  # PRUEBA E1.108: los contadores salen siempre, y junto a ellos cuándo se abrió y cerró el teclado.
+  grep -rhsE "E108\|" "$carpeta" | sed 's/.*E108|/E108|/' | grep "|r=" | awk '!visto[$0]++' >"$carpeta/e108.log" || true
+  cat "$carpeta/e108.log"
+  registro_del_guion | grep -E "ImeTracker.*(onShown|onHidden|onRequest)" | tail -n 60 >"$carpeta/ime.log" || true
+  if grep -q "|fallo|" "$carpeta/e108.log"; then
+    echo "::group::E108 pasos y toques de $(basename "$carpeta")"
+    grep -rhsE --include=maestro.log "Tapping at|Input text|chat-enviar|chat-composer|fallo" "$carpeta" | cut -c1-200 | tail -n 200 || true
+    registro_del_guion | grep -E "ImeTracker|InputMethod.*(show|hide)|Choreographer.*Skipped" | cut -c1-200 | tail -n 300 || true
+    echo "::endgroup::"
+  fi
   if ! traer_video "$nombre" "$carpeta"; then
     detalle=" (sin video o con una parte rota)"
     rc=1

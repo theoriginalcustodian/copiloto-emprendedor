@@ -7,6 +7,7 @@ import { sombraNivel } from '../../theme/glass/relieve';
 import { Glifo } from '../../theme/glass/Glifo';
 import { useTema } from '../../theme/ThemeProvider';
 import { tonoBotonEntrada } from './tonoBotonEntrada';
+import { anotar } from './e108';
 
 /** Cuánto hay que deslizar hacia arriba (px) antes de "fijar" la grabación — mismo umbral y misma
  *  razón que documed (`modules/captura/BotonVoz.tsx`, fuente canónica del gesto): un temblor
@@ -141,6 +142,7 @@ export function BotonVoz({
   // invalidarse en cada render también, y quedaríamos en el mismo problema que el `useMemo` existe
   // para evitar (ver su comentario).
   const comenzar = useCallback(() => {
+    anotar('mic');
     // Guarda síncrona (no reactiva): un segundo `onStart` no puede reiniciar `useVozComando` a mitad
     // de una captura en curso. Antes esto vivía en `.enabled(!disabled)`/una dependencia del `useMemo`
     // de abajo — ver su docstring para por qué eso reconstruía el gesto activo en pleno vuelo.

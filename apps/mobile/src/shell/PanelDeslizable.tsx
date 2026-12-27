@@ -41,6 +41,7 @@ import Animated, {
 import { useInerteAlPerderFoco } from '../navegacion/inerteAlPerderFoco';
 import { ArrastreCuerpoContext } from './arrastreCuerpo';
 import { useTema } from '../theme/ThemeProvider';
+import { anotar } from '../modules/chat/e108';
 import { elevacion } from '../theme/BloqueCifra';
 import { CristalVidrio } from '../theme/glass/CristalVidrio';
 import { FondoIluminado } from '../theme/glass/FondoIluminado';
@@ -598,6 +599,9 @@ export function PanelDeslizable({
       // de desplazamiento): es el patrón que documenta Software Mansion. Con `onStart`, el primer
       // `onUpdate` llega con un `translationY` que ya acumuló el umbral, y el panel arranca de un
       // saltito en vez de seguir al dedo desde el primer píxel.
+      .onStart(() => {
+        runOnJS(anotar)('asa');
+      })
       .onBegin(() => {
         inicio.value = panelY.value;
       })

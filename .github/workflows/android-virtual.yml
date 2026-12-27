@@ -62,9 +62,14 @@ jobs:
           path: ${{ runner.temp }}/app-prueba.apk
           retention-days: 1
   recorrer:
+    name: recorrer (máquina ${{ matrix.maquina }})
     needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        maquina: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,7 +103,7 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           APK: ${{ runner.temp }}/app-prueba.apk
-          ETIQUETA: ${{ inputs.etiqueta }}
+          ETIQUETA: e108
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
         with:
@@ -117,6 +122,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-recorridos
+          name: android-recorridos-${{ matrix.maquina }}
           path: salida
           retention-days: 7
