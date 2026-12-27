@@ -3,15 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@copiloto/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@copiloto/core')>()),
-  crearPresupuesto: vi.fn(), listarConceptos: vi.fn(),
+  crearPresupuesto: vi.fn(), listarConceptos: vi.fn(), presupuestoVigente: vi.fn(),
 }));
 
-import { ApiError, crearPresupuesto, listarConceptos, type Presupuesto } from '@copiloto/core';
+import { ApiError, crearPresupuesto, listarConceptos, presupuestoVigente, type Presupuesto } from '@copiloto/core';
 
 import { FormularioPresupuesto } from './FormularioPresupuesto';
 
 const crearPresupuestoMock = crearPresupuesto as unknown as ReturnType<typeof vi.fn>;
 const listarConceptosMock = listarConceptos as unknown as ReturnType<typeof vi.fn>;
+const presupuestoVigenteMock = presupuestoVigente as unknown as ReturnType<typeof vi.fn>;
 const escribir = async (id: string, v: string) => { fireEvent.change(screen.getByTestId(id), { target: { value: v } }); };
 const tocar = async (id: string) => { fireEvent.click(screen.getByTestId(id)); };
 const render = async (el: React.ReactElement) => renderRaw(el);
@@ -57,9 +58,9 @@ describe('FormularioPresupuesto — lo corregido tras un corte (E1.111)', () => 
     const nuevo = fila({ id: 5, numero: 4 });
     crearPresupuestoMock
       .mockRejectedValueOnce(corte())
-      .mockResolvedValueOnce({ status: 'ok', presupuesto: fila() })
+      .mockResolvedValueOnce({ status: 'ok', repetido: true, presupuesto: fila() })
       .mockRejectedValueOnce(corte())
-      .mockResolvedValue({ status: 'ok', presupuesto: nuevo });
+      .mockResolvedValue({ status: 'ok', repetido: true, presupuesto: nuevo });
     await primerIntentoCortado();
     await escribir('presupuesto-item-0-precio', '120');
     await guardar(3);
@@ -72,11 +73,11 @@ describe('FormularioPresupuesto — lo corregido tras un corte (E1.111)', () => 
     expect(pedido(2).items[0].precioUnitario).toBe('120');
     // El reintento del reemplazo devuelve lo mismo que ya está escrito: no hay nada más que hacer.
     crearPresupuestoMock.mockReset();
-    crearPresupuestoMock.mockResolvedValue({ status: 'ok', presupuesto: nuevo });
+    crearPresupuestoMock.mockResolvedValue({ status: 'ok', repetido: true, presupuesto: nuevo });
     const claveDelReemplazo = vi.fn();
     crearPresupuestoMock.mockImplementation(async (p: { idemKey: string; reemplazaA?: number }) => {
       claveDelReemplazo(p.idemKey, p.reemplazaA);
-      return { status: 'ok', presupuesto: nuevo };
+      return { status: 'ok', repetido: true, presupuesto: nuevo };
     });
     await guardar(1);
     await waitFor(() => expect(onCreado).toHaveBeenCalledWith(nuevo, null));
@@ -86,9 +87,9 @@ describe('FormularioPresupuesto — lo corregido tras un corte (E1.111)', () => 
   it('la clave del reemplazo no cambia entre sus reintentos', async () => {
     crearPresupuestoMock
       .mockRejectedValueOnce(corte())
-      .mockResolvedValueOnce({ status: 'ok', presupuesto: fila() })
+      .mockResolvedValueOnce({ status: 'ok', repetido: true, presupuesto: fila() })
       .mockRejectedValueOnce(corte())
-      .mockResolvedValue({ status: 'ok', presupuesto: fila({ id: 5, items: [{ orden: 0, descripcion: 'Pared', cantidad: '1.00', precioUnitario: '120.00', codigo: '' }] }) });
+      .mockResolvedValue({ status: 'ok', repetido: true, presupuesto: fila({ id: 5, items: [{ orden: 0, descripcion: 'Pared', cantidad: '1.00', precioUnitario: '120.00', codigo: '' }] }) });
     await primerIntentoCortado();
     await escribir('presupuesto-item-0-precio', '120');
     await guardar(3);
@@ -100,24 +101,36 @@ describe('FormularioPresupuesto — lo corregido tras un corte (E1.111)', () => 
   });
 
   it('reintento idéntico con cantidad 1,234 no crea reemplazo', async () => {
-    crearPresupuestoMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', presupuesto: fila() });
+    crearPresupuestoMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', repetido: true, presupuesto: fila() });
     await primerIntentoCortado('1,234');
     await guardar(2);
     await waitFor(() => expect(onCreado).toHaveBeenCalledWith(fila(), null));
   });
 
-  it('un cambio que no llega a los dos decimales tampoco', async () => {
+  it('1,234 cambiado a 1,231 sí se reemplaza, aunque el servidor devuelva los dos como 1,23', async () => {
     const devuelto = fila({ items: [{ orden: 0, descripcion: 'Pared', cantidad: '1.23', precioUnitario: '100.00', codigo: '' }] });
-    crearPresupuestoMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', presupuesto: devuelto });
+    crearPresupuestoMock.mockRejectedValueOnce(corte()).mockResolvedValueOnce({ status: 'ok', repetido: true, presupuesto: devuelto })
+      .mockResolvedValue({ status: 'ok', repetido: false, presupuesto: fila({ id: 5 }) });
     await primerIntentoCortado('1,234');
-    await escribir('presupuesto-item-0-cantidad', '1,233');
+    await escribir('presupuesto-item-0-cantidad', '1,231');
+    await guardar(3);
+    await waitFor(() => expect(onCreado).toHaveBeenCalledWith(fila({ id: 5 }), null));
+    expect(pedido(2).reemplazaA).toBe(4);
+    expect(pedido(2).items[0].cantidad).toBe('1.231');
+  });
+
+  it('si el servidor no dice «repetido», el alta es nueva y no se reemplaza', async () => {
+    crearPresupuestoMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', repetido: false, presupuesto: fila() });
+    await primerIntentoCortado();
+    await escribir('presupuesto-item-0-precio', '120');
     await guardar(2);
-    await waitFor(() => expect(onCreado).toHaveBeenCalledWith(devuelto, null));
+    await waitFor(() => expect(onCreado).toHaveBeenCalledWith(fila(), null));
+    expect(crearPresupuestoMock).toHaveBeenCalledTimes(2);
   });
 
   it('si ya está aprobado no lo reemplaza: avisa y lo abre', async () => {
     const aprobado = fila({ estado: 'aprobado' });
-    crearPresupuestoMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', presupuesto: aprobado });
+    crearPresupuestoMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', repetido: true, presupuesto: aprobado });
     await primerIntentoCortado();
     await escribir('presupuesto-item-0-precio', '120');
     await guardar(2);
@@ -132,7 +145,7 @@ describe('FormularioPresupuesto — lo corregido tras un corte (E1.111)', () => 
   it('tras un rechazo, que no es un corte, no reemplaza aunque lo devuelto difiera', async () => {
     crearPresupuestoMock
       .mockRejectedValueOnce(new ApiError(400, 'no', 'no'))
-      .mockResolvedValue({ status: 'ok', presupuesto: fila() });
+      .mockResolvedValue({ status: 'ok', repetido: true, presupuesto: fila() });
     await render(<FormularioPresupuesto onCreado={onCreado} onCancelar={onCancelar} />);
     await escribir('presupuesto-concepto', 'Pintura');
     await escribir('presupuesto-nombre', 'Ana');
@@ -145,19 +158,60 @@ describe('FormularioPresupuesto — lo corregido tras un corte (E1.111)', () => 
     expect(crearPresupuestoMock).toHaveBeenCalledTimes(2);
   });
 
-  it('cancelar con el reemplazo sin confirmar avisa lo que sí quedó', async () => {
+  async function reemplazoQueFalla(error: unknown, mensajeId?: string) {
     crearPresupuestoMock
       .mockRejectedValueOnce(corte())
-      .mockResolvedValueOnce({ status: 'ok', presupuesto: fila() })
-      .mockRejectedValue(corte());
-    await primerIntentoCortado();
+      .mockResolvedValueOnce({ status: 'ok', repetido: true, presupuesto: fila() })
+      .mockRejectedValue(error);
+    await render(<FormularioPresupuesto mensajeId={mensajeId} onCreado={onCreado} onCancelar={onCancelar} />);
+    await escribir('presupuesto-concepto', 'Pintura');
+    await escribir('presupuesto-nombre', 'Ana');
+    await escribir('presupuesto-item-0-descripcion', 'Pared');
+    await escribir('presupuesto-item-0-precio', '100');
+    await guardar(1);
+    await waitFor(() => expect(screen.getByText(NO_CONFIRMADO)).toBeTruthy());
     await escribir('presupuesto-item-0-precio', '120');
     await guardar(3);
-    await waitFor(() => expect(screen.getByText(NO_CONFIRMADO)).toBeTruthy());
+  }
+
+  it('cancelar tras un reemplazo rechazado avisa lo que sí quedó, sin releer', async () => {
+    await reemplazoQueFalla(new ApiError(400, 'no', 'no'));
+    await waitFor(() => expect(screen.getByText('no')).toBeTruthy());
     await tocar('presupuesto-cancelar');
     expect(onCreado).toHaveBeenCalledWith(fila(), null);
-    expect(onCancelar).not.toHaveBeenCalled();
+    expect(presupuestoVigenteMock).not.toHaveBeenCalled();
   });
+
+  for (const [quedo, vigente] of [['entró', { id: 5, numero: 4 }], ['no entró', {}]] as const) {
+    it(`con el reemplazo sin confirmar (${quedo}), cancelar avisa el vigente`, async () => {
+      // La lectura queda pendiente para que el segundo toque caiga mientras se relee.
+      let soltar: (v: unknown) => void = () => {};
+      presupuestoVigenteMock.mockImplementation(() => new Promise((r) => { soltar = r; }));
+      await reemplazoQueFalla(corte(), 'm1');
+      await waitFor(() => expect(screen.getByText(NO_CONFIRMADO)).toBeTruthy());
+      await tocar('presupuesto-cancelar');
+      await tocar('presupuesto-cancelar');
+      expect(presupuestoVigenteMock).toHaveBeenCalledTimes(1);
+      soltar(fila(vigente));
+      await waitFor(() => expect(onCreado).toHaveBeenCalledWith(fila(vigente), null));
+      expect(presupuestoVigenteMock).toHaveBeenCalledWith(4);
+      expect(onCreado).toHaveBeenCalledTimes(1);
+      expect(onCancelar).not.toHaveBeenCalled();
+    });
+  }
+
+  for (const mensajeId of ['m1', undefined]) {
+    it(`si no se puede releer no afirma nada (${mensajeId ? 'card' : 'pantalla'})`, async () => {
+      presupuestoVigenteMock.mockResolvedValue(undefined);
+      await reemplazoQueFalla(corte(), mensajeId);
+      await waitFor(() => expect(screen.getByText(NO_CONFIRMADO)).toBeTruthy());
+      await tocar('presupuesto-cancelar');
+      if (mensajeId === undefined) await waitFor(() => expect(onCancelar).toHaveBeenCalled());
+      else await waitFor(() => expect(screen.getByText(/No pudimos confirmar qué quedó guardado/)).toBeTruthy());
+      expect(onCreado).not.toHaveBeenCalled();
+      expect(onCancelar).toHaveBeenCalledTimes(mensajeId === undefined ? 1 : 0);
+    });
+  }
 
   it('si la respuesta llega con el formulario cerrado, no reemplaza', async () => {
     let soltar: (v: unknown) => void = () => {};
@@ -166,7 +220,7 @@ describe('FormularioPresupuesto — lo corregido tras un corte (E1.111)', () => 
     await escribir('presupuesto-item-0-precio', '120');
     await guardar(2);
     await r.unmount();
-    soltar({ status: 'ok', presupuesto: fila() });
+    soltar({ status: 'ok', repetido: true, presupuesto: fila() });
     await waitFor(() => expect(onCreado).toHaveBeenCalledWith(fila(), null));
     expect(crearPresupuestoMock).toHaveBeenCalledTimes(2);
   });

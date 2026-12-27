@@ -9,6 +9,7 @@ import {
   obtenerResumenIngresos,
   registrarIngreso,
   diferenciasDeIngreso,
+  releerIngreso,
 } from './ingresos';
 import type { AlmacenTokens } from './tokens';
 import { esResultadoIncierto } from './errors';
@@ -389,5 +390,15 @@ describe('corregir el monto tras un corte (E1.111)', () => {
 
   it('un campo en duda va aunque coincida', async () => {
     expect(diferenciasDeIngreso(await devuelto(), escrito, new Set(['monto'] as const))).toEqual({ monto: '1000' });
+  });
+});
+
+describe('releerIngreso (E1.111)', () => {
+  it('devuelve la fila pedida, y nada si no está o no se puede leer', async () => {
+    responder = () => respuesta(200, { ingresos: [{ id: 7, monto: '1500.00' }], total: '1500.00' });
+    expect((await releerIngreso(7))?.monto).toBe('1500.00');
+    expect(await releerIngreso(8)).toBeUndefined();
+    responder = () => respuesta(500, {});
+    expect(await releerIngreso(7)).toBeUndefined();
   });
 });

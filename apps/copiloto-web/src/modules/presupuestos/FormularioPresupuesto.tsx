@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import {
   calcularTotalAproximado,
   crearPresupuesto,
-  diferenciasDePresupuesto,
+  presupuestoVigente,
   esResultadoIncierto,
   sePuedeReemplazar,
   formatearImporte,
@@ -150,6 +150,7 @@ export function FormularioPresupuesto({
   const reemplaza = useRef(corrige?.id);
   /** El que ya está guardado y todavía no es lo escrito. */
   const yaCreado = useRef<{ presupuesto: Presupuesto; sugerencias: SugerenciasPresupuesto | null } | null>(null);
+  const sinConfirmar = useRef(false);
   /** Quedó el del primer intento y no se puede reemplazar: se avisa antes de abrirlo. */
   const [sinReemplazar, setSinReemplazar] = useState<Presupuesto | null>(null);
   const vivo = useRef(true);
@@ -159,9 +160,31 @@ export function FormularioPresupuesto({
   }, []);
 
   /** Cancelar cuando ya se sabe que quedó guardado avisa lo que quedó. */
-  function cancelar() {
-    if (yaCreado.current != null) onCreado(yaCreado.current.presupuesto, yaCreado.current.sugerencias);
-    else onCancelar();
+  async function cancelar() {
+    const creado = yaCreado.current;
+    if (creado == null) {
+      onCancelar();
+      return;
+    }
+    // Con un reemplazo sin confirmar, el que se sabía guardado puede ya no ser el vigente.
+    if (!sinConfirmar.current) {
+      onCreado(creado.presupuesto, creado.sugerencias);
+      return;
+    }
+    if (enviandoRef.current) return;
+    enviandoRef.current = true;
+    const vigente = await presupuestoVigente(creado.presupuesto.id);
+    enviandoRef.current = false;
+    if (vigente !== undefined) {
+      onCreado(vigente, vigente.id === creado.presupuesto.id ? creado.sugerencias : null);
+      return;
+    }
+    // La card deja escrito lo que se le avise; la pantalla sólo vuelve a la lista.
+    if (mensajeId == null) {
+      if (vivo.current) onCancelar();
+      return;
+    }
+    setError('No pudimos confirmar qué quedó guardado. Probá de nuevo.');
   }
 
   const [conceptos, setConceptos] = useState<readonly Concepto[]>([]);
@@ -258,10 +281,13 @@ export function FormularioPresupuesto({
         res.status === 'ok' &&
         incierto.current &&
         vivo.current &&
-        mandados.current.size > 1 &&
-        diferenciasDePresupuesto(res.presupuesto, pedido).length > 0
+        // El servidor devolvió la fila de un intento anterior y con esta clave salió algo distinto de lo
+        // escrito ahora. No se compara la respuesta: el servidor recorta los decimales.
+        res.repetido === true &&
+        mandados.current.size > 1
       ) {
         yaCreado.current = { presupuesto: res.presupuesto, sugerencias: res.sugerencias ?? null };
+        sinConfirmar.current = false;
         if (!sePuedeReemplazar(res.presupuesto)) {
           setSinReemplazar(res.presupuesto);
           setError(
@@ -273,7 +299,13 @@ export function FormularioPresupuesto({
         reemplaza.current = res.presupuesto.id;
         idemKey.current = generarId();
         mandados.current.clear();
-        res = await mandar();
+        sinConfirmar.current = true;
+        try {
+          res = await mandar();
+        } catch (e) {
+          if (!esResultadoIncierto(e)) sinConfirmar.current = false;
+          throw e;
+        }
       }
       if (res.status === 'no_disponible') {
         setError('Los presupuestos todavía no están disponibles en tu copiloto.');

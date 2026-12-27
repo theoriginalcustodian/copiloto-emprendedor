@@ -31,6 +31,7 @@ import {
   esDecimal,
   normalizarDecimal,
   registrarIngreso,
+  releerIngreso,
   type FaltanteIngreso,
   type Ingreso,
   type OrigenIngreso,
@@ -158,7 +159,7 @@ export function FormularioIngreso({
   useSinGuardar({
     sucio: guardado == null && (monto !== '' || cliente !== '' || medio !== '' || concepto !== '' || iniciales?.fecha !== undefined),
     ocupado: enviando,
-    alCerrar: guardado != null ? (onListo ?? onCancelar) : () => cancelar(),
+    alCerrar: guardado != null ? (onListo ?? onCancelar) : () => void cancelar(),
   });
 
   /**
@@ -172,6 +173,8 @@ export function FormularioIngreso({
   const dudas = useRef(new Set<keyof CambiosIngreso>());
   /** La fila que ya está guardada y todavía no se terminó de corregir. */
   const yaCreado = useRef<Ingreso | null>(null);
+  const sinConfirmar = useRef(false);
+  const releyendo = useRef(false);
   const vivo = useRef(true);
   useEffect(() => {
     vivo.current = true;
@@ -181,6 +184,7 @@ export function FormularioIngreso({
   function confirmado(ingreso: Ingreso) {
     claveGesto.current = null;
     yaCreado.current = null;
+    sinConfirmar.current = false;
     incierto.current = false;
     mandados.current.clear();
     dudas.current.clear();
@@ -190,12 +194,41 @@ export function FormularioIngreso({
   }
 
   /** Cancelar cuando ya se sabe que quedó guardado avisa lo que quedó, no que no se anotó. */
-  function cancelar() {
-    if (yaCreado.current == null) {
+  async function cancelar() {
+    const creado = yaCreado.current;
+    if (creado == null) {
       onCancelar();
       return;
     }
-    onGuardado(yaCreado.current);
+    let quedo = creado;
+    // Con una corrección sin confirmar, lo que se sabía antes de mandarla puede ya no ser cierto.
+    if (sinConfirmar.current) {
+      if (enviando || releyendo.current) return;
+      releyendo.current = true;
+      const fila = await releerIngreso(creado.id);
+      releyendo.current = false;
+      if (fila === undefined) {
+        // La card deja escrito lo que se le avise; la pantalla sólo vuelve a la lista.
+        if (mensajeId != null) setError('No pudimos confirmar qué quedó guardado. Probá de nuevo.');
+        else if (vivo.current) onCancelar();
+        return;
+      }
+      // El listado no dice qué faltó.
+      quedo = { ...fila, falta: creado.falta };
+    }
+    onGuardado(quedo);
+    (onListo ?? onCancelar)();
+  }
+
+  /** «Es el mismo»: si el candidato es la fila que se estaba corrigiendo, ya trae lo guardado. */
+  function esElMismo() {
+    const creado = yaCreado.current;
+    const candidato = duplicado?.candidato;
+    if (creado == null || candidato == null || candidato.id !== creado.id) {
+      void cancelar();
+      return;
+    }
+    onGuardado({ ...candidato, falta: creado.falta });
     (onListo ?? onCancelar)();
   }
 
@@ -203,7 +236,15 @@ export function FormularioIngreso({
     yaCreado.current = creado;
     for (const campo of Object.keys(cambios)) dudas.current.add(campo as keyof CambiosIngreso);
     setDuplicado(null);
-    const res = await completarIngreso(creado.id, cambios);
+    // `creado` se acaba de leer: hasta que la corrección conteste, no se sabe cómo quedó.
+    sinConfirmar.current = true;
+    let res;
+    try {
+      res = await completarIngreso(creado.id, cambios);
+    } catch (e) {
+      if (!esResultadoIncierto(e)) sinConfirmar.current = false;
+      throw e;
+    }
     if (res.status === 'ok') {
       confirmado(res.ingreso);
       return;
@@ -217,7 +258,7 @@ export function FormularioIngreso({
   }
 
   async function guardar(confirmarDuplicado = false) {
-    if (enviando) return;
+    if (enviando || releyendo.current) return;
     const crudo = monto.trim();
     // La ÚNICA validación, y es la del backend.
     if (crudo === '') {
@@ -337,7 +378,7 @@ export function FormularioIngreso({
               },
               {
                 etiqueta: 'Es el mismo',
-                onPress: cancelar,
+                onPress: esElMismo,
                 variante: 'secundario',
                 testID: `${testID}-descartar-duplicado`,
               },

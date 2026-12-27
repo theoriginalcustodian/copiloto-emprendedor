@@ -1,14 +1,15 @@
-jest.mock('@copiloto/core', () => ({ ...jest.requireActual('@copiloto/core'), registrarIngreso: jest.fn(), completarIngreso: jest.fn() }));
+jest.mock('@copiloto/core', () => ({ ...jest.requireActual('@copiloto/core'), registrarIngreso: jest.fn(), completarIngreso: jest.fn(), releerIngreso: jest.fn() }));
 
 import { fireEvent, render as renderRaw, screen, waitFor } from '@testing-library/react-native';
 
-import { ApiError, registrarIngreso, completarIngreso, type Ingreso } from '@copiloto/core';
+import { ApiError, registrarIngreso, completarIngreso, releerIngreso, type Ingreso } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { FormularioIngreso } from './FormularioIngreso';
 
 const registrarIngresoMock = registrarIngreso as unknown as jest.Mock;
 const completarIngresoMock = completarIngreso as unknown as jest.Mock;
+const releerIngresoMock = releerIngreso as unknown as jest.Mock;
 const escribir = async (id: string, v: string) => { await fireEvent.changeText(screen.getByTestId(id), v); };
 const tocar = async (id: string) => { await fireEvent.press(screen.getByTestId(id)); };
 const render = async (el: React.ReactElement) => renderRaw(<ThemeProvider>{el}</ThemeProvider>);
@@ -122,7 +123,92 @@ describe('FormularioIngreso — el monto corregido tras un corte (E1.111)', () =
     });
   }
 
-  it('cancelar después de un PATCH fallido avisa lo que sí quedó', async () => {
+  for (const [quedo, monto] of [['entró', '1500.00'], ['no entró', '1000.00']] as const) {
+    it(`con el PATCH sin confirmar (${quedo}), cancelar relee y avisa lo guardado`, async () => {
+      completarIngresoMock.mockRejectedValue(corte());
+      releerIngresoMock.mockResolvedValue(fila({ monto, falta: null }));
+      await cortarYCambiar('1500');
+      await waitFor(() => expect(screen.getByText(NO_CONFIRMADO)).toBeTruthy());
+      await tocar('ingreso-form-cancelar');
+      await waitFor(() => expect(onGuardado).toHaveBeenCalledWith(fila({ monto })));
+      expect(releerIngresoMock).toHaveBeenCalledWith(7);
+      expect(onGuardado).toHaveBeenCalledTimes(1);
+      expect(onCancelar).not.toHaveBeenCalled();
+    });
+
+    it(`con el PATCH sin confirmar (${quedo}), «es el mismo» avisa con el candidato`, async () => {
+      completarIngresoMock.mockRejectedValue(corte());
+      await cortarYCambiar('1500');
+      await waitFor(() => expect(screen.getByText(NO_CONFIRMADO)).toBeTruthy());
+      registrarIngresoMock.mockResolvedValueOnce({ status: 'posible_duplicado', mensaje: 'Hay uno parecido', candidato: fila({ monto, falta: null }) });
+      await guardar(3);
+      await waitFor(() => expect(screen.getByTestId('ingreso-form-descartar-duplicado')).toBeTruthy());
+      await tocar('ingreso-form-descartar-duplicado');
+      expect(onGuardado).toHaveBeenCalledWith(fila({ monto }));
+      expect(onGuardado).toHaveBeenCalledTimes(1);
+      expect(releerIngresoMock).not.toHaveBeenCalled();
+      expect(onCancelar).not.toHaveBeenCalled();
+    });
+  }
+
+  it('mientras relee, otro toque no avisa dos veces ni escribe', async () => {
+    completarIngresoMock.mockRejectedValue(corte());
+    let soltar: (v: unknown) => void = () => {};
+    releerIngresoMock.mockImplementation(() => new Promise((r) => { soltar = r; }));
+    await cortarYCambiar('1500');
+    await waitFor(() => expect(screen.getByText(NO_CONFIRMADO)).toBeTruthy());
+    await tocar('ingreso-form-cancelar');
+    await tocar('ingreso-form-cancelar');
+    await tocar('ingreso-form-guardar');
+    soltar(fila({ monto: '1500.00' }));
+    await waitFor(() => expect(onGuardado).toHaveBeenCalledTimes(1));
+    expect(releerIngresoMock).toHaveBeenCalledTimes(1);
+    expect(registrarIngresoMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('si la fila ya no existe al corregir, cancelar no afirma nada', async () => {
+    completarIngresoMock.mockResolvedValue({ status: 'no_encontrado' });
+    await cortarYCambiar('1500');
+    await waitFor(() => expect(completarIngresoMock).toHaveBeenCalled());
+    await tocar('ingreso-form-cancelar');
+    expect(onCancelar).toHaveBeenCalled();
+    expect(onGuardado).not.toHaveBeenCalled();
+  });
+
+  it('un rechazo del alta no cuenta como corte', async () => {
+    registrarIngresoMock.mockRejectedValueOnce(new ApiError(401, 'no', 'no')).mockResolvedValue({ status: 'ok', ingreso: fila() });
+    await montar();
+    await guardar(1);
+    await escribir('ingreso-form-monto-input', '1500');
+    await guardar(2);
+    await waitFor(() => expect(onGuardado).toHaveBeenCalled());
+    expect(completarIngresoMock).not.toHaveBeenCalled();
+  });
+
+  it('si no se puede releer, la card no afirma nada y la pantalla vuelve a la lista', async () => {
+    completarIngresoMock.mockRejectedValue(corte());
+    releerIngresoMock.mockResolvedValue(undefined);
+    for (const mensajeId of ['m1', undefined]) {
+      jest.clearAllMocks();
+      registrarIngresoMock.mockReset();
+      registrarIngresoMock.mockRejectedValueOnce(corte()).mockResolvedValue({ status: 'ok', ingreso: fila() });
+      const r = await render(<FormularioIngreso mensajeId={mensajeId} onGuardado={onGuardado} onCancelar={onCancelar} />);
+      await escribir('ingreso-form-monto-input', '1000');
+      await guardar(1);
+      await escribir('ingreso-form-monto-input', '1500');
+      await guardar(2);
+      await waitFor(() => expect(completarIngresoMock).toHaveBeenCalled());
+      await waitFor(() => expect(screen.getByText(NO_CONFIRMADO)).toBeTruthy());
+      await tocar('ingreso-form-cancelar');
+      if (mensajeId === undefined) await waitFor(() => expect(onCancelar).toHaveBeenCalled());
+      else await waitFor(() => expect(screen.getByText(/No pudimos confirmar qué quedó guardado/)).toBeTruthy());
+      expect(onGuardado).not.toHaveBeenCalled();
+      expect(onCancelar).toHaveBeenCalledTimes(mensajeId === undefined ? 1 : 0);
+      await r.unmount();
+    }
+  });
+
+  it('cancelar después de un PATCH rechazado avisa lo que sí quedó, sin releer', async () => {
     completarIngresoMock.mockRejectedValue(new ApiError(400, 'no', 'no'));
     await cortarYCambiar('1500');
     await waitFor(() => expect(completarIngresoMock).toHaveBeenCalled());
@@ -131,6 +217,7 @@ describe('FormularioIngreso — el monto corregido tras un corte (E1.111)', () =
     expect(onGuardado).toHaveBeenCalledWith(fila());
     expect(onListo).toHaveBeenCalled();
     expect(onCancelar).not.toHaveBeenCalled();
+    expect(releerIngresoMock).not.toHaveBeenCalled();
   });
 
   it('tras «es otro cobro» también corrige, y el botón de guardar vuelve si el PATCH falla', async () => {

@@ -384,3 +384,16 @@ export async function obtenerResumenIngresos(
     throw err;
   }
 }
+
+/**
+ * La fila como está ahora en el servidor, cuando no se sabe si una corrección entró. `undefined` = no se
+ * pudo leer: quien pregunta no puede afirmar cuánto quedó.
+ */
+export async function releerIngreso(id: number): Promise<Ingreso | undefined> {
+  try {
+    const res = await listarIngresos({ limite: 100 });
+    return res.status === 'ok' ? res.ingresos.find((i) => i.id === id) : undefined;
+  } catch {
+    return undefined;
+  }
+}
