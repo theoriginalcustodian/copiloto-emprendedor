@@ -11,33 +11,6 @@ tags: [fotos]
     file: _entrar.yaml
     env:
       CORREO: completo@copiloto.test
-# Buscar en Actividad.
-- stopApp
-- launchApp
-- extendedWaitUntil:
-    visible:
-      id: panel-funciones-pestana
-    timeout: 60000
-- runFlow:
-    file: _abrir_funcion.yaml
-    env:
-      FUNCION: facturacion
-- scrollUntilVisible:
-    element:
-      id: facturacion-busqueda-input
-    centerElement: true
-    timeout: 90000
-    speed: 30
-- tapOn:
-    id: facturacion-busqueda-input
-- inputText: Litoral
-- hideKeyboard
-- extendedWaitUntil:
-    visible:
-      id: facturacion-busqueda-resultados
-    timeout: 60000
-- waitForAnimationToEnd
-- takeScreenshot: 06-buscar
 # El cobro, en la ficha del comprobante.
 - stopApp
 - launchApp
@@ -51,13 +24,14 @@ tags: [fotos]
       FUNCION: facturacion
 - scrollUntilVisible:
     element:
-      text: "Constructora y Servicios.*"
+      id: facturacion-mis-comprobantes-detalle-.*
     centerElement: true
     timeout: 90000
     speed: 30
 - takeScreenshot: 07-mis-comprobantes
 - tapOn:
-    text: "Constructora y Servicios.*"
+    id: facturacion-mis-comprobantes-detalle-.*
+    index: 0
 - waitForAnimationToEnd
 - takeScreenshot: 08-ficha
 - scrollUntilVisible:
