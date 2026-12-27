@@ -33,7 +33,9 @@ def afip(d: date) -> int:
     return int(d.strftime("%Y%m%d"))
 
 
-async def facturar(cid="t", *, fecha=HOY, sin_documento=False, emision=act.emitir_comprobante):
+async def facturar(cid="t", *, fecha=HOY, sin_documento=False, emision=act.emitir_comprobante,
+                   otra_venta=None):
+    """`otra_venta`: la factura TIENE que frenar por repetida; se llama con ella frenada y se dice que sí."""
     @activity.defn(name="cargar_contexto_factura")
     async def contexto(*a) -> dict:
         return {"tiene_certificado": True, "perfil": PERFIL}
@@ -61,6 +63,15 @@ async def facturar(cid="t", *, fecha=HOY, sin_documento=False, emision=act.emiti
             else:
                 raise AssertionError(e)
             await h.signal("confirmar", e["token_confirmacion"])
+            if otra_venta:
+                for _ in range(500):
+                    e = await h.query("estado")
+                    if e["repetida"] or e["terminado"]:
+                        break
+                    await asyncio.sleep(0.02)
+                assert e["motivo_codigo"] == "factura_repetida" and e["repetida"], e
+                otra_venta()
+                await h.signal("confirmar", e["repetida"]["token"])
             return await asyncio.wait_for(h.result(), 30)
 
 
@@ -102,7 +113,9 @@ async def test_a_la_que_quedo_en_duda_se_recupera_al_cargarla_de_nuevo(mundo):
 
     e = await facturar()
     assert (e["estado"], e["resultado"]["cae"], facturas(arca)) == ("entregada", "CAE11-1", [1])
-    e = await facturar()                    # la primera ya está en el libro: una igual es otra venta
+    frenada = []                            # la primera ya está en el libro: una igual se pregunta
+    e = await facturar(otra_venta=lambda: frenada.append(facturas(arca)))
+    assert frenada == [[1]]
     assert (e["estado"], facturas(arca)) == ("entregada", [1, 2])
 
 
@@ -116,7 +129,9 @@ async def test_b_i_con_otra_fecha_se_registra_y_se_avisa(mundo, de, a):
     assert (e["estado"], e["motivo_codigo"]) == ("rechazada", "factura_recuperada")
     assert f"1-1 del {HOY + timedelta(days=de):%d/%m/%Y}" in e["motivo"]
     assert facturas(arca) == [1] and len(libro.filas) == 1
-    e = await facturar(fecha=HOY + timedelta(days=a))
+    frenada = []
+    e = await facturar(fecha=HOY + timedelta(days=a), otra_venta=lambda: frenada.append(facturas(arca)))
+    assert frenada == [[1]]
     assert (e["estado"], facturas(arca)) == ("entregada", [1, 2])
 
 
@@ -188,7 +203,9 @@ async def test_h_sin_documento_se_avisa_aunque_la_fecha_sea_la_misma(mundo):
     en_duda(arca, HOY, DocTipo=99, DocNro=0)
     e = await facturar(sin_documento=True)
     assert (e["motivo_codigo"], facturas(arca)) == ("factura_recuperada", [1])
-    e = await facturar(sin_documento=True)
+    frenada = []
+    e = await facturar(sin_documento=True, otra_venta=lambda: frenada.append(facturas(arca)))
+    assert frenada == [[1]]
     assert (e["estado"], facturas(arca)) == ("entregada", [1, 2])
 
 

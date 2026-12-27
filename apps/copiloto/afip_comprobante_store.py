@@ -8,7 +8,8 @@ Aislamiento: filtro explícito por `cliente_id` en cada query (el worker usa el 
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Callable
 
 from psycopg2.extras import Json
@@ -227,6 +228,35 @@ class AfipComprobanteStore:
         # que la app consume necesita el `id` de fila para direccionar la factura. Es una de las dos
         # consultas que `_fila` expone con id a propósito (la otra es `listar`).
         return self._fila(row, con_id=True, extra=("ambiente",))
+
+    def igual_reciente(self, *, cuit: str, ambiente: str, doc_tipo: int | None, doc_nro: str, total,
+                       ventana: timedelta, despues_de_id: int | None = None,
+                       idem_key: str | None = None) -> dict | None:
+        """La factura vigente más nueva con el mismo receptor e importe registrada dentro de `ventana`.
+
+        No cuentan las notas de crédito ni las anuladas (por el estado o porque una nota la apunta: la
+        marca puede haber fallado). `despues_de_id`: la que la persona ya vio; sólo valen las posteriores.
+        `propia`: la fila es de `idem_key`, este mismo pedido; si está, gana sobre cualquier otra.
+        """
+        conn = self._conn_factory()
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT id, punto_venta, nro, created_at, idem_key IS NOT DISTINCT FROM %s AS propia "
+                f"FROM {_TABLE} f "
+                f"WHERE cliente_id=%s AND cuit=%s AND {_VISIBLES} AND doc_tipo=%s AND doc_nro=%s "
+                f"AND total=%s AND estado<>%s AND tipo_cbte <> ALL(%s) AND created_at > now() - %s "
+                f"AND id > %s AND NOT EXISTS (SELECT 1 FROM {_TABLE} n WHERE n.cliente_id=f.cliente_id "
+                f"AND n.cuit=f.cuit AND n.punto_venta=f.punto_venta AND n.cbte_asoc_nro=f.nro "
+                f"AND n.tipo_cbte = ANY(%s) AND n.ambiente IS NOT DISTINCT FROM f.ambiente) "
+                f"ORDER BY propia DESC, id DESC LIMIT 1",
+                (idem_key, self._cid, cuit, ambiente, doc_tipo, doc_nro, Decimal(str(total)), ESTADO_ANULADA,
+                 list(NOTAS_CREDITO), ventana, despues_de_id or 0, list(NOTAS_CREDITO)))
+            row = cur.fetchone()
+        if not row:
+            return None
+        return {"id": row[0], "punto_venta": row[1], "nro": row[2],
+                "emitida_at": row[3].astimezone(timezone.utc).isoformat(),
+                "propia": bool(idem_key) and row[4]}
 
     def listar(self, *, cuit: str, limite: int = 50) -> list[dict]:
         return self.pagina(cuit=cuit, limite=limite)["comprobantes"]
