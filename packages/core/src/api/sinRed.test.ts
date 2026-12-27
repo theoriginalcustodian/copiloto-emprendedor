@@ -13,7 +13,7 @@ import { obtenerResumenContabilidad } from './contabilidad';
 import { esRespuestaIlegible } from './errors';
 import { listarGastos, obtenerGasto, obtenerResumenGastos } from './gastos';
 import type { HttpPort, RespuestaHttp } from './http';
-import { borrarIngreso, completarIngreso, listarIngresos, obtenerResumenIngresos, registrarIngreso } from './ingresos';
+import { completarIngreso, listarIngresos, obtenerResumenIngresos, registrarIngreso } from './ingresos';
 import { leerGraficoCategorias, leerGraficoEntroVsSalio, leerGraficoFacturacion, leerGraficoMargenTrabajo } from './inteligencia';
 import { leerPerfilNegocio } from './perfilNegocio';
 import { listarPresupuestos, obtenerPresupuesto } from './presupuestos';
@@ -54,7 +54,6 @@ const LECTORES: Array<[string, () => Promise<unknown>]> = [
   ['listarIngresos', () => listarIngresos()],
   ['registrarIngreso', () => registrarIngreso({ monto: '1.00' })],
   ['completarIngreso', () => completarIngreso(1, { concepto: 'x' })],
-  ['borrarIngreso', () => borrarIngreso(1)],
   ['obtenerResumenIngresos', () => obtenerResumenIngresos()],
   ['leerGraficoFacturacion', () => leerGraficoFacturacion()],
   ['leerGraficoEntroVsSalio', () => leerGraficoEntroVsSalio()],
@@ -85,6 +84,9 @@ describe.each(LECTORES)('%s', (_nombre, leer) => {
     await expect(leer()).resolves.toEqual({ status: 'no_disponible' });
   });
 });
+
+// El borrado no está en la tabla: con un 200 que no confirma, no se sabe si se borró y se lanza.
+// Lo prueba `ingresos.test.ts` («se lanza y es incierto»).
 
 describe('esRespuestaIlegible', () => {
   it('sólo el SyntaxError de leer el JSON, aunque venga de otro realm', () => {
