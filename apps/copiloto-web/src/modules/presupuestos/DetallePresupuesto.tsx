@@ -23,10 +23,9 @@ import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
  * el detalle completo al montar. Arranca con lo que la card ya tenía (todo menos ítems) para no
  * mostrar la hoja en blanco.
  *
- * 🔴 **`hayBorradorPendiente` evita duplicar facturas.** `facturarPresupuesto` es idempotente en el
- * backend (mismo `factura_id` determinístico), pero cuando ya hay un borrador sin emitir
- * (`facturaId != null && !facturado`) se lleva directo a "Continuar la factura" en vez de reintentar
- * el POST — mismo criterio que mobile.
+ * 🔴 **«Continuar la factura» hace lo mismo que «Facturar».** La factura que hubo puede seguir abierta, o
+ * haberse cancelado, vencido o rechazado: el servidor devuelve la abierta o abre otra atada al presupuesto,
+ * sin duplicar. Abrir `facturaId` directo dejaba sin salida — mismo criterio que mobile.
  *
  * 🔴 **No hay botón "Aprobar".** Aprobado sale gratis de Facturar; no hay "volver a pendiente" (el
  * backend lo rechaza con 409, la transición borraría que alguien ya respondió).
@@ -383,20 +382,14 @@ export function DetallePresupuesto({
         )}
 
         <div className="detalle-presupuesto__acciones" data-testid="detalle-presupuesto-acciones">
-          {p.estado === 'desestimado' ? null : hayBorradorPendiente && p.facturaId != null ? (
-            <Button onClick={() => onFacturar(p.facturaId as string)} disabled={marcando} data-testid="detalle-presupuesto-continuar-factura">
-              Continuar la factura
+          {p.estado !== 'desestimado' && !yaFacturado && (
+            <Button
+              onClick={() => void facturar()}
+              disabled={estadoFacturar === 'enviando' || marcando}
+              data-testid={hayBorradorPendiente ? 'detalle-presupuesto-continuar-factura' : 'detalle-presupuesto-facturar'}
+            >
+              {estadoFacturar === 'enviando' ? 'Preparando…' : hayBorradorPendiente ? 'Continuar la factura' : 'Facturar'}
             </Button>
-          ) : (
-            !yaFacturado && (
-              <Button
-                onClick={() => void facturar()}
-                disabled={estadoFacturar === 'enviando' || marcando}
-                data-testid="detalle-presupuesto-facturar"
-              >
-                {estadoFacturar === 'enviando' ? 'Preparando…' : 'Facturar'}
-              </Button>
-            )
           )}
           <Button variant="cancel" onClick={() => onCorregir(p)} disabled={!completo || marcando || recienMarcado} data-testid="detalle-presupuesto-corregir">
             Corregir

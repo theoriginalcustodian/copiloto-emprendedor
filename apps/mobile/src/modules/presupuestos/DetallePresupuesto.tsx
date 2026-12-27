@@ -258,18 +258,10 @@ export function DetallePresupuesto({
   }
 
   /**
-   * 🔴 **Ya hay un borrador de factura sin emitir para este presupuesto.**
-   *
-   * Cuando pasa, el botón lleva al borrador que YA existe en vez de pedir otro — y no es un lujo de
-   * UX: **medido contra el servicio vivo el 2026-07-21, un segundo `POST .../facturar` devuelve 200
-   * con un `factura_id` NUEVO, no el 409 que el contrato declara.** O sea que cada toque crea otro
-   * borrador, y el emprendedor puede terminar con dos borradores del mismo trabajo y emitir la misma
-   * factura dos veces. Eso es plata, no un detalle.
-   *
-   * La defensa no depende del código de error —que no llega— sino del dato que ya está en la mano:
-   * `facturaId != null && !facturado` significa exactamente "hay un borrador y nadie lo emitió".
-   * Emitido `hallazgo_` al backend; esto vale igual si lo arregla, porque continuar el borrador
-   * existente es lo correcto en los dos casos.
+   * Hubo una factura para este presupuesto y no se emitió: puede seguir abierta, o haberse cancelado, vencido o
+   * rechazado, y desde acá no se sabe cuál. Por eso el botón cambia de nombre pero hace lo mismo que «Facturar»:
+   * el servidor devuelve la que sigue abierta o abre otra atada al presupuesto, sin duplicar. Abrir `facturaId`
+   * directo dejaba sin salida: una factura cerrada sólo ofrece «Nueva factura», suelta y sin este presupuesto.
    */
   const hayBorradorPendiente = p.facturaId != null && !p.facturado;
   const yaFacturado = p.facturado || estadoFacturar === 'ya_facturado';
@@ -303,15 +295,13 @@ export function DetallePresupuesto({
   // En uno desestimado no hay ninguna de las dos.
   let segunda: { etiqueta: string; onPress: () => void; deshabilitado?: boolean; testID: string } | null = null;
   if (p.estado !== 'desestimado') {
-    if (hayBorradorPendiente && p.facturaId != null) {
-      const idBorrador = p.facturaId;
-      segunda = { etiqueta: 'Continuar la factura', onPress: () => onFacturar(idBorrador), deshabilitado: marcando, testID: `${testID}-continuar-factura` };
-    } else if (!yaFacturado) {
+    if (!yaFacturado) {
+      const nombre = hayBorradorPendiente ? 'Continuar la factura' : 'Facturar';
       segunda = {
-        etiqueta: estadoFacturar === 'enviando' ? 'Preparando…' : 'Facturar',
+        etiqueta: estadoFacturar === 'enviando' ? 'Preparando…' : nombre,
         onPress: () => void facturar(),
         deshabilitado: estadoFacturar === 'enviando' || marcando,
-        testID: `${testID}-facturar`,
+        testID: `${testID}-${hayBorradorPendiente ? 'continuar-factura' : 'facturar'}`,
       };
     }
   }

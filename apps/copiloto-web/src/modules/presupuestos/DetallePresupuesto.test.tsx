@@ -300,3 +300,42 @@ describe('E1.114 · el segundo toque sobre «Sí, marcar»', () => {
     }
   });
 });
+
+describe('DetallePresupuesto — «Continuar la factura» siempre pregunta al servidor (E1.137)', () => {
+  async function conFacturaSinEmitir() {
+    facturarPresupuesto.mockClear();
+    const p = presupuesto({ facturaId: 'presu-1', estado: 'aprobado' });
+    obtenerPresupuesto.mockResolvedValue({ status: 'ok', presupuesto: p });
+    const onFacturar = vi.fn();
+    render(<DetallePresupuesto presupuesto={p} onCerrar={() => {}} onFacturar={onFacturar} onCorregir={() => {}} />);
+    fireEvent.click(await screen.findByTestId('detalle-presupuesto-continuar-factura'));
+    return onFacturar;
+  }
+
+  // El servidor suele reabrir con el mismo id: igual hay que pedírsela, porque la guardada está cerrada.
+  it.each(['presu-1', 'presu-1-r7'])('le pide la factura al servidor y abre la que devuelve (%s)', async (facturaId) => {
+    facturarPresupuesto.mockResolvedValue({ status: 'ok', facturaId, borradorNuevo: true });
+    const onFacturar = await conFacturaSinEmitir();
+    await waitFor(() => expect(onFacturar.mock.calls).toEqual([[facturaId]]));
+    expect(facturarPresupuesto).toHaveBeenCalledTimes(1);
+  });
+
+  it('si en realidad ya se había emitido, lo dice y saca el botón', async () => {
+    facturarPresupuesto.mockResolvedValue({ status: 'ya_facturado', facturaId: 'presu-1' });
+    const onFacturar = await conFacturaSinEmitir();
+    expect(await screen.findByTestId('detalle-presupuesto-ya-facturado')).toBeInTheDocument();
+    expect(screen.queryByTestId('detalle-presupuesto-continuar-factura')).not.toBeInTheDocument();
+    expect(onFacturar).not.toHaveBeenCalled();
+  });
+
+  it('mientras espera no se vuelve a tocar, y sin red se puede reintentar', async () => {
+    let fallar: (e: Error) => void = () => {};
+    facturarPresupuesto.mockReturnValue(new Promise((_, no) => { fallar = no; }));
+    await conFacturaSinEmitir();
+    const b = screen.getByTestId('detalle-presupuesto-continuar-factura');
+    expect(b).toBeDisabled();
+    expect(b).toHaveTextContent('Preparando…');
+    fallar(new TypeError('Failed to fetch'));
+    await waitFor(() => expect(b).toBeEnabled());
+  });
+});

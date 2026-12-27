@@ -391,3 +391,44 @@ describe('DetallePresupuesto — sin el detalle no se manda ni se corrige', () =
     expect(boton('desestimar')).toBeNull();
   });
 });
+
+describe('DetallePresupuesto — «Continuar la factura» siempre pregunta al servidor (E1.137)', () => {
+  async function conFacturaSinEmitir(onFacturar = jest.fn()) {
+    const p = leido(presupuesto({ facturaId: 'presu-1', estado: 'aprobado' }));
+    await render(
+      <ThemeProvider>
+        <DetallePresupuesto presupuesto={p} onCerrar={() => {}} onFacturar={onFacturar} onCorregir={() => {}} />
+      </ThemeProvider>,
+    );
+    await fireEvent.press(await screen.findByTestId('detalle-presupuesto-continuar-factura'));
+    return onFacturar;
+  }
+
+  // El servidor suele reabrir con el mismo id: igual hay que pedírsela, porque la guardada está cerrada.
+  it.each(['presu-1', 'presu-1-r7'])('le pide la factura al servidor y abre la que devuelve (%s)', async (facturaId) => {
+    facturarMock.mockResolvedValue({ status: 'ok', facturaId, borradorNuevo: true });
+    const onFacturar = await conFacturaSinEmitir();
+    await waitFor(() => expect(onFacturar.mock.calls).toEqual([[facturaId]]));
+    expect(facturarMock.mock.calls).toEqual([[presupuesto().id]]);
+  });
+
+  it('si en realidad ya se había emitido, lo dice y saca el botón', async () => {
+    facturarMock.mockResolvedValue({ status: 'ya_facturado', facturaId: 'presu-1' });
+    const onFacturar = await conFacturaSinEmitir();
+    expect(await screen.findByText(/ya se facturó/)).toBeTruthy();
+    expect(boton('continuar-factura')).toBeNull();
+    expect(onFacturar).not.toHaveBeenCalled();
+  });
+
+  it('mientras espera no se vuelve a tocar, y sin red se puede reintentar', async () => {
+    let fallar: (e: Error) => void = () => {};
+    facturarMock.mockReturnValue(new Promise((_, no) => { fallar = no; }));
+    const onFacturar = await conFacturaSinEmitir();
+    expect(screen.getByText('Preparando…')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('detalle-presupuesto-continuar-factura'));
+    expect(facturarMock).toHaveBeenCalledTimes(1);
+    await act(async () => fallar(new TypeError('Network request failed')));
+    expect(await screen.findByText('Continuar la factura')).toBeTruthy();
+    expect(onFacturar).not.toHaveBeenCalled();
+  });
+});
