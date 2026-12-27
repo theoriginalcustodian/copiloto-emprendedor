@@ -13,6 +13,7 @@ import {
 } from '@copiloto/core';
 
 import { Badge, Button, Skeleton, useFocoAlMontar } from '../../design-system';
+import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
 
 /**
  * Port de `apps/mobile/src/modules/presupuestos/DetallePresupuesto.tsx` — overlay de ficha con las
@@ -93,6 +94,12 @@ function PreguntaDesestimar({ marcando, facturando, error, onSi, onNo }: {
   onNo: () => void;
 }) {
   const caja = useRef<HTMLDivElement>(null);
+  // La pregunta aparece donde estaba el botón: sin esta espera, el segundo clic de un doble clic confirma.
+  const [quieta, setQuieta] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => clearTimeout(t);
+  }, []);
   useEffect(() => {
     caja.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
@@ -105,10 +112,10 @@ function PreguntaDesestimar({ marcando, facturando, error, onSi, onNo }: {
         </p>
       )}
       <div className="detalle-presupuesto__pregunta-acciones">
-        <Button variant="danger" onClick={onSi} disabled={marcando || facturando} data-testid="detalle-presupuesto-desestimar-si">
+        <Button variant="danger" onClick={onSi} disabled={!quieta || marcando || facturando} data-testid="detalle-presupuesto-desestimar-si">
           {marcando ? 'Marcando…' : 'Sí, marcar'}
         </Button>
-        <Button variant="cancel" onClick={onNo} disabled={marcando} data-testid="detalle-presupuesto-desestimar-no">
+        <Button variant="cancel" onClick={onNo} disabled={!quieta || marcando} data-testid="detalle-presupuesto-desestimar-no">
           No
         </Button>
       </div>

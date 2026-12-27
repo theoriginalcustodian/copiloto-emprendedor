@@ -112,7 +112,11 @@ describe('DetallePresupuesto — lo que se ofrece según lo que ya pasó', () =>
     obtenerPresupuesto.mockResolvedValue({ status: 'ok', presupuesto: p });
     return p;
   };
-  const abrirPregunta = async () => fireEvent.click(await screen.findByTestId('detalle-presupuesto-desestimar'));
+  /** Abre la pregunta y espera a que sus botones respondan. */
+  const abrirPregunta = async () => {
+    fireEvent.click(await screen.findByTestId('detalle-presupuesto-desestimar'));
+    await waitFor(() => expect(boton('desestimar-no')).toBeEnabled());
+  };
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -142,8 +146,11 @@ describe('DetallePresupuesto — lo que se ofrece según lo que ya pasó', () =>
     render(vista(leido()));
     const b = await screen.findByTestId('detalle-presupuesto-desestimar');
     fireEvent.click(b);
-    fireEvent.click(b);
     expect(boton('desestimar-pregunta')).toHaveTextContent('¿Marcamos que no te lo tomaron? No se puede volver atrás.');
+    // El segundo clic de un doble clic cae sobre «Sí, marcar», que todavía no responde.
+    expect(boton('desestimar-si')).toBeDisabled();
+    fireEvent.click(boton('desestimar-si')!);
+    await waitFor(() => expect(boton('desestimar-no')).toBeEnabled());
     fireEvent.click(boton('desestimar-no')!);
     expect(boton('desestimar-pregunta')).toBeNull();
     expect(cambiarEstadoPresupuesto).not.toHaveBeenCalled();
