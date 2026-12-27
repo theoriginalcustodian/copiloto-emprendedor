@@ -585,6 +585,7 @@ describe('afip.ts', () => {
         datosVenta: null,
         motivo: null,
         motivoCodigo: null,
+        repetida: null,
         terminado: true,
       });
     });
@@ -1121,6 +1122,7 @@ describe('afip.ts', () => {
           datosVenta: null,
           motivo: null,
           motivoCodigo: null,
+          repetida: null,
           terminado: false,
         },
       });

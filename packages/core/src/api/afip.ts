@@ -209,7 +209,23 @@ export type MotivoCodigo =
   | 'comprobante_por_revisar'
   | 'factura_recuperada'
   | 'emitida_sin_pdf'
+  | 'factura_repetida'
   | (string & {});
+
+/** La factura igual ya emitida por la que el servidor frenó antes de pedir el CAE (E1.118). */
+export interface FacturaRepetida {
+  id: number;
+  puntoVenta: number;
+  nro: number;
+  emitidaAt: string;
+  /** El «sí, es otra venta». Va sólo acá: con la pregunta puesta `tokenConfirmacion` es `null`. */
+  token: string;
+}
+
+export const MOTIVO_REPETIDA = 'Ya emitiste una factura igual hace poco. ¿Es otra venta?';
+export const ETIQUETA_EMITIR_OTRA = 'Emitir otra igual';
+export const ETIQUETA_ERA_LA_MISMA = 'No, era la misma';
+export const AVISO_ERA_LA_MISMA = 'No se emitió otra factura.';
 
 /**
  * Resultado del archivado en el Drive del emprendedor.
@@ -247,6 +263,8 @@ export interface EstadoFacturaResp {
   motivo: string | null;
   /** El código estable, para RAMIFICAR. Ver `MotivoCodigo`. */
   motivoCodigo: MotivoCodigo | null;
+  /** Con valor, el servidor NO emitió y pregunta si es otra venta. `null`/ausente en cualquier otro caso. */
+  repetida?: FacturaRepetida | null;
   /**
    * 🔴 **Flag EXPLÍCITO del workflow ("no voy a escribir nada más"), no una lista de estados.**
    * Cortar el polling por `estado` falla en los dos bordes y el backend ya los pagó: la factura se
@@ -836,6 +854,7 @@ interface EstadoFacturaRaw {
   } | null;
   motivo: string | null;
   motivo_codigo?: string | null;
+  repetida?: { id: number; punto_venta: number; nro: number; emitida_at: string; token: string } | null;
   terminado: boolean;
 }
 
@@ -887,6 +906,9 @@ function normalizarEstadoFactura(raw: EstadoFacturaRaw): EstadoFacturaResp {
       : null,
     motivo: raw.motivo,
     motivoCodigo: raw.motivo_codigo ?? null,
+    repetida: raw.repetida
+      ? { id: raw.repetida.id, puntoVenta: raw.repetida.punto_venta, nro: raw.repetida.nro, emitidaAt: raw.repetida.emitida_at, token: raw.repetida.token }
+      : null,
     terminado: raw.terminado,
   };
 }
@@ -1593,6 +1615,26 @@ export interface FacturaALaVista {
   receptor?: ReceptorInput | null;
   datosVenta?: EstadoFacturaResp['datosVenta'];
   cliente?: { razonSocial: string | null; cuit: string | null } | null;
+  /** La factura repetida que ya se le mostró; con ella a la vista, tocar es «emitir otra igual». */
+  repetida?: FacturaRepetida | null;
+}
+
+/** ¿El servidor frenó por una repetida que la persona todavía no vio? Se compara por `id`. */
+export function repetidaSinVer(estado: EstadoFacturaResp, vista: FacturaALaVista): boolean {
+  return (
+    estado.estado === 'esperando_confirmacion' && estado.repetida != null && estado.repetida.id !== vista.repetida?.id
+  );
+}
+
+/** La pregunta a mostrar mientras el borrador está frenado por repetida; `null` si no lo está. */
+export function textoDeRepetida(estado: EstadoFacturaResp | null | undefined): string | null {
+  if (estado?.estado !== 'esperando_confirmacion' || estado.repetida == null) return null;
+  // Sólo con su código: otro `motivo` (un rechazo anterior) no es la pregunta.
+  return estado.motivoCodigo === 'factura_repetida' && estado.motivo?.trim() ? estado.motivo : MOTIVO_REPETIDA;
+}
+
+function frenada(estado: EstadoFacturaResp): ConfirmarResultado {
+  return { emitida: false, cambio: true, motivo: textoDeRepetida(estado)!, estado };
 }
 
 /** `0` es «sin identificar»: la propuesta del chat lo manda sin documento. */
@@ -1630,18 +1672,24 @@ function esLaMostrada(vista: FacturaALaVista, actual: EstadoFacturaResp): boolea
  * Sólo se confirma lo que se mostró: si lo leído no es `vista` (un ítem que llegó tarde, un cambio desde
  * otro lado), no se manda nada y vuelve con `cambio` y el estado nuevo. El token solo no alcanza: es el
  * de lo recién leído y no mira las descripciones.
+ *
+ * Con la factura frenada por repetida el único token es `repetida.token`, que significa «sí, es otra
+ * venta»: se manda sólo si `vista` tenía a la vista esa misma `repetida`.
  */
 export async function confirmarConTokenFresco(facturaId: string, vista: FacturaALaVista): Promise<ConfirmarResultado> {
   const previo = await estadoFactura(facturaId);
   if (confirmacionTomada(previo)) return { emitida: true, estado: previo };
-  if (!previo.tokenConfirmacion) {
-    return { emitida: false, motivo: 'la factura no está lista para emitir', estado: previo };
-  }
+  if (repetidaSinVer(previo, vista)) return frenada(previo);
+  const token = previo.repetida ? previo.repetida.token : previo.tokenConfirmacion;
+  if (!token) return { emitida: false, motivo: 'la factura no está lista para emitir', estado: previo };
   if (!esLaMostrada(vista, previo)) return { emitida: false, cambio: true, motivo: MOTIVO_CAMBIO, estado: previo };
 
+  // Después se compara contra lo que se MANDÓ: si se editó y el servidor la vuelve a frenar con la
+  // misma factura, es una pregunta nueva aunque `vista` la recordara.
+  const mandada = { ...vista, repetida: previo.repetida };
   let aceptado: boolean | undefined;
   try {
-    ({ aceptado } = await confirmarFactura(facturaId, previo.tokenConfirmacion));
+    ({ aceptado } = await confirmarFactura(facturaId, token));
   } catch (error) {
     if (esSesionCambiada(error)) throw error;
     // 409: el backend dice por qué no la tomó. Corte, 408 o 5xx: no se sabe. El resto es un fallo real.
@@ -1649,6 +1697,7 @@ export async function confirmarConTokenFresco(facturaId: string, vista: FacturaA
     if (motivo === null && !esResultadoIncierto(error)) throw error;
     const estado = await releerTrasConfirmar(facturaId);
     if (estado && confirmacionTomada(estado)) return { emitida: true, estado }; // entró, acá o en otro lado
+    if (estado && repetidaSinVer(estado, mandada)) return frenada(estado); // entró y el servidor la frenó
     if (motivo !== null) return { emitida: false, motivo, estado };
     if (estado?.estado === 'cancelada') {
       return { emitida: false, motivo: estado.motivo?.trim() ? estado.motivo : MOTIVO_CANCELADA, estado };
@@ -1658,6 +1707,8 @@ export async function confirmarConTokenFresco(facturaId: string, vista: FacturaA
 
   const posterior = await releerTrasConfirmar(facturaId);
   if (!posterior) return { emitida: true };
+
+  if (repetidaSinVer(posterior, mandada)) return frenada(posterior);
 
   if (posterior.estado === 'esperando_confirmacion') {
     if (aceptado === true) return { emitida: true }; // la lectura llegó atrasada
