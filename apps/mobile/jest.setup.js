@@ -99,7 +99,9 @@ jest.mock('react-native-gesture-handler', () => {
       : typeof ListFooterComponent === 'function'
         ? React.createElement(ListFooterComponent)
         : null;
-    React.useImperativeHandle(ref, () => ({ scrollToEnd: () => {} }), []);
+    // `getScrollResponder()` devuelve siempre el mismo objeto, para que un test pueda espiar su `scrollToEnd`.
+    const responder = React.useRef({ scrollToEnd: () => {} }).current;
+    React.useImperativeHandle(ref, () => ({ scrollToEnd: () => {}, getScrollResponder: () => responder }), [responder]);
 
     if (!data || data.length === 0) {
       const vacio = React.isValidElement(ListEmptyComponent)

@@ -89,9 +89,11 @@ export interface TutorialPrimerIngresoProps {
   /** El escritorio real de la app (sin acciones), para la hoja del último paso. */
   muestraFunciones: ReactNode;
   onFin: () => void;
+  /** Cada cambio es un «atrás» de Android: vuelve un paso y en el primero cierra, como «Saltar». */
+  senalAtras?: number;
 }
 
-export function TutorialPrimerIngreso({ muestraFunciones, onFin }: TutorialPrimerIngresoProps) {
+export function TutorialPrimerIngreso({ muestraFunciones, onFin, senalAtras }: TutorialPrimerIngresoProps) {
   const tema = useTema();
   const insets = useSafeAreaInsets();
   const { height: altoPantalla } = useWindowDimensions();
@@ -143,6 +145,14 @@ export function TutorialPrimerIngreso({ muestraFunciones, onFin }: TutorialPrime
     if (ultimo) onFin();
     else setIndice((i) => i + 1);
   }
+
+  const atrasPrevio = useRef(senalAtras);
+  useEffect(() => {
+    if (senalAtras === atrasPrevio.current) return;
+    atrasPrevio.current = senalAtras;
+    if (indice === 0) onFin();
+    else setIndice(indice - 1);
+  }, [senalAtras, indice, onFin]);
 
   const picoAbajo = zona.pico === 'abajo';
 

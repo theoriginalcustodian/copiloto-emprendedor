@@ -27,6 +27,7 @@ import {
   opacidadRotuloAbajo,
   PanelDeslizable,
   panelYAlCambiarRecorrido,
+  progresoConversacion,
   recorridoDesdeAlto,
   translacionPanel,
 } from './PanelDeslizable';
@@ -581,5 +582,32 @@ describe('PanelDeslizable — el reconciliador corre sólo con el panel levantad
       alta.mockRestore();
       jest.useRealTimers();
     }
+  });
+});
+
+describe('PanelDeslizable — publica cuánto está desplegada la conversación («atrás»)', () => {
+  it('0 abajo, 1 arriba, y en el medio en proporción', () => {
+    expect(progresoConversacion(800, 800)).toBe(0);
+    expect(progresoConversacion(0, 800)).toBe(1);
+    expect(progresoConversacion(600, 800)).toBe(0.25);
+  });
+
+  it('🔴 sin medir cuenta como abajo: la app nace en Mi día', () => {
+    expect(progresoConversacion(0, 0)).toBe(0);
+  });
+
+  it('escribe `progreso` desde una reacción sobre `panelY`', async () => {
+    const reacciones: [() => unknown, (v: unknown) => void][] = [];
+    jest.spyOn(Reanimated, 'useSharedValue').mockImplementation(((inicial: unknown) => useRef({ value: inicial }).current) as never);
+    jest.spyOn(Reanimated, 'useAnimatedReaction').mockImplementation(((leer: () => unknown, usar: (v: unknown) => void) => {
+      reacciones.push([leer, usar]);
+    }) as never);
+    const progreso = { value: -1 };
+    await envolver({ progreso: progreso as never });
+    await fireEvent(screen.getByTestId('panel'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } });
+    // `panelY` nace en 0 (arriba); con el recorrido ya medido, eso es 1.
+    for (const [leer, usar] of reacciones) usar(leer());
+    expect(progreso.value).toBe(1);
+    jest.restoreAllMocks();
   });
 });

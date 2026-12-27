@@ -205,12 +205,10 @@ export interface PanelDeslizableProps extends PropsWithChildren {
    */
   senalBajar?: number;
   /**
-   * Avisa hacia afuera cada vez que el panel TERMINA de asentarse arriba o abajo — espejo de lectura
-   * del `panelAbajo` interno, para que quien sostenga `senalSubir` (`PantallaPrincipal`, el BACK de
-   * Android) sepa si hoy tocaría hacer algo. No es un tercer dueño de `panelY`: sólo REPORTA el mismo
-   * estado que ya calculan `alternar()` y `onEnd`, en el mismo callback que ya llama `setPanelAbajo`.
+   * Publica cuánto está desplegada la conversación (0 abajo, 1 arriba), para que `PantallaPrincipal` lo lea
+   * al tocar «atrás». Sigue a `panelY` en el hilo de UI: no lo escribe, no es otro dueño.
    */
-  onPanelAbajoChange?: (abajo: boolean) => void;
+  progreso?: SharedValue<number>;
   /**
    * Avisa en el instante en que la conversación **EMPIEZA a bajar** (al soltar, no al terminar de
    * asentarse): quien sostenga una capa que no deba sobrevivir al chat bajado —el escritorio de
@@ -218,7 +216,7 @@ export interface PanelDeslizableProps extends PropsWithChildren {
    * único: siempre Mi día»— se cierra EN PARALELO con la bajada, en vez de mostrarse abierto durante
    * 420 ms y recién después cerrarse.
    *
-   * 🔴 Es un evento, no un estado: `onPanelAbajoChange` ya reporta el estado asentado. Si se usara ese,
+   * 🔴 Es un evento, no un estado asentado: con el estado al final de la animación,
    * la capa se vería abierta mientras el chat termina de bajar y se cerraría DESPUÉS — el defecto que
    * esto evita.
    */
@@ -290,6 +288,13 @@ export function panelYAlCambiarRecorrido(panelY: number, previo: number, nuevo: 
   if (previo <= 0 || nuevo <= 0) return panelY;
   if (panelY >= previo - 1) return nuevo;
   return Math.min(panelY, nuevo);
+}
+
+/** Cuánto está desplegada la conversación: 0 abajo (o sin medir: nace abajo), 1 arriba. */
+export function progresoConversacion(panelY: number, recorrido: number): number {
+  'worklet';
+  if (recorrido <= 0) return 0;
+  return Math.min(Math.max(1 - panelY / recorrido, 0), 1);
 }
 
 /**
@@ -431,7 +436,7 @@ export function PanelDeslizable({
   children,
   senalSubir,
   senalBajar,
-  onPanelAbajoChange,
+  progreso,
   alBajar,
   arrancaAbajo = false,
   ocultarTira,
@@ -498,23 +503,7 @@ export function PanelDeslizable({
   /** Que la posición inicial se aplique UNA sola vez, en la primera medida. Ver `arrancaAbajo`. */
   const inicialAplicada = useRef(false);
 
-  /**
-   * `onPanelAbajoChange` por `ref`, no directo en el `useMemo` del gesto: si quien llama a
-   * `PanelDeslizable` pasara un arrow function inline (no memoizado), meterlo como dependencia del
-   * gesto lo reconstruiría en cada render — el mismo defecto que el `useMemo` de acá abajo ya evita
-   * para todo lo demás. `setPanelAbajoConAviso` sí es estable (deps `[]`, sólo lee el ref), así que
-   * puede vivir tranquilo en las dependencias del gesto.
-   */
-  const onPanelAbajoChangeRef = useRef(onPanelAbajoChange);
-  useEffect(() => {
-    onPanelAbajoChangeRef.current = onPanelAbajoChange;
-  }, [onPanelAbajoChange]);
-  const setPanelAbajoConAviso = useCallback((abajo: boolean) => {
-    setPanelAbajo(abajo);
-    onPanelAbajoChangeRef.current?.(abajo);
-  }, []);
-  /** Mismo patrón que `onPanelAbajoChangeRef`: el gesto se construye UNA vez y no puede depender de un
-   *  callback inline de quien nos monta. */
+  /** Por `ref`: el gesto se construye UNA vez y no puede depender de un callback inline de quien nos monta. */
   const alBajarRef = useRef(alBajar);
   useEffect(() => {
     alBajarRef.current = alBajar;
@@ -547,9 +536,9 @@ export function PanelDeslizable({
     // Mismo criterio que el snap del gesto: el estado se actualiza cuando la animación TERMINA,
     // para no commitear el árbol de React mientras el panel se está moviendo.
     panelY.value = withTiming(0, CONFIG_SNAP, (finished) => {
-      if (finished) runOnJS(setPanelAbajoConAviso)(false);
+      if (finished) runOnJS(setPanelAbajo)(false);
     });
-  }, [senalSubir, panelY, setPanelAbajoConAviso]);
+  }, [senalSubir, panelY, setPanelAbajo]);
 
   // Baja el panel cuando llega la señal. Mismo criterio que la de subir: el primer render no cuenta y el
   // estado se asienta cuando la animación TERMINA. Sin recorrido medido no se inventa un destino (igual
@@ -563,9 +552,9 @@ export function PanelDeslizable({
     if (max <= 0) return;
     avisarBajada();
     panelY.value = withTiming(max, CONFIG_SNAP, (finished) => {
-      if (finished) runOnJS(setPanelAbajoConAviso)(true);
+      if (finished) runOnJS(setPanelAbajo)(true);
     });
-  }, [senalBajar, panelY, recorrido, avisarBajada, setPanelAbajoConAviso]);
+  }, [senalBajar, panelY, recorrido, avisarBajada, setPanelAbajo]);
 
   // 🔴 **El `useMemo` no es una optimización: Gesture Handler v2 lo exige.** Sin él se construye un
   // objeto de gesto NUEVO en cada render y `GestureDetector` re-adjunta el recognizer, que pierde su
@@ -577,10 +566,10 @@ export function PanelDeslizable({
   // `alternar` vive DENTRO del memo a propósito: si quedara afuera se recrearía en cada render y,
   // como dependencia, invalidaría el memo en cada render — o sea el `useMemo` no serviría de nada,
   // que es la forma más común de "memoizar" sin memoizar. Sólo usa shared values y
-  // `setPanelAbajoConAviso`, todos estables, así que no necesita estar afuera.
+  // `setPanelAbajo`, todos estables, así que no necesita estar afuera.
   //
   // Las dependencias son shared values estables (`useSharedValue` devuelve el mismo objeto entre
-  // renders) + `setPanelAbajoConAviso` (estable, deps `[]`), así que el gesto se construye UNA sola vez.
+  // renders) + `setPanelAbajo` (estable, deps `[]`), así que el gesto se construye UNA sola vez.
   const gestos = useMemo(() => {
     const alternar = () => {
       'worklet';
@@ -595,7 +584,7 @@ export function PanelDeslizable({
       // panel.
       if (destino === max) runOnJS(avisarBajada)();
       panelY.value = withTiming(destino, CONFIG_SNAP, (finished) => {
-        if (finished) runOnJS(setPanelAbajoConAviso)(destino === max);
+        if (finished) runOnJS(setPanelAbajo)(destino === max);
       });
     };
 
@@ -646,7 +635,7 @@ export function PanelDeslizable({
           destino,
           { ...CONFIG_SNAP_GESTO, velocity: e.velocityY },
           (finished) => {
-            if (finished) runOnJS(setPanelAbajoConAviso)(destino === max);
+            if (finished) runOnJS(setPanelAbajo)(destino === max);
           }
         );
       });
@@ -696,7 +685,7 @@ export function PanelDeslizable({
           } else if (decision === 'fallar') estado.fail();
         }),
     };
-  }, [panelY, inicio, recorrido, setPanelAbajoConAviso, avisarBajada, insetTop, cuerpoY0, cuerpoActivo, enTope, refGestoCuerpo, capturaViva]);
+  }, [panelY, inicio, recorrido, setPanelAbajo, avisarBajada, insetTop, cuerpoY0, cuerpoActivo, enTope, refGestoCuerpo, capturaViva]);
   const { gestoAsa, gestoPie, gestoPestana, gestoCuerpo } = gestos;
 
   // SM-P5: el techo del recorrido cambia cuando entra/sale el teclado; `panelY` lo sigue si estaba abajo. En el hilo
@@ -707,6 +696,13 @@ export function PanelDeslizable({
       if (previo == null) return;
       const y = panelYAlCambiarRecorrido(panelY.value, previo, actual);
       if (y !== panelY.value) panelY.value = y;
+    },
+  );
+
+  useAnimatedReaction(
+    () => progresoConversacion(panelY.value, recorrido.value),
+    (p) => {
+      if (progreso != null) progreso.value = p;
     },
   );
 

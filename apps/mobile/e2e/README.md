@@ -6,7 +6,7 @@ servidor de prueba. No usa cuentas reales, ni ARCA, ni el modelo real.
 ## Correrlos en web
 
 ```bash
-bash apps/mobile/e2e/correr-web.sh          # los nueve (todos menos `solo-android`)
+bash apps/mobile/e2e/correr-web.sh          # todos menos `solo-android`
 bash apps/mobile/e2e/correr-web.sh gasto    # uno solo, por etiqueta
 ```
 
@@ -20,7 +20,7 @@ Variables: `UC_E2E_PUENTE_PORT`, `UC_E2E_HERRAMIENTAS`, `UC_E2E_SALIDA` y las `U
 
 Lo hace solo el workflow `android-virtual.yml` en un PR que toque los guiones o estos comandos, y se puede lanzar a mano
 con una etiqueta. Compila el APK de prueba (`compilar-apk.sh`), levanta el servidor de prueba, prende un Android 34 con
-pantalla de Pixel 5 y corre los diez con `correr-android.sh <apk> [etiqueta]` (mismas salidas que `correr-web.sh`). Ese
+pantalla de Pixel 5 y corre todos con `correr-android.sh <apk> [etiqueta]` (mismas salidas que `correr-web.sh`). Ese
 comando también sirve en una máquina con un Android virtual ya prendido, sin la app de producción instalada, y con el
 servidor levantado con `UC_ENTORNO_HOST_PUBLICO=10.0.2.2`. Antes de correr comprueba que el modo avión corta la red.
 
@@ -44,6 +44,7 @@ Sin probar: iPhone, un teléfono real, los arrastres con el dedo y el botón de 
 | `listas` | Llegar a lo más viejo de gastos, ingresos, presupuestos, comprobantes y clientes | Antes de abrir: recorre las páginas y completa las que no alcanzan a tener dos |
 | `cuenta` | Descargar los datos y borrar la cuenta | La cuenta ya no entra |
 | `corte-de-red` | Perder y recuperar la red con la sesión abierta | Sólo Android |
+| `atras` | «Atrás» cierra «Tus funciones», una función y el chat sin salir de la app | Sólo Android |
 
 ## Qué no se puede ver en web
 
