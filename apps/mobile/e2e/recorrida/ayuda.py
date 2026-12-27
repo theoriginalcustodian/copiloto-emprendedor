@@ -63,7 +63,7 @@ def hilo_largo():
         adb("shell", "monkey", "-p", PAQUETE, "-c", "android.intent.category.LAUNCHER", "1")
         while (t := time.monotonic() - inicio) < 40:
             (destino / f"t{int(t * 1000):05d}.png").write_bytes(adb("exec-out", "screencap", "-p"))
-            time.sleep(0.3 if 7 < t < 22 else 3)
+            time.sleep(0.2 if 2.5 < t < 18 else 3)
         adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
         print("hilo: listo", flush=True)
     except Exception as e:
