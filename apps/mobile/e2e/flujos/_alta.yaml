@@ -8,6 +8,7 @@ appId: app.copiloto.emprendedor.e2e
       id: reveal-entrada-primario
     timeout: 60000
 - waitForAnimationToEnd
+- assertVisible: Arranquemos
 - tapOn:
     id: reveal-entrada-primario
 - tapOn:
