@@ -46,6 +46,9 @@ export function PantallaFeedback({ contexto }: PantallaFeedbackProps = {}) {
   const [envioTexto, setEnvioTexto] = useState<Envio>('idle');
   const [errorTexto, setErrorTexto] = useState<string | null>(null);
 
+  // `Composer` vacía el campo al enviar y acá no hay un hilo donde quede el texto: si falla, vuelve al campo.
+  const [devuelto, setDevuelto] = useState<{ texto: string; id: number } | null>(null);
+
   const [envioAudio, setEnvioAudio] = useState<Envio>('idle');
   const [errorAudio, setErrorAudio] = useState<string | null>(null);
   const [transcripcion, setTranscripcion] = useState<string | null>(null);
@@ -69,6 +72,7 @@ export function PantallaFeedback({ contexto }: PantallaFeedbackProps = {}) {
       const detalle = err instanceof ApiError ? err.detail : null;
       setErrorTexto(detalle != null && detalle !== '' ? detalle : 'No pudimos enviar tu feedback.');
       setEnvioTexto('error');
+      setDevuelto((previo) => ({ texto, id: (previo?.id ?? 0) + 1 }));
     }
   }
 
@@ -173,6 +177,7 @@ export function PantallaFeedback({ contexto }: PantallaFeedbackProps = {}) {
         contexto="bi"
         placeholder={PLACEHOLDER_DOCK}
         disabled={enviando}
+        semilla={devuelto}
         onTexto={(t) => void enviarTexto(t)}
         onAudioCrudo={(audio) => void enviarAudio(audio)}
       />
