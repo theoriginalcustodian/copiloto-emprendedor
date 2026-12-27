@@ -3,7 +3,16 @@
  * criterio que gastos.css (cero color literal).
  */
 
+/* La pantalla no se desplaza: adentro van, como hermanos, lo que sí se desplaza y el detalle. */
 .clientes-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.clientes-screen__scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -11,7 +20,6 @@
   flex-direction: column;
   gap: 18px;
   padding: 6px 16px 24px;
-  position: relative;
 }
 
 /* ---------- Stack (nombre + "Tu cartera") — CLAUDE.md §5, calcado de `.fn-stack .atras` del
@@ -423,7 +431,7 @@
   position: absolute;
   inset: 0;
   z-index: 10;
-  background: color-mix(in srgb, var(--bg) 95%, transparent);
+  background: var(--bg);
   display: flex;
   flex-direction: column;
 }

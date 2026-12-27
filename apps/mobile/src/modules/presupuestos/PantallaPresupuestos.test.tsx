@@ -1043,3 +1043,56 @@ describe('E1.110 · «atrás» cierra el detalle del presupuesto, no la función
     expect(await atras()).toBe(false);
   });
 });
+
+// Guarda de lo que ya andaba (filas 239 y 244).
+describe('E1.114 · el detalle del presupuesto en la app', () => {
+  const mockCambiar = cambiarEstadoPresupuesto as jest.MockedFunction<typeof cambiarEstadoPresupuesto>;
+  const dos = [presupuesto({ estado: 'pendiente' }), presupuesto({ id: 13, numero: 9, estado: 'pendiente' })];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockListar.mockReset().mockResolvedValue({ status: 'ok', presupuestos: dos });
+    mockObtener.mockReset().mockImplementation(async (id) => ({ status: 'ok', presupuesto: dos.find((p) => p.id === id)! }));
+    mockCrear.mockReset();
+  });
+
+  const tocar = async (testID: string) => {
+    await act(async () => { fireEvent.press(screen.getByTestId(testID)); });
+  };
+  async function empezar() {
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('presupuesto-card-12')).toBeTruthy());
+  }
+
+  it('la respuesta de un presupuesto no pisa el detalle de otro', async () => {
+    let contestar: (v: Awaited<ReturnType<typeof cambiarEstadoPresupuesto>>) => void = () => {};
+    mockCambiar.mockReturnValue(new Promise((r) => { contestar = r; }));
+    await empezar();
+    await tocar('presupuesto-card-12-abrir');
+    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-desestimar')).toBeTruthy());
+    await tocar('detalle-presupuesto-desestimar');
+    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-desestimar-si')).toBeEnabled(), { timeout: 2000 });
+    await tocar('detalle-presupuesto-desestimar-si');
+    await tocar('detalle-presupuesto-cerrar');
+    await tocar('presupuesto-card-13-abrir');
+    await act(async () => { contestar({ status: 'ok', presupuesto: presupuesto({ estado: 'desestimado' }) }); });
+    expect(screen.getByTestId('detalle-presupuesto-titulo')).toHaveTextContent('N° 9', { exact: false });
+  });
+
+  it('cerrar el detalle limpia la sugerencia de mail', async () => {
+    mockCrear.mockResolvedValue({
+      status: 'ok',
+      presupuesto: dos[1],
+      sugerencias: { mandarPorMail: { docLink: 'https://docs.google.com/d/13' } },
+    });
+    await empezar();
+    await abrirFormularioNuevo();
+    await completarMinimo();
+    await tocar('formulario-presupuesto-guardar');
+    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-mandar-por-mail')).toBeTruthy());
+    await tocar('detalle-presupuesto-cerrar');
+    await tocar('presupuesto-card-12-abrir');
+    expect(screen.getByTestId('detalle-presupuesto')).toBeTruthy();
+    expect(screen.queryByTestId('detalle-presupuesto-mandar-por-mail')).toBeNull();
+  });
+});

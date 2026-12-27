@@ -16,6 +16,7 @@ vi.mock('@copiloto/core', async (orig) => ({
 
 import type { Presupuesto } from '@copiloto/core';
 
+import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
 import { DetallePresupuesto } from './DetallePresupuesto';
 
 function presupuesto(over: Partial<Presupuesto> = {}): Presupuesto {
@@ -264,5 +265,38 @@ describe('DetallePresupuesto — lo que se ofrece según lo que ya pasó', () =>
     expect(boton('items-error')).toBeNull();
     expect(boton('corregir')).toBeEnabled();
     expect(boton('desestimar')).toBeNull();
+  });
+});
+
+describe('E1.114 · el segundo toque sobre «Sí, marcar»', () => {
+  it('(d) marca una vez y no abre el formulario, ni durante el pedido ni recién llegado el ok', async () => {
+    const p = presupuesto({ items: ITEMS });
+    obtenerPresupuesto.mockResolvedValue({ status: 'ok', presupuesto: p });
+    cambiarEstadoPresupuesto.mockReset();
+    let contestar: () => void = () => {};
+    cambiarEstadoPresupuesto.mockImplementation(
+      () => new Promise((r) => { contestar = () => r({ status: 'ok', presupuesto: { ...p, estado: 'desestimado' } }); }),
+    );
+    const onCorregir = vi.fn();
+    render(<DetallePresupuesto presupuesto={p} onCerrar={() => {}} onFacturar={() => {}} onCorregir={onCorregir} />);
+    fireEvent.click(await screen.findByTestId('detalle-presupuesto-desestimar'));
+    await waitFor(() => expect(boton('desestimar-si')).toBeEnabled(), { timeout: 2000 });
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(boton('desestimar-si')!);
+      fireEvent.click(boton('corregir')!);
+      await act(async () => { contestar(); });
+      fireEvent.click(boton('corregir')!);
+      await act(async () => { vi.advanceTimersByTime(ACOMODAR_MS - 1); });
+      fireEvent.click(boton('corregir')!);
+      expect(onCorregir).not.toHaveBeenCalled();
+      await act(async () => { vi.advanceTimersByTime(1); });
+      fireEvent.click(boton('corregir')!);
+      expect(onCorregir).toHaveBeenCalledTimes(1);
+      expect(cambiarEstadoPresupuesto).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

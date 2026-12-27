@@ -221,3 +221,83 @@ describe('FormularioPresupuesto — lo corregido tras un corte (E1.111)', () => 
     expect(crearPresupuestoMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('FormularioPresupuesto — lo que el servidor rechazó no cuenta como mandado (E1.114)', () => {
+  const rechazo = () => new ApiError(400, 'no', 'no');
+  async function escribirMinimo() {
+    await render(<FormularioPresupuesto onCreado={onCreado} onCancelar={onCancelar} />);
+    await escribir('formulario-presupuesto-concepto-input', 'Pintura');
+    await escribir('formulario-presupuesto-nombre-input', 'Ana');
+    await escribir('formulario-presupuesto-item-0-descripcion-input', 'Pared');
+    await escribir('formulario-presupuesto-item-0-precio-input', '100');
+  }
+  const fallo = async (veces: number, texto: string) => {
+    await guardar(veces);
+    await waitFor(() => expect(screen.getByText(texto)).toBeTruthy());
+  };
+
+  it('(e) rechazo, corrección, corte y reintento igual: un solo presupuesto', async () => {
+    crearPresupuestoMock
+      .mockRejectedValueOnce(rechazo())
+      .mockRejectedValueOnce(corte())
+      .mockResolvedValue({ status: 'ok', repetido: true, presupuesto: fila() });
+    await escribirMinimo();
+    await fallo(1, 'no');
+    await escribir('formulario-presupuesto-item-0-precio-input', '120');
+    await fallo(2, NO_CONFIRMADO);
+    await guardar(3);
+    await waitFor(() => expect(onCreado).toHaveBeenCalledWith(fila(), null));
+    expect(crearPresupuestoMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('si un intento igual quedó en duda, un rechazo posterior no lo borra', async () => {
+    crearPresupuestoMock
+      .mockRejectedValueOnce(corte())
+      .mockRejectedValueOnce(rechazo())
+      .mockResolvedValueOnce({ status: 'ok', repetido: true, presupuesto: fila() })
+      .mockResolvedValue({ status: 'ok', repetido: false, presupuesto: fila({ id: 5 }) });
+    await escribirMinimo();
+    await fallo(1, NO_CONFIRMADO);
+    await fallo(2, 'no');
+    await escribir('formulario-presupuesto-item-0-precio-input', '120');
+    await guardar(4);
+    await waitFor(() => expect(onCreado).toHaveBeenCalledWith(fila({ id: 5 }), null));
+    expect(pedido(3).reemplazaA).toBe(4);
+  });
+
+  // Guarda de lo que ya andaba (filas 239 y 244).
+  it('dos reemplazos seguidos llevan al vigente', async () => {
+    const segundo = fila({ id: 5, numero: 4 });
+    crearPresupuestoMock
+      .mockRejectedValueOnce(corte())
+      .mockResolvedValueOnce({ status: 'ok', repetido: true, presupuesto: fila() })
+      .mockRejectedValueOnce(corte())
+      .mockResolvedValueOnce({ status: 'ok', repetido: true, presupuesto: segundo })
+      .mockResolvedValue({ status: 'ok', repetido: false, presupuesto: fila({ id: 6 }) });
+    await escribirMinimo();
+    await fallo(1, NO_CONFIRMADO);
+    await escribir('formulario-presupuesto-item-0-precio-input', '120');
+    await fallo(3, NO_CONFIRMADO);
+    await escribir('formulario-presupuesto-item-0-precio-input', '130');
+    await guardar(5);
+    await waitFor(() => expect(onCreado).toHaveBeenCalledWith(fila({ id: 6 }), null));
+    expect(pedido(4).reemplazaA).toBe(5);
+    expect(pedido(4).idemKey).not.toBe(pedido(2).idemKey);
+  });
+
+  // Guarda de lo que ya andaba (filas 239 y 244).
+  it('al cancelar, el aviso del vigente no lleva las sugerencias del anterior', async () => {
+    const vigente = fila({ id: 5, numero: 4 });
+    presupuestoVigenteMock.mockResolvedValue(vigente);
+    crearPresupuestoMock
+      .mockRejectedValueOnce(corte())
+      .mockResolvedValueOnce({ status: 'ok', repetido: true, presupuesto: fila(), sugerencias: { mandarPorMail: { docLink: 'https://docs.google.com/d/4' } } })
+      .mockRejectedValue(corte());
+    await escribirMinimo();
+    await fallo(1, NO_CONFIRMADO);
+    await escribir('formulario-presupuesto-item-0-precio-input', '120');
+    await fallo(3, NO_CONFIRMADO);
+    await tocar('formulario-presupuesto-cancelar');
+    await waitFor(() => expect(onCreado).toHaveBeenCalledWith(vigente, null));
+  });
+});
