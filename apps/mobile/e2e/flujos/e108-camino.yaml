@@ -1,7 +1,7 @@
 # PRUEBA E1.108 (no se mergea).
 appId: app.copiloto.emprendedor.e2e
 name: e108-camino
-tags: [e108]
+tags: [repetir]
 ---
 - evalScript: ${output.i = 0}
 - repeat:
