@@ -121,12 +121,12 @@ export function AnilloCategorias({ porciones, epigrafe, testID }: { porciones: r
               style={pressableStyle([styles.fila, i > 0 && { borderTopWidth: 1, borderTopColor: conAlfa(tema.color.texto, 0.12) }], PRESS_FADE)}
             >
               <View style={[styles.muestra, { backgroundColor: a.color }]} />
-              {/* Con letra grande el importe baja debajo del nombre en vez de cortarlo. */}
+              {/* Si no entran los dos, bajan las cifras: el nombre no se achica (en Android se partía letra por letra). */}
               <View style={styles.filaContenido}>
               <Text
-                style={{ ...([{ flexGrow: 1, flexShrink: 0, maxWidth: '100%' as const }, { flexGrow: 1, flexShrink: 1, minWidth: 100 }, { flex: 1, minWidth: 100 }, { flexGrow: 1, flexShrink: 1 }][i % 4]), color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: activa ? tema.fuente.uiSemibold : tema.fuente.ui }}
+                style={{ flexGrow: 1, flexShrink: 0, maxWidth: '100%', color: tema.color.texto, fontSize: tema.tipo.base, fontFamily: activa ? tema.fuente.uiSemibold : tema.fuente.ui }}
               >
-                {['A', 'B', 'C', 'D'][i % 4]} Mercadería
+                {a.categoria}
               </Text>
               <View style={styles.filaCifras}>
               <Text testID={`${testID}-pct-${a.categoria}`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, minWidth: 40, textAlign: 'right' }}>

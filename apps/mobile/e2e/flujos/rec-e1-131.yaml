@@ -21,7 +21,7 @@ env:
     timeout: 60000
 - scrollUntilVisible:
     element:
-      text: "D Mercadería"
+      text: "Mercadería"
     timeout: 60000
     centerElement: true
 - waitForAnimationToEnd
@@ -44,7 +44,7 @@ env:
 - takeScreenshot: 02-entro-salio
 - scrollUntilVisible:
     element:
-      text: "D Mercadería"
+      text: "Mercadería"
     timeout: 60000
     centerElement: true
 - waitForAnimationToEnd
