@@ -234,140 +234,145 @@ export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: Presupu
   const estadoVisible: EstadoLista = vista === 'formulario' ? 'ok' : estado;
 
   return (
-    <div className="presupuestos-screen dock-host" data-testid="pantalla-presupuestos">
-      {/* Anatomía de función (Tarea 3, CLAUDE.md §5): stack con nombre + período, misma card blanca
-          que el bloque negro de abajo (mismo `--r-xl`) — calcado de `.fn-stack .atras` del mockup. Web
-          no lleva "Volver ‹" (Rail/TabBar propios, contrato "no se toca el modelo de capas"). */}
-      <header className="presupuestos-screen__stack">
-        <span className="presupuestos-screen__nombre-fila">
-          <span className="presupuestos-screen__nombre">Presupuestos</span>
-          {estado === 'ok' && vista === 'listado' && (
-            <Button
-              variant="ghost"
-              onClick={() => void actualizar()}
-              disabled={actualizando}
-              data-testid="presupuestos-actualizar"
-              className="presupuestos-screen__actualizar"
-            >
-              {actualizando ? 'Actualizando…' : 'Actualizar'}
-            </Button>
-          )}
-        </span>
-        <span className="presupuestos-screen__periodo">{mesActual()}</span>
-      </header>
-
-      {estadoVisible === 'cargando' && (
-        <div className="presupuestos-screen__loading" data-testid="presupuestos-cargando">
-          {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
-            <Skeleton key={i} height={64} radius={16} />
-          ))}
-        </div>
-      )}
-
-      {estadoVisible === 'error' && (
-        <div className="presupuestos-screen__empty" data-testid="presupuestos-error">
-          <p>No pudimos cargar tus presupuestos.</p>
-          <Button variant="cancel" onClick={() => void cargar()}>
-            Reintentar
-          </Button>
-        </div>
-      )}
-
-      {estadoVisible === 'no_disponible' && (
-        <p className="presupuestos-screen__empty" data-testid="presupuestos-no-disponible">
-          Los presupuestos todavía no están disponibles en tu copiloto.
-        </p>
-      )}
-
-      {estadoVisible === 'ok' && (
-        <div className="presupuestos-screen__body">
-          {vista === 'formulario' ? (
-            <FormularioPresupuesto
-              key={claveAlta}
-              corrige={corrigiendo}
-              iniciales={inicialesDictado}
-              onCreado={alCrear}
-              onCancelar={() => {
-                setVista('listado');
-                setCorrigiendo(null);
-                setInicialesDictado(null);
-              }}
-            />
-          ) : (
-            <>
-              {/* "Bloque negro" (gramática Monzo, CLAUDE.md §5) — ver el docstring de cabecera del
-                  archivo para el porqué de "esperando respuesta" en vez de "presupuestado". */}
-              <Surface variant="bloque" className="presupuestos-resumen" data-testid="presupuestos-resumen">
-                <p className="presupuestos-resumen__label">Esperando respuesta</p>
-                <p className="presupuestos-resumen__total" data-testid="presupuestos-resumen-total">
-                  {formatearImporte(esperandoRespuesta)}
-                </p>
-                <span className="presupuestos-resumen__comparacion" data-testid="presupuestos-resumen-comparacion">
-                  {comparacion}
-                </span>
-                {resumenParcial && (
-                  <span className="presupuestos-resumen__aviso" data-testid="presupuestos-resumen-aviso" role="status">
-                    Mostrando los últimos {presupuestos.length} presupuestos: la cifra puede ser mayor.
-                  </span>
-                )}
-              </Surface>
-
-              {/* Rótulo de sección + alta, misma fila (CLAUDE.md §5): el pill NUNCA es un FAB —
-                  compite con el dock. "Nuevo presupuesto" es el verbo textual del repo. El campo y el
-                  mic viven en el dock del pie (`DockFuncion`, SM-P7). */}
-              <div className="presupuestos-screen__fila-lbl">
-                <span className="presupuestos-screen__lista-lbl">{rotuloLista}</span>
-                <div className="presupuestos-screen__fila-lbl-acciones">
-                  <button
-                    type="button"
-                    className="presupuestos-screen__pill-nuevo"
-                    onClick={abrirFormularioEnBlanco}
-                    data-testid="presupuestos-nuevo"
-                  >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                      <path d="M12 5v14M5 12h14" />
-                    </svg>
-                    Nuevo presupuesto
-                  </button>
-                </div>
-              </div>
-
-              {!hayPresupuestos && (
-                <p className="presupuestos-screen__empty" data-testid="presupuestos-vacio">
-                  {verHistorial
-                    ? 'No hay presupuestos en el historial.'
-                    : 'Todavía no hiciste ningún presupuesto. También podés pedírselo al copiloto por chat.'}
-                </p>
-              )}
-
-              <div className="presupuestos-screen__lista">
-                {presupuestos.map((p) => (
-                  <TarjetaPresupuesto key={p.id} presupuesto={p} onSelect={setDetalle} />
-                ))}
-              </div>
-
-              <CargarMas
-                hayMas={hayMas}
-                cargando={cargando}
-                error={error}
-                onCargarMas={() => void cargarMas()}
-                data-testid="presupuestos-cargar-mas"
-              />
-
-              {/* El historial existe porque corregir saca al anterior del listado vigente. */}
+    <div className="presupuestos-screen" data-testid="pantalla-presupuestos">
+      {/* El detalle va afuera de lo que se desplaza: se abre donde la persona está mirando. */}
+      <div className="presupuestos-screen__scroll dock-host">
+        {/* Anatomía de función (Tarea 3, CLAUDE.md §5): stack con nombre + período, misma card blanca
+            que el bloque negro de abajo (mismo `--r-xl`) — calcado de `.fn-stack .atras` del mockup. Web
+            no lleva "Volver ‹" (Rail/TabBar propios, contrato "no se toca el modelo de capas"). */}
+        <header className="presupuestos-screen__stack">
+          <span className="presupuestos-screen__nombre-fila">
+            <span className="presupuestos-screen__nombre">Presupuestos</span>
+            {estado === 'ok' && vista === 'listado' && (
               <Button
                 variant="ghost"
-                onClick={() => setVerHistorial((v) => !v)}
-                data-testid="presupuestos-toggle-historial"
+                onClick={() => void actualizar()}
+                disabled={actualizando}
+                data-testid="presupuestos-actualizar"
+                className="presupuestos-screen__actualizar"
               >
-                {verHistorial ? 'Ver sólo los vigentes' : 'Ver también los reemplazados'}
+                {actualizando ? 'Actualizando…' : 'Actualizar'}
               </Button>
-            </>
-          )}
-        </div>
-      )}
+            )}
+          </span>
+          <span className="presupuestos-screen__periodo">{mesActual()}</span>
+        </header>
 
-      {detalle != null && (
+        {estadoVisible === 'cargando' && (
+          <div className="presupuestos-screen__loading" data-testid="presupuestos-cargando">
+            {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
+              <Skeleton key={i} height={64} radius={16} />
+            ))}
+          </div>
+        )}
+
+        {estadoVisible === 'error' && (
+          <div className="presupuestos-screen__empty" data-testid="presupuestos-error">
+            <p>No pudimos cargar tus presupuestos.</p>
+            <Button variant="cancel" onClick={() => void cargar()}>
+              Reintentar
+            </Button>
+          </div>
+        )}
+
+        {estadoVisible === 'no_disponible' && (
+          <p className="presupuestos-screen__empty" data-testid="presupuestos-no-disponible">
+            Los presupuestos todavía no están disponibles en tu copiloto.
+          </p>
+        )}
+
+        {estadoVisible === 'ok' && (
+          <div className="presupuestos-screen__body">
+            {vista === 'formulario' ? (
+              <FormularioPresupuesto
+                key={claveAlta}
+                corrige={corrigiendo}
+                iniciales={inicialesDictado}
+                onCreado={alCrear}
+                onCancelar={() => {
+                  setVista('listado');
+                  setCorrigiendo(null);
+                  setInicialesDictado(null);
+                }}
+              />
+            ) : (
+              <>
+                {/* "Bloque negro" (gramática Monzo, CLAUDE.md §5) — ver el docstring de cabecera del
+                    archivo para el porqué de "esperando respuesta" en vez de "presupuestado". */}
+                <Surface variant="bloque" className="presupuestos-resumen" data-testid="presupuestos-resumen">
+                  <p className="presupuestos-resumen__label">Esperando respuesta</p>
+                  <p className="presupuestos-resumen__total" data-testid="presupuestos-resumen-total">
+                    {formatearImporte(esperandoRespuesta)}
+                  </p>
+                  <span className="presupuestos-resumen__comparacion" data-testid="presupuestos-resumen-comparacion">
+                    {comparacion}
+                  </span>
+                  {resumenParcial && (
+                    <span className="presupuestos-resumen__aviso" data-testid="presupuestos-resumen-aviso" role="status">
+                      Mostrando los últimos {presupuestos.length} presupuestos: la cifra puede ser mayor.
+                    </span>
+                  )}
+                </Surface>
+
+                {/* Rótulo de sección + alta, misma fila (CLAUDE.md §5): el pill NUNCA es un FAB —
+                    compite con el dock. "Nuevo presupuesto" es el verbo textual del repo. El campo y el
+                    mic viven en el dock del pie (`DockFuncion`, SM-P7). */}
+                <div className="presupuestos-screen__fila-lbl">
+                  <span className="presupuestos-screen__lista-lbl">{rotuloLista}</span>
+                  <div className="presupuestos-screen__fila-lbl-acciones">
+                    <button
+                      type="button"
+                      className="presupuestos-screen__pill-nuevo"
+                      onClick={abrirFormularioEnBlanco}
+                      data-testid="presupuestos-nuevo"
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                      Nuevo presupuesto
+                    </button>
+                  </div>
+                </div>
+
+                {!hayPresupuestos && (
+                  <p className="presupuestos-screen__empty" data-testid="presupuestos-vacio">
+                    {verHistorial
+                      ? 'No hay presupuestos en el historial.'
+                      : 'Todavía no hiciste ningún presupuesto. También podés pedírselo al copiloto por chat.'}
+                  </p>
+                )}
+
+                <div className="presupuestos-screen__lista">
+                  {presupuestos.map((p) => (
+                    <TarjetaPresupuesto key={p.id} presupuesto={p} onSelect={setDetalle} />
+                  ))}
+                </div>
+
+                <CargarMas
+                  hayMas={hayMas}
+                  cargando={cargando}
+                  error={error}
+                  onCargarMas={() => void cargarMas()}
+                  data-testid="presupuestos-cargar-mas"
+                />
+
+                {/* El historial existe porque corregir saca al anterior del listado vigente. */}
+                <Button
+                  variant="ghost"
+                  onClick={() => setVerHistorial((v) => !v)}
+                  data-testid="presupuestos-toggle-historial"
+                >
+                  {verHistorial ? 'Ver sólo los vigentes' : 'Ver también los reemplazados'}
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+
+        <DockDictadoFuncion dictado={dictado} placeholder="Pedile un presupuesto al copiloto…" />
+      </div>
+
+      {detalle != null && vista !== 'formulario' && (
         <DetallePresupuesto
           presupuesto={detalle}
           sugerenciaMandarPorMail={sugerenciaMail}
@@ -377,12 +382,11 @@ export function PresupuestosScreen({ onFacturar, presupuestoIdInicial }: Presupu
           // El estado cambió en la hoja: se pisa la fila de atrás con lo que devolvió el backend.
           onEstadoCambiado={(actualizado) => {
             setPresupuestos((prev) => prev.map((x) => (x.id === actualizado.id ? actualizado : x)));
-            setDetalle(actualizado);
+            // Si mientras tanto se cerró o hay otro abierto, la respuesta no lo cambia.
+            setDetalle((d) => (d?.id === actualizado.id ? actualizado : d));
           }}
         />
       )}
-
-      <DockDictadoFuncion dictado={dictado} placeholder="Pedile un presupuesto al copiloto…" />
     </div>
   );
 }

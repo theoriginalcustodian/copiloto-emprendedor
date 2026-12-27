@@ -10,11 +10,13 @@ vi.mock('@copiloto/core', async (importOriginal) => {
     dictarPorChat: vi.fn(),
     listarPresupuestos: vi.fn(),
     crearPresupuesto: vi.fn(),
+    obtenerPresupuesto: vi.fn(),
+    cambiarEstadoPresupuesto: vi.fn(),
     listarConceptos: vi.fn(async () => ({ status: 'ok' as const, conceptos: [] })),
   };
 });
 
-import { ApiError, crearPresupuesto, listarConceptos, listarPresupuestos, dictarPorChat, tomarPendiente, type Presupuesto } from '@copiloto/core';
+import { ApiError, cambiarEstadoPresupuesto, obtenerPresupuesto, crearPresupuesto, listarConceptos, listarPresupuestos, dictarPorChat, tomarPendiente, type Presupuesto } from '@copiloto/core';
 
 import { PresupuestosScreen } from './PresupuestosScreen';
 
@@ -325,5 +327,93 @@ describe('E1.83 · una recarga que falla no borra lo que se está cargando', () 
     await dictarPresupuesto();
     expect(await screen.findByTestId('presupuesto-concepto')).toHaveValue('reforma');
     expect(screen.queryByTestId('presupuestos-cargando')).toBeNull();
+  });
+});
+
+describe('E1.114 · el detalle queda a la vista y no se reabre solo', () => {
+  const mockObtener = vi.mocked(obtenerPresupuesto);
+  const mockCambiar = vi.mocked(cambiarEstadoPresupuesto);
+  const fila = (id: number, over: Partial<Presupuesto> = {}) =>
+    ({
+      id, numero: id, concepto: `Trabajo ${id}`, fecha: '2026-07-20', total: '100.00', items: [],
+      receptor: { nombre: `Cliente ${id}`, docTipo: null, docNro: '', condicionIva: null, domicilio: '', contacto: '' },
+      docLink: null, facturado: false, facturaId: null, reemplazaA: null, reemplazadoPor: null,
+      estado: 'pendiente', estadoActualizadoEn: null, sinRespuesta: false, ...over,
+    }) as Presupuesto;
+  let contestar: () => void = () => {};
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tomarPendiente();
+    mockListar.mockResolvedValue({ status: 'ok', presupuestos: [fila(1), fila(2)] });
+    mockObtener.mockImplementation(async (id) => ({ status: 'ok', presupuesto: fila(id) }));
+    mockCambiar.mockImplementation(
+      (id) => new Promise((r) => { contestar = () => r({ status: 'ok', presupuesto: fila(id, { estado: 'desestimado' }) }); }),
+    );
+  });
+
+  const tocar = (testId: string) => fireEvent.click(screen.getByTestId(testId));
+  const abrir = async (id: number) => {
+    fireEvent.click(await screen.findByTestId(`presupuesto-${id}`));
+    await screen.findByTestId('detalle-presupuesto-desestimar');
+  };
+  /** Deja el pedido de «No me lo tomaron» en curso sobre el N° 1. */
+  async function marcandoElPrimero() {
+    render(<PresupuestosScreen onFacturar={vi.fn()} />);
+    await abrir(1);
+    tocar('detalle-presupuesto-desestimar');
+    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-desestimar-si')).toBeEnabled(), { timeout: 2000 });
+    tocar('detalle-presupuesto-desestimar-si');
+  }
+  const filaMarcada = () => expect(screen.getByTestId('presupuesto-1-chip')).toHaveTextContent(/rechazado/i);
+
+  it('(a) el detalle no queda dentro de lo que se desplaza, y el dock sí', async () => {
+    render(<PresupuestosScreen onFacturar={vi.fn()} />);
+    await abrir(1);
+    const desplazable = screen.getByTestId('pantalla-presupuestos').querySelector('.presupuestos-screen__scroll')!;
+    expect(desplazable).toContainElement(screen.getByTestId('presupuesto-1'));
+    expect(desplazable).toContainElement(screen.getByTestId('dock-funcion'));
+    expect(desplazable).not.toContainElement(screen.getByTestId('detalle-presupuesto'));
+  });
+
+  it('(c) cerrado, la respuesta actualiza la fila y no abre nada', async () => {
+    await marcandoElPrimero();
+    tocar('detalle-presupuesto-cerrar');
+    await act(async () => { contestar(); });
+    expect(screen.queryByTestId('detalle-presupuesto')).not.toBeInTheDocument();
+    filaMarcada();
+  });
+
+  it('(c) con otro abierto, sigue ése', async () => {
+    await marcandoElPrimero();
+    tocar('detalle-presupuesto-cerrar');
+    await abrir(2);
+    await act(async () => { contestar(); });
+    expect(screen.getByTestId('detalle-presupuesto-titulo')).toHaveTextContent('N° 2');
+    filaMarcada();
+  });
+
+  it('(c) un dictado abre el formulario: la respuesta no abre el detalle encima ni después', async () => {
+    vi.mocked(dictarPorChat).mockResolvedValue({ status: 'ok', resultado: { destino: 'presupuesto', propuesta: { concepto: 'reforma', receptor: { nombre: 'Juan', docTipo: 99, docNro: '0', contacto: '' }, items: [] } } } as never);
+    await marcandoElPrimero();
+    const campo = screen.getByPlaceholderText('Pedile un presupuesto al copiloto…');
+    fireEvent.change(campo, { target: { value: 'reforma' } });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+    await screen.findByTestId('presupuesto-concepto');
+    await act(async () => { contestar(); });
+    expect(screen.queryByTestId('detalle-presupuesto')).not.toBeInTheDocument();
+    tocar('presupuesto-cancelar');
+    await waitFor(() => expect(screen.getByTestId('presupuesto-1')).toBeInTheDocument());
+    expect(screen.queryByTestId('detalle-presupuesto')).not.toBeInTheDocument();
+  });
+
+  it('un detalle pedido desde afuera no tapa un formulario abierto', async () => {
+    let llega: () => void = () => {};
+    mockObtener.mockImplementationOnce(() => new Promise((r) => { llega = () => r({ status: 'ok', presupuesto: fila(1) }); }));
+    render(<PresupuestosScreen onFacturar={vi.fn()} presupuestoIdInicial={1} />);
+    fireEvent.click(await screen.findByTestId('presupuestos-nuevo'));
+    await act(async () => { llega(); });
+    expect(screen.queryByTestId('detalle-presupuesto')).not.toBeInTheDocument();
+    expect(screen.getByTestId('presupuesto-concepto')).toBeInTheDocument();
   });
 });

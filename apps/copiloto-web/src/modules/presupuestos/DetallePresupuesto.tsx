@@ -142,6 +142,13 @@ export function DetallePresupuesto({
   const [motivoEstado, setMotivoEstado] = useState<string | null>(null);
   const [marcando, setMarcando] = useState(false);
   const [preguntando, setPreguntando] = useState(false);
+  // Al marcar, «Corregir» sube adonde estaba «Sí, marcar»: espera, para no tomar el segundo toque.
+  const [recienMarcado, setRecienMarcado] = useState(false);
+  useEffect(() => {
+    if (!recienMarcado) return;
+    const t = setTimeout(() => setRecienMarcado(false), ACOMODAR_MS);
+    return () => clearTimeout(t);
+  }, [recienMarcado]);
   const [errorMarcar, setErrorMarcar] = useState<string | null>(null);
   // Corta el segundo clic del mismo turno, antes de que los botones lleguen a deshabilitarse.
   const candado = useRef(false);
@@ -228,6 +235,7 @@ export function DetallePresupuesto({
         setP(res.presupuesto);
         setLectura('ok');
         setPreguntando(false);
+        setRecienMarcado(true);
         onEstadoCambiado?.(res.presupuesto);
         return;
       }
@@ -390,7 +398,7 @@ export function DetallePresupuesto({
               </Button>
             )
           )}
-          <Button variant="cancel" onClick={() => onCorregir(p)} disabled={!completo} data-testid="detalle-presupuesto-corregir">
+          <Button variant="cancel" onClick={() => onCorregir(p)} disabled={!completo || marcando || recienMarcado} data-testid="detalle-presupuesto-corregir">
             Corregir
           </Button>
           {puedeDesestimar &&

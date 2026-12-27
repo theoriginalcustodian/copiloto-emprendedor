@@ -266,13 +266,21 @@ export function FormularioPresupuesto({
       },
       items: itemsValidos,
     };
-    const mandar = () => {
-      mandados.current.add(JSON.stringify(pedido));
-      return crearPresupuesto({
-        ...pedido,
-        ...(reemplaza.current !== undefined ? { reemplazaA: reemplaza.current } : {}),
-        idemKey: idemKey.current,
-      });
+    const mandar = async () => {
+      const contenido = JSON.stringify(pedido);
+      const yaEstaba = mandados.current.has(contenido);
+      mandados.current.add(contenido);
+      try {
+        return await crearPresupuesto({
+          ...pedido,
+          ...(reemplaza.current !== undefined ? { reemplazaA: reemplaza.current } : {}),
+          idemKey: idemKey.current,
+        });
+      } catch (e) {
+        // Lo que el servidor rechazó no se guardó. Si un intento igual quedó en duda, se conserva.
+        if (!yaEstaba && !esResultadoIncierto(e)) mandados.current.delete(contenido);
+        throw e;
+      }
     };
     try {
       let res = await mandar();

@@ -625,3 +625,20 @@ describe('E1.81 · buscar no saca el foco del campo', () => {
     expect(screen.queryByTestId('clientes-error')).toBeNull();
   });
 });
+
+describe('E1.114 · la ficha queda a la vista', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockListar.mockResolvedValue({ status: 'ok', clientes: [cliente()], total: 1, agregadosEsteMes: 0 });
+    mockObtener.mockReturnValue(new Promise(() => {}));
+  });
+
+  it('(a) la ficha no queda dentro de lo que se desplaza, y el dock sí', async () => {
+    render(<ClientesScreen />);
+    fireEvent.click(await screen.findByTestId('cliente-42'));
+    const desplazable = screen.getByTestId('pantalla-clientes').querySelector('.clientes-screen__scroll')!;
+    expect(desplazable).toContainElement(screen.getByTestId('cliente-42'));
+    expect(desplazable).toContainElement(screen.getByTestId('dock-funcion'));
+    expect(desplazable).not.toContainElement(screen.getByTestId('ficha-cliente'));
+  });
+});

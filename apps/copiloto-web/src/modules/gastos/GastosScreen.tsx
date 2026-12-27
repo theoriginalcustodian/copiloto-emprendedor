@@ -284,158 +284,163 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
   const estadoVisible: EstadoLista = vista === 'formulario' ? 'ok' : estado;
 
   return (
-    <div className="gastos-screen dock-host" data-testid="pantalla-gastos">
-      {/* Anatomía de función (Tarea 3, CLAUDE.md §5, 19/08): stack con nombre + período — el
-          nombre migra del header a esta card blanca, igual que en el mockup fuente. Web conserva
-          su propio chrome (Rail/TabBar) en vez del "Volver ‹" mobile — el contrato dice explícito
-          "no se toca el modelo de capas", así que acá no hay retroceso apilado. `--r-xl` porque es
-          la MISMA card que el bloque negro de abajo (mismo ancho, mismo radio — mockup: `.fn-stack
-          .atras`). */}
-      <header className="gastos-screen__stack">
-        <span className="gastos-screen__nombre-fila">
-          <span className="gastos-screen__nombre">Gastos</span>
-          {estado === 'ok' && (
-            <Button
-              variant="ghost"
-              onClick={() => void actualizar()}
-              disabled={actualizando}
-              data-testid="gastos-actualizar"
-              className="gastos-screen__actualizar"
-            >
-              {actualizando ? 'Actualizando…' : 'Actualizar'}
+    <div className="gastos-screen" data-testid="pantalla-gastos">
+      {/* El detalle va afuera de lo que se desplaza: se abre donde la persona está mirando. */}
+      <div className="gastos-screen__scroll dock-host">
+        {/* Anatomía de función (Tarea 3, CLAUDE.md §5, 19/08): stack con nombre + período — el
+            nombre migra del header a esta card blanca, igual que en el mockup fuente. Web conserva
+            su propio chrome (Rail/TabBar) en vez del "Volver ‹" mobile — el contrato dice explícito
+            "no se toca el modelo de capas", así que acá no hay retroceso apilado. `--r-xl` porque es
+            la MISMA card que el bloque negro de abajo (mismo ancho, mismo radio — mockup: `.fn-stack
+            .atras`). */}
+        <header className="gastos-screen__stack">
+          <span className="gastos-screen__nombre-fila">
+            <span className="gastos-screen__nombre">Gastos</span>
+            {estado === 'ok' && (
+              <Button
+                variant="ghost"
+                onClick={() => void actualizar()}
+                disabled={actualizando}
+                data-testid="gastos-actualizar"
+                className="gastos-screen__actualizar"
+              >
+                {actualizando ? 'Actualizando…' : 'Actualizar'}
+              </Button>
+            )}
+          </span>
+          {/* H-A4-6: `resumen.periodo` llega "YYYY-MM" (sin día) del backend — ISO crudo si se pinta
+              tal cual. `formatearFechaCorta` ya resuelve un período sin día como su día 1. */}
+          {resumen != null && <span className="gastos-screen__periodo">{formatearFechaCorta(resumen.periodo)}</span>}
+        </header>
+
+        {aviso != null && (
+          <p className="gastos-screen__aviso" data-testid="gastos-aviso" role="status">
+            {aviso}
+          </p>
+        )}
+
+        {estadoVisible === 'cargando' && (
+          <div className="gastos-screen__loading" data-testid="gastos-cargando">
+            {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
+              <Skeleton key={i} height={64} radius={16} />
+            ))}
+          </div>
+        )}
+
+        {estadoVisible === 'error' && (
+          <div className="gastos-screen__empty" data-testid="gastos-error">
+            <p>No pudimos cargar tus gastos.</p>
+            <Button variant="cancel" onClick={() => void cargar()}>
+              Reintentar
             </Button>
-          )}
-        </span>
-        {/* H-A4-6: `resumen.periodo` llega "YYYY-MM" (sin día) del backend — ISO crudo si se pinta
-            tal cual. `formatearFechaCorta` ya resuelve un período sin día como su día 1. */}
-        {resumen != null && <span className="gastos-screen__periodo">{formatearFechaCorta(resumen.periodo)}</span>}
-      </header>
+          </div>
+        )}
 
-      {aviso != null && (
-        <p className="gastos-screen__aviso" data-testid="gastos-aviso" role="status">
-          {aviso}
-        </p>
-      )}
+        {estadoVisible === 'no_disponible' && (
+          <p className="gastos-screen__empty" data-testid="gastos-no-disponible">
+            Los gastos todavía no están disponibles en tu copiloto.
+          </p>
+        )}
 
-      {estadoVisible === 'cargando' && (
-        <div className="gastos-screen__loading" data-testid="gastos-cargando">
-          {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
-            <Skeleton key={i} height={64} radius={16} />
-          ))}
-        </div>
-      )}
+        {estadoVisible === 'ok' && (
+          <div className="gastos-screen__body">
+            {/* BL-J7 3er ítem del DoD: un error de lectura de foto se muestra ACÁ, fuera del ternario
+                de abajo — `alErrorFoto` ya abrió el formulario en blanco (contrato §3: nunca bloquea
+                la carga manual), así que el aviso tiene que sobrevivir al cambio de vista o desaparece
+                justo cuando el emprendedor lo necesita leer. */}
+            {errorFoto != null && (
+              <p className="gastos-screen__mic-error" data-testid="gastos-foto-error" role="alert">
+                {errorFoto}
+              </p>
+            )}
 
-      {estadoVisible === 'error' && (
-        <div className="gastos-screen__empty" data-testid="gastos-error">
-          <p>No pudimos cargar tus gastos.</p>
-          <Button variant="cancel" onClick={() => void cargar()}>
-            Reintentar
-          </Button>
-        </div>
-      )}
-
-      {estadoVisible === 'no_disponible' && (
-        <p className="gastos-screen__empty" data-testid="gastos-no-disponible">
-          Los gastos todavía no están disponibles en tu copiloto.
-        </p>
-      )}
-
-      {estadoVisible === 'ok' && (
-        <div className="gastos-screen__body">
-          {/* BL-J7 3er ítem del DoD: un error de lectura de foto se muestra ACÁ, fuera del ternario
-              de abajo — `alErrorFoto` ya abrió el formulario en blanco (contrato §3: nunca bloquea
-              la carga manual), así que el aviso tiene que sobrevivir al cambio de vista o desaparece
-              justo cuando el emprendedor lo necesita leer. */}
-          {errorFoto != null && (
-            <p className="gastos-screen__mic-error" data-testid="gastos-foto-error" role="alert">
-              {errorFoto}
-            </p>
-          )}
-
-          {vista === 'formulario' ? (
-            <FormularioGasto
-              key={correccion != null ? `corrige-${correccion.id}` : claveAlta}
-              origen={correccion?.origen ?? origenAlta}
-              iniciales={inicialesDictado}
-              corrige={correccion ?? undefined}
-              onCreado={correccion != null ? alCorregido : alCrear}
-              onNoEncontrado={correccion != null ? (abierto) => alNoEncontrado(correccion.id, abierto) : undefined}
-              onReleer={correccion != null ? () => alTardio(correccion.id) : releer}
-              enDuda={enDuda}
-              onCancelar={() => {
-                setVista('listado');
-                setInicialesDictado(undefined);
-                setOrigenAlta('manual');
-                setErrorFoto(null);
-                // Cancelar una corrección vuelve al detalle.
-                if (correccion != null) abrirDetalle(correccion);
-              }}
-            />
-          ) : (
-            <>
-              {resumen != null && <ResumenMes resumen={resumen} />}
-
-              {totalesViejos && (
-                <div className="gastos-screen__totales-error" data-testid="gastos-totales-error" role="alert">
-                  <p>No pudimos actualizar los totales.</p>
-                  <Button variant="cancel" onClick={releer} data-testid="gastos-totales-reintentar">
-                    Reintentar
-                  </Button>
-                </div>
-              )}
-
-              {/* Rótulo de sección + alta, en la misma fila (CLAUDE.md §5): el pill NUNCA es un FAB
-                  — compite con el mic, que es el gesto que el producto quiere enseñar. "Nuevo
-                  gasto" es el verbo textual del repo, no "Agregar"/"Cargar". BL-J7/K-10: el mic vive
-                  acá, junto al pill — dictar abre el formulario con `descripcion` prellenada (K-10,
-                  `/transcribir`, sin sesión de chat), nunca envía nada solo. */}
-              <div className="gastos-screen__fila-lbl">
-                <span className="gastos-screen__lista-lbl">Últimos</span>
-                <div className="gastos-screen__fila-lbl-acciones">
-                  <FotoFuncion onLectura={alLeerFoto} onError={alErrorFoto} />
-                  <button
-                    type="button"
-                    className="gastos-screen__pill-nuevo"
-                    onClick={abrirFormularioEnBlanco}
-                    data-testid="gastos-nuevo"
-                  >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                      <path d="M12 5v14M5 12h14" />
-                    </svg>
-                    Nuevo gasto
-                  </button>
-                </div>
-              </div>
-
-              {!hayGastos && (
-                <p className="gastos-screen__empty" data-testid="gastos-vacio">
-                  Todavía no anotaste ningún gasto.
-                </p>
-              )}
-
-              <div className="gastos-screen__lista">
-                {gastos.map((g) => (
-                  <TarjetaGasto key={g.id} gasto={g} onSelect={abrirDetalle} />
-                ))}
-              </div>
-
-              <CargarMas
-                hayMas={hayMas}
-                cargando={cargando}
-                error={error}
-                onCargarMas={() => void cargarMas()}
-                data-testid="gastos-cargar-mas"
+            {vista === 'formulario' ? (
+              <FormularioGasto
+                key={correccion != null ? `corrige-${correccion.id}` : claveAlta}
+                origen={correccion?.origen ?? origenAlta}
+                iniciales={inicialesDictado}
+                corrige={correccion ?? undefined}
+                onCreado={correccion != null ? alCorregido : alCrear}
+                onNoEncontrado={correccion != null ? (abierto) => alNoEncontrado(correccion.id, abierto) : undefined}
+                onReleer={correccion != null ? () => alTardio(correccion.id) : releer}
+                enDuda={enDuda}
+                onCancelar={() => {
+                  setVista('listado');
+                  setInicialesDictado(undefined);
+                  setOrigenAlta('manual');
+                  setErrorFoto(null);
+                  // Cancelar una corrección vuelve al detalle.
+                  if (correccion != null) abrirDetalle(correccion);
+                }}
               />
+            ) : (
+              <>
+                {resumen != null && <ResumenMes resumen={resumen} />}
 
-              {hayGastos && total > gastos.length && (
-                <p className="gastos-screen__total" data-testid="gastos-total">
-                  Mostrando {gastos.length} de {total} gastos.
-                </p>
-              )}
-            </>
-          )}
-        </div>
-      )}
+                {totalesViejos && (
+                  <div className="gastos-screen__totales-error" data-testid="gastos-totales-error" role="alert">
+                    <p>No pudimos actualizar los totales.</p>
+                    <Button variant="cancel" onClick={releer} data-testid="gastos-totales-reintentar">
+                      Reintentar
+                    </Button>
+                  </div>
+                )}
+
+                {/* Rótulo de sección + alta, en la misma fila (CLAUDE.md §5): el pill NUNCA es un FAB
+                    — compite con el mic, que es el gesto que el producto quiere enseñar. "Nuevo
+                    gasto" es el verbo textual del repo, no "Agregar"/"Cargar". BL-J7/K-10: el mic vive
+                    acá, junto al pill — dictar abre el formulario con `descripcion` prellenada (K-10,
+                    `/transcribir`, sin sesión de chat), nunca envía nada solo. */}
+                <div className="gastos-screen__fila-lbl">
+                  <span className="gastos-screen__lista-lbl">Últimos</span>
+                  <div className="gastos-screen__fila-lbl-acciones">
+                    <FotoFuncion onLectura={alLeerFoto} onError={alErrorFoto} />
+                    <button
+                      type="button"
+                      className="gastos-screen__pill-nuevo"
+                      onClick={abrirFormularioEnBlanco}
+                      data-testid="gastos-nuevo"
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                      Nuevo gasto
+                    </button>
+                  </div>
+                </div>
+
+                {!hayGastos && (
+                  <p className="gastos-screen__empty" data-testid="gastos-vacio">
+                    Todavía no anotaste ningún gasto.
+                  </p>
+                )}
+
+                <div className="gastos-screen__lista">
+                  {gastos.map((g) => (
+                    <TarjetaGasto key={g.id} gasto={g} onSelect={abrirDetalle} />
+                  ))}
+                </div>
+
+                <CargarMas
+                  hayMas={hayMas}
+                  cargando={cargando}
+                  error={error}
+                  onCargarMas={() => void cargarMas()}
+                  data-testid="gastos-cargar-mas"
+                />
+
+                {hayGastos && total > gastos.length && (
+                  <p className="gastos-screen__total" data-testid="gastos-total">
+                    Mostrando {gastos.length} de {total} gastos.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        <DockDictadoFuncion dictado={dictado} placeholder="Contale un gasto al copiloto…" />
+      </div>
 
       {detalle != null && (
         <DetalleGasto
@@ -447,8 +452,6 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
           onReleer={() => alTardio(detalle.id)}
         />
       )}
-
-      <DockDictadoFuncion dictado={dictado} placeholder="Contale un gasto al copiloto…" />
     </div>
   );
 }

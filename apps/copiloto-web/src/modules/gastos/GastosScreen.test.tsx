@@ -788,3 +788,24 @@ describe('GastosScreen — «Cargar más» (E1.21a)', () => {
     expect(screen.queryByTestId('gastos-cargando')).toBeNull();
   });
 });
+
+describe('E1.114 · el detalle del gasto queda a la vista', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tomarPendiente();
+    const gasto = { id: 7, monto: '10.00', categoria: 'transporte', proveedor: null, medioPago: null, descripcion: 'nafta', fecha: '2026-09-01', origen: 'manual', imputacion: null } as never;
+    mockListar.mockResolvedValue({ status: 'ok', gastos: [gasto], total: 1 });
+    mockResumen.mockResolvedValue({ status: 'ok', resumen: { periodo: '2026-09', total: '10.00', porCategoria: [], mesAnterior: null } });
+    vi.mocked(obtenerGasto).mockResolvedValue({ status: 'ok', gasto });
+  });
+
+  it('(a) el detalle no queda dentro de lo que se desplaza, y el dock sí', async () => {
+    render(<GastosScreen />);
+    fireEvent.click(await screen.findByTestId('gasto-7'));
+    const detalle = await screen.findByTestId('detalle-gasto');
+    const desplazable = screen.getByTestId('pantalla-gastos').querySelector('.gastos-screen__scroll')!;
+    expect(desplazable).toContainElement(screen.getByTestId('gasto-7'));
+    expect(desplazable).toContainElement(screen.getByTestId('dock-funcion'));
+    expect(desplazable).not.toContainElement(detalle);
+  });
+});

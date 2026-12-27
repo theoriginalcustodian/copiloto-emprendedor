@@ -815,6 +815,15 @@ describe('PantallaGastos — corregir y borrar (E1.11)', () => {
     expect(screen.queryByTestId('gastos-totales-error')).toBeNull();
   });
 
+  // Guarda de lo que ya andaba (filas 239 y 244).
+  it('cancelar una corrección sin un borrado en duda no relee', async () => {
+    await abrirDetalle();
+    await tocar('detalle-gasto-corregir');
+    await tocar('gasto-cancelar');
+    await waitFor(() => expect(screen.getByTestId('detalle-gasto')).toBeTruthy());
+    expect(mockListar).toHaveBeenCalledTimes(1);
+  });
+
   it('(r) corregir, cancelar y abrir un alta: formulario vacío que crea, no corrige', async () => {
     mockCrear.mockResolvedValue({ status: 'ok', gasto: g7('10.00') });
     await abrirDetalle();
