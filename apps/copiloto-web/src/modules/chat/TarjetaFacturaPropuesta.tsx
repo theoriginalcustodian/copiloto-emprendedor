@@ -2,16 +2,22 @@ import { useEffect, useState } from 'react';
 
 import {
   ApiError,
+  AVISO_ERA_LA_MISMA,
   AVISO_FACTURA_ANULACION,
+  cancelarFactura,
   confirmacionTomada,
   confirmarConTokenFresco,
   esSesionCambiada,
   estadoFactura,
+  ETIQUETA_EMITIR_OTRA,
+  ETIQUETA_ERA_LA_MISMA,
   etiquetaCondicionIva,
   FACTURA_EMITIENDO,
   facturaSalio,
   MOTIVO_CANCELADA,
   MOTIVO_EN_DUDA,
+  repetidaSinVer,
+  textoDeRepetida,
   tituloDeFacturaNoEmitida,
   type EstadoFacturaResp,
   type FacturaPropuesta,
@@ -95,6 +101,21 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   const [cambio, setCambio] = useState(false);
   /** Por qué se canceló, sólo si venció: cualquier otro motivo que haya quedado es de la carga. */
   const [vencio, setVencio] = useState<string | null>(null);
+  /** El borrador frenado por repetida, tal como se le mostró: su `repetida` es la que ya vio. */
+  const [frenada, setFrenada] = useState<EstadoFacturaResp | null>(null);
+  const [cancelando, setCancelando] = useState(false);
+  const [eraLaMisma, setEraLaMisma] = useState(false);
+  const vista = frenada == null ? propuesta : { ...propuesta, repetida: frenada.repetida };
+
+  /** El servidor no emitió: la tarjeta vuelve a preguntar. */
+  function preguntar(leida: EstadoFacturaResp) {
+    setFrenada(leida);
+    setEnDuda(false);
+    setMotivo(null);
+    setComprobante(null);
+    setSondeoAgotado(false);
+    setEstado('mostrando');
+  }
 
   useEffect(() => {
     let cancelado = false;
@@ -107,6 +128,8 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
         } else if (leida.estado === 'cancelada') {
           setVencio(leida.motivoCodigo === 'dictado_vencido' ? leida.motivo : null);
           setEstado('cancelada');
+        } else if (textoDeRepetida(leida) != null) {
+          setFrenada(leida);
         }
       })
       .catch((error: unknown) => {
@@ -126,7 +149,9 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
       void estadoFactura(propuesta.facturaId)
         .then((nuevo) => {
           if (cancelado) return;
-          if (confirmacionTomada(nuevo)) {
+          if (repetidaSinVer(nuevo, vista)) {
+            preguntar(nuevo);
+          } else if (confirmacionTomada(nuevo)) {
             setEnDuda(false);
             setMotivo(null);
             setComprobante(nuevo);
@@ -153,6 +178,12 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
       void estadoFactura(propuesta.facturaId)
         .then((nuevo) => {
           if (cancelado) return;
+          // Si ya se la vio «emitiendo», un freno posterior no es una lectura atrasada: el servidor la paró,
+          // aunque sea por la misma factura que se preguntó antes de editarla.
+          if (repetidaSinVer(nuevo, vista) || (comprobante?.estado === 'emitiendo' && textoDeRepetida(nuevo) != null)) {
+            preguntar(nuevo);
+            return;
+          }
           setComprobante(nuevo);
           if (nuevo.terminado) clearInterval(timer);
         })
@@ -185,7 +216,7 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
       <Recibo
         testId="factura-propuesta-cancelada"
         titulo="Factura cancelada."
-        nota={{ texto: vencio ?? 'No se mandó nada a ARCA.' }}
+        nota={{ texto: eraLaMisma ? AVISO_ERA_LA_MISMA : (vencio ?? 'No se mandó nada a ARCA.') }}
       />
     );
   }
@@ -255,13 +286,16 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   }
 
   async function emitir() {
-    if (enviando) return;
+    if (enviando || cancelando) return;
     setEnviando(true);
     setMotivo(null);
     try {
-      const res = await confirmarConTokenFresco(propuesta.facturaId, propuesta);
+      const res = await confirmarConTokenFresco(propuesta.facturaId, vista);
       if (res.enDuda) setEnDuda(true);
-      if (res.emitida) {
+      // La frenó. Se sabe por el motivo y no por el `id`: tras editar puede ser la misma factura de antes.
+      if (res.estado && !res.emitida && res.motivo != null && res.motivo === textoDeRepetida(res.estado)) {
+        preguntar(res.estado);
+      } else if (res.emitida) {
         setEnDuda(false);
         setComprobante(res.estado ?? null);
         setEstado('emitida');
@@ -273,12 +307,54 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
       }
     } catch (error) {
       if (esSesionCambiada(error)) return;
+      if (frenada != null && error instanceof ApiError && error.status === 404) {
+        setEstado('no_disponible'); // el borrador ya no existe: no hay pregunta que contestar
+        return;
+      }
       setMotivo(enDuda ? MOTIVO_EN_DUDA : 'No pudimos emitirla. Probá de nuevo.');
     } finally {
       setEnviando(false);
     }
   }
 
+  /** «No, era la misma»: se cancela el borrador. */
+  async function eraLaMismaFactura() {
+    if (enviando || cancelando) return;
+    setCancelando(true);
+    setMotivo(null);
+    let noExiste = false;
+    const releer = () =>
+      estadoFactura(propuesta.facturaId).catch((error: unknown) => {
+        noExiste = error instanceof ApiError && error.status === 404;
+        return null;
+      });
+    try {
+      let fallo = false;
+      await cancelarFactura(propuesta.facturaId).catch((error: unknown) => {
+        if (esSesionCambiada(error)) throw error;
+        fallo = true;
+      });
+      const leida = await releer();
+      if (fallo && noExiste) {
+        setEstado('no_disponible');
+      } else if (leida && confirmacionTomada(leida)) {
+        setComprobante(leida);
+        setEstado('emitida');
+      } else if (!fallo || leida?.estado === 'cancelada') {
+        setEnDuda(false);
+        setEraLaMisma(true);
+        setEstado('cancelada');
+      } else {
+        setMotivo('No pudimos cancelarla. Probá de nuevo.');
+      }
+    } catch (error) {
+      if (!esSesionCambiada(error)) throw error;
+    } finally {
+      setCancelando(false);
+    }
+  }
+
+  const pregunta = textoDeRepetida(frenada);
   const nombreCliente =
     propuesta.cliente != null
       ? [propuesta.cliente.razonSocial, propuesta.cliente.cuit].filter((v) => (v ?? '').trim() !== '').join(' · ')
@@ -335,6 +411,12 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
           Total: {propuesta.total}
         </p>
 
+        {pregunta != null && (
+          <p className="propuesta-card__aviso" data-testid="factura-propuesta-repetida" role="alert">
+            {pregunta}
+          </p>
+        )}
+
         {motivo != null && (
           <p className="propuesta-card__aviso propuesta-card__aviso--error" data-testid="factura-propuesta-error">
             {motivo}
@@ -347,15 +429,27 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
           </p>
         )}
 
-        {lista && !cambio ? (
-          <Button
-            variant="primary"
-            onClick={() => void emitir()}
-            disabled={enviando}
-            data-testid="factura-propuesta-emitir"
-          >
-            {enviando ? 'Emitiendo…' : 'Emitir la factura'}
-          </Button>
+        {(lista || pregunta != null) && !cambio ? (
+          <>
+            <Button
+              variant="primary"
+              onClick={() => void emitir()}
+              disabled={enviando || cancelando}
+              data-testid="factura-propuesta-emitir"
+            >
+              {enviando ? 'Emitiendo…' : pregunta != null ? ETIQUETA_EMITIR_OTRA : 'Emitir la factura'}
+            </Button>
+            {pregunta != null && (
+              <Button
+                variant="cancel"
+                onClick={() => void eraLaMismaFactura()}
+                disabled={enviando || cancelando}
+                data-testid="factura-propuesta-cancelar"
+              >
+                {ETIQUETA_ERA_LA_MISMA}
+              </Button>
+            )}
+          </>
         ) : (
           onCompletarAMano != null && (
             <Button

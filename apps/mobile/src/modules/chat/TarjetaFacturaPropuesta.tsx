@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 
 import {
   ApiError,
+  AVISO_ERA_LA_MISMA,
   AVISO_FACTURA_ANULACION,
   cancelarFactura,
   confirmacionTomada,
@@ -10,6 +11,8 @@ import {
   esperarEcoDelSignal,
   esSesionCambiada,
   estadoFactura as consultarEstadoFactura,
+  ETIQUETA_EMITIR_OTRA,
+  ETIQUETA_ERA_LA_MISMA,
   etiquetaCondicionIva,
   FACTURA_CONSULTANDO,
   FACTURA_EMITIENDO,
@@ -23,6 +26,7 @@ import {
   quitarItemYLeer,
   setCliente,
   setDatosVenta,
+  textoDeRepetida,
   tituloDeFacturaNoEmitida,
   type ChatMessage,
   type DatosVentaInput,
@@ -141,6 +145,9 @@ export function TarjetaFacturaPropuesta({
   const [leyo, setLeyo] = useState(false);
   const [noDisponible, setNoDisponible] = useState(false);
   const [edicion, setEdicion] = useState<'menu' | PasoEditable | null>(null);
+  /** La `repetida` con la que se dijo «Emitir otra igual»: una lectura atrasada que la traiga no vuelve a preguntar. */
+  const [aceptada, setAceptada] = useState<number | null>(null);
+  const [eraLaMisma, setEraLaMisma] = useState(false);
   const vivo = useRef(true);
   // Alguna confirmación de esta factura quedó sin respuesta: un fallo posterior no puede decir que no salió.
   const huboDuda = useRef(false);
@@ -184,13 +191,29 @@ export function TarjetaFacturaPropuesta({
   // Al montar, también para poblar el comprobante al rehidratar ya emitida (CAE y PDF no viajan en el
   // mensaje). `propuesta.facturaId` no cambia entre renders de la MISMA card.
   useEffect(() => {
-    void releer().finally(() => {
-      if (vivo.current) setLeyo(true);
-    });
+    void releer()
+      .then((leida) => {
+        // Marcada como resuelta antes de que el servidor la frenara, y editada después: se puede emitir.
+        if (vivo.current && leida?.estado === 'esperando_confirmacion' && leida.tokenConfirmacion) setEstado('mostrando');
+      })
+      .finally(() => {
+        if (vivo.current) setLeyo(true);
+      });
   }, []);
 
+  const pregunta = textoDeRepetida(lectura);
+  // Frenada después de confirmar (o marcada como resuelta antes del freno): no salió, se pregunta.
+  const frenada = pregunta != null && lectura?.repetida?.id !== aceptada;
+  useEffect(() => {
+    if (pregunta != null) setMotivo(null);
+  }, [lectura?.repetida?.id]);
+  // La frenó: la confirmación anterior ya no vale, aunque después se edite y la pregunta se vaya.
+  useEffect(() => {
+    if (frenada) setEstado('mostrando');
+  }, [frenada]);
+
   // Confirmada desde acá, o por voz (lo dice el workflow). No quiere decir que haya salido.
-  const confirmada = estado === 'emitida' || lectura?.estado === 'emitiendo';
+  const confirmada = !frenada && (estado === 'emitida' || lectura?.estado === 'emitiendo');
   const terminada = lectura?.terminado === true;
   const rapida = confirmada && lectura != null;
   // Sigue leyendo hasta `terminado` — ver el docstring: el PDF llega después del CAE. Un fallo de red
@@ -223,7 +246,7 @@ export function TarjetaFacturaPropuesta({
         testID={`${testID}-cancelada`}
         tono="tenue"
         titulo="Factura cancelada."
-        nota={{ texto: 'No se mandó nada a ARCA.' }}
+        nota={{ texto: eraLaMisma ? AVISO_ERA_LA_MISMA : 'No se mandó nada a ARCA.' }}
       />
     );
   }
@@ -283,15 +306,18 @@ export function TarjetaFacturaPropuesta({
       const cambio = lectura == null || firmaDeEstado(fresca) !== firmaDeEstado(lectura);
       aplicar(fresca);
       if (cambio) {
-        setMotivo(MOTIVO_CAMBIO);
+        // Si lo que cambió es que la frenó por repetida, la pregunta ya lo dice.
+        const recienFrenada = textoDeRepetida(fresca) != null && fresca.repetida?.id !== lectura?.repetida?.id;
+        if (!recienFrenada) setMotivo(MOTIVO_CAMBIO);
         return;
       }
       const res = await confirmarConTokenFresco(facturaId, fresca);
       if (res.enDuda) huboDuda.current = true;
       if (res.estado) aplicar(res.estado);
       if (res.emitida) {
+        setAceptada(fresca.repetida?.id ?? null);
         marcarEmitida();
-      } else {
+      } else if (res.motivo == null || res.motivo !== textoDeRepetida(res.estado)) {
         setMotivo(res.motivo ?? 'No pudimos emitirla. Revisá el resumen antes de reintentar.');
       }
     } catch (error) {
@@ -309,12 +335,15 @@ export function TarjetaFacturaPropuesta({
     if (ocupado) return;
     setOcupado(true);
     setMotivo(null);
+    const eraRepetida = pregunta != null;
     try {
       await cancelarFactura(facturaId);
+      if (eraRepetida) setEraLaMisma(true);
       await releer();
     } catch {
       // 409: ya se emitió. Lo que mande es lo que diga el workflow, no el error.
       const nueva = await releer();
+      if (eraRepetida && nueva?.estado === 'cancelada') setEraLaMisma(true); // entró y se perdió la respuesta
       if (nueva == null || !nueva.terminado) setMotivo('No pudimos cancelarla. Probá de nuevo.');
     } finally {
       if (vivo.current) setOcupado(false);
@@ -515,6 +544,16 @@ export function TarjetaFacturaPropuesta({
               </Text>
             )}
 
+            {pregunta != null && (
+              <Text
+                testID={`${testID}-repetida`}
+                accessibilityRole="alert"
+                style={{ color: tema.color.texto, fontSize: tema.tipo.base }}
+              >
+                {pregunta}
+              </Text>
+            )}
+
             {textoMotivo}
 
             {lista && (
@@ -547,7 +586,7 @@ export function TarjetaFacturaPropuesta({
             {lista ? (
               <BotonLleno
                 testID={`${testID}-emitir`}
-                etiqueta={enviando ? 'Emitiendo…' : 'Emitir la factura'}
+                etiqueta={enviando ? 'Emitiendo…' : pregunta != null ? ETIQUETA_EMITIR_OTRA : 'Emitir la factura'}
                 deshabilitado={apagados}
                 onPress={() => void emitir()}
               />
@@ -557,7 +596,12 @@ export function TarjetaFacturaPropuesta({
             {lista && (
               <BotonTexto testID={`${testID}-editar`} etiqueta="Editar" deshabilitado={apagados} onPress={() => void abrirEdicion()} />
             )}
-            <BotonTexto testID={`${testID}-cancelar`} etiqueta="Cancelar" deshabilitado={apagados} onPress={() => void cancelar()} />
+            <BotonTexto
+              testID={`${testID}-cancelar`}
+              etiqueta={pregunta != null ? ETIQUETA_ERA_LA_MISMA : 'Cancelar'}
+              deshabilitado={apagados}
+              onPress={() => void cancelar()}
+            />
           </FranjaAcciones>
         )}
       </ResumenTarjeta>

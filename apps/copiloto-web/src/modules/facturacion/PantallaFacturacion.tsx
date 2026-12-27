@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  ApiError,
   cancelarFactura,
   confirmacionTomada,
   confirmarConTokenFresco,
@@ -31,6 +32,8 @@ import {
   type ReceptorInput,
   esSesionCambiada,
   MOTIVO_EN_DUDA,
+  AVISO_ERA_LA_MISMA,
+  repetidaSinVer,
 } from '@copiloto/core';
 
 import { Button, Skeleton } from '../../design-system';
@@ -236,6 +239,10 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   // La factura de la que no se sabe si la confirmación entró; vale sólo mientras sea la que se muestra.
   const [facturaEnDuda, setFacturaEnDuda] = useState<string | null>(null);
   const enDuda = facturaId !== null && facturaEnDuda === facturaId;
+  /** La factura que se canceló contestando «No, era la misma». */
+  const [eraLaMisma, setEraLaMisma] = useState<string | null>(null);
+  /** Frenada por repetida y su borrador ya no existe (404): no hay qué contestar, sólo salir. */
+  const [borradorPerdido, setBorradorPerdido] = useState<string | null>(null);
   const facturaALaVista = useRef(facturaId);
   facturaALaVista.current = facturaId;
   useEffect(() => {
@@ -395,7 +402,10 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
         .then((nuevo) => {
           if (detenido || !vivo.current) return;
           // En duda la persona puede estar editando: una lectura atrasada no le pisa lo que ve.
-          if (mirandoDuda && !confirmacionTomada(nuevo) && nuevo.estado !== 'cancelada') return;
+          // Una `repetida` que no se había visto no es atrasada: la frenó, y se sabe que no salió.
+          const frenada = mirandoDuda && repetidaSinVer(nuevo, estadoFacturaActual);
+          if (mirandoDuda && !frenada && !confirmacionTomada(nuevo) && nuevo.estado !== 'cancelada') return;
+          if (frenada) setFacturaEnDuda(null);
           setEstadoFacturaActual(nuevo);
         })
         .catch(() => {
@@ -406,7 +416,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       detenido = true;
       clearInterval(intervalo);
     };
-  }, [facturaId, enDuda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado]);
+  }, [facturaId, enDuda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado, estadoFacturaActual?.repetida?.id]);
 
   /**
    * 6. La factura recién emitida entra en "Mis comprobantes" y en «Facturado este mes».
@@ -526,6 +536,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       resultado = await confirmarConTokenFresco(facturaId, estadoFacturaActual);
     } catch (error) {
       if (esSesionCambiada(error)) throw error;
+      if (estadoFacturaActual.repetida != null && error instanceof ApiError && error.status === 404) setBorradorPerdido(facturaId);
       return { emitida: false, motivo: enDuda ? MOTIVO_EN_DUDA : 'No pudimos emitirla. Probá de nuevo.' };
     }
     // «Nueva factura» está a la vista mientras se confirma: si ya se muestra otra, no se toca nada.
@@ -543,18 +554,25 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
 
   const cancelarYActualizar = useCallback(async () => {
     if (!facturaId) return;
+    const eraRepetida = estadoFacturaActual?.repetida != null;
     try {
       await cancelarFactura(facturaId);
+      if (eraRepetida) setEraLaMisma(facturaId);
       await actualizarEstado();
     } catch (error) {
       if (esSesionCambiada(error)) throw error;
       // Lo que manda es cómo quedó: un 409 puede ser que ya se emitió.
       const nuevo = await actualizarEstado().catch(() => null);
+      if (!nuevo && eraRepetida && error instanceof ApiError && error.status === 404) {
+        setBorradorPerdido(facturaId);
+        return;
+      }
       // Sin relectura no se sabe cómo quedó: un error que no es `ApiError` se dice como «sin confirmar».
       if (!nuevo) throw new Error('cancelacion_sin_confirmar');
       if (nuevo.estado !== 'cancelada' && !confirmacionTomada(nuevo)) throw error;
+      if (eraRepetida && nuevo.estado === 'cancelada') setEraLaMisma(facturaId); // entró y se perdió la respuesta
     }
-  }, [facturaId, actualizarEstado]);
+  }, [facturaId, actualizarEstado, estadoFacturaActual]);
 
   /**
    * Entra al wizard y arranca un borrador nuevo. Es el ÚNICO camino de entrada (H-A4-5): lo usa tanto
@@ -619,6 +637,13 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
         // H-A4-5: aterrizaje en el listado -- nada que pintar acá, «Te deben» + «Últimas emitidas»
         // (con el pill "Nueva factura" que entra al wizard) van más abajo, fuera de este bloque.
         null
+      ) : facturaId !== null && borradorPerdido === facturaId ? (
+        <div className="facturacion-screen__placeholder" data-testid="facturacion-borrador-perdido">
+          <p>Este borrador ya no existe. Antes de cargar la factura de nuevo, fijate en Mis comprobantes si salió.</p>
+          <Button onClick={nuevaFactura} data-testid="facturacion-borrador-perdido-nueva">
+            Nueva factura
+          </Button>
+        </div>
       ) : creandoBorrador || !facturaId || !estadoFacturaActual || pasoBackend == null ? (
         <div className="facturacion-screen__loading" data-testid="facturacion-cargando">
           <Skeleton height={64} radius={16} />
@@ -639,6 +664,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
           onGuardarCliente={guardarClienteYActualizar}
           onConfirmar={confirmarYEmitir}
           onCancelar={cancelarYActualizar}
+          eraLaMisma={facturaId !== null && eraLaMisma === facturaId}
           onEditar={setPasoEdicion}
           onVolverResumen={() => setPasoEdicion(null)}
           onNuevaFactura={nuevaFactura}
@@ -788,6 +814,7 @@ interface PasoActivoProps {
   onGuardarCliente: (receptor: ReceptorInput) => Promise<boolean | void>;
   onConfirmar: () => Promise<ConfirmarResultado>;
   onCancelar: () => Promise<void>;
+  eraLaMisma: boolean;
   onEditar: (paso: PasoEditable) => void;
   onVolverResumen: () => void;
   onNuevaFactura: () => void;
@@ -818,6 +845,7 @@ function PasoActivo({
   onGuardarCliente,
   onConfirmar,
   onCancelar,
+  eraLaMisma,
   onEditar,
   onVolverResumen,
   onNuevaFactura,
@@ -901,6 +929,7 @@ function PasoActivo({
       return (
         <div className="facturacion-screen__placeholder" data-testid="facturacion-cancelada">
           <h2 className="facturacion-screen__placeholder-titulo">Factura cancelada</h2>
+          {eraLaMisma && <p data-testid="facturacion-cancelada-era-la-misma">{AVISO_ERA_LA_MISMA}</p>}
           <Button onClick={onNuevaFactura} data-testid="facturacion-cancelada-nueva">
             Nueva factura
           </Button>

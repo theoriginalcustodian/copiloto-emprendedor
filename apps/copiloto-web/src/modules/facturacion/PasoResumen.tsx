@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
   esResultadoIncierto,
   esSesionCambiada,
+  ETIQUETA_EMITIR_OTRA,
+  ETIQUETA_ERA_LA_MISMA,
+  textoDeRepetida,
   formatearFechaLarga,
   formatearCantidad,
   formatearImporte,
@@ -79,13 +82,20 @@ export function PasoResumen({
   const [enviando, setEnviando] = useState(false);
   const [avisoNoOp, setAvisoNoOp] = useState<string | null>(null);
   const [eligiendoPaso, setEligiendoPaso] = useState(false);
+  /** Frenada por repetida: «Emitir» pasa a ser «Emitir otra igual» y «Cancelar», «No, era la misma». */
+  const pregunta = textoDeRepetida(estado);
+  // Si llega la pregunta, el aviso anterior («no sabemos si salió») ya no vale.
+  useEffect(() => {
+    if (pregunta != null) setAvisoNoOp(null);
+  }, [estado.repetida?.id]);
 
   async function confirmar() {
     setEnviando(true);
     setAvisoNoOp(null);
     try {
       const resultado = await onConfirmar();
-      if (!resultado.emitida) {
+      // La pregunta por repetida ya se muestra aparte: no se repite como aviso.
+      if (!resultado.emitida && (resultado.motivo == null || resultado.motivo !== textoDeRepetida(resultado.estado))) {
         setAvisoNoOp(resultado.motivo ?? 'los datos cambiaron, revisá el resumen antes de confirmar');
       }
     } finally {
@@ -180,6 +190,12 @@ export function PasoResumen({
         </p>
       )}
 
+      {pregunta != null && (
+        <div className="paso-resumen__aviso-ambiente paso-resumen__aviso-ambiente--desconocido" data-testid={`${testID}-repetida`} role="alert">
+          <p>{pregunta}</p>
+        </div>
+      )}
+
       {avisoNoOp != null && (
         <p className="paso-resumen__aviso-no-op" data-testid={`${testID}-aviso-no-op`} role="alert">
           {avisoNoOp}
@@ -208,10 +224,16 @@ export function PasoResumen({
             {/* 🔴 La etiqueta cambia con el ambiente. Ver el docstring del módulo: es el último
                 texto que el usuario lee antes de emitir, y en producción tiene que nombrar lo que
                 realmente va a pasar. */}
-            {enviando ? 'Emitiendo…' : ambiente === 'prod' ? 'Emitir factura real' : 'Confirmar y emitir'}
+            {enviando
+              ? 'Emitiendo…'
+              : pregunta != null
+                ? ETIQUETA_EMITIR_OTRA
+                : ambiente === 'prod'
+                  ? 'Emitir factura real'
+                  : 'Confirmar y emitir'}
           </Button>
           <Button variant="danger" onClick={() => void cancelar()} disabled={enviando} data-testid={`${testID}-cancelar`}>
-            Cancelar
+            {pregunta != null ? ETIQUETA_ERA_LA_MISMA : 'Cancelar'}
           </Button>
           <Button variant="cancel" onClick={() => setEligiendoPaso(true)} disabled={enviando} data-testid={`${testID}-editar`}>
             Editar y confirmar
