@@ -6,7 +6,7 @@ import { ApiError, type EstadoFacturaResp } from '@copiloto/core';
 
 import { PasoItems, type PasoItemsProps } from './PasoItems';
 
-const ESTADO = { items: [], total: '0' } as unknown as EstadoFacturaResp;
+const ESTADO = { faltantes: [], items: [], total: '0' } as unknown as EstadoFacturaResp;
 const ID = 'facturacion-paso-items';
 
 function montar(onAgregar: PasoItemsProps['onAgregar'] = vi.fn().mockResolvedValue(ESTADO)) {
@@ -77,7 +77,7 @@ describe('PasoItems — importes tipeados (E1.45)', () => {
 
 describe('PasoItems — repetir no duplica y cada falla tiene su aviso (E1.47b)', () => {
   const CABLE = { clave: 'c-1', descripcion: 'Cable', cantidad: '1', precioUnitario: '2500', subtotal: '2500.00' };
-  const conItems = (...items: object[]) => ({ items, total: '0' }) as unknown as EstadoFacturaResp;
+  const conItems = (...items: object[]) => ({ faltantes: [], items: items.map((i) => ({ subtotal: '0', ...i })), total: '0' }) as unknown as EstadoFacturaResp;
   const CORTE = new TypeError('Network request failed');
   const SIN_VER = 'Mandamos el cambio, pero no pudimos actualizar la lista.';
   const DUDA = 'No pudimos confirmar si el ítem se guardó.';
@@ -408,5 +408,37 @@ describe('PasoItems — repetir no duplica y cada falla tiene su aviso (E1.47b)'
     await waitFor(() => prendido('volver'));
     await tocar('volver');
     await waitFor(() => expect(onVolverResumen).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('PasoItems (web) — qué frena y cómo se lee (E1.90)', () => {
+  const f = (codigo: string, campo: string, mensaje: string) => ({ codigo, campo, mensaje });
+  const item = (clave: string, precio: string) => ({ clave, descripcion: clave, cantidad: '2', precioUnitario: precio, subtotal: precio });
+  const estado = (over: object = {}) =>
+    ({
+      faltantes: [f('item_precio_invalido', 'items[1].precio_unitario', 'El precio debe ser mayor a cero.')],
+      items: [item('a', '1500.50'), item('b', '0')],
+      total: '1500.50',
+      receptor: null,
+      motivo: null,
+      motivoCodigo: null,
+      ...over,
+    }) as unknown as EstadoFacturaResp;
+
+  const ver = (over: object = {}) =>
+    render(<PasoItems estado={estado(over)} onAgregar={vi.fn()} onQuitar={vi.fn()} onActualizar={vi.fn()} />);
+
+  it('dos ítems y uno con precio 0: dice cuál', () => {
+    ver();
+    expect(screen.getByTestId('facturacion-paso-items-avisos').textContent).toBe('Ítem 2: El precio debe ser mayor a cero.');
+  });
+
+  it('sin cliente no muestra el total; con cliente, con formato', () => {
+    const { container, unmount } = ver();
+    expect(screen.queryByTestId('facturacion-paso-items-total')).toBeNull();
+    expect(container.textContent).toContain('2 × $1.500,50 = $1.500,50');
+    unmount();
+    ver({ receptor: {} });
+    expect(screen.getByTestId('facturacion-paso-items-total').textContent).toBe('Total: $1.500,50');
   });
 });

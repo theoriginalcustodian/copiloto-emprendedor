@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import type { DatosVentaInput, EstadoFacturaResp } from '@copiloto/core';
+import { avisosDelFormulario, textoDeFalloAlGuardar, type DatosVentaInput, type EstadoFacturaResp } from '@copiloto/core';
 
 import { Button, useFocoAlMontar } from '../../design-system';
 import { OPCIONES_CONCEPTO, OPCIONES_CONDICION_VENTA } from './catalogos';
@@ -18,7 +18,8 @@ import { OPCIONES_CONCEPTO, OPCIONES_CONDICION_VENTA } from './catalogos';
  */
 export interface PasoDatosVentaProps {
   estado: EstadoFacturaResp;
-  onGuardar: (datos: DatosVentaInput) => Promise<void>;
+  /** `false` = se mandó y no se vio el cambio. */
+  onGuardar: (datos: DatosVentaInput) => Promise<boolean | void>;
   /** `true` cuando se llegó acá desde "Editar y confirmar" del resumen -- suma el botón de volver. */
   modoEdicion?: boolean;
   onVolverResumen?: () => void;
@@ -44,6 +45,8 @@ export function PasoDatosVenta({
   const [fechaServicioHasta, setFechaServicioHasta] = useState(cargado?.fechaServicioHasta ?? '');
   const [fechaVtoPago, setFechaVtoPago] = useState(cargado?.fechaVtoPago ?? '');
   const [enviando, setEnviando] = useState(false);
+  const [fallo, setFallo] = useState<string | null>(null);
+  const [sinEco, setSinEco] = useState(false);
 
   const requiereFechasServicio = concepto === '2' || concepto === '3';
   const listoLocal =
@@ -53,8 +56,10 @@ export function PasoDatosVenta({
 
   async function continuar() {
     setEnviando(true);
+    setFallo(null);
+    setSinEco(false);
     try {
-      await onGuardar({
+      const visto = await onGuardar({
         fecha,
         concepto: Number(concepto) as 1 | 2 | 3,
         condicionVenta,
@@ -62,21 +67,32 @@ export function PasoDatosVenta({
         fechaServicioHasta: requiereFechasServicio ? fechaServicioHasta : null,
         fechaVtoPago: requiereFechasServicio ? fechaVtoPago : null,
       });
+      setSinEco(visto === false);
+    } catch (err) {
+      setFallo(textoDeFalloAlGuardar(err));
     } finally {
       setEnviando(false);
     }
   }
 
-  const hayMotivo = estado.motivo != null && estado.motivo !== '';
+  const avisos = avisosDelFormulario(estado, 'datos_venta', { enviando, fallo, sinEco });
+  // El aviso va arriba y «Continuar» abajo: sin traerlo a la vista, puede quedar fuera.
+  const refAviso = useRef<HTMLDivElement>(null);
+  const textoAviso = avisos.join('\n');
+  useEffect(() => {
+    if (textoAviso !== '') refAviso.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [textoAviso]);
 
   return (
     <div ref={foco} className="paso-datos-venta" data-testid={testID}>
       <h2 className="paso-datos-venta__titulo">Datos de venta</h2>
 
-      {hayMotivo && (
-        <p className="paso-datos-venta__motivo" data-testid={`${testID}-motivo`}>
-          {estado.motivo}
-        </p>
+      {avisos.length > 0 && (
+        <div ref={refAviso} className="paso-datos-venta__motivo" role="alert" data-testid={`${testID}-motivo`}>
+          {avisos.map((aviso) => (
+            <div key={aviso}>{aviso}</div>
+          ))}
+        </div>
       )}
 
       <label className="paso-datos-venta__campo">

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: sólo la red — mismo arnés que `ClientesScreen.test.tsx`/`TarjetaClientePropuesto.test.tsx`. */
@@ -29,13 +29,18 @@ vi.mock('../../lib/api', async (importOriginal) => {
 
 import { api } from '../../lib/api';
 import {
+  cancelarFactura,
   confirmarConTokenFresco,
   crearFactura,
+  esperarEcoDelSignal,
+  setCliente,
+  setDatosVenta,
   estadoAfip,
   estadoFactura,
   esperarEstadoEstable,
   guardarItem,
   leerPortada,
+  ApiError,
   MOTIVO_EN_DUDA,
   tomarPendiente,
   type EstadoAfip,
@@ -890,8 +895,8 @@ describe('PantallaFacturacion (web) — lo que pinta el resumen y «Reintentar»
     const resumen = await screen.findByTestId('facturacion-paso-resumen');
     expect(resumen).toHaveTextContent('DNI 30111222');
     expect(resumen).not.toHaveTextContent('sin identificar');
-    expect(resumen).toHaveTextContent('Servicio: del 2026-11-01 al 2026-11-04');
-    expect(resumen).toHaveTextContent('Vence el pago: 2026-11-20');
+    expect(resumen).toHaveTextContent('Servicio: del 1 nov 2026 al 4 nov 2026');
+    expect(resumen).toHaveTextContent('Vence el pago: 20 nov 2026');
     expect(resumen).toHaveTextContent('IVA: Consumidor Final');
   });
 
@@ -935,7 +940,7 @@ describe('PantallaFacturacion (web) — lo que pinta el resumen y «Reintentar»
     render(<PantallaFacturacion facturaIdInicial="presu-12" />);
     fireEvent.click(await screen.findByTestId('facturacion-paso-resumen-confirmar'));
     await screen.findByTestId('facturacion-paso-resumen-aviso-no-op');
-    expect(screen.getByTestId('facturacion-paso-resumen-datos-venta')).toHaveTextContent('2026-12-09');
+    expect(screen.getByTestId('facturacion-paso-resumen-datos-venta')).toHaveTextContent('9 dic 2026');
   });
 
   it('F247-2: si falla la lectura de una factura existente, «Reintentar» vuelve a leerla', async () => {
@@ -946,5 +951,205 @@ describe('PantallaFacturacion (web) — lo que pinta el resumen y «Reintentar»
     expect(await screen.findByTestId('facturacion-paso-resumen')).toBeInTheDocument();
     expect(mockEsperarEstadoEstable).toHaveBeenCalledTimes(2);
     expect(mockCrearFactura).not.toHaveBeenCalled();
+  });
+});
+
+describe('PantallaFacturacion (web) — dice por qué no avanza (E1.90)', () => {
+  const f = (codigo: string, campo: string, mensaje: string) => ({ codigo, campo, mensaje });
+  const CUIT_MALO = f('cuit_receptor_invalido', 'receptor.nro_doc', 'El CUIT del cliente no es válido.');
+  const receptor = { condicionIva: 1, tipoDoc: 80, nroDoc: '20111111111', nombre: '', domicilio: '' };
+  const conCliente = (over: Partial<EstadoFacturaResp> = {}) => estadoMock({ estado: 'items_ok', receptor, ...over });
+  const enResumen = () =>
+    estadoMock({
+      estado: 'esperando_confirmacion',
+      items: [{ clave: 'c-1', descripcion: 'Cable', cantidad: '1', precioUnitario: '10.00', subtotal: '10.00' }],
+      total: '10.00',
+      tokenConfirmacion: 'tok',
+      receptor,
+    });
+  const AVISOS: [string, string, Partial<EstadoFacturaResp>][] = [
+    ['CUIT malo', 'cliente', { estado: 'items_ok', faltantes: [CUIT_MALO] }],
+    ['monto sobre el tope', 'cliente', { estado: 'items_ok', faltantes: [f('supera_tope_sin_identificar', 'receptor.nro_doc', 'Por el monto hay que identificar al cliente.')] }],
+    ['fecha a más de 10 días', 'datos-venta', { estado: 'borrador', faltantes: [f('fecha_fuera_de_rango', 'fecha', 'ARCA sólo acepta ±10 días.')] }],
+    ['perfil incompleto', 'cliente', { estado: 'cliente_ok', faltantes: [f('razon_social_vacio', 'razon_social', 'Falta completar razón social en Ajustes.')] }],
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockEstadoAfip.mockResolvedValue(estadoAfipMock());
+    vi.mocked(setCliente).mockReset().mockResolvedValue({ ok: true });
+    vi.mocked(setDatosVenta).mockReset().mockResolvedValue({ ok: true });
+    vi.mocked(cancelarFactura).mockReset().mockResolvedValue({ ok: true });
+    vi.mocked(esperarEcoDelSignal).mockReset();
+    vi.mocked(estadoFactura).mockReset();
+  });
+
+  async function abrir(estado: EstadoFacturaResp, paso: string) {
+    mockEsperarEstadoEstable.mockReset().mockResolvedValue({ convergio: true, estado });
+    render(<PantallaFacturacion facturaIdInicial="presu-12" />);
+    await screen.findByTestId(`facturacion-paso-${paso}`);
+  }
+  const tocar = (id: string) => fireEvent.click(screen.getByTestId(`facturacion-paso-${id}`));
+  const nombrar = (nombre: string) =>
+    fireEvent.change(screen.getByTestId('facturacion-paso-cliente-nombre'), { target: { value: nombre } });
+  const eco = (estado: EstadoFacturaResp, cambio = true) =>
+    vi.mocked(esperarEcoDelSignal).mockResolvedValue({ estado, cambio });
+
+  it.each([
+    ['cliente', 'items_ok', CUIT_MALO],
+    ['datos-venta', 'borrador', f('fecha_fuera_de_rango', 'fecha', 'ARCA sólo acepta ±10 días.')],
+  ] as const)('el aviso de %s se trae a la vista, y sin aviso no se mueve nada', async (paso, estado, falta) => {
+    const traer = vi.fn();
+    Element.prototype.scrollIntoView = traer;
+    await abrir(estadoMock({ estado, faltantes: [] }), paso);
+    expect(traer).not.toHaveBeenCalled();
+    cleanup();
+
+    await abrir(estadoMock({ estado, faltantes: [falta] }), paso);
+    expect(traer).toHaveBeenCalledWith({ block: 'nearest' });
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it.each(AVISOS)('%s: se ve el texto del servidor', async (_caso, paso, over) => {
+    await abrir(estadoMock(over), paso);
+    const aviso = screen.getByTestId(`facturacion-paso-${paso}-motivo`);
+    expect(aviso).toHaveTextContent(over.faltantes![0]!.mensaje);
+    expect(aviso).toHaveAttribute('role', 'alert');
+  });
+
+  it('un paso recién abierto no muestra avisos', async () => {
+    await abrir(estadoMock({ estado: 'items_ok', faltantes: [f('receptor_ausente', 'receptor', 'Faltan los datos del cliente.')] }), 'cliente');
+    expect(screen.queryByTestId('facturacion-paso-cliente-motivo')).not.toBeInTheDocument();
+  });
+
+  it('corregido el CUIT, el aviso se va', async () => {
+    await abrir(conCliente({ faltantes: [CUIT_MALO] }), 'cliente');
+    eco(conCliente());
+    expect(screen.getByTestId('facturacion-paso-cliente-motivo')).toBeInTheDocument();
+    tocar('cliente-continuar');
+    await waitFor(() => expect(screen.queryByTestId('facturacion-paso-cliente-motivo')).not.toBeInTheDocument());
+  });
+
+  it('guardar sin red lo dice', async () => {
+    await abrir(conCliente(), 'cliente');
+    vi.mocked(setCliente).mockRejectedValue(new TypeError('Failed to fetch'));
+    tocar('cliente-continuar');
+    expect(await screen.findByText('No pudimos confirmar si se guardó. Probá de nuevo.')).toBeInTheDocument();
+  });
+
+  it('eco agotado: avisa que todavía no se ve el cambio', async () => {
+    await abrir(conCliente(), 'cliente');
+    eco(conCliente(), false);
+    nombrar('Ana');
+    tocar('cliente-continuar');
+    expect(await screen.findByText('Todavía no vemos el cambio. Probá de nuevo.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['con un cambio', 'Ana', true],
+    ['sin cambiar nada', '', false],
+  ])('editar el cliente desde el Resumen %s vuelve al Resumen', async (_caso, nombre, cambio) => {
+    await abrir(enResumen(), 'resumen');
+    tocar('resumen-editar');
+    tocar('resumen-editar-cliente');
+    eco(enResumen(), cambio);
+    nombrar(nombre);
+    tocar('cliente-continuar');
+    expect(await screen.findByTestId('facturacion-paso-resumen')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['sigue abierta', () => Promise.resolve(enResumen()), 'No pudimos cancelarla. Probá de nuevo.'],
+    ['no se pudo leer', () => Promise.reject(new TypeError('sin red')), 'No pudimos confirmar si se canceló. Probá de nuevo.'],
+  ])('cancelar con 409 y la factura que %s: avisa', async (_caso, lectura, texto) => {
+    await abrir(enResumen(), 'resumen');
+    vi.mocked(cancelarFactura).mockRejectedValue(new ApiError(409, 'no se puede'));
+    vi.mocked(estadoFactura).mockImplementation(lectura);
+    tocar('resumen-cancelar');
+    expect(await screen.findByText(texto)).toBeInTheDocument();
+  });
+
+  it('cancelar con 409 y la factura ya cancelada: muestra cómo quedó', async () => {
+    await abrir(enResumen(), 'resumen');
+    vi.mocked(cancelarFactura).mockRejectedValue(new ApiError(409, 'no se puede'));
+    vi.mocked(estadoFactura).mockResolvedValue(estadoMock({ estado: 'cancelada', terminado: true }));
+    tocar('resumen-cancelar');
+    expect(await screen.findByTestId('facturacion-cancelada')).toBeInTheDocument();
+    expect(screen.queryByText('No pudimos cancelarla. Probá de nuevo.')).not.toBeInTheDocument();
+  });
+
+  const venta = { fecha: '2026-12-09', concepto: 1 as const, condicionVenta: 'contado' };
+  const conVenta = (over: Partial<EstadoFacturaResp> = {}) => estadoMock({ estado: 'borrador', datosVenta: venta, ...over });
+  async function editarDesdeElResumen(estado: EstadoFacturaResp, que: 'cliente' | 'datos-venta') {
+    await abrir(estado, 'resumen');
+    tocar('resumen-editar');
+    tocar(`resumen-editar-${que}`);
+  }
+
+  it('datos de venta: guardar sin red lo dice', async () => {
+    await abrir(conVenta(), 'datos-venta');
+    vi.mocked(setDatosVenta).mockRejectedValue(new TypeError('sin red'));
+    tocar('datos-venta-continuar');
+    expect(await screen.findByText('No pudimos confirmar si se guardó. Probá de nuevo.')).toBeInTheDocument();
+  });
+
+  it('datos de venta: eco agotado sobre datos distintos avisa', async () => {
+    await abrir(conVenta({ datosVenta: null }), 'datos-venta');
+    eco(conVenta({ datosVenta: null }), false);
+    fireEvent.change(screen.getByTestId('facturacion-paso-datos-venta-fecha'), { target: { value: '2026-12-09' } });
+    
+    
+    fireEvent.change(screen.getByTestId('facturacion-paso-datos-venta-condicion-venta'), { target: { value: 'contado' } });
+    tocar('datos-venta-continuar');
+    expect(await screen.findByText('Todavía no vemos el cambio. Probá de nuevo.')).toBeInTheDocument();
+  });
+
+  it('datos de venta sin cambiar nada desde el Resumen vuelve al Resumen', async () => {
+    await editarDesdeElResumen({ ...enResumen(), datosVenta: venta }, 'datos-venta');
+    eco({ ...enResumen(), datosVenta: venta }, false);
+    tocar('datos-venta-continuar');
+    expect(await screen.findByTestId('facturacion-paso-resumen')).toBeInTheDocument();
+  });
+
+  it('si el cambio no se ve, la edición no vuelve al Resumen', async () => {
+    await editarDesdeElResumen(enResumen(), 'cliente');
+    eco(enResumen(), false);
+    nombrar('Ana');
+    tocar('cliente-continuar');
+    expect(await screen.findByText('Todavía no vemos el cambio. Probá de nuevo.')).toBeInTheDocument();
+    expect(screen.queryByTestId('facturacion-paso-resumen')).not.toBeInTheDocument();
+  });
+
+  it('si el servidor no tomó el dato, la edición queda abierta y dice por qué', async () => {
+    await editarDesdeElResumen({ ...enResumen(), datosVenta: venta }, 'datos-venta');
+    eco({ ...enResumen(), datosVenta: venta, motivo: 'datos de venta inválidos: fecha', motivoCodigo: 'datos_venta_invalidos' });
+    tocar('datos-venta-continuar');
+    expect(await screen.findByText('datos de venta inválidos: fecha')).toBeInTheDocument();
+    expect(screen.queryByTestId('facturacion-paso-resumen')).not.toBeInTheDocument();
+  });
+
+  it('consumidor final: lo que el servidor rellena no cuenta como cambio', async () => {
+    const relleno = { condicionIva: 5, tipoDoc: 99, nroDoc: '0', nombre: 'Consumidor Final', domicilio: '-' };
+    await editarDesdeElResumen({ ...enResumen(), receptor: relleno }, 'cliente');
+    eco({ ...enResumen(), receptor: relleno }, false);
+    nombrar('');
+    tocar('cliente-continuar');
+    expect(await screen.findByTestId('facturacion-paso-resumen')).toBeInTheDocument();
+  });
+
+  it('cancelar aceptado y sin poder releer: no afirma que no se canceló', async () => {
+    await abrir(enResumen(), 'resumen');
+    vi.mocked(estadoFactura).mockRejectedValue(new ApiError(404, 'no está'));
+    tocar('resumen-cancelar');
+    expect(await screen.findByText('No pudimos confirmar si se canceló. Probá de nuevo.')).toBeInTheDocument();
+  });
+
+  it('cancelar con 409 y la factura ya emitida: muestra el comprobante', async () => {
+    await abrir(enResumen(), 'resumen');
+    vi.mocked(cancelarFactura).mockRejectedValue(new ApiError(409, 'ya se emitió'));
+    vi.mocked(estadoFactura).mockResolvedValue(estadoMock({ estado: 'emitida', resultado: { ok: true, duplicado: false, cae: '86294776469171', caeVto: '2026-12-31', nro: 8, tipoCbte: 11, puntoVenta: 6, id: null, alertaDobleEmision: false } }));
+    tocar('resumen-cancelar');
+    expect(await screen.findByTestId('facturacion-comprobante-cae')).toBeInTheDocument();
+    expect(screen.queryByText('No pudimos cancelarla. Probá de nuevo.')).not.toBeInTheDocument();
   });
 });

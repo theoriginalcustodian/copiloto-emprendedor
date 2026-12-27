@@ -8,6 +8,7 @@ import { ThemeProvider } from '../../theme/ThemeProvider';
 import { PasoItems, type PasoItemsProps } from './PasoItems';
 
 const ESTADO = {
+  faltantes: [],
   items: [{ clave: 'c-0', descripcion: 'Cable', cantidad: '1.500', precioUnitario: '2500.00', subtotal: '3750.00' }],
   total: '3750.00',
 } as unknown as EstadoFacturaResp;
@@ -131,7 +132,7 @@ describe('PasoItems — importes tipeados', () => {
 
 describe('PasoItems — repetir no duplica y cada falla tiene su aviso (E1.47b)', () => {
   const CABLE = { clave: 'c-1', descripcion: 'Cable', cantidad: '1', precioUnitario: '2500', subtotal: '2500.00' };
-  const conItems = (...items: object[]) => ({ items, total: '0' }) as unknown as EstadoFacturaResp;
+  const conItems = (...items: object[]) => ({ faltantes: [], items: items.map((i) => ({ subtotal: '0', ...i })), total: '0' }) as unknown as EstadoFacturaResp;
   const CORTE = new TypeError('Network request failed');
   const SIN_VER = 'Mandamos el cambio, pero no pudimos actualizar la lista.';
   const DUDA = 'No pudimos confirmar si el ítem se guardó.';
@@ -520,5 +521,33 @@ describe('PasoItems — repetir no duplica y cada falla tiene su aviso (E1.47b)'
     await tocar('agregar');
     await waitFor(() => expect(onAgregar).toHaveBeenCalledTimes(2));
     expect(onAgregar.mock.calls[1]![0].clave).toBe('c-1');
+  });
+});
+
+describe('PasoItems — qué frena y cómo se lee (E1.90)', () => {
+  const f = (codigo: string, campo: string, mensaje: string) => ({ codigo, campo, mensaje });
+  const item = (clave: string, precio: string) => ({ clave, descripcion: clave, cantidad: '2', precioUnitario: precio, subtotal: precio });
+  const estado = (over: object = {}) =>
+    ({
+      faltantes: [f('item_precio_invalido', 'items[1].precio_unitario', 'El precio debe ser mayor a cero.')],
+      items: [item('a', '1500.50'), item('b', '0')],
+      total: '1500.50',
+      receptor: null,
+      motivo: null,
+      motivoCodigo: null,
+      ...over,
+    }) as unknown as EstadoFacturaResp;
+
+  it('dos ítems y uno con precio 0: dice cuál', async () => {
+    await montar({ estado: estado() });
+    expect(screen.getByTestId(`${ID}-avisos`)).toHaveTextContent('Ítem 2: El precio debe ser mayor a cero.');
+  });
+
+  it('sin cliente no muestra el total; con cliente, con formato', async () => {
+    await montar({ estado: estado() });
+    expect(screen.queryByTestId(`${ID}-total`)).toBeNull();
+    expect(screen.getByText('2 × $1.500,50 = $1.500,50')).toBeTruthy();
+    await montar({ estado: estado({ receptor: {} }) });
+    expect(screen.getByText('Total: $1.500,50')).toBeTruthy();
   });
 });

@@ -184,9 +184,7 @@ describe('TarjetaIngresoPropuesto', () => {
 
   /**
    * GUARDM parte 2 — guard cross-remount patrón B, mismo criterio que `TarjetaGastoPropuesto`. La
-   * persistencia ocurre en el instante equivalente a `onListo` (ver docstring de la card), no en
-   * `onGuardado` -- por eso el test de "al guardar" dispara TAMBIÉN "Así está bien" antes de verificar
-   * `onResolver`.
+   * persistencia ocurre en `onGuardado`, apenas el ingreso entró, sin esperar a "Así está bien".
    */
   describe('guard cross-remount (patrón B)', () => {
     it('control positivo: `resuelto: guardado` renderiza DIRECTO el terminal, sin el formulario', async () => {
@@ -211,6 +209,71 @@ describe('TarjetaIngresoPropuesto', () => {
       expect(screen.getByTestId('ingreso-propuesto-formulario-guardar')).toBeTruthy();
       expect(screen.getByTestId('ingreso-propuesto-formulario-monto-cambiar')).toBeTruthy();
       expect(screen.queryByTestId('ingreso-propuesto-guardado')).toBeNull();
+    });
+
+    it.each<[string, Ingreso['falta']]>([
+      ['sin datos por completar', []],
+      ['con datos por completar', ['medio']],
+    ])('al guardar %s persiste en el acto, sin cambiar lo que se ve', async (_caso, falta) => {
+      mockRegistrar.mockResolvedValue({ status: 'ok', ingreso: ingresoGuardado({ falta }) });
+      const onResolver = jest.fn();
+      await montar(propuesta(), { onResolver });
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('ingreso-propuesto-formulario-guardar'));
+      });
+
+      await waitFor(() => expect(onResolver).toHaveBeenCalledTimes(1));
+      expect(onResolver).toHaveBeenCalledWith({ estado: 'guardado', monto: '85000.00' });
+      expect(screen.queryByTestId('ingreso-propuesto-guardado')).toBeNull();
+    });
+
+    it('si cancela con el pedido en vuelo y el servidor lo anota igual, termina diciendo que está anotado', async () => {
+      let responder: (v: Awaited<ReturnType<typeof registrarIngreso>>) => void = () => {};
+      mockRegistrar.mockReturnValue(new Promise((ok) => (responder = ok)));
+      const onResolver = jest.fn();
+      await montar(propuesta(), { onResolver });
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('ingreso-propuesto-formulario-guardar'));
+      });
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('ingreso-propuesto-formulario-cancelar'));
+      });
+      expect(screen.getByTestId('ingreso-propuesto-descartado')).toBeTruthy();
+
+      await act(async () => responder({ status: 'ok', ingreso: ingresoGuardado() }));
+
+      expect(screen.getByTestId('ingreso-propuesto-guardado')).toHaveTextContent('Ingreso anotado: $85.000,00');
+      expect(onResolver).toHaveBeenLastCalledWith({ estado: 'guardado', monto: '85000.00' });
+    });
+
+    it('ya persistido, en la sesión abierta sigue ofreciendo «Completar»', async () => {
+      mockRegistrar.mockResolvedValue({ status: 'ok', ingreso: ingresoGuardado({ falta: ['medio'] }) });
+      const { rerender } = await montar();
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('ingreso-propuesto-formulario-guardar'));
+      });
+
+      await rerender(
+        <ThemeProvider>
+          <TarjetaIngresoPropuesto propuesta={propuesta()} resuelto={{ estado: 'guardado', monto: '85000.00' }} />
+        </ThemeProvider>,
+      );
+
+      expect(screen.getByTestId('ingreso-propuesto-formulario-completar')).toBeTruthy();
+    });
+
+    it('si el guardado falla, no persiste nada', async () => {
+      mockRegistrar.mockRejectedValue(new Error('sin red'));
+      const onResolver = jest.fn();
+      await montar(propuesta(), { onResolver });
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('ingreso-propuesto-formulario-guardar'));
+      });
+
+      expect(mockRegistrar).toHaveBeenCalledTimes(1);
+      expect(onResolver).not.toHaveBeenCalled();
     });
 
     it('al pasar por "Así está bien" (onListo), llama a `onResolver` con el monto guardado', async () => {

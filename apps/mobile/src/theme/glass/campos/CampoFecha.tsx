@@ -22,10 +22,12 @@ import {
   Text,
   TextInput,
   type TextInputKeyPressEventData,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
 import { useTema } from '../../ThemeProvider';
+import { useRevelarCampo } from './ScrollFormulario';
 import { EnvolturaCampo } from './EnvolturaCampo';
 
 export interface CampoFechaProps {
@@ -52,9 +54,17 @@ function fechaValidaIso(dia: string, mes: string, anio: string): string {
   const d = Number(dia);
   const m = Number(mes);
   const a = Number(anio);
+  if (a === 0) return '';
   if (m < 1 || m > 12) return '';
   if (d < 1 || d > diasEnMes(m, a)) return '';
   return `${anio}-${mes}-${dia}`;
+}
+
+/** Por qué tres segmentos con el año completo no dan fecha. */
+function problemaDe(dia: string, mes: string, anio: string): string {
+  if (anio.length !== 4 || dia === '' || mes === '') return '';
+  if (dia.length < 2 || mes.length < 2) return 'Poné el día y el mes con dos cifras';
+  return fechaValidaIso(dia, mes, anio) === '' ? 'Esa fecha no existe' : '';
 }
 
 function partesDeIso(iso: string): { dia: string; mes: string; anio: string } {
@@ -75,10 +85,18 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
   const [dia, setDia] = useState(iniciales.dia);
   const [mes, setMes] = useState(iniciales.mes);
   const [anio, setAnio] = useState(iniciales.anio);
+  const revelar = useRevelarCampo();
+  const refCaja = useRef<View>(null);
   const refDia = useRef<TextInput>(null);
   const refMes = useRef<TextInput>(null);
   const refAnio = useRef<TextInput>(null);
-  const hayError = error != null && error !== '';
+  const aviso = error || problemaDe(dia, mes, anio);
+  const hayError = aviso !== '';
+  // La caja crece con la letra del sistema; con números fijos el texto se corta.
+  const { fontScale } = useWindowDimensions();
+
+  // Como `CampoTexto`: el campo tocado pide su lugar; si no, el teclado vuelve a lo último revelado.
+  const alFocar = () => revelar(refCaja.current);
 
   function actualizar(nuevoDia: string, nuevoMes: string, nuevoAnio: string) {
     setDia(nuevoDia);
@@ -97,7 +115,7 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
   }
 
   return (
-    <View style={styles.contenedor} testID={testID}>
+    <View ref={refCaja} collapsable={false} style={styles.contenedor} testID={testID}>
       <Text style={[styles.etiqueta, { color: tema.color.textoTenue, fontFamily: tema.fuente.mono }]}>
         {etiqueta}
       </Text>
@@ -105,7 +123,8 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
         <TextInput
           ref={refDia}
           testID={`${testID}-dia`}
-          style={[styles.segmento, { color: tema.color.texto, fontFamily: tema.fuente.ui, fontSize: tema.tipo.base }]}
+          onFocus={alFocar}
+          style={[styles.segmento, { width: 32 * fontScale, color: tema.color.texto, fontFamily: tema.fuente.ui, fontSize: tema.tipo.base }]}
           value={dia}
           placeholder="DD"
           placeholderTextColor={tema.color.textoTenue}
@@ -121,7 +140,8 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
         <TextInput
           ref={refMes}
           testID={`${testID}-mes`}
-          style={[styles.segmento, { color: tema.color.texto, fontFamily: tema.fuente.ui, fontSize: tema.tipo.base }]}
+          onFocus={alFocar}
+          style={[styles.segmento, { width: 32 * fontScale, color: tema.color.texto, fontFamily: tema.fuente.ui, fontSize: tema.tipo.base }]}
           value={mes}
           placeholder="MM"
           placeholderTextColor={tema.color.textoTenue}
@@ -138,7 +158,8 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
         <TextInput
           ref={refAnio}
           testID={`${testID}-anio`}
-          style={[styles.segmentoAnio, { color: tema.color.texto, fontFamily: tema.fuente.ui, fontSize: tema.tipo.base }]}
+          onFocus={alFocar}
+          style={[styles.segmentoAnio, { width: 52 * fontScale, color: tema.color.texto, fontFamily: tema.fuente.ui, fontSize: tema.tipo.base }]}
           value={anio}
           placeholder="AAAA"
           placeholderTextColor={tema.color.textoTenue}
@@ -153,7 +174,7 @@ export function CampoFecha({ etiqueta, valor, onChange, error, testID = 'campo-f
           testID={`${testID}-error`}
           style={[styles.error, { color: tema.color.peligro, fontFamily: tema.fuente.mono }]}
         >
-          {error}
+          {aviso}
         </Text>
       )}
     </View>
@@ -164,8 +185,9 @@ const styles = StyleSheet.create({
   contenedor: { gap: 6 },
   etiqueta: { fontSize: 10, letterSpacing: 1.2, textTransform: 'uppercase' },
   envoltura: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 4 },
-  segmento: { width: 28, textAlign: 'center', paddingVertical: 12 },
-  segmentoAnio: { width: 48, textAlign: 'center', paddingVertical: 12 },
+  // `paddingHorizontal: 0`: Android le suma al `TextInput` un relleno propio que come ancho.
+  segmento: { flexShrink: 1, textAlign: 'center', paddingVertical: 12, paddingHorizontal: 0 },
+  segmentoAnio: { flexShrink: 1, textAlign: 'center', paddingVertical: 12, paddingHorizontal: 0 },
   separador: { fontSize: 16 },
   error: { fontSize: 11, letterSpacing: 0.2 },
 });

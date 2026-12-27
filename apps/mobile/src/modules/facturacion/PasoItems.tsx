@@ -4,10 +4,12 @@ import { Pressable } from 'react-native-gesture-handler';
 
 import {
   ApiError,
+  avisosDelPaso,
   decimalParaEditar,
   esDecimal,
   esResultadoIncierto,
   esSesionCambiada,
+  formatearImporte,
   itemEnLaLista,
   normalizarDecimal,
   type EstadoFacturaResp,
@@ -73,6 +75,7 @@ export function PasoItems({
 
   const listoLocal = descripcion.trim() !== '' && cantidad !== '' && precioUnitario !== '';
   const enviando = ocupado && quitando === null;
+  const avisos = ocupado ? [] : avisosDelPaso(estado, 'items');
 
   function limpiar() {
     setAviso(null);
@@ -234,7 +237,7 @@ export function PasoItems({
                 {item.descripcion}
               </Text>
               <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
-                {item.cantidad} × {item.precioUnitario} = {item.subtotal}
+                {item.cantidad} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
               </Text>
             </View>
             {permiteEditar && item.clave !== null && (
@@ -288,6 +291,15 @@ export function PasoItems({
           deshabilitado={enDuda !== null || enviando}
           testID={`${testID}-precio-unitario`}
         />
+        {avisos.length > 0 && (
+          <Text
+            testID={`${testID}-avisos`}
+            accessibilityRole="alert"
+            style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}
+          >
+            {avisos.join('\n')}
+          </Text>
+        )}
         {aviso != null && (
           <Text
             testID={`${testID}-error`}
@@ -337,9 +349,12 @@ export function PasoItems({
         />
       </View>
 
-      <Text testID={`${testID}-total`} style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiBold, fontSize: tema.tipo.grande }}>
-        Total: {estado.total}
-      </Text>
+      {/* Sin cliente el servidor manda 0: no es un total. */}
+      {estado.receptor && (
+        <Text testID={`${testID}-total`} style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiBold, fontSize: tema.tipo.grande }}>
+          Total: {formatearImporte(estado.total)}
+        </Text>
+      )}
 
       {modoEdicion && onVolverResumen && (
         <FilaBotones

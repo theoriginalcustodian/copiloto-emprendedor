@@ -20,10 +20,11 @@ import { TarjetaPropuestaShell, TarjetaPropuestaTerminal } from './TarjetaPropue
  * medido en vivo contra prod, 2026-08-12: antes reusaba `onCancelar` y mostraba "No lo anotamos"
  * sobre un ingreso que sí tenía POST 201).
  *
- * 🔴 **Guard cross-remount (GUARDM parte 2), mismo mecanismo que `TarjetaGastoPropuesto`.** El
- * terminal se persiste recién en el instante equivalente a `onListo` (cuando la card de verdad pasa a
- * `'guardado'` visualmente) — nunca en `onGuardado`, que sólo actualiza `monto` mientras el
- * formulario sigue mostrando su propia confirmación interna.
+ * 🔴 **Guard cross-remount (GUARDM parte 2), mismo mecanismo que `TarjetaGastoPropuesto`.** La
+ * resolución se persiste en `onGuardado`, apenas el ingreso entró, igual que la card web (E1.97): si se
+ * espera a `onListo` y la app se cierra antes, al reabrir la card ofrece anotar un ingreso que ya está, y
+ * «Cancelar» dice «No lo anotamos». En la sesión viva la card NO cambia de estado ahí: el formulario
+ * sigue mostrando su confirmación y deja completar lo que faltó.
  */
 
 type Estado = 'editando' | 'guardado' | 'descartado';
@@ -83,13 +84,14 @@ export function TarjetaIngresoPropuesto({
         iniciales={inicialesDeIngreso(propuesta)}
         onGuardado={(ingreso) => {
           /* Sigue montado: FormularioIngreso muestra su propia confirmación (con "falta"/"completo")
-             mientras se puede completar. Sólo se guarda el monto para el Tile que `onListo` arma —
-             la persistencia del guard ocurre recién en `onListo`, no acá (ver docstring). */
+             mientras se puede completar. El estado visible lo cambia `onListo`; lo que se persiste, acá. */
           setMonto(ingreso.monto);
+          onResolver?.({ estado: 'guardado', monto: ingreso.monto ?? '' });
+          // Tocó «Cancelar» con el pedido en vuelo y el servidor lo anotó igual: manda lo que quedó guardado.
+          setEstado((actual) => (actual === 'descartado' ? 'guardado' : actual));
         }}
         onListo={() => {
           setEstado('guardado');
-          onResolver?.({ estado: 'guardado', monto: monto ?? '' });
         }}
         onCancelar={() => {
           setEstado('descartado');

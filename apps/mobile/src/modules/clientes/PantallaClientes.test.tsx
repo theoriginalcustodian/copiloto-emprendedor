@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { Profiler } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 
 /** Partial mock: sólo la red. `formatearImporte` y las clases de error, REALES. */
@@ -1084,5 +1085,223 @@ describe('PantallaClientes — al cambiar de vista la pantalla vuelve arriba (E1
     await act(async () => { fireEvent.changeText(screen.getByTestId('formulario-cliente-nombre-input'), '12'); });
     expect(screen.getByTestId('formulario-cliente-nombre-input').props.value).toBe('12');
     expect(new Set(mockContenidos.slice(antes - 1))).toEqual(new Set(['formulario']));
+  });
+});
+
+describe('E1.81 · buscar no desmonta el campo', () => {
+  type Resp = Awaited<ReturnType<typeof listarClientes>>;
+  const resp = (clientes: Cliente[], total = clientes.length, cursor?: string): Resp => ({
+    status: 'ok',
+    clientes,
+    total,
+    agregadosEsteMes: null,
+    ...(cursor ? { cursor } : {}),
+  });
+  const conCartera = () => resp([cliente()], 5, 's');
+
+  /** Una respuesta que se contesta o se rompe a mano. */
+  function retenida() {
+    let soltar!: (v: Resp) => void;
+    let romper!: (e: Error) => void;
+    const promesa = new Promise<Resp>((res, rej) => { soltar = res; romper = rej; });
+    return {
+      promesa,
+      contestar: (v: Resp) => act(async () => { soltar(v); }),
+      fallar: () => act(async () => { romper(new ApiError(500, 'x')); }),
+    };
+  }
+
+  const campo = () => screen.getByTestId('clientes-buscar-input');
+  const escribir = (valor: string) => act(async () => { fireEvent.changeText(campo(), valor); });
+  const pedido = (p: object) => waitFor(() => expect(mockListar).toHaveBeenLastCalledWith(p));
+
+  function sinLista() {
+    expect(screen.queryByTestId('cliente-12')).toBeNull();
+    expect(screen.queryByTestId('clientes-total')).toBeNull();
+    expect(screen.queryByTestId('clientes-vacio')).toBeNull();
+    expect(screen.queryByTestId('clientes-cargar-mas')).toBeNull();
+  }
+
+  /** Lo que hubo en cada dibujo desde que se llama a `grabar`. */
+  async function montarGrabando() {
+    const dibujos: Array<{ campo: boolean; vacioFalso: boolean; vieja: boolean }> = [];
+    let grabando = false;
+    await render(
+      <ThemeProvider>
+        <Profiler
+          id="clientes"
+          onRender={() => {
+            if (!grabando) return;
+            dibujos.push({
+              campo: screen.queryByTestId('clientes-buscar-input') !== null,
+              vacioFalso: screen.queryByText('Todavía no hay clientes') !== null,
+              // La lista de la cartera bajo la vista de archivados.
+              vieja: screen.queryByText('Ver tu cartera') !== null && screen.queryByTestId('cliente-12') !== null,
+            });
+          }}
+        >
+          <PantallaClientes />
+        </Profiler>
+      </ThemeProvider>,
+    );
+    return { dibujos, grabar: () => { grabando = true; } };
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockListar.mockReset();
+    mockListar.mockResolvedValue(conCartera());
+  });
+
+  it('(a) con la respuesta pendiente, el campo es el mismo y conserva lo escrito', async () => {
+    await montar();
+    await screen.findByTestId('cliente-12');
+    const antes = campo();
+    const r = retenida();
+    mockListar.mockReturnValueOnce(r.promesa);
+
+    await escribir('pan');
+    await pedido({ q: 'pan' });
+
+    expect(screen.getByTestId('clientes-cargando')).toBeTruthy();
+    expect(campo()).toBe(antes);
+    expect(campo().props.value).toBe('pan');
+    await escribir('pana');
+    await r.contestar(conCartera());
+    expect(campo()).toBe(antes);
+    expect(campo().props.value).toBe('pana');
+  });
+
+  it.each([
+    ['(b) error', 'clientes-error'],
+    ['(c) no disponible', 'clientes-no-disponible'],
+  ])('%s durante una búsqueda: el campo sigue y reintentar la repite', async (_caso, testID) => {
+    await montar();
+    await screen.findByTestId('cliente-12');
+    const antes = campo();
+    if (testID === 'clientes-error') mockListar.mockRejectedValueOnce(new ApiError(500, 'x'));
+    else mockListar.mockResolvedValueOnce({ status: 'no_disponible' });
+
+    await escribir('pan');
+    await screen.findByTestId(testID);
+
+    expect(campo()).toBe(antes);
+    expect(campo().props.value).toBe('pan');
+    sinLista();
+    mockListar.mockClear();
+    await act(async () => { fireEvent.press(screen.getByTestId(`${testID}-reintentar`)); });
+    expect(mockListar).toHaveBeenCalledWith({ q: 'pan' });
+    expect(await screen.findByTestId('cliente-12')).toBeTruthy();
+    expect(campo()).toBe(antes);
+  });
+
+  it('(d) buscar «zzz» y borrar: ni un dibujo sin campo ni con el vacío falso', async () => {
+    const { dibujos, grabar } = await montarGrabando();
+    await screen.findByTestId('cliente-12');
+    mockListar.mockResolvedValueOnce(resp([]));
+    await escribir('zzz');
+    await screen.findByText('No encontramos ningún cliente con ese nombre.');
+    const r = retenida();
+    mockListar.mockReturnValueOnce(r.promesa);
+
+    grabar();
+    await escribir('');
+    await pedido({});
+    await r.contestar(conCartera());
+
+    await screen.findByTestId('cliente-12');
+    expect(dibujos.length).toBeGreaterThan(0);
+    expect(dibujos.filter((d) => !d.campo || d.vacioFalso)).toEqual([]);
+  });
+
+  it('(e) mientras carga no hay lista vieja, total, vacío ni «cargar más», tampoco en archivados', async () => {
+    const { dibujos, grabar } = await montarGrabando();
+    await screen.findByTestId('cliente-12');
+    expect(screen.getByTestId('clientes-total')).toBeTruthy();
+    expect(screen.getByTestId('clientes-cargar-mas')).toBeTruthy();
+    const r = retenida();
+    mockListar.mockReturnValueOnce(r.promesa);
+    await escribir('pan');
+    await pedido({ q: 'pan' });
+    expect(screen.getByTestId('clientes-cargando')).toBeTruthy();
+    sinLista();
+    await r.contestar(conCartera());
+
+    const archivados = retenida();
+    mockListar.mockReturnValueOnce(archivados.promesa);
+    grabar();
+    await act(async () => { fireEvent.press(screen.getByTestId('clientes-ver-archivados')); });
+
+    expect(screen.getByTestId('clientes-cargando')).toBeTruthy();
+    expect(campo()).toBeTruthy();
+    sinLista();
+    expect(dibujos.length).toBeGreaterThan(0);
+    expect(dibujos.filter((d) => d.vieja || !d.campo)).toEqual([]);
+    expect(mockContenidos.at(-1)).toBe('archivados');
+  });
+
+  it('(f) una respuesta vieja que llega tarde no se ve', async () => {
+    await montar();
+    await screen.findByTestId('cliente-12');
+    const vieja = retenida();
+    mockListar.mockReturnValueOnce(vieja.promesa);
+    await escribir('a');
+    await pedido({ q: 'a' });
+    mockListar.mockResolvedValueOnce(resp([cliente({ id: 9, nombre: 'Nueva' })]));
+    await escribir('an');
+    await screen.findByTestId('cliente-9');
+
+    await vieja.contestar(resp([cliente({ id: 3, nombre: 'Vieja' })]));
+
+    expect(screen.getByTestId('cliente-9')).toBeTruthy();
+    expect(screen.queryByTestId('cliente-3')).toBeNull();
+  });
+
+  it('(g) la primera carga lenta, con error y después buena: pantalla completa como hoy', async () => {
+    const r = retenida();
+    mockListar.mockReturnValueOnce(r.promesa);
+    await montar();
+    expect(screen.getByTestId('clientes-cargando')).toBeTruthy();
+    expect(screen.queryByTestId('clientes-buscar-input')).toBeNull();
+    expect(screen.queryByTestId('dock-funcion')).toBeNull();
+
+    await r.fallar();
+    expect(screen.getByTestId('clientes-error')).toBeTruthy();
+    expect(screen.queryByTestId('clientes-lista')).toBeNull();
+
+    await act(async () => { fireEvent.press(screen.getByTestId('clientes-error-reintentar')); });
+    expect(await screen.findByTestId('cliente-12')).toBeTruthy();
+  });
+
+  it('(h) una recarga en silencio que falla no destruye el formulario abierto', async () => {
+    await montar();
+    await screen.findByTestId('cliente-12');
+    const r = retenida();
+    mockListar.mockReturnValueOnce(r.promesa);
+    await act(async () => { screen.getByTestId('clientes-lista').props.refreshControl.props.onRefresh(); });
+    await act(async () => { fireEvent.press(screen.getByTestId('clientes-nuevo')); });
+    const nombre = await screen.findByTestId('formulario-cliente-nombre-input');
+    await act(async () => { fireEvent.changeText(nombre, 'Kiosco'); });
+
+    await r.fallar();
+
+    expect(screen.getByTestId('formulario-cliente-nombre-input')).toBe(nombre);
+    expect(screen.getByTestId('formulario-cliente-nombre-input').props.value).toBe('Kiosco');
+    expect(screen.queryByTestId('clientes-error')).toBeNull();
+  });
+
+  it('(i) el dock conserva lo escrito al buscar', async () => {
+    await montar();
+    await screen.findByTestId('cliente-12');
+    await act(async () => { fireEvent.changeText(screen.getByTestId('chat-composer'), 'un borrador'); });
+    const r = retenida();
+    mockListar.mockReturnValueOnce(r.promesa);
+
+    await escribir('pan');
+    await pedido({ q: 'pan' });
+
+    expect(screen.getByTestId('chat-composer').props.value).toBe('un borrador');
+    await r.contestar(conCartera());
+    expect(screen.getByTestId('chat-composer').props.value).toBe('un borrador');
   });
 });
