@@ -1,0 +1,76 @@
+# «Atrás» en la pantalla principal cierra lo que está encima de Mi día (E1.82). Sólo Android.
+# No prueba la salida de la app en reposo ni el tutorial.
+appId: app.copiloto.emprendedor.e2e
+name: atras
+tags: [atras, solo-android]
+---
+- runFlow:
+    file: _entrar.yaml
+    env:
+      CORREO: completo@copiloto.test
+# Recién abierta, con «Tus funciones» abierto: lo cierra.
+- tapOn:
+    id: panel-funciones-pestana
+- extendedWaitUntil:
+    visible:
+      id: tile-gastos
+    timeout: 30000
+- waitForAnimationToEnd
+- back
+- waitForAnimationToEnd
+- assertVisible:
+    id: pantalla-midia
+- assertNotVisible:
+    id: tile-gastos
+- takeScreenshot: atras-panel-cerrado
+# Con una función encima, el «atrás» es suyo: se cierra Gastos y el panel sigue abierto.
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: gastos
+- extendedWaitUntil:
+    visible:
+      id: gastos-nuevo
+    timeout: 60000
+- back
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: gastos-nuevo
+- assertVisible:
+    id: tile-gastos
+- takeScreenshot: atras-gastos-cerrado
+- back
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: tile-gastos
+# Un texto desde Mi día sube el chat; «atrás» vuelve a Mi día.
+- tapOn:
+    id: chat-composer-tocar
+- waitForAnimationToEnd
+- inputText: hola, cómo va
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: chat-burbuja-odobi
+    timeout: 60000
+# Tras mandar, el teclado sigue abierto y el primer «atrás» es suyo: `hideKeyboard` lo cierra. Sin teclado, `hideKeyboard`
+# manda «atrás» y bajaría el chat: la línea siguiente lo delata.
+- hideKeyboard
+- waitForAnimationToEnd
+- assertVisible:
+    id: chat-burbuja-odobi
+- back
+- waitForAnimationToEnd
+- assertVisible:
+    id: pantalla-midia
+- assertNotVisible:
+    id: chat-burbuja-odobi
+- takeScreenshot: atras-chat-abajo
+# La app sigue adelante y responde: si algún «atrás» la hubiera sacado, este toque caería en el inicio de Android.
+- tapOn:
+    id: panel-funciones-pestana
+- extendedWaitUntil:
+    visible:
+      id: tile-gastos
+    timeout: 30000
