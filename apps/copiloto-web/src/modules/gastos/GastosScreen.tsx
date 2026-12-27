@@ -103,7 +103,9 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
       // Sin lista previa no hay qué conservar, y la primera carga ya quedó descartada.
       setEstado((e) => (e === 'cargando' ? 'error' : e));
     };
-    return Promise.all([listarGastos(), obtenerResumenGastos()])
+    // El resumen que falla no voltea la lista: es un total menos, como con `no_disponible`.
+    const resumenPedido = obtenerResumenGastos().catch(() => ({ status: 'no_disponible' as const }));
+    return Promise.all([listarGastos(), resumenPedido])
       .then(([lista, res]) => {
         if (!vigente()) return;
         if (conservar && (lista.status !== 'ok' || res.status !== 'ok')) {
@@ -164,7 +166,7 @@ export function GastosScreen({ gastoIdInicial }: GastosScreenProps = {}) {
         setAviso(null);
         setDetalle(res.gasto);
       }
-    });
+    }).catch(() => undefined);
     return () => { cancelado = true; };
   }, [gastoIdInicial]);
 

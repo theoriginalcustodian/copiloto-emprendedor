@@ -8,12 +8,11 @@ const { withMainApplication } = require('expo/config-plugins');
 const ANCLA = '    loadReactNative(this)\n';
 const OPCIONES = 'com.facebook.react.internal.featureflags';
 const CODIGO = `    // apps/mobile/plugins/busquedaDeCampoSegura.js
-    val previas = ${OPCIONES}.ReactNativeFeatureFlags.dangerouslyForceOverride(
+    ${OPCIONES}.ReactNativeFeatureFlags.dangerouslyForceOverride(
       object : ${OPCIONES}.ReactNativeNewArchitectureFeatureFlagsDefaults() {
         override fun fixFindShadowNodeByTagRaceCondition(): Boolean = true
       }
     )
-    android.util.Log.i("E199", "override=" + previas + " valor=" + ${OPCIONES}.ReactNativeFeatureFlags.fixFindShadowNodeByTagRaceCondition())
 `;
 
 module.exports = function busquedaDeCampoSegura(config) {

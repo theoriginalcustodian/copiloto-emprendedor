@@ -456,9 +456,9 @@ describe('PantallaPresupuestos', () => {
       fireEvent.press(screen.getByTestId('presupuesto-card-12-abrir'));
 
       await waitFor(() =>
-        expect(screen.getByTestId('detalle-presupuesto-reemplazado-por')).toHaveTextContent('N° 15', {
-          exact: false,
-        }),
+        expect(screen.getByTestId('detalle-presupuesto-reemplazado-por')).toHaveTextContent(
+          'Este presupuesto fue reemplazado por otro más nuevo. Ya no es el vigente.',
+        ),
       );
     });
   });
@@ -562,7 +562,7 @@ describe('PantallaPresupuestos', () => {
       await montar();
       await waitFor(() => expect(screen.getByTestId('presupuesto-card-12-abrir')).toBeTruthy());
       fireEvent.press(screen.getByTestId('presupuesto-card-12-abrir'));
-      await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-corregir')).toBeTruthy());
+      await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-corregir')).toBeEnabled());
       fireEvent.press(screen.getByTestId('detalle-presupuesto-corregir'));
 
       // Que el número cambie sin aviso sería la clase de sorpresa que hace desconfiar justo donde
@@ -928,7 +928,7 @@ describe('E1.83 · una recarga que falla no borra lo que se está cargando', () 
         <PantallaPresupuestos onFacturar={onFacturar} presupuestoIdInicial={12} />
       </ThemeProvider>,
     );
-    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-corregir')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-corregir')).toBeEnabled());
     await tocar('detalle-presupuesto-corregir');
     expect(screen.getByTestId('formulario-presupuesto')).toBeTruthy();
     expect(screen.queryByTestId('presupuestos-cargando')).toBeNull();

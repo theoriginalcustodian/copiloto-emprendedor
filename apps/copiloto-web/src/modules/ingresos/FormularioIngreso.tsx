@@ -11,6 +11,7 @@ import {
   type FaltanteIngreso,
   type Ingreso,
   type OrigenIngreso,
+  textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
 import { Button, useFocoAlMontar } from '../../design-system';
@@ -128,8 +129,8 @@ export function FormularioIngreso({
       }
       if (res.status === 'rechazado') setError(res.motivo);
       else setError('No pudimos anotarlo. Probá de nuevo.');
-    } catch {
-      setError('No pudimos anotarlo. Probá de nuevo.');
+    } catch (e) {
+      setError(textoDeFalloAlGuardar(e));
     } finally {
       setEnviando(false);
     }
@@ -151,8 +152,8 @@ export function FormularioIngreso({
         return;
       }
       setError('No pudimos completarlo. Probá de nuevo.');
-    } catch {
-      setError('No pudimos completarlo. Probá de nuevo.');
+    } catch (e) {
+      setError(textoDeFalloAlGuardar(e));
     } finally {
       setEnviando(false);
     }

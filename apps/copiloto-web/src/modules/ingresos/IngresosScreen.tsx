@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { borrarIngreso, formatearFechaCorta, listarIngresos, obtenerResumenIngresos, type Ingreso, type ResumenIngresos as ResumenIngresosDato } from '@copiloto/core';
+import { ApiError, borrarIngreso, esResultadoIncierto, formatearFechaCorta, listarIngresos, obtenerResumenIngresos, type Ingreso, type ResumenIngresos as ResumenIngresosDato } from '@copiloto/core';
 
 import { Button, Skeleton } from '../../design-system';
 import { CargarMas } from '../paginas/CargarMas';
@@ -44,7 +44,12 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
   const [resumen, setResumen] = useState<ResumenIngresosDato | null>(null);
   const [vista, setVista] = useState<Vista>('listado');
   const [actualizando, setActualizando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // E1.94: la pregunta, el aviso y el candado, por ingreso.
+  const [confirmando, setConfirmando] = useState<number | null>(null);
+  const [borrando, setBorrando] = useState(false);
+  const [errorBorrar, setErrorBorrar] = useState<{ id: number; texto: string } | null>(null);
+  // Corta el segundo clic del mismo turno, antes de que los botones lleguen a deshabilitarse.
+  const candado = useRef(false);
   // SM-P19 mitad A: lo dictado/escrito en el dock se prellena ACÁ, sin chat. `claveAlta` remonta el form.
   const dictado = useDictadoFuncion('ingreso');
   const [inicialesDictado, setInicialesDictado] = useState<ValoresInicialesIngreso | undefined>(undefined);
@@ -73,13 +78,16 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
     alCursorRoto: () => void cargar(true),
   });
 
-  const cargar = useCallback((silencioso = false): Promise<void> => {
+  // `conservar`: si esta relectura falla, la lista que está a la vista se queda.
+  const cargar = useCallback((silencioso = false, conservar = false): Promise<void> => {
     if (!silencioso) setEstado('cargando');
     const vigente = cortar();
-    return Promise.all([listarIngresos(), obtenerResumenIngresos()])
+    const resumenPedido = obtenerResumenIngresos().catch(() => ({ status: 'no_disponible' as const }));
+    return Promise.all([listarIngresos(), resumenPedido])
       .then(([res, resResumen]) => {
         if (!vigente()) return;
         if (res.status === 'no_disponible') {
+          if (conservar) return;
           setEstado('no_disponible');
           setIngresos([]);
           setResumen(null);
@@ -91,7 +99,7 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
         setEstado('ok');
       })
       .catch(() => {
-        if (vigente()) setEstado('error');
+        if (vigente() && !conservar) setEstado('error');
       });
   }, [cortar, empezar]);
 
@@ -117,14 +125,46 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
     setVista('formulario');
   }
 
+  function preguntar(ingreso: Ingreso) {
+    if (candado.current) return;
+    setErrorBorrar(null);
+    setConfirmando(ingreso.id);
+  }
+
+  function cancelarBorrado() {
+    setErrorBorrar(null);
+    setConfirmando(null);
+  }
+
   async function borrar(ingreso: Ingreso) {
-    setError(null);
-    const res = await borrarIngreso(ingreso.id);
-    if (!vivo.current) return;
-    // Se relee en vez de sacar la fila localmente: el TOTAL lo suma el backend, y quitarla acá
-    // dejaría el total viejo al lado de la lista nueva (mismo criterio que el mobile).
-    if (res.status === 'ok') await cargar(true);
-    else setError('No pudimos borrarlo. Probá de nuevo.');
+    if (candado.current) return;
+    candado.current = true;
+    setBorrando(true);
+    setErrorBorrar(null);
+    const avisar = (texto: string) => setErrorBorrar({ id: ingreso.id, texto });
+    try {
+      const res = await borrarIngreso(ingreso.id);
+      if (!vivo.current) return;
+      if (res.status === 'no_disponible') {
+        avisar('Todavía no se puede borrar ingresos en tu copiloto.');
+        return;
+      }
+      // `ok` y `no_encontrado`: en los dos casos el ingreso ya no está. Se relee en vez de sacar la
+      // fila localmente: el TOTAL lo suma el backend (mismo criterio que el mobile).
+      await cargar(true);
+      if (vivo.current) setConfirmando(null);
+    } catch (err) {
+      if (!vivo.current) return;
+      if (esResultadoIncierto(err)) {
+        avisar('No pudimos confirmar si se borró. Probá de nuevo.');
+        await cargar(true, true);
+        return;
+      }
+      avisar((err instanceof ApiError && err.detail) || 'No pudimos borrarlo. Probá de nuevo.');
+    } finally {
+      candado.current = false;
+      if (vivo.current) setBorrando(false);
+    }
   }
 
   const hayIngresos = ingresos.length > 0;
@@ -132,6 +172,9 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
   // El formulario se muestra aunque la lista esté cargando o en error: una relectura que falla no
   // puede sacar de la pantalla un formulario con datos.
   const estadoVisible: EstadoLista = vista === 'formulario' ? 'ok' : estado;
+
+  // Si el ingreso del aviso ya no está tras releer, el aviso se muestra arriba de la lista.
+  const errorSinFila = errorBorrar != null && !ingresos.some((i) => i.id === errorBorrar.id) ? errorBorrar : null;
 
   return (
     <div className="ingresos-screen dock-host" data-testid="pantalla-ingresos">
@@ -221,9 +264,24 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
                 </p>
               )}
 
+              {errorSinFila != null && (
+                <p className="ingresos-screen__error" data-testid={`ingreso-${errorSinFila.id}-borrar-error`} role="alert">
+                  {errorSinFila.texto}
+                </p>
+              )}
+
               <div className="ingresos-screen__lista">
                 {ingresos.map((i) => (
-                  <TarjetaIngreso key={i.id} ingreso={i} onBorrar={(ing) => void borrar(ing)} />
+                  <TarjetaIngreso
+                    key={i.id}
+                    ingreso={i}
+                    onBorrar={preguntar}
+                    confirmando={confirmando === i.id}
+                    borrando={borrando}
+                    errorBorrar={errorBorrar?.id === i.id ? errorBorrar.texto : null}
+                    onConfirmar={(ing) => void borrar(ing)}
+                    onCancelar={cancelarBorrado}
+                  />
                 ))}
               </div>
 
@@ -234,12 +292,6 @@ export function IngresosScreen(_props: IngresosScreenProps = {}) {
                 onCargarMas={() => void cargarMas()}
                 data-testid="ingresos-cargar-mas"
               />
-
-              {error != null && (
-                <p className="ingresos-screen__error" data-testid="ingresos-error" role="alert">
-                  {error}
-                </p>
-              )}
             </>
           )}
         </div>

@@ -65,7 +65,7 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
   }, [propuestaDictada, limpiarDictado]);
   const [avisoDuplicado, setAvisoDuplicado] = useState<DuplicadoCliente | null>(null);
   /**
-   * "Le vendiste a N clientes" tiene que ser el tamaño de TODA la cartera, no el de una búsqueda
+   * "En tu cartera: N clientes" tiene que ser el tamaño de TODA la cartera, no el de una búsqueda
    * filtrada — se actualiza sólo con una respuesta SIN `q` (dentro de `cargar`) y mientras el
    * usuario busca queda congelado en el último valor real conocido. Recalcularlo sobre el
    * subconjunto filtrado mostraría una cifra que baja con cada letra tipeada, que no es lo que
@@ -196,8 +196,14 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
   }
 
   const abrirDueno = useCallback(async (id: number) => {
+    // El aviso se saca recién con respuesta: sin red queda ahí, con su botón para volver a tocar.
+    let res;
+    try {
+      res = await obtenerCliente(id);
+    } catch {
+      return;
+    }
     setAvisoDuplicado(null);
-    const res = await obtenerCliente(id);
     if (res.status === 'ok' && vivo.current) setFicha(res.ficha.cliente);
   }, []);
 
@@ -273,12 +279,12 @@ export function ClientesScreen({ clienteIdInicial }: ClientesScreenProps = {}) {
           ) : (
             <>
               {/* Bloque negro (CLAUDE.md §5): acá la cifra NO es plata, es el TAMAÑO de la
-                  cartera (mockup: `.cli-n`) — "Le vendiste a" + N clientes + cuántos se agregaron
+                  cartera (mockup: `.cli-n`) — "En tu cartera" + N clientes + cuántos se agregaron
                   solos este mes (detectados al facturar/presupuestar, sin alta manual). Ver el
                   comentario de `carteraBase` sobre por qué esto se congela mientras se busca. */}
               {!verArchivados && (
                 <Surface variant="bloque" className="clientes-resumen" data-testid="clientes-resumen">
-                  <p className="clientes-resumen__label">Le vendiste a</p>
+                  <p className="clientes-resumen__label">En tu cartera</p>
                   <p className="clientes-resumen__cifra" data-testid="clientes-resumen-cifra">
                     {carteraBase?.total ?? total}
                     <span className="clientes-resumen__unidad">

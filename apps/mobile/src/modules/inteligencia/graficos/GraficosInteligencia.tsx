@@ -46,12 +46,13 @@ function formatearPeriodo(periodo: string): string {
   return formatearFechaCorta(periodo);
 }
 
-function useGrafico<R>(leer: () => Promise<R>): R | null {
-  const [resultado, setResultado] = useState<R | null>(null);
+function useGrafico<R>(leer: () => Promise<R>): R | { status: 'error' } | null {
+  const [resultado, setResultado] = useState<R | { status: 'error' } | null>(null);
   useEffect(() => {
     let vivo = true;
     void (async () => {
-      const res = await leer();
+      // Sin red la tarjeta no se dibuja, igual que con `no_disponible`.
+      const res = await leer().catch(() => ({ status: 'error' as const }));
       if (vivo) setResultado(res);
     })();
     return () => {

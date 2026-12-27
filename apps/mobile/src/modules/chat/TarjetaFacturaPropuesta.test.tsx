@@ -958,3 +958,14 @@ describe('TarjetaFacturaPropuesta — sin saber si salió (E1.55)', () => {
     expect(screen.getByTestId('factura-propuesta-error')).toHaveTextContent('No pudimos emitirla. Probá de nuevo.');
   });
 });
+
+describe('TarjetaFacturaPropuesta — la cantidad', () => {
+  it('se lee sin ceros de relleno', async () => {
+    mockEstado.mockResolvedValue(
+      borrador({ items: [{ clave: 'c-1', descripcion: 'Service de aire', cantidad: '2.00', precioUnitario: '50000', subtotal: '100000.00' }] }),
+    );
+    await montar();
+    await waitFor(() => expect(screen.getByText(/^2 ×/)).toBeTruthy());
+    expect(screen.queryByText(/2\.00 ×/)).toBeNull();
+  });
+});

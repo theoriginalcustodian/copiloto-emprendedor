@@ -143,3 +143,24 @@ it('los importes del resumen se leen con formato (E1.90)', async () => {
   expect(screen.getByText('1 × $1.000,00 = $1.000,00')).toBeTruthy();
   expect(screen.getByText('Total: $1.000,00')).toBeTruthy();
 });
+
+describe('PasoResumen — la cantidad', () => {
+  it('se lee sin ceros de relleno', async () => {
+    const estado = { ...ESTADO_LISTO, items: [{ ...ESTADO_LISTO.items[0]!, cantidad: '2.00' }] };
+    await render(
+      <ThemeProvider>
+        <PasoResumen
+          estado={estado}
+          ambiente="dev"
+          datosVenta={null}
+          cliente={null}
+          onConfirmar={async () => ({ emitida: true, estado })}
+          onCancelar={async () => {}}
+          onEditar={() => {}}
+        />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText(/^2 ×/)).toBeTruthy();
+    expect(screen.queryByText(/2\.00 ×/)).toBeNull();
+  });
+});

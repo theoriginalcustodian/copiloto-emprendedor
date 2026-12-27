@@ -10,6 +10,7 @@ import {
   listarConceptos,
   normalizarDecimal,
   type Concepto,
+  textoDeFalloAlGuardar,
 } from '@copiloto/core';
 
 import { Button, Skeleton } from '../../../design-system';
@@ -22,7 +23,7 @@ import { Button, Skeleton } from '../../../design-system';
  * defecto, y ésta es la ÚNICA pantalla desde donde se puede volver a ofrecer uno. Quitar es
  * DESACTIVAR, nunca borra — ver docstring de la versión mobile para el detalle completo.
  */
-type EstadoCarga = 'cargando' | 'ok' | 'no_disponible';
+type EstadoCarga = 'cargando' | 'ok' | 'no_disponible' | 'error';
 
 export interface SeccionCatalogoProps {
   testID?: string;
@@ -40,7 +41,13 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
   const vivo = useRef(true);
 
   const cargar = useCallback(async () => {
-    const res = await listarConceptos({ incluirInactivos: true });
+    let res;
+    try {
+      res = await listarConceptos({ incluirInactivos: true });
+    } catch {
+      if (vivo.current) setCarga('error');
+      return;
+    }
     if (!vivo.current) return;
     if (res.status === 'ok') {
       setConceptos(res.conceptos);
@@ -108,7 +115,7 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
       }
       setAviso('No pudimos guardarlo. Probá de nuevo.');
     } catch (err) {
-      if (vivo.current) setAviso(mensajeDeError(err));
+      if (vivo.current) setAviso(textoDeFalloAlGuardar(err));
     } finally {
       if (vivo.current) setGuardando(false);
     }
@@ -149,6 +156,15 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
       {carga === 'cargando' && (
         <div data-testid={`${testID}-cargando`}>
           <Skeleton height={48} radius={12} />
+        </div>
+      )}
+
+      {carga === 'error' && (
+        <div className="catalogo-seccion__no-disponible" data-testid={`${testID}-error`}>
+          <p>No pudimos cargar tu lista de trabajos.</p>
+          <Button variant="cancel" onClick={() => void cargar()}>
+            Reintentar
+          </Button>
         </div>
       )}
 
@@ -195,7 +211,7 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
         </div>
       )}
 
-      {carga !== 'no_disponible' && (
+      {carga !== 'no_disponible' && carga !== 'error' && (
         <div className="catalogo-seccion__form">
           <label className="perfil-negocio-seccion__campo">
             <span className="perfil-negocio-seccion__etiqueta">
@@ -244,10 +260,4 @@ export function SeccionCatalogo({ testID = 'catalogo' }: SeccionCatalogoProps) {
       )}
     </div>
   );
-}
-
-/** El texto del backend si lo hay; si no, uno genérico. Nunca se traga la causa en silencio. */
-function mensajeDeError(err: unknown): string {
-  const detalle = (err as { detail?: unknown })?.detail;
-  return typeof detalle === 'string' && detalle.trim() !== '' ? detalle : 'No pudimos guardarlo. Probá de nuevo.';
 }

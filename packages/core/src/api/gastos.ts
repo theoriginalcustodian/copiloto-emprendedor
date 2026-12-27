@@ -1,7 +1,7 @@
 import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
 import { normalizarDecimal } from '../dinero/formatoDinero';
-import { ApiError } from './errors';
+import { ApiError, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
 import { nombreDeEslabon, type DestinoTrabajo } from './trabajos';
 
@@ -328,7 +328,7 @@ export async function listarGastos(
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
     // Un 200 con HTML explota en `res.json()`, no en `mapearError`: llega acá como error de parseo.
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -345,7 +345,7 @@ export async function obtenerGasto(
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
     if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -492,7 +492,7 @@ export async function obtenerResumenGastos(
     };
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }

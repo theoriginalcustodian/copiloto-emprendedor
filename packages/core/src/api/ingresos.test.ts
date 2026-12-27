@@ -10,6 +10,7 @@ import {
   registrarIngreso,
 } from './ingresos';
 import type { AlmacenTokens } from './tokens';
+import { esResultadoIncierto } from './errors';
 
 /**
  * `/ingresos` — todo lo que entró. Forma **leída del código del backend** (`cobro_store.py::_fila` y
@@ -254,6 +255,26 @@ describe('borrarIngreso', () => {
   it('el 404 cubre «no existe» y «no es borrable» — el backend usa el mismo código', async () => {
     responder = () => respuesta(404, { detail: 'ingreso no encontrado o no es borrable' });
     expect((await borrarIngreso(1)).status).toBe('no_encontrado');
+  });
+
+  it('503: la ruta no está', async () => {
+    responder = () => respuesta(503, {});
+    expect(await borrarIngreso(9)).toEqual({ status: 'no_disponible' });
+  });
+
+  it.each<[string, () => RespuestaHttp]>([
+    ['una red caída', () => { throw new TypeError('Network request failed'); }],
+    ['un 500', () => respuesta(500, {})],
+    ['un 200 sin `borrado`', () => respuesta(200, {})],
+    ['un 200 con otro id', () => respuesta(200, { borrado: 8 })],
+  ])('🔴 %s se lanza y es incierto', async (_nombre, contestar) => {
+    responder = contestar;
+    const err = await borrarIngreso(9).then(
+      () => { throw new Error('tenía que lanzar'); },
+      (e: unknown) => e,
+    );
+    expect((err as Error).message).not.toBe('tenía que lanzar');
+    expect(esResultadoIncierto(err)).toBe(true);
   });
 });
 

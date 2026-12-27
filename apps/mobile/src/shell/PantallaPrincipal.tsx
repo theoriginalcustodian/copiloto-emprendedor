@@ -23,7 +23,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useInicialCuenta } from '../modules/midia/useInicialCuenta';
 import { useSharedValue } from 'react-native-reanimated';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -33,6 +33,7 @@ import { destinoDe } from '../modules/actividad/destinoActividad';
 import { ChatView } from '../modules/chat';
 import { ALTO_COMPOSER_REPOSO } from '../modules/chat/Composer';
 import { DockEntrada } from '../modules/chat/DockEntrada';
+import { hayCapturaEnCurso } from '../navegacion/capturaEnCurso';
 import { despacharTextoAlChat } from '../navegacion/despachoAlChat';
 import { EscritorioFunciones, type FuncionKey } from '../modules/escritorio/EscritorioFunciones';
 import { hrefDeRuta } from '../modules/midia/destinoTarjeta';
@@ -58,6 +59,9 @@ const RUTA_POR_FUNCION: Record<FuncionKey, string> = {
   clientes: '/clientes',
   inteligencia: '/inteligencia',
 };
+
+/** Margen de coma flotante: hasta acá una capa cuenta como en reposo (cerrada o abajo). */
+const EN_REPOSO = 0.01;
 
 export function PantallaPrincipal() {
   // 🔴 El escritorio es la pantalla LANZADORA: cada vez que recupera el foco —al arrancar y al volver
@@ -144,19 +148,6 @@ export function PantallaPrincipal() {
     empujarUnaVez({ pathname: destino.pathname, params: destino.params });
   }
 
-  /**
-   * 🔴 **El BACK de hardware de Android cerraba la app en vez de colapsar el panel "Funciones"**
-   * (device, hito 7, 2026-07-24). Esta es la pantalla RAÍZ: sin ruta que hacer `pop`, el back nativo
-   * cae al comportamiento por defecto (salir). Con el panel abajo (escritorio revelado), eso saca al
-   * emprendedor de la app de un toque que en cualquier otra app volvería una pantalla — el gesto más
-   * instintivo de Android, contra el resultado más destructivo posible.
-   *
-   * El fix usa el ÚNICO canal ya sancionado para subir el panel desde afuera: `senalSubir`
-   * (`PanelDeslizable`). `panelAbajo` es un ESPEJO de lectura (`onPanelAbajoChange`), no un tercer
-   * dueño de `panelY` — ver el invariante documentado ahí. Con el panel arriba (conversación al
-   * frente, el estado normal), el back sigue su comportamiento default: no hay nada que colapsar.
-   */
-  const [panelAbajo, setPanelAbajo] = useState(false);
   const [senalSubir, setSenalSubir] = useState(0);
   /**
    * 🔴 **Regla A del operador (2026-10-12): al bajar el chat, el escritorio se cierra.** El reposo es
@@ -170,9 +161,12 @@ export function PantallaPrincipal() {
   // esta pantalla: no mueve ni toca las capas reales (muestra la conversación y las funciones con hojas de
   // demostración propias).
   const [tutorial, setTutorial] = useState(() => tomarTutorialPendiente());
-  // SM-I4: el BACK cierra primero lo que está arriba. `progresoFunciones` lleva el gesto a la tira del chat.
-  const [escritorioAbierto, setEscritorioAbierto] = useState(false);
+  // Cuánto hay desplegado de cada capa (0 en reposo, 1 entera). Las publican los paneles; «atrás» las lee al tocar.
+  // `progresoFunciones` además lleva el gesto del escritorio a la tira del chat.
   const progresoFunciones = useSharedValue(0);
+  const progresoChat = useSharedValue(0);
+  // Cada «atrás» con el tutorial a la vista: vuelve un paso.
+  const [senalAtras, setSenalAtras] = useState(0);
   // El punto del avatar es el mismo en las dos capas: lo sabe Mi día, que es quien pide el catálogo.
   const [conexionCaida, setConexionCaida] = useState(false);
   /**
@@ -246,18 +240,33 @@ export function PantallaPrincipal() {
     // sobre una charla que ya no es de ese aviso.
     setAvisoEntrante(null);
   }, []);
-  useEffect(() => {
-    const suscripcion = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!panelAbajo) return false;
-      if (escritorioAbierto) {
-        setSenalCerrar((n) => n + 1);
-        return true;
-      }
-      setSenalSubir((n) => n + 1);
-      return true;
-    });
-    return () => suscripcion.remove();
-  }, [panelAbajo, escritorioAbierto]);
+  /**
+   * «Atrás» de Android: cierra lo que está encima de Mi día (la base) y, en reposo, deja salir a Android.
+   * Con `useFocusEffect` y no `useEffect`: esta pantalla sigue montada detrás de cada función, y ahí el
+   * «atrás» es de la ruta de encima.
+   */
+  useFocusEffect(
+    useCallback(() => {
+      const suscripcion = BackHandler.addEventListener('hardwareBackPress', () => {
+        // Con un audio sin resolver nada se mueve, igual que con los gestos.
+        if (hayCapturaEnCurso()) return true;
+        if (tutorial) {
+          setSenalAtras((n) => n + 1);
+          return true;
+        }
+        if (progresoChat.value > EN_REPOSO) {
+          setSenalBajar((n) => n + 1);
+          return true;
+        }
+        if (progresoFunciones.value > EN_REPOSO) {
+          setSenalCerrar((n) => n + 1);
+          return true;
+        }
+        return false;
+      });
+      return () => suscripcion.remove();
+    }, [tutorial, progresoChat, progresoFunciones]),
+  );
 
   /**
    * 🔴 **Las tres capas del sistema, en el orden que manda el modelo (Ola 4, 2026-09-18).**
@@ -279,7 +288,7 @@ export function PantallaPrincipal() {
       testID="panel-principal"
       senalSubir={senalSubir}
       senalBajar={senalBajar}
-      onPanelAbajoChange={setPanelAbajo}
+      progreso={progresoChat}
       alBajar={alBajarChat}
       arrancaAbajo
       ocultarTira={progresoFunciones}
@@ -290,7 +299,6 @@ export function PantallaPrincipal() {
         <PanelFunciones
           senalCerrar={senalCerrar}
           progreso={progresoFunciones}
-          onAbiertoChange={setEscritorioAbierto}
           escritorio={
             <EscritorioFunciones
               onFuncion={alFuncion}
@@ -344,6 +352,7 @@ export function PantallaPrincipal() {
           // El MISMO escritorio de la app, sin acciones: lo que el tutorial deja ver es lo que hay de verdad.
           muestraFunciones={<EscritorioFunciones inicialCuenta={inicialCuenta} sinActividad />}
           onFin={() => setTutorial(false)}
+          senalAtras={senalAtras}
         />
       )}
     </View>

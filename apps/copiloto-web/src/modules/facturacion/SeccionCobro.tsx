@@ -93,7 +93,13 @@ export function SeccionCobro({ comprobanteId, cobrable, onCambio, testID = 'cobr
 
   const cargar = useCallback(async () => {
     if (!cobrable) return;
-    const res = await listarCobros(comprobanteId);
+    let res;
+    try {
+      res = await listarCobros(comprobanteId);
+    } catch {
+      if (vivo.current) setConsulta('sin_dato');
+      return;
+    }
     if (!vivo.current) return;
     if (res.status === 'ok') {
       setCobros(res.cobros);

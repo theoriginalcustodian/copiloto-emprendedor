@@ -1,6 +1,6 @@
 import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
-import { ApiError } from './errors';
+import { ApiError, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
 
 /**
@@ -165,7 +165,7 @@ export async function listarIngresos(
     };
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -252,7 +252,7 @@ export async function registrarIngreso(datos: RegistrarIngresoRequest): Promise<
       return { status: 'rechazado', motivo: err.detail ?? 'Ese ingreso no se puede registrar.' };
     }
     if (noDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -279,7 +279,7 @@ export async function completarIngreso(
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
     if (noDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -288,19 +288,21 @@ export async function completarIngreso(
  * Borrar un ingreso **DICTADO**.
  *
  * El backend responde `404` si no existe **o no es borrable** — el mismo código a propósito. Por eso
- * la app no ofrece el botón salvo `borrable === true`: llegar hasta acá con un cobro de factura
- * devolvería "no encontrado" sobre algo que el emprendedor está viendo en pantalla.
+ * la app no ofrece el botón salvo `borrable === true`.
+ *
+ * Como `borrarGasto`: un corte, un 500 o una respuesta sin `borrado` **se lanzan** (no se sabe si se
+ * borró); `no_disponible` queda para la ruta que de verdad no está.
  */
 export async function borrarIngreso(
   id: number,
 ): Promise<{ status: 'ok' } | { status: 'no_disponible' } | { status: 'no_encontrado' }> {
   try {
-    await apiClient.del<unknown>(`/ingresos/${id}`);
+    const raw = await apiClient.del<{ borrado?: number } | null>(`/ingresos/${id}`);
+    if (raw?.borrado !== id) throw new Error('respuesta inesperada al borrar el ingreso');
     return { status: 'ok' };
   } catch (err) {
-    if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
     if (noDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
     throw err;
   }
 }
@@ -353,7 +355,7 @@ export async function obtenerResumenIngresos(
     };
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }

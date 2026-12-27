@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { ApiError } from './errors';
+import { ApiError, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
 
 /**
@@ -141,7 +141,7 @@ export async function listarConceptos(
   } catch (err) {
     if (noDesplegado(err)) return { status: 'no_disponible' };
     // Un 200 con HTML explota en `res.json()`, no como `ApiError`.
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -237,7 +237,7 @@ async function guardar(
     }
     if (err instanceof ApiError && err.status === 404) return { status: 'no_encontrado' };
     if (noDesplegado(err)) return { status: 'no_disponible' };
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     // 400/422 (nombre vacío, precio inválido) suben: son accionables y el formulario los muestra tal
     // cual los explica el backend, sin traducirlos a un genérico que borra la causa.
     throw err;

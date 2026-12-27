@@ -1,5 +1,5 @@
 import { apiClient, postMultipart } from './client';
-import { ApiError } from './errors';
+import { ApiError, esRespuestaIlegible } from './errors';
 import type { ArchivoSubida } from './http';
 
 /**
@@ -69,7 +69,7 @@ export async function obtenerMiTicket(ticketId: number): Promise<MiTicketResult>
     }
     // Un `200` con HTML del catch-all explota en `res.json()`, no en `mapearError`: llega acá como
     // error de parseo y NO como `ApiError`. Mismo caso que la guarda de forma, visto del otro lado.
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }
@@ -135,7 +135,7 @@ export async function listarMisTickets(opts: { limite?: number } = {}): Promise<
     if (err instanceof ApiError && (err.status === 404 || err.status === 405 || err.status === 501)) {
       return { status: 'no_disponible' };
     }
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }

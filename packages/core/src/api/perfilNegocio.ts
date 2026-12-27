@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { ApiError, codigoDeConflicto, mensajeDeConflicto } from './errors';
+import { ApiError, codigoDeConflicto, mensajeDeConflicto, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
 
 /**
@@ -183,7 +183,7 @@ export async function leerPerfilNegocio(): Promise<ResultadoPerfilNegocio> {
     if (noDesplegado(err)) return { status: 'no_disponible' };
     // Una respuesta 200 que no es JSON (el catch-all sirviendo el HTML del SPA) explota en
     // `res.json()`, no en `mapearError`: llega acá como error de parseo, no como `ApiError`.
-    if (!(err instanceof ApiError)) return { status: 'no_disponible' };
+    if (esRespuestaIlegible(err)) return { status: 'no_disponible' };
     throw err;
   }
 }

@@ -40,6 +40,9 @@ env:
     visible:
       id: gasto-guardar
     timeout: 60000
+# Con el teclado abierto, lo último tiene que verse entero (E1.93). Maestro da por visible lo tapado: la mira una persona.
+- waitForAnimationToEnd
+- takeScreenshot: chat-gasto-propuesto
 - tapOn:
     id: gasto-guardar
 - extendedWaitUntil:

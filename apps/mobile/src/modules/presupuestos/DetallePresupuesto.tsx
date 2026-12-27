@@ -18,14 +18,15 @@
  * presupuesto necesita los `items`, que **el listado no trae** (los omite a propósito). Por eso hay
  * un estado de carga: mostrar el detalle sin ítems sería mostrar un presupuesto sin lo presupuestado.
  */
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   cambiarEstadoPresupuesto,
   facturarPresupuesto,
   formatearFechaLarga,
+  formatearCantidad,
   formatearImporte,
   mailtoMandarPresupuesto,
   obtenerPresupuesto,
@@ -33,7 +34,10 @@ import {
   type Presupuesto,
 } from '@copiloto/core';
 
+import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { elevacion } from '../../theme/BloqueCifra';
+import { FilaBotones } from '../../theme/glass/campos';
+import { ACOMODAR_MS, ScrollFormulario, useRevelarCampo } from '../../theme/glass/campos/ScrollFormulario';
 import { compartirLink } from '../../util/abrirYCompartir';
 import { AVISO_CONECTAR_GOOGLE, CLAVE_AVISO_CONECTAR_GOOGLE, useAvisoUnaVez } from '../../util/avisoUnaVez';
 import { compartirPresupuesto } from './compartirPresupuesto';
@@ -77,6 +81,9 @@ type EstadoFacturar =
   | 'error'
   | 'no_disponible';
 
+/** El pedido del detalle: en qué quedó. `ok` es lo único que confirma estado y facturación. */
+type Lectura = 'cargando' | 'ok' | 'caida' | 'no_encontrado';
+
 /**
  * Las **tres categorías**, tal como las nombra el emprendedor. No son cuatro: `sin_respuesta` es un
  * matiz de «pendiente» y se dice aparte.
@@ -106,30 +113,41 @@ export function DetallePresupuesto({
   // datos que ya estaban en memoria.
   const [p, setP] = useState<Presupuesto>(inicial);
   const avisarGoogle = useAvisoUnaVez(CLAVE_AVISO_CONECTAR_GOOGLE, p.docLink == null);
-  const [cargandoItems, setCargandoItems] = useState(true);
+  const [lectura, setLectura] = useState<Lectura>('cargando');
+  // Los pedidos van numerados: la respuesta de uno viejo no pisa lo que vino después.
+  const pedido = useRef(0);
   const [estadoFacturar, setEstadoFacturar] = useState<EstadoFacturar>('idle');
   const [facturaIdPrevia, setFacturaIdPrevia] = useState<string | null>(null);
   const [motivoEstado, setMotivoEstado] = useState<string | null>(null);
   const [marcando, setMarcando] = useState(false);
+  const [preguntando, setPreguntando] = useState(false);
+  const [errorMarcar, setErrorMarcar] = useState<string | null>(null);
+  // Corta el segundo toque del mismo turno, antes de que los botones lleguen a deshabilitarse.
+  const candado = useRef(false);
+
+  const leer = useCallback(async () => {
+    const numero = ++pedido.current;
+    let res: Awaited<ReturnType<typeof obtenerPresupuesto>> | null = null;
+    try {
+      res = await obtenerPresupuesto(inicial.id);
+    } catch {
+      // Sin red: queda lo que trajo la card, y se dice.
+    }
+    if (numero !== pedido.current) return;
+    if (res?.status === 'ok') {
+      setP(res.presupuesto);
+      setLectura('ok');
+    } else {
+      setLectura(res?.status === 'no_encontrado' ? 'no_encontrado' : 'caida');
+    }
+  }, [inicial.id]);
 
   useEffect(() => {
-    let vivo = true;
-    void (async () => {
-      try {
-        const res = await obtenerPresupuesto(inicial.id);
-        if (!vivo) return;
-        if (res.status === 'ok') setP(res.presupuesto);
-        // `no_encontrado`/`no_disponible`: se deja lo que trajo la card. Es real —vino del listado—,
-        // sólo que sin ítems; vaciar la hoja por no poder ampliarla sería perder información que sí
-        // tenemos.
-      } finally {
-        if (vivo) setCargandoItems(false);
-      }
-    })();
+    void leer();
     return () => {
-      vivo = false;
+      pedido.current += 1;
     };
-  }, [inicial.id]);
+  }, [leer]);
 
   async function facturar() {
     setEstadoFacturar('enviando');
@@ -184,24 +202,28 @@ export function DetallePresupuesto({
    * respondió. El backend lo rechaza con 409 y acá directamente no se ofrece.
    */
   async function marcarDesestimado() {
-    if (marcando) return;
+    if (candado.current) return;
+    candado.current = true;
     setMarcando(true);
-    setMotivoEstado(null);
+    setErrorMarcar(null);
     try {
       const res = await cambiarEstadoPresupuesto(p.id, 'desestimado');
       if (res.status === 'ok') {
         // Se pisa con lo que devolvió el backend, no con un `{...p, estado:'desestimado'}` armado acá:
         // `sin_respuesta` y `estado_actualizado_en` los deriva él, y adivinarlos sería mostrar en
         // pantalla un estado que nadie confirmó.
+        pedido.current += 1;
         setP(res.presupuesto);
+        setLectura('ok');
+        setPreguntando(false);
         onEstadoCambiado?.(res.presupuesto);
         return;
       }
-      if (res.status === 'transicion_invalida') setMotivoEstado(res.motivo);
-      else setMotivoEstado('No pudimos marcar el presupuesto. Probá de nuevo.');
+      setErrorMarcar(res.status === 'transicion_invalida' ? res.motivo : 'No pudimos marcar el presupuesto. Probá de nuevo.');
     } catch {
-      setMotivoEstado('No pudimos marcar el presupuesto. Probá de nuevo.');
+      setErrorMarcar('No pudimos marcar el presupuesto. Probá de nuevo.');
     } finally {
+      candado.current = false;
       setMarcando(false);
     }
   }
@@ -249,6 +271,13 @@ export function DetallePresupuesto({
    * existente es lo correcto en los dos casos.
    */
   const hayBorradorPendiente = p.facturaId != null && !p.facturado;
+  const yaFacturado = p.facturado || estadoFacturar === 'ya_facturado';
+  // Sin ítems a la vista y sin lectura que lo confirme, no se sabe si faltan: no se manda ni se corrige.
+  const completo = lectura === 'ok' || p.items.length > 0;
+  const fallo = !completo && (lectura === 'caida' || lectura === 'no_encontrado');
+  // Con un borrador sin emitir sí se ofrece: el borrador pudo cancelarse.
+  const puedeDesestimar = lectura === 'ok' && !yaFacturado && p.estado !== 'desestimado';
+  const sinEnvio = !completo && p.docLink == null;
 
   const insets = useSafeAreaInsets();
   const nombreComercial = useNombreComercial();
@@ -270,17 +299,20 @@ export function DetallePresupuesto({
   }
 
   // La segunda acción, al lado de «Enviar al cliente»: convertirlo en factura (o seguir la que ya se empezó).
+  // En uno desestimado no hay ninguna de las dos.
   let segunda: { etiqueta: string; onPress: () => void; deshabilitado?: boolean; testID: string } | null = null;
-  if (hayBorradorPendiente && p.facturaId != null) {
-    const idBorrador = p.facturaId;
-    segunda = { etiqueta: 'Continuar la factura', onPress: () => onFacturar(idBorrador), testID: `${testID}-continuar-factura` };
-  } else if (!p.facturado && estadoFacturar !== 'ya_facturado') {
-    segunda = {
-      etiqueta: estadoFacturar === 'enviando' ? 'Preparando…' : 'Facturar',
-      onPress: () => void facturar(),
-      deshabilitado: estadoFacturar === 'enviando',
-      testID: `${testID}-facturar`,
-    };
+  if (p.estado !== 'desestimado') {
+    if (hayBorradorPendiente && p.facturaId != null) {
+      const idBorrador = p.facturaId;
+      segunda = { etiqueta: 'Continuar la factura', onPress: () => onFacturar(idBorrador), deshabilitado: marcando, testID: `${testID}-continuar-factura` };
+    } else if (!yaFacturado) {
+      segunda = {
+        etiqueta: estadoFacturar === 'enviando' ? 'Preparando…' : 'Facturar',
+        onPress: () => void facturar(),
+        deshabilitado: estadoFacturar === 'enviando' || marcando,
+        testID: `${testID}-facturar`,
+      };
+    }
   }
 
   // Lo demás va callado, en una tarjeta de filas: son cosas que se hacen cada tanto.
@@ -292,12 +324,15 @@ export function DetallePresupuesto({
     // «Ver en Google Docs», no «Ver» a secas: manda al navegador, y un «Ver» pelado hace esperar que abra adentro.
     otras.push({ etiqueta: 'Ver en Google Docs', onPress: () => void abrirDoc(), testID: `${testID}-ver-doc` });
   }
-  otras.push({ etiqueta: 'Corregir', onPress: () => onCorregir(p), testID: `${testID}-corregir` });
-  if (p.estado !== 'desestimado') {
+  otras.push({ etiqueta: 'Corregir', onPress: () => onCorregir(p), deshabilitado: !completo, testID: `${testID}-corregir` });
+  if (puedeDesestimar) {
     otras.push({
-      etiqueta: marcando ? 'Marcando…' : 'No me lo tomaron',
-      onPress: () => void marcarDesestimado(),
-      deshabilitado: marcando,
+      etiqueta: 'No me lo tomaron',
+      onPress: () => {
+        setErrorMarcar(null);
+        setPreguntando(true);
+      },
+      deshabilitado: estadoFacturar === 'enviando',
       testID: `${testID}-desestimar`,
     });
   }
@@ -321,7 +356,7 @@ export function DetallePresupuesto({
           </Pressable>
         </View>
 
-        <ScrollView
+        <ScrollFormulario
           testID={`${testID}-scroll`}
           contentContainerStyle={{ paddingHorizontal: tema.espacio.md, paddingTop: 8, paddingBottom: 32, gap: 24 }}
         >
@@ -385,8 +420,16 @@ export function DetallePresupuesto({
             </View>
 
             <View style={[styles.bloque, { borderTopColor: linea }]}>
-              {cargandoItems && p.items.length === 0 && (
+              {lectura === 'cargando' && p.items.length === 0 && (
                 <ActivityIndicator testID={`${testID}-items-cargando`} color={tema.color.acento} />
+              )}
+              {fallo && lectura === 'caida' && (
+                <AvisoReintentar testID={`${testID}-items-error`} texto="No pudimos traer los ítems de este presupuesto." onReintentar={leer} />
+              )}
+              {fallo && lectura === 'no_encontrado' && (
+                <Text testID={`${testID}-no-encontrado`} style={tenue}>
+                  Este presupuesto ya no está.
+                </Text>
               )}
               {p.items.map((item) => (
                 <View key={item.orden} style={styles.filaItem} testID={`${testID}-item-${item.orden}`}>
@@ -394,7 +437,7 @@ export function DetallePresupuesto({
                     {item.descripcion}
                   </Text>
                   <Text style={[tenue, styles.cifras]}>
-                    {item.cantidad} × {formatearImporte(item.precioUnitario)}
+                    {formatearCantidad(item.cantidad)} × {formatearImporte(item.precioUnitario)}
                   </Text>
                 </View>
               ))}
@@ -415,7 +458,7 @@ export function DetallePresupuesto({
           </View>
 
           {/* Lo que hay que saber de este presupuesto y no es un dato de la tarjeta. */}
-          {(p.estado == null || p.sinRespuesta === true || motivoEstado != null || p.reemplazaA != null || p.reemplazadoPor != null || p.facturado) && (
+          {(p.estado == null || p.estado === 'desestimado' || p.sinRespuesta === true || p.reemplazaA != null || p.reemplazadoPor != null || p.facturado) && (
             <View style={styles.notas}>
               {p.estado == null && (
                 <Text testID={`${testID}-estado-desconocido`} style={tenue}>
@@ -434,19 +477,19 @@ export function DetallePresupuesto({
                   </Text>
                 </View>
               )}
-              {motivoEstado != null && estadoFacturar !== 'estado_incompatible' && (
-                <Text testID={`${testID}-motivo-estado`} style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
-                  {motivoEstado}
+              {p.estado === 'desestimado' && !yaFacturado && (
+                <Text testID={`${testID}-hacer-nuevo`} style={tenue}>
+                  Si al final te lo aceptaron, hacé un presupuesto nuevo.
                 </Text>
               )}
               {p.reemplazaA != null && (
                 <Text testID={`${testID}-reemplaza-a`} style={tenue}>
-                  Reemplaza al presupuesto anterior (N° {p.reemplazaA}).
+                  Reemplaza a un presupuesto anterior.
                 </Text>
               )}
               {p.reemplazadoPor != null && (
                 <Text testID={`${testID}-reemplazado-por`} style={tenue}>
-                  Este presupuesto fue reemplazado por otro más nuevo (N° {p.reemplazadoPor}). Ya no es el vigente.
+                  Este presupuesto fue reemplazado por otro más nuevo. Ya no es el vigente.
                 </Text>
               )}
               {p.facturado && (
@@ -465,21 +508,39 @@ export function DetallePresupuesto({
             testID={`${testID}-botones`}
             style={[styles.tarjeta, styles.tarjetaFilas, elevacion(tema.color.sombra), { backgroundColor: tema.color.superficie }]}
           >
-            {otras.map((o, i) => (
-              <Pressable
-                key={o.testID}
-                testID={o.testID}
-                onPress={o.onPress}
-                disabled={o.deshabilitado}
-                accessibilityRole="button"
-                style={pressableStyle([styles.filaAccion, i > 0 && { borderTopWidth: 1, borderTopColor: linea }])}
-              >
-                <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base, flex: 1 }}>
-                  {o.etiqueta}
-                </Text>
-                <Glifo nombre="caret-right" size={14} color={tema.color.textoTenue} decorativo />
-              </Pressable>
-            ))}
+            {otras.map((o, i) =>
+              // La pregunta ocupa el lugar de su fila.
+              preguntando && o.testID === `${testID}-desestimar` ? (
+                <PreguntaDesestimar
+                  key={o.testID}
+                  testID={testID}
+                  marcando={marcando}
+                  facturando={estadoFacturar === 'enviando'}
+                  error={errorMarcar}
+                  linea={linea}
+                  onSi={() => void marcarDesestimado()}
+                  onNo={() => setPreguntando(false)}
+                />
+              ) : (
+                <Pressable
+                  key={o.testID}
+                  testID={o.testID}
+                  onPress={o.onPress}
+                  disabled={o.deshabilitado}
+                  accessibilityRole="button"
+                  style={pressableStyle([
+                    styles.filaAccion,
+                    i > 0 && { borderTopWidth: 1, borderTopColor: linea },
+                    o.deshabilitado === true && styles.apagado,
+                  ])}
+                >
+                  <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base, flex: 1 }}>
+                    {o.etiqueta}
+                  </Text>
+                  <Glifo nombre="caret-right" size={14} color={tema.color.textoTenue} decorativo />
+                </Pressable>
+              ),
+            )}
           </View>
           {p.docLink == null && avisarGoogle && (
             <Text testID={`${testID}-sin-doc`} style={tenue}>
@@ -488,13 +549,15 @@ export function DetallePresupuesto({
           )}
 
           {/* La hoja: el presupuesto como documento, con los mismos datos de arriba. No calcula nada. */}
-          <View style={styles.vistaPrevia}>
-            <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.grande }}>
-              Vista previa
-            </Text>
-            <HojaPresupuesto presupuesto={p} nombreComercial={nombreComercial} documento={documento} testID={`${testID}-hoja`} />
-          </View>
-        </ScrollView>
+          {!fallo && (
+            <View style={styles.vistaPrevia}>
+              <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.display, fontSize: tema.tipo.grande }}>
+                Vista previa
+              </Text>
+              <HojaPresupuesto presupuesto={p} nombreComercial={nombreComercial} documento={documento} testID={`${testID}-hoja`} />
+            </View>
+          )}
+        </ScrollFormulario>
 
         <View
           style={[
@@ -536,7 +599,12 @@ export function DetallePresupuesto({
                 onPress={segunda.onPress}
                 disabled={segunda.deshabilitado}
                 accessibilityRole="button"
-                style={pressableStyle([styles.boton, styles.botonSegundo, { backgroundColor: tema.color.superficie, borderColor: linea }])}
+                style={pressableStyle([
+                  styles.boton,
+                  styles.botonSegundo,
+                  { backgroundColor: tema.color.superficie, borderColor: linea },
+                  segunda.deshabilitado === true && styles.apagado,
+                ])}
               >
                 <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base }}>
                   {segunda.etiqueta}
@@ -546,8 +614,14 @@ export function DetallePresupuesto({
             <Pressable
               testID={`${testID}-compartir`}
               onPress={enviarAlCliente}
+              disabled={sinEnvio}
               accessibilityRole="button"
-              style={pressableStyle([styles.boton, styles.botonPrincipal, { backgroundColor: tema.color.acentoSuperficie }])}
+              style={pressableStyle([
+                styles.boton,
+                styles.botonPrincipal,
+                { backgroundColor: tema.color.acentoSuperficie },
+                sinEnvio && styles.apagado,
+              ])}
             >
               <Text style={{ color: tema.color.acentoTexto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base }}>
                 Enviar al cliente
@@ -556,6 +630,58 @@ export function DetallePresupuesto({
           </View>
         </View>
       </View>
+    </View>
+  );
+}
+
+/**
+ * «No me lo tomaron» no tiene vuelta, así que se pregunta antes, en el lugar de la fila. El error es de la
+ * pregunta, que queda abierta para reintentar.
+ */
+function PreguntaDesestimar({ testID, marcando, facturando, error, linea, onSi, onNo }: {
+  testID: string;
+  marcando: boolean;
+  facturando: boolean;
+  error: string | null;
+  linea: string;
+  onSi: () => void;
+  onNo: () => void;
+}) {
+  const tema = useTema();
+  const revelar = useRevelarCampo();
+  const caja = useRef<View>(null);
+  const [quieta, setQuieta] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <View
+      ref={caja}
+      testID={`${testID}-desestimar-pregunta`}
+      onLayout={() => revelar(caja.current)}
+      style={[styles.pregunta, { borderTopColor: linea, gap: tema.espacio.sm }]}
+    >
+      <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+        ¿Marcamos que no te lo tomaron? No se puede volver atrás.
+      </Text>
+      {error != null && (
+        <Text testID={`${testID}-motivo-estado`} style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
+          {error}
+        </Text>
+      )}
+      <FilaBotones
+        botones={[
+          {
+            etiqueta: marcando ? 'Marcando…' : 'Sí, marcar',
+            onPress: onSi,
+            variante: 'peligro',
+            deshabilitado: !quieta || marcando || facturando,
+            testID: `${testID}-desestimar-si`,
+          },
+          { etiqueta: 'No', onPress: onNo, deshabilitado: !quieta || marcando, testID: `${testID}-desestimar-no` },
+        ]}
+      />
     </View>
   );
 }
@@ -622,7 +748,7 @@ function HojaPresupuesto({
           {p.items.map((item) => (
             <View key={item.orden} style={styles.hojaFila}>
               <Text style={[styles.hojaDescripcion, { color: tema.color.texto, fontSize: 12, lineHeight: 17 }]}>{item.descripcion}</Text>
-              <Text style={[styles.hojaCantidad, styles.cifras, { color: tema.color.texto, fontSize: 12, lineHeight: 17 }]}>{item.cantidad}</Text>
+              <Text style={[styles.hojaCantidad, styles.cifras, { color: tema.color.texto, fontSize: 12, lineHeight: 17 }]}>{formatearCantidad(item.cantidad)}</Text>
               <Text style={[styles.hojaPrecio, styles.cifras, { color: tema.color.texto, fontSize: 12, lineHeight: 17 }]}>
                 {formatearImporte(item.precioUnitario)}
               </Text>
@@ -659,6 +785,8 @@ const styles = StyleSheet.create({
   notas: { gap: 8 },
   aviso: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: 14, padding: 12 },
   filaAccion: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 16 },
+  pregunta: { borderTopWidth: 1, paddingVertical: 16 },
+  apagado: { opacity: 0.5 },
   vistaPrevia: { gap: 12 },
   pie: { borderTopWidth: 1, paddingHorizontal: 16, paddingTop: 12, gap: 8 },
   botonesPie: { flexDirection: 'row', gap: 10 },
@@ -671,7 +799,7 @@ const styles = StyleSheet.create({
   hojaBloque: { borderTopWidth: 1, paddingVertical: 12, gap: 3 },
   hojaFila: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
   hojaDescripcion: { flex: 1 },
-  hojaCantidad: { width: 38, textAlign: 'right' },
+  hojaCantidad: { width: 64, textAlign: 'right' },
   hojaPrecio: { width: 92, textAlign: 'right' },
   hojaTotal: { borderTopWidth: 1.5, marginTop: 4, paddingTop: 12, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
 });

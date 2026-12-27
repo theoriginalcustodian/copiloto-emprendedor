@@ -5,6 +5,7 @@ import {
   esResultadoIncierto,
   esSesionCambiada,
   formatearFechaLarga,
+  formatearCantidad,
   formatearImporte,
   type AmbienteAfip,
   type ConfirmarResultado,
@@ -174,7 +175,7 @@ export function PasoResumen({
           <View style={styles.filaResumen}>
             <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>{item.descripcion}</Text>
             <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
-              {item.cantidad} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
+              {formatearCantidad(item.cantidad)} × {formatearImporte(item.precioUnitario)} = {formatearImporte(item.subtotal)}
             </Text>
           </View>
         </Row>
