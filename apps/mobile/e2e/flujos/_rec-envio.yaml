@@ -1,0 +1,29 @@
+# Un envío de la serie de #306: escribe, espera ESPERA ms, toca Enviar y captura al segundo y a los 5 segundos.
+appId: app.copiloto.emprendedor.e2e
+---
+- evalScript: ${output.n = (output.n || 0) + 1}
+- tapOn:
+    id: chat-composer
+- inputText: envio numero ${output.n}
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: ${ESPERA}
+- takeScreenshot: s${output.n}-a-antes
+- tapOn:
+    id: chat-enviar
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "1000"
+- takeScreenshot: s${output.n}-b-1s
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "4000"
+- runFlow:
+    when:
+      visible:
+        id: chat-enviar
+    commands:
+      - takeScreenshot: s${output.n}-QUEDO

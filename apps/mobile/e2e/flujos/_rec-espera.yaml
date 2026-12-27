@@ -1,0 +1,8 @@
+# Espera fija de MS milisegundos (Maestro no tiene «dormir»).
+appId: app.copiloto.emprendedor.e2e
+---
+- extendedWaitUntil:
+    visible:
+      id: no-existe-espera
+    timeout: ${MS}
+    optional: true

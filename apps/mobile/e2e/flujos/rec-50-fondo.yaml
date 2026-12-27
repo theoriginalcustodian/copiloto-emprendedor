@@ -1,0 +1,49 @@
+# Prueba de E1.93 (no mergear): abrir la app con 300 mensajes guardados y mirar cuánto tarda en llegar al final.
+appId: app.copiloto.emprendedor.e2e
+name: rec-50
+tags: [recorrida]
+onFlowStart:
+  - runFlow: _rec-limpio.yaml
+onFlowComplete:
+  - runFlow: _rec-limpio.yaml
+---
+- runFlow: _rec-alta.yaml
+- runFlow: _rec-abrir-chat.yaml
+- runFlow:
+    file: _rec-decir.yaml
+    env:
+      TEXTO: "hola"
+- extendedWaitUntil:
+    visible:
+      id: chat-burbuja-odobi
+    timeout: 60000
+- runScript:
+    file: ../scripts/ayuda.js
+    env:
+      QUE: hilo
+      TEXTO: ""
+# Mi día abre tapando la charla: se sube arrastrando desde el campo (tocarlo sólo abre el teclado).
+- extendedWaitUntil:
+    visible:
+      id: chat-composer-tocar
+    timeout: 60000
+- swipe:
+    from:
+      id: chat-composer-tocar
+    direction: UP
+    duration: 400
+- takeScreenshot: h1-al-subir
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "3000"
+- takeScreenshot: h2-a-los-3s
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "5000"
+- takeScreenshot: h3-a-los-8s
+- runFlow:
+    file: _rec-espera.yaml
+    env:
+      MS: "30000"
