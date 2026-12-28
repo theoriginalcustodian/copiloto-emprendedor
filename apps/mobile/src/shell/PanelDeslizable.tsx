@@ -469,6 +469,8 @@ export function PanelDeslizable({
   const arrastreCuerpo = useMemo(() => ({ enTope, refGestoCuerpo }), [enTope, refGestoCuerpo]);
   // SM-P5: alto del teclado visible (0 = cerrado). Ver `levantarPorTeclado`. `keyboardDid*` porque Android no emite `Will*`.
   const teclado = useSharedValue(0);
+  // DIAGNÓSTICO, no se mergea: con «DIAG» escrito, el gesto vuelve a llamar al registro de la tercera medición.
+  const diag = useSharedValue(false);
   const margenBarra = useMargenBarraSistema();
   useEffect(() => {
     const abre = Keyboard.addListener('keyboardDidShow', (e) => {
@@ -483,6 +485,7 @@ export function PanelDeslizable({
     });
     // DoD 4: si el `hide` no llega, el alto no puede quedar pegado — se reconcilia con el foco real del campo.
     const reconciliador = setInterval(() => {
+      diag.value = (globalThis as { diagE1146?: boolean }).diagE1146 === true;
       if (teclado.value > 0) {
         teclado.value = reconciliarTeclado(teclado.value, TextInput.State.currentlyFocusedInput() != null);
       }
@@ -492,7 +495,7 @@ export function PanelDeslizable({
       cierra.remove();
       clearInterval(reconciliador);
     };
-  }, [teclado, margenBarra]);
+  }, [teclado, margenBarra, diag]);
   /**
    * Recorrido real, medido con `onLayout` de la raíz. Vive en un shared value porque lo leen los
    * worklets del gesto (hilo de UI), no React.
@@ -646,6 +649,7 @@ export function PanelDeslizable({
               : 0;
         // Un arrastre que vuelve a su lugar no cambia de campo: ahí el teclado sigue.
         if (destino > 0 !== inicio.value > 0) runOnJS(soltarTeclado)();
+        if (diag.value) runOnJS(console.log)('FOCO onEnd', Math.round(inicio.value), Math.round(panelY.value), Math.round(max), Math.round(e.translationY), Math.round(e.velocityY), destino);
         if (destino === max) runOnJS(avisarBajada)();
         panelY.value = withSpring(
           destino,
@@ -701,7 +705,7 @@ export function PanelDeslizable({
           } else if (decision === 'fallar') estado.fail();
         }),
     };
-  }, [panelY, inicio, recorrido, setPanelAbajo, avisarBajada, soltarTeclado, insetTop, cuerpoY0, cuerpoActivo, enTope, refGestoCuerpo, capturaViva]);
+  }, [panelY, inicio, recorrido, setPanelAbajo, avisarBajada, soltarTeclado, insetTop, cuerpoY0, cuerpoActivo, enTope, refGestoCuerpo, capturaViva, diag]);
   const { gestoAsa, gestoPie, gestoPestana, gestoCuerpo } = gestos;
 
   // SM-P5: el techo del recorrido cambia cuando entra/sale el teclado; `panelY` lo sigue si estaba abajo. En el hilo

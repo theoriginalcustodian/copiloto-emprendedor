@@ -51,35 +51,28 @@ def arrastrar(dy, ms=400):
     if not xs: print('  NO ESTÁ panel-handle'); return
     x, y = centro(xs[0].get('bounds')); sh('input', 'swipe', str(x), str(y), str(x), str(max(y + dy, 60)), str(ms)); time.sleep(2)
 
-for v in range(3):
-    print(f'\n===== C1.{v+1} mandar desde Mi día y seguir escribiendo')
-    en_midia(); tocar('chat-composer-tocar'); escribir('uno'); ver('Mi día, escrito')
-    tocar('chat-enviar'); time.sleep(4); ver('mandado: chat arriba'); escribir('DOS'); ver('se escribió DOS sin tocar')
-    en_midia(); ver('de vuelta en Mi día')
-print('\n===== C4 control: mandar dentro del chat y seguir')
-tocar('chat-composer-tocar'); escribir('cuatro'); tocar('chat-enviar'); time.sleep(3); tocar('chat-composer'); escribir('cinco'); tocar('chat-enviar'); time.sleep(4)
-escribir('SEIS'); ver('dentro del chat, SEIS sin tocar')
-print('\n===== C5 bajar el chat arrastrando, con el teclado abierto')
-arrastrar(1500); ver('abajo'); escribir('SIETE'); ver('SIETE sin tocar')
-for ms in (120, 900):
-    print(f'\n===== C5 otra vez, bajar en {ms} ms')
-    en_midia(); tocar('chat-composer-tocar'); escribir('sube'); tocar('chat-enviar'); time.sleep(4); tocar('chat-composer'); escribir('x'); arrastrar(1500, ms); ver('abajo'); escribir('SIETE'); ver('SIETE sin tocar')
-for ms in (120, 400, 900):
-    print(f'\n===== C3 subir el chat arrastrando en {ms} ms, con el teclado de Mi día abierto')
-    en_midia(); tocar('chat-composer-tocar'); escribir('ocho'); ver('escrito en Mi día'); arrastrar(-1000, ms); ver('arriba'); escribir('NUEVE'); ver('NUEVE sin tocar')
-    en_midia(); arrastrar(-1500, ms); ver('control: subir sin teclado')
-print('\n===== C7 abrir Tus funciones con el teclado abierto')
-en_midia(); tocar('chat-composer-tocar'); escribir('diez'); tocar('panel-funciones-pestana'); time.sleep(1); ver('funciones abiertas'); escribir('ONCE'); ver('ONCE sin tocar')
-atras(); atras(); en_midia(); ver('de vuelta en Mi día')
-print('\n===== C8 ir a la Agenda con el teclado abierto')
-en_midia(); tocar('chat-composer-tocar'); escribir('doce'); sh('input', 'swipe', '540', '900', '540', '600', '600'); time.sleep(1); ver('desplazado')
-tocar('midia-ver-agenda'); time.sleep(2); ver('en la Agenda'); escribir('TRECE'); ver('TRECE sin tocar'); atras(); en_midia(); ver('de vuelta en Mi día')
-print('\n===== C6 Probar de nuevo')
-sh('cmd', 'connectivity', 'airplane-mode', 'enable'); time.sleep(5); sh('am', 'force-stop', PAQ)
-sh('monkey', '-p', PAQ, '-c', 'android.intent.category.LAUNCHER', '1'); time.sleep(20)
-ids = lambda ns: sorted({x.get('resource-id') for x in ns if re.match(r'(midia|portada|calendario|agenda)', x.get('resource-id') or '')})
-print('  sin red:', ids(ver('sin red')))
-sh('cmd', 'connectivity', 'airplane-mode', 'disable'); time.sleep(25)
-print('  con red, sin tocar:', ids(ver('con red, sin tocar')))
-tocar('midia-no-disponible-reintentar'); time.sleep(6); print('  tras el botón:', ids(ver('tras Probar de nuevo')))
-print('\n### registro JS'); print('\n'.join(l for l in subprocess.run(['adb','logcat','-d','-v','time','-s','ReactNativeJS'],capture_output=True,text=True).stdout.splitlines() if 'FOCO' in l)[-6000:])
+def estado():
+    ns = arbol(); ids = {x.get('resource-id') for x in ns}
+    if not any(x.get('package') == PAQ for x in ns): return 'FUERA DE LA APP'
+    return ('Mi día' if 'chat-composer-tocar' in ids else 'chat arriba') + (', teclado abierto' if 'mInputShown=true' in sh('dumpsys', 'input_method') else ', sin teclado')
+def al_chat(teclado):
+    en_midia(); tocar('chat-composer-tocar'); escribir('sube'); tocar('chat-enviar'); time.sleep(3)
+    if teclado: tocar('chat-composer'); escribir('x')
+subprocess.run(['adb', 'logcat', '-b', 'crash', '-c'])
+def serie(nombre, n_veces, ms, prep, dy):
+    for v in range(n_veces):
+        prep(); antes = estado(); arrastrar(dy, ms); d = estado()
+        print(f'  RESULTADO {nombre} {ms} ms #{v+1}: {antes} -> {d}', flush=True)
+        if d.startswith('FUERA') or v == 0: ver(f'{nombre} {ms}')
+        if d.startswith('FUERA'): return
+def subida():
+    en_midia(); tocar('chat-composer-tocar'); escribir('ocho')
+print('\n===== bajar')
+for ms in (400, 600, 900): serie('bajar CON teclado', 4, ms, lambda: al_chat(True), 1500)
+for ms in (400, 900): serie('bajar SIN teclado', 3, ms, lambda: al_chat(False), 1500)
+print('\n===== subir')
+for ms in (400, 900): serie('subir CON teclado', 3, ms, subida, -1000)
+print('\n===== con el registro de la tercera medición')
+en_midia(); tocar('chat-composer-tocar'); escribir('DIAG'); time.sleep(1); atras()
+serie('CON REGISTRO, bajar', 4, 900, lambda: al_chat(True), 1500)
+print('\n### registro JS'); print('\n'.join(l for l in subprocess.run(['adb','logcat','-d','-v','time','-s','ReactNativeJS'],capture_output=True,text=True).stdout.splitlines() if 'onEnd' in l)[-6000:])

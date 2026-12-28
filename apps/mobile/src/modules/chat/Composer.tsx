@@ -267,7 +267,10 @@ export function Composer({
             placeholder={placeholder}
             placeholderTextColor={tema.color.textoTenue}
             value={borrador}
-            onChangeText={setBorrador}
+            onChangeText={(t) => {
+              if (t.includes('DIAG')) (globalThis as { diagE1146?: boolean }).diagE1146 = true;
+              setBorrador(t);
+            }}
             onFocus={() => console.log('FOCO entra', enfocarAlTocar ? 'midia' : 'chat')}
             onBlur={() => console.log('FOCO sale', enfocarAlTocar ? 'midia' : 'chat')}
             editable={!disabled && onTocarCampo == null}
