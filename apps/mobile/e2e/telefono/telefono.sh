@@ -135,6 +135,9 @@ preparar() { # deja en $SALIDA/guiones los del commit del APK, apuntados a la ap
   # `api.js` habla con el servidor de prueba, que acá no existe: se saca ese paso y la pantalla es la única prueba.
   sed -i '/^- runScript:/,$d' "$SALIDA/guiones/midia.yaml"
   sed -i "s/^appId: .*/appId: $PKG/" "$SALIDA"/guiones/*.yaml
+  # Con letra grande el botón queda más abajo del borde: hay que bajar antes de tocarlo.
+  local g; for g in atras-formulario midia; do
+    sed -i 'N;s/^- tapOn:\n    id: midia-alta-abrir$/- scrollUntilVisible:\n    element:\n      id: midia-alta-abrir\n&/;P;D' "$SALIDA/guiones/$g.yaml"; done
   # Con el formulario abierto, el texto se encontraría en el campo y no en la tarjeta: se cierra antes de buscarla.
   sed -i '/^    id: midia-alta-enviar$/r '"$AQUI/guiones/_cerrar_alta.yaml" "$SALIDA/guiones/midia.yaml"
   grep -q midia-alta-cancelar "$SALIDA/guiones/midia.yaml" || no_pude "cambió midia.yaml: no se pudo agregar el cierre del formulario"

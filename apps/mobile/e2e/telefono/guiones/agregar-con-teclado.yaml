@@ -17,6 +17,9 @@ appId: app.copiloto.emprendedor.e2e
     visible:
       id: midia-alta-abrir
     timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: midia-alta-abrir
 - evalScript: ${output.n = 0}
 - repeat:
     times: 10
