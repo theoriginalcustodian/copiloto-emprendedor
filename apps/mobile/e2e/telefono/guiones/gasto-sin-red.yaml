@@ -27,6 +27,7 @@ appId: app.copiloto.emprendedor.e2e
 - extendedWaitUntil:
     visible:
       id: gasto-error
+      text: "No pudimos confirmar.*|.*conexi[oó]n.*"
     timeout: 60000
 - takeScreenshot: gasto-sin-red
 - scrollUntilVisible:

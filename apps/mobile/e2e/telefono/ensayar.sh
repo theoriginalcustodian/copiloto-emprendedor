@@ -10,6 +10,7 @@ adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put secure immersive_mode_confirmations confirmed
 rc=0; bash "$AQUI/telefono.sh" todo || rc=$?
 grep -rlF prueba1234 "$SALIDA" && { echo "ensayar: la clave quedó en un registro"; rc=1; }
+echo "Fuera de SALIDA, Maestro dejó:"; find ~/.maestro -newer "$ENV_E2E" -type f 2>/dev/null | head -n 20 || true
 mkdir -p salida && cp -r "$SALIDA" salida/
 tail -n 25 "$SALIDA"/*/consola.txt || true
 exit "$rc"

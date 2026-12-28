@@ -34,6 +34,14 @@ appId: app.copiloto.emprendedor.e2e
       - takeScreenshot: agregar-${output.n}-antes
       - tapOn:
           id: midia-alta-enviar
+      # Se vacía al guardar. Se cierra: si no, el texto se encontraría en el campo y no en la tarjeta.
+      - extendedWaitUntil:
+          notVisible:
+            id: midia-alta-texto-input
+            text: ${output.tarea}
+          timeout: 60000
+      - tapOn:
+          id: midia-alta-cancelar
       - waitForAnimationToEnd
       - scrollUntilVisible:
           element:
