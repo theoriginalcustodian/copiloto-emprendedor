@@ -22,8 +22,6 @@ Lo que sigue es el índice del 2026-07-01: sirve para ubicar documentos, no como
 | Doc | Qué contiene |
 |---|---|
 | [2026-06-29-copiloto-emprendedor-roadmap.md](./2026-06-29-copiloto-emprendedor-roadmap.md) | **Superado como plan (2026-12-23).** Roadmap original: fases, decisión MAYOR (fábrica arma B), gaps A/B/C, servicios Composio decididos, decisiones tomadas/abiertas. |
-| [2026-07-01-copiloto-vision-producto-diferencial-pricing.md](./2026-07-01-copiloto-vision-producto-diferencial-pricing.md) | **Visión de producto**: diferencial (correlación cross-servicio), posicionamiento, arquitectura macro (soberana, Graphity + RAG), pricing PLG, panorama competitivo, capa RAG. |
-| [2026-07-01-copiloto-economia-cogs-composio-llm.md](./2026-07-01-copiloto-economia-cogs-composio-llm.md) | **Economía / COGS**: pricing Composio + LLM verificado, modelo de tokens, COGS por tier, soporte agéntico, pendientes de validación (spike #97). |
 
 ---
 
@@ -75,7 +73,6 @@ RAG production-ready multi-tenant (pgvector + hybrid RRF, RLS por cliente/namesp
 
 Índice: `~/.claude/projects/.../memory/MEMORY.md`. Claves para el copiloto:
 - `copiloto-emprendedor-roadmap` — estado + decisión MAYOR.
-- `copiloto-economia-cogs` — COGS Composio+LLM marginal.
 - `tool-overload-routing-agente` — orden de defensas de ruteo de tools.
 - `composio-gateway-ladrillo` — boundary + runbook Composio.
 - `factory-identidad-automatizacion-ia` — identidad/moat.

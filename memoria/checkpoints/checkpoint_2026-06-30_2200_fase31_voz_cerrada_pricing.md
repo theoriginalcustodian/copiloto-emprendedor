@@ -19,7 +19,7 @@ Cerrar la Fase 3.1 del agente de voz en vivo (Canal C) con calidad de demo + ana
 - **Fase 3.1 CERRADA y en main:** TTS migrado Voxtral→**ElevenLabs (voz Valeria es-AR, `9oPKasc15pfAbMr7N6Gs`)** detrás de flag `TTS_PROVIDER=voxtral|elevenlabs`; SYS v3 (español blindado + concordancia de horas + teléfonos deletreados); barge-in (VAD 0.02 vs eco AEC); audio de fondo; log PHI gateado. **PR #99 (código, `365f8a9`) + PR #100 (docs, `9581946`)** mergeados; ramas limpiadas.
 - **Causa raíz "habla raro" (verificada por log real STT→LLM):** el STT Voxtral realtime no acepta forzar idioma → anglifica nombres propios y manda cifras; el LLM los espejaba → fix en el SYS. **Residual "deivid" (TTS pronuncia nombres en inglés) ACEPTADO** = límite de motor.
 - **Relevamiento de parámetros ElevenLabs + clasificación por tier** → `docs/Follow up/2026-06-30-elevenlabs-parametros-pulido-proximo-sprint.md` (las 3 mejoras reales — naturalidad/deivid/latencia — NO requieren Pro/Enterprise).
-- **Análisis de economía + pricing** (memoria `agente-voz-economia-pricing`): COGS ~$41/1000min (TTS=89%); ElevenLabs=suscripción; **por-minuto NO cierra para agenda → SaaS flat $299-399/mes anclado a no-shows/24-7**.
+- **Análisis de economía + pricing** (memoria `agente-voz-economia-pricing`): hecho; las cifras están en el registro interno.
 - **Propagación del cierre:** memoria del spike + MEMORY.md + ROADMAP maestro + roadmap dedicado de voz (Fase 3.1 marcada CERRADA).
 - **Finding de seguridad** (PHI en logs) direccionado: log gateado tras `VOICE_DEBUG_TRANSCRIPTS`.
 - **Aprendizaje de proceso guardado:** no insistir con rotación de keys en dev (memoria `no-insistir-rotacion-keys-desarrollo`).

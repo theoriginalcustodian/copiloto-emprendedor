@@ -67,7 +67,7 @@ preocupación consciente y documentada** de este código.
 Perfil y soul son **estables** (cambian una vez por mes); la memoria **varía cada turno**.
 
 **→ En `system_extra`, lo estable PRIMERO y lo variable DESPUÉS.** Al revés se invalida el prefijo en
-cada turno. Con el LLM en ~95% del COGS (`copiloto-economia-cogs`), el orden de dos strings es
+cada turno. Con el LLM en ~95% del COGS (registro interno), el orden de dos strings es
 dinero.
 
 ---

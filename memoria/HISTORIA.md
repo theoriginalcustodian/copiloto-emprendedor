@@ -81,7 +81,7 @@ metadata:
 - [🏗️ Arquitectura OBJETIVO de PROD = 3 VPS dedicados](copiloto-arquitectura-prod-3-nodos.md) — el VPS actual es SOLO dev.
 - [🧾 Trazabilidad de operaciones vía fact-triple — CANDIDATO](copiloto-trazabilidad-operaciones-fact-triple.md) — grafo = PROYECCIÓN (la DB es SoT).
 - [🔁 Automatizaciones recurrentes durables — post-v1](copiloto-automatizaciones-recurrentes-candidato.md) — la infra existe; falta política + canal.
-- [💵 Economía / COGS (~$1-12/usuario/mes)](copiloto-economia-cogs.md) — LLM ~95% del costo; palancas = prompt caching + tool gating.
+- Economía del producto: en el registro interno. Palancas: prompt caching + tool gating.
 - [🧰 Tool overload — orden de defensas](tool-overload-routing-agente.md) — degrada a ~20-30 tools. Driver = precisión.
 - [🤖 Agente acepta el chat pero NUNCA responde → cuota del LLM](agente-no-responde-revisar-cuota-llm.md) — `429 insufficient_quota` mata el workflow; mirar el journal.
 - [🔬 Eval global con Fable5 zero-context](eval-global-app-fable5-zero-context-pendiente.md) — report-only + 2 auditorías de eficiencia. Gated: al terminar lo pendiente.
