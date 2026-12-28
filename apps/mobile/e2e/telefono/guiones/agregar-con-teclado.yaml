@@ -13,13 +13,7 @@ appId: app.copiloto.emprendedor.e2e
 - waitForAnimationToEnd
 - tapOn:
     id: midia-ver-tablero
-- extendedWaitUntil:
-    visible:
-      id: midia-alta-abrir
-    timeout: 60000
-- scrollUntilVisible:
-    element:
-      id: midia-alta-abrir
+- runFlow: _ir_a_anotar.yaml
 - evalScript: ${output.n = 0}
 - repeat:
     times: 10

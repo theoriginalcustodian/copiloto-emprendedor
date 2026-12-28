@@ -135,9 +135,10 @@ preparar() { # deja en $SALIDA/guiones los del commit del APK, apuntados a la ap
   # `api.js` habla con el servidor de prueba, que acá no existe: se saca ese paso y la pantalla es la única prueba.
   sed -i '/^- runScript:/,$d' "$SALIDA/guiones/midia.yaml"
   sed -i "s/^appId: .*/appId: $PKG/" "$SALIDA"/guiones/*.yaml
-  # Con letra grande el botón queda más abajo del borde: hay que bajar antes de tocarlo.
+  # Con letra grande el botón de anotar queda bajo el borde, y las tarjetas lo empujan al cargar: se espera y se baja hasta él.
   local g; for g in atras-formulario midia; do
-    sed -i 'N;s/^- tapOn:\n    id: midia-alta-abrir$/- scrollUntilVisible:\n    element:\n      id: midia-alta-abrir\n&/;P;D' "$SALIDA/guiones/$g.yaml"; done
+    sed -z -i 's/- extendedWaitUntil:\n    visible:\n      id: midia-alta-abrir\n    timeout: 60000\n/- runFlow: _ir_a_anotar.yaml\n/' "$SALIDA/guiones/$g.yaml"
+    grep -q _ir_a_anotar "$SALIDA/guiones/$g.yaml" || no_pude "cambió $g.yaml: no se pudo agregar la bajada hasta el botón"; done
   # Con el formulario abierto, el texto se encontraría en el campo y no en la tarjeta: se cierra antes de buscarla.
   sed -i '/^    id: midia-alta-enviar$/r '"$AQUI/guiones/_cerrar_alta.yaml" "$SALIDA/guiones/midia.yaml"
   grep -q midia-alta-cancelar "$SALIDA/guiones/midia.yaml" || no_pude "cambió midia.yaml: no se pudo agregar el cierre del formulario"
@@ -153,7 +154,7 @@ guion() { # guion <archivo sin .yaml> <nombre de la corrida>
     "$SALIDA/guiones/$1.yaml") >"$carpeta/consola.txt" 2>&1 </dev/null || rc=$?
   avion_no
   if [ "$rc" = 0 ]; then bien "$2"; else
-    mal "$2: $(tiene -m1 -E "FAILED|Exception|not visible|not found" <"$carpeta/consola.txt" | cut -c1-200)"
+    mal "$2: $(tiene -m1 -E "FAILED|Exception" <"$carpeta/consola.txt" | cut -c1-200)"
     foto "$carpeta/al-fallar"; caidas "$desde" >"$carpeta/caidas.txt"
   fi
   return "$rc"

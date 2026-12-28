@@ -1,0 +1,16 @@
+# En «Tu día», recién tocado «ver tablero»: espera que carguen las tarjetas, que empujan el botón hacia abajo, y baja hasta él.
+appId: app.copiloto.emprendedor.e2e
+---
+- extendedWaitUntil:
+    visible:
+      id: midia-scroll
+    timeout: 60000
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    notVisible:
+      id: midia-cargando
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: midia-alta-abrir
+- waitForAnimationToEnd
