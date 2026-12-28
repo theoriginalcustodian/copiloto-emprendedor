@@ -41,7 +41,7 @@ reales de M5, no antes.
 (export + borrado de datos por tenant) · `status-page` pública · analytics/funnel de producto ·
 impersonation para soporte. No se reevalúan acá — siguen en `2026-07-06-production-readiness-BRIEF-implementacion.md` §3 P2 tal cual.
 
-## 2. Modelo de soporte — decisión ya tomada (2026-07-01, `memoria/copiloto-economia-cogs.md`)
+## 2. Modelo de soporte — decisión ya tomada (2026-07-01, registro interno)
 
 **Sin humano por-cliente. Soporte técnico = agentes (chat conversacional + autohealing).** Humanos
 = sólo casos extremos, infra fija de la agencia (el operador), no algo que escale por cliente.
@@ -110,7 +110,7 @@ de tickear — eso cambia el diseño.
 ## 5. Referencias
 - Brief original (todos los módulos, prioridad de cobro): `2026-07-06-production-readiness-BRIEF-implementacion.md`
 - Assessment (el porqué): `2026-07-06-production-readiness-assessment.md`
-- Decisión de soporte sin-humano: `memoria/copiloto-economia-cogs.md` (operador, 2026-07-01)
+- Decisión de soporte sin-humano: registro interno (operador, 2026-07-01)
 - Pipeline de autosanación real: `apps/copiloto/interceptor_errores.py`, `deposito_traumas.py`, `autosanacion_workflow.py`, `forjador_parches.py`
 
 ## 6. DoD — la beta está lista para abrir (binario, verificable en VPS/device, no autoevaluación)
