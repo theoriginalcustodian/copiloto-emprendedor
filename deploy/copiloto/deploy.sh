@@ -85,15 +85,10 @@ WEB_UNIT="uc-copiloto-web.service"
 WORKER_UNIT="uc-copiloto-worker.service"
 WORKER_SOPORTE_UNIT="uc-copiloto-worker-soporte.service"   # SOP4 -- task_queue propio (agent-soporte)
 
-# Los servicios tienen la ruta de su entorno escrita: instalar en otro (UC_VENV que quedó puesta) le cambiaría
-# los paquetes a quien lo use, y el control de importación aprobaría algo que no corre (E1.147).
-for u in "$WEB_UNIT" "$WORKER_UNIT" "$WORKER_SOPORTE_UNIT"; do
-  _suyo="$(sed -n 's#^ExecStart=\(/.*\)/bin/python .*#\1#p' "$LOCAL/deploy/copiloto/$u" 2>/dev/null || true)"
-  if [ -n "$_suyo" ] && [ "$_suyo" != "$VENV" ]; then
-    echo "ABORT: UC_VENV es $VENV y $u usa $_suyo; no se cambió nada." >&2
-    exit 1
-  fi
-done
+# Instalar en un entorno que no es el de los servicios aprobaría algo que no corre (E1.147).
+# shellcheck source=dependencias.sh
+source "$LOCAL/deploy/copiloto/dependencias.sh"
+deps_exigir_entorno "$LOCAL" "$VENV" || exit 1
 
 # Antes de tocar nada: que las versiones de requirements.txt se puedan instalar. El programa y la lista
 # viajan a una carpeta temporal porque pueden no estar todavía en el servidor.

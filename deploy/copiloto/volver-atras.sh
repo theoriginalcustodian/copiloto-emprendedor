@@ -65,6 +65,12 @@ case "$MODO" in
 esac
 [[ "$COPIAS_MAX" =~ ^[1-9][0-9]*$ ]] || { echo "UC_COPIAS_MAX tiene que ser un entero mayor que 0: '$COPIAS_MAX'" >&2; exit 2; }
 
+if [ "$MODO" = volver ]; then
+  # shellcheck source=dependencias.sh
+  source "$HERE/dependencias.sh"
+  deps_exigir_entorno "$LOCAL" "$VENV" || exit 1
+fi
+
 if [ "$MODO" != listar ] && [ "${UC_CANDADO_TOMADO:-}" != 1 ]; then
   # shellcheck source=guard-deploy.sh
   source "$HERE/guard-deploy.sh"

@@ -538,6 +538,14 @@ antes="$(foto)"; publicar
 verificar "(ent k) con UC_VENV en un entorno que los servicios no usan, publicar corta sin tocar nada" \
   test "$RC" != 0 -a "$(paquetes)" = "$V1" -a "$(foto)" = "$antes" -a "$(copias)" = 0 -a -n "$(grep 'ABORT: UC_VENV' <<<"$SALIDA")"
 
+# Lo mismo al volver: ni siquiera para ir a una copia que usaba el compartido.
+nuevo_mundo srv; instalar A; unidad_con "$S/venv"; va guardar; id_A="$(ultimo_id)"
+instalar B; unidad_con "$S/propio"; python3 -m venv "$S/propio"; instalar_paquetes uc_test_b==2.0
+for u in web worker worker-soporte; do printf 'ExecStart=%s/bin/python x.py\n' "$S/propio" > "$L/deploy/copiloto/uc-copiloto-$u.service"; done
+antes="$(foto)"; va volver "$id_A" --aceptar base --aceptar workflows
+verificar "(ent l) con UC_VENV en el compartido, volver corta sin instalar ahí" \
+  test "$RC" != 0 -a "$(paquetes)" = "uc-test-a==1.0 uc_test_b==2.0 " -a "$(foto)" = "$antes" -a -n "$(grep 'ABORT: UC_VENV' <<<"$SALIDA")"
+
 nuevo_mundo srv; instalar A; unidad_con "$S/venv"
 va guardar; id_A="$(ultimo_id)"
 instalar B; unidad_con "$S/propio"; python3 -m venv "$S/propio"

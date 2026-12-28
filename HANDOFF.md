@@ -223,7 +223,7 @@ mirar qué cambiaría, sin cambiar nada: `dependencias.sh comprobar <venv> requi
 `/opt/uc-copiloto-venv` con otro servicio, que lo sigue usando: no se borra ni se le instala nada. `volver` a una copia de
 aquella época usa ese entorno tal como esté y avisa si cambió desde la copia.
 Se vuelve atrás siempre con el `volver-atras.sh` de `main`: el anterior a este cambio instala en el compartido. Cambiar la ruta
-es cambiar los tres servicios y `UC_VENV` juntos; si no coinciden, `deploy.sh` corta antes de tocar nada.
+es cambiar los tres servicios y `UC_VENV` juntos; si no coinciden, `deploy.sh` y `volver` cortan antes de tocar nada.
 
 Se frena (salida 4) sin cambiar nada si la copia tiene otra versión de los archivos de la base (`--aceptar base`) o de los
 workflows y lo que importan (`--aceptar workflows`). Aceptar workflows puede dejar conversaciones sin responder, reintentando

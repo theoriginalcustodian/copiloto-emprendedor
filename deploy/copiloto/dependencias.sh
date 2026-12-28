@@ -23,6 +23,18 @@ deps_asegurar() {
   echo "Entorno de Python creado: $1"
 }
 
+# Los servicios tienen la ruta de su entorno escrita: con otro UC_VENV se le cambiarían los paquetes a quien lo use.
+deps_exigir_entorno() {  # $1 = árbol local, $2 = UC_VENV
+  local u suyo
+  for u in web worker worker-soporte; do
+    suyo="$(sed -n 's#^ExecStart=\(/.*\)/bin/python .*#\1#p' "$1/deploy/copiloto/uc-copiloto-$u.service" 2>/dev/null || true)"
+    if [ -n "$suyo" ] && [ "$suyo" != "$2" ]; then
+      echo "ABORT: UC_VENV es $2 y uc-copiloto-$u.service usa $suyo; no se cambió nada." >&2
+      return 1
+    fi
+  done
+}
+
 deps_foto() { deps_pip "$1" freeze; }
 
 deps_comprobar() {
