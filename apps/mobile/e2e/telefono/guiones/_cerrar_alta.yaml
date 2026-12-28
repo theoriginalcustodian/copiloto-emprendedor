@@ -1,0 +1,9 @@
+# Lo incluye telefono.sh en midia.yaml: espera que el campo se vacíe (se guardó) y cierra el formulario.
+- extendedWaitUntil:
+    notVisible:
+      id: midia-alta-texto-input
+      text: ${output.tarea}
+    timeout: 60000
+- tapOn:
+    id: midia-alta-cancelar
+- waitForAnimationToEnd

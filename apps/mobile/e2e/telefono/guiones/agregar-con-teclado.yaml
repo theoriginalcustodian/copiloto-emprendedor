@@ -1,0 +1,60 @@
+# #118, parte 9: en Mi día, escribir y tocar «Agregar» sin cerrar el teclado, diez veces: cada una aparece en «tuyas».
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow: _sesion.yaml
+- extendedWaitUntil:
+    visible:
+      id: midia-ver-tablero
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: midia-ver-tablero
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn:
+    id: midia-ver-tablero
+- runFlow: _ir_a_anotar.yaml
+- evalScript: ${output.n = 0}
+- repeat:
+    times: 10
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: midia-alta-abrir
+          direction: UP
+      - tapOn:
+          id: midia-alta-abrir
+      - tapOn:
+          id: midia-alta-texto-input
+      - evalScript: ${output.n = output.n + 1; output.tarea = 'Prueba ' + output.n + ' ' + Date.now()}
+      - inputText: ${output.tarea}
+      - takeScreenshot: agregar-${output.n}-antes
+      - tapOn:
+          id: midia-alta-enviar
+      # Se vacía al guardar. Se cierra: si no, el texto se encontraría en el campo y no en la tarjeta.
+      - extendedWaitUntil:
+          notVisible:
+            id: midia-alta-texto-input
+            text: ${output.tarea}
+          timeout: 60000
+      - tapOn:
+          id: midia-alta-cancelar
+      - waitForAnimationToEnd
+      - scrollUntilVisible:
+          element:
+            id: midia-chip-tuyas
+          direction: UP
+      - tapOn:
+          id: midia-chip-tuyas
+      - extendedWaitUntil:
+          visible:
+            text: ${output.tarea}
+          timeout: 60000
+      - takeScreenshot: agregar-${output.n}-despues
+      # El mismo filtro, otra vez, lo saca.
+      - scrollUntilVisible:
+          element:
+            id: midia-chip-tuyas
+          direction: UP
+      - tapOn:
+          id: midia-chip-tuyas

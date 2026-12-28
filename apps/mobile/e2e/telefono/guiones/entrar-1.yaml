@@ -1,0 +1,43 @@
+# Hasta el campo de la clave. La clave no la escribe Maestro: quedaría en sus registros. No crea cuentas.
+appId: app.copiloto.emprendedor.e2e
+---
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: reveal-entrada-primario
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 1-primera-pantalla
+- tapOn:
+    id: reveal-entrada-primario
+- tapOn:
+    id: metodo-mail
+- tapOn:
+    id: registro-ir-ingreso
+- tapOn:
+    id: login-email
+- inputText: ${CORREO}
+- waitForAnimationToEnd
+# La mira una persona: Maestro da por visible lo que tapa el teclado.
+- takeScreenshot: 2-teclado-correo
+- hideKeyboard
+- assertVisible:
+    id: login-screen
+# «Atrás» vuelve un paso, a elegir cómo entrar, sin cerrar la app. Desde ahí el mail lleva directo al ingreso, con lo escrito.
+- back
+- extendedWaitUntil:
+    visible:
+      id: metodo-mail
+    timeout: 30000
+- tapOn:
+    id: metodo-mail
+- extendedWaitUntil:
+    visible:
+      id: login-email
+      text: ${CORREO}
+    timeout: 30000
+- tapOn:
+    id: login-password
+- waitForAnimationToEnd

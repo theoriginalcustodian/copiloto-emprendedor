@@ -1,0 +1,22 @@
+# Abre la app con la sesión que ya está iniciada. Reemplaza a `_alta` y `_entrar` del repo del código, que borran los datos.
+appId: app.copiloto.emprendedor.e2e
+---
+- stopApp
+- waitForAnimationToEnd
+- launchApp:
+    clearState: false
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana|tutorial-saltar
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: tutorial-saltar
+    commands:
+      - tapOn:
+          id: tutorial-saltar
+- assertNotVisible:
+    id: login-screen
+- waitForAnimationToEnd

@@ -1,0 +1,30 @@
+# Con la clave ya escrita: entra y comprueba que la cuenta sea la de prueba.
+appId: app.copiloto.emprendedor.e2e
+---
+- hideKeyboard
+- tapOn:
+    id: login-submit
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana|tutorial-saltar
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: tutorial-saltar
+    commands:
+      - tapOn:
+          id: tutorial-saltar
+- tapOn:
+    id: panel-funciones-pestana
+- waitForAnimationToEnd
+- tapOn:
+    id: escritorio-avatar
+- waitForAnimationToEnd
+- tapOn:
+    id: ajuste-tile-cuenta
+- extendedWaitUntil:
+    visible:
+      id: cuenta-email
+      text: ${CORREO}
+    timeout: 60000
