@@ -22,6 +22,7 @@ on:
       - apps/mobile/e2e/correr-android.sh
       - apps/mobile/e2e/preparar-maestro.sh
       - apps/mobile/e2e/flujos/**
+      - apps/mobile/e2e/telefono/**
       - apps/mobile/e2e/scripts/**
       - apps/mobile/e2e/plugin/**
 permissions:
@@ -167,7 +168,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -timezone America/Argentina/Buenos_Aires > salida/emulador.txt 2>&1
-          script: bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"
+          script: bash apps/mobile/e2e/telefono/ensayar.sh "$APK"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

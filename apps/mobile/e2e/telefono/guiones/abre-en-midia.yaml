@@ -1,0 +1,12 @@
+# #118, parte 8: cerrar del todo y abrir, diez veces: siempre Mi día, nunca «Tus funciones».
+appId: app.copiloto.emprendedor.e2e
+---
+- repeat:
+    times: 10
+    commands:
+      - runFlow: _sesion.yaml
+      - assertVisible:
+          id: pantalla-midia
+      - assertNotVisible:
+          id: tile-gastos
+- takeScreenshot: abre-en-midia

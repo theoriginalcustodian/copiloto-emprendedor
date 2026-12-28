@@ -1,0 +1,48 @@
+# #118, parte 11 (#350): sin internet, guardar un gasto dice que no se pudo y no pierde lo escrito. Al final se descarta.
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow: _sesion.yaml
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: gastos
+- extendedWaitUntil:
+    visible:
+      id: gastos-nuevo
+    timeout: 60000
+- setAirplaneMode: enabled
+- tapOn:
+    id: gastos-nuevo
+- waitForAnimationToEnd
+- tapOn:
+    id: gasto-monto-input
+- inputText: "4321"
+- takeScreenshot: gasto-teclado
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: gasto-guardar
+- tapOn:
+    id: gasto-guardar
+- extendedWaitUntil:
+    visible:
+      id: gasto-error
+    timeout: 60000
+- takeScreenshot: gasto-sin-red
+- scrollUntilVisible:
+    element:
+      id: gasto-monto-input
+    direction: UP
+- assertVisible:
+    id: gasto-monto-input
+    text: ".*4.?321.*"
+# Se descarta con la red todavía cortada: así no llega al servidor.
+- back
+- extendedWaitUntil:
+    visible:
+      text: "Descartar"
+    timeout: 30000
+- tapOn:
+    text: "Descartar"
+- stopApp
+- setAirplaneMode: disabled
