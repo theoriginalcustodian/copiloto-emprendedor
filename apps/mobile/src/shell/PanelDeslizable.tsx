@@ -513,6 +513,12 @@ export function PanelDeslizable({
   useEffect(() => {
     alBajarRef.current = alBajar;
   }, [alBajar]);
+  /**
+   * E1.146: Mi día y el chat tienen cada uno su campo, y el que se deja de ver no suelta el foco solo: el teclado
+   * queda abierto y lo que se escribe cae en el campo escondido. Se suelta ANTES de mover el panel, para que nada
+   * de lo tecleado durante la animación se pierda.
+   */
+  const soltarTeclado = useCallback(() => Keyboard.dismiss(), []);
   const avisarBajada = useCallback(() => {
     alBajarRef.current?.();
   }, []);
@@ -538,12 +544,13 @@ export function PanelDeslizable({
   useEffect(() => {
     if (senalSubir === undefined || senalSubir === senalPrevia.current) return;
     senalPrevia.current = senalSubir;
+    if (panelY.value > 0) soltarTeclado(); // con el chat ya arriba, el teclado es suyo
     // Mismo criterio que el snap del gesto: el estado se actualiza cuando la animación TERMINA,
     // para no commitear el árbol de React mientras el panel se está moviendo.
     panelY.value = withTiming(0, CONFIG_SNAP, (finished) => {
       if (finished) runOnJS(setPanelAbajo)(false);
     });
-  }, [senalSubir, panelY, setPanelAbajo]);
+  }, [senalSubir, panelY, setPanelAbajo, soltarTeclado]);
 
   // Baja el panel cuando llega la señal. Mismo criterio que la de subir: el primer render no cuenta y el
   // estado se asienta cuando la animación TERMINA. Sin recorrido medido no se inventa un destino (igual
@@ -555,11 +562,12 @@ export function PanelDeslizable({
     senalBajarPrevia.current = senalBajar;
     const max = recorrido.value;
     if (max <= 0) return;
+    soltarTeclado();
     avisarBajada();
     panelY.value = withTiming(max, CONFIG_SNAP, (finished) => {
       if (finished) runOnJS(setPanelAbajo)(true);
     });
-  }, [senalBajar, panelY, recorrido, avisarBajada, setPanelAbajo]);
+  }, [senalBajar, panelY, recorrido, avisarBajada, soltarTeclado, setPanelAbajo]);
 
   // 🔴 **El `useMemo` no es una optimización: Gesture Handler v2 lo exige.** Sin él se construye un
   // objeto de gesto NUEVO en cada render y `GestureDetector` re-adjunta el recognizer, que pierde su
@@ -587,6 +595,7 @@ export function PanelDeslizable({
       // salta arriba por un cuadro. `finished` es false si otra animación interrumpió a esta: ahí el
       // estado lo fija quien interrumpió, y pisarlo dejaría el espejo mintiendo sobre dónde está el
       // panel.
+      runOnJS(soltarTeclado)();
       if (destino === max) runOnJS(avisarBajada)();
       panelY.value = withTiming(destino, CONFIG_SNAP, (finished) => {
         if (finished) runOnJS(setPanelAbajo)(destino === max);
@@ -635,6 +644,8 @@ export function PanelDeslizable({
             : panelY.value > max / 2
               ? max
               : 0;
+        // Un arrastre que vuelve a su lugar no cambia de campo: ahí el teclado sigue.
+        if (destino > 0 !== inicio.value > 0) runOnJS(soltarTeclado)();
         if (destino === max) runOnJS(avisarBajada)();
         panelY.value = withSpring(
           destino,
@@ -690,7 +701,7 @@ export function PanelDeslizable({
           } else if (decision === 'fallar') estado.fail();
         }),
     };
-  }, [panelY, inicio, recorrido, setPanelAbajo, avisarBajada, insetTop, cuerpoY0, cuerpoActivo, enTope, refGestoCuerpo, capturaViva]);
+  }, [panelY, inicio, recorrido, setPanelAbajo, avisarBajada, soltarTeclado, insetTop, cuerpoY0, cuerpoActivo, enTope, refGestoCuerpo, capturaViva]);
   const { gestoAsa, gestoPie, gestoPestana, gestoCuerpo } = gestos;
 
   // SM-P5: el techo del recorrido cambia cuando entra/sale el teclado; `panelY` lo sigue si estaba abajo. En el hilo
@@ -708,6 +719,14 @@ export function PanelDeslizable({
     () => progresoConversacion(panelY.value, recorrido.value),
     (p) => {
       if (progreso != null) progreso.value = p;
+    },
+  );
+
+  // E1.146: «Tus funciones» también se lleva el campo de Mi día (ver `translacionPanel`).
+  useAnimatedReaction(
+    () => (ocultarTira?.value ?? 0) > 0.01,
+    (tapado, antes) => {
+      if (tapado && antes === false) runOnJS(soltarTeclado)();
     },
   );
 

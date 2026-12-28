@@ -197,6 +197,8 @@ describe('PantallaAgenda (BL-J13)', () => {
     await fireEvent.press(screen.getByTestId('agenda-reintentar'));
     await waitFor(() => expect(screen.getByTestId('agenda-grupo-hoy')).toBeTruthy());
     expect(mockLeer).toHaveBeenCalledTimes(2);
+    // E1.146: si se cayó la red se cayó todo; también se vuelve a pedir lo que no es la agenda.
+    expect([mockListarCatalogo, mockVenc].map((m) => m.mock.calls.length)).toEqual([2, 2]);
   });
 
   it('🔴 «Nuevo evento» deja el pedido para el CHAT PRINCIPAL y cierra el glass (no escribe en Calendar)', async () => {
