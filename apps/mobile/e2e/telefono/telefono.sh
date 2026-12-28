@@ -138,8 +138,7 @@ preparar() { # deja en $SALIDA/guiones los del commit del APK, apuntados a la ap
   # Con el formulario abierto, el texto se encontraría en el campo y no en la tarjeta: se cierra antes de buscarla.
   sed -i '/^    id: midia-alta-enviar$/r '"$AQUI/guiones/_cerrar_alta.yaml" "$SALIDA/guiones/midia.yaml"
   grep -q midia-alta-cancelar "$SALIDA/guiones/midia.yaml" || no_pude "cambió midia.yaml: no se pudo agregar el cierre del formulario"
-  # Maestro da todos los permisos al abrir: acá quedan como en un teléfono nuevo.
-  sed -i -E 's/^( *)clearState: false$/&\n\1permissions: { all: unset }/' "$SALIDA"/guiones/*.yaml
+  # Maestro le da a la app el micrófono y la cámara al abrirla: sin eso, el pedido de Android tapa la pantalla al entrar.
   ! grep -rniE "^[^#]*(clearState: true|- clearState|clearKeychain|runScript|registro-submit|factura|misdatos|mercado|t[eé]rmino|legal|borrar|eliminar|cobr)" "$SALIDA/guiones" ||
     no_pude "un guion borra, crea una cuenta, factura, cobra, acepta términos o corre un script: no se sigue"
 }
