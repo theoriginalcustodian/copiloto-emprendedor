@@ -419,3 +419,19 @@ def test_E1141_adversarial_el_pedido_de_otra_cuenta_ambiente_cliente_o_importe_n
     for otro in ({"ambiente": "dev"}, {"doc_nro": "1"}, {"total": 100.01}, {"punto_venta": 2}, {"tipo_cbte": 6},
                  {"cuit": "20222222223"}, {"doc_tipo": 80}):
         assert a.nros_pedidos(**{**venta, **otro}) == [], otro
+
+
+@pytest.mark.parametrize("sin_ambiente", [False, True], ids=["fila-con-ambiente", "fila-sin-ambiente"])
+def test_E1141_un_numero_pedido_que_ya_esta_en_el_libro_no_se_vuelve_a_tomar(m, conn_de_tenant, sin_ambiente):
+    arca = m.arca["prod"]
+    m.emitir(factura(), "primera")
+    if sin_ambiente:        # una fila que no dice su ambiente: la reconoce el CAE, no el filtro del pedido
+        with conn_de_tenant(m.cid)().cursor() as cur:
+            cur.execute("UPDATE uc_factory.afip_comprobantes SET ambiente=NULL WHERE cliente_id=%s", (m.cid,))
+    arca.consultas = 0
+
+    r = m.emitir(factura(), "segunda")
+
+    assert (r["duplicado"], r["nro"], facturas(arca)) == (False, 2, [1, 2])
+    if not sin_ambiente:    # con la fila en el libro no hay nada que preguntarle a ARCA
+        assert arca.consultas == 0
