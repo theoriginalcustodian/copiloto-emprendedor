@@ -9,7 +9,7 @@
 # GH, venv en el VPS -- también específico de cada lado).
 #
 # `PYTHON_BIN` parametriza el intérprete: en el VPS es el venv (`sync-test-backend.sh` pasa
-# `/opt/uc-copiloto-venv/bin/python`), en GH Actions es el `python` que `setup-python` puso en el PATH.
+# `/opt/uc-copiloto-app-venv/bin/python`), en GH Actions es el `python` que `setup-python` puso en el PATH.
 #
 # Args opcionales: si se pasan, reemplazan el default "collect + suite completa" por un solo
 # `pytest` con esos args -- el mismo contrato que ya tenía `sync-test-backend.sh` para correr un

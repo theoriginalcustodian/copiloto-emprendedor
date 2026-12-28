@@ -11,7 +11,7 @@ Environment=PYTHONPATH=/opt/uc-repos/copiloto/motor:/opt/uc-repos/copiloto/deplo
 EnvironmentFile=/etc/unreal-copilot/copiloto.env
 EnvironmentFile=/etc/unreal-copilot/fusion-pg.env
 EnvironmentFile=/etc/unreal-copilot/fusion-supabase.env
-ExecStart=/opt/uc-copiloto-venv/bin/python -m serve
+ExecStart=/opt/uc-copiloto-app-venv/bin/python -m serve
 Restart=always
 RestartSec=5
 StandardOutput=journal

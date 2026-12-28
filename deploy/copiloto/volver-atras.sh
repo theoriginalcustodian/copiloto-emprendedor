@@ -10,7 +10,7 @@
 #
 # Parámetros (mismos nombres y defaults que deploy.sh):
 #   UC_DEPLOY_HOST (unreal-copilot) · UC_DEPLOY_PATH (/opt/uc-repos/copiloto) · UC_ENV_DIR (/etc/unreal-copilot)
-#   UC_VENV (/opt/uc-copiloto-venv) · COPILOTO_WEB_PORT (8099) · UC_POLLER_TIMEOUT (60)
+#   UC_VENV (/opt/uc-copiloto-app-venv) · COPILOTO_WEB_PORT (8099) · UC_POLLER_TIMEOUT (60)
 #   UC_COPIAS_DIR (<UC_DEPLOY_PATH>-copias) · UC_COPIAS_MAX (6) · UC_UNIT_DIR (/etc/systemd/system)
 #   UC_CANDADO_TOMADO=1  lo pasan deploy.sh y sync-web.sh, que ya tienen el candado.
 #
@@ -23,7 +23,7 @@ LOCAL="$(cd "$HERE/../.." && pwd)"
 HOST="${UC_DEPLOY_HOST:-unreal-copilot}"
 REMOTE="${UC_DEPLOY_PATH:-/opt/uc-repos/copiloto}"
 ENVDIR="${UC_ENV_DIR:-/etc/unreal-copilot}"
-VENV="${UC_VENV:-/opt/uc-copiloto-venv}"
+VENV="${UC_VENV:-/opt/uc-copiloto-app-venv}"
 WEB_PORT="${COPILOTO_WEB_PORT:-8099}"
 COPIAS_DIR="${UC_COPIAS_DIR:-${REMOTE}-copias}"
 COPIAS_MAX="${UC_COPIAS_MAX:-6}"
@@ -64,6 +64,12 @@ case "$MODO" in
   *) uso ;;
 esac
 [[ "$COPIAS_MAX" =~ ^[1-9][0-9]*$ ]] || { echo "UC_COPIAS_MAX tiene que ser un entero mayor que 0: '$COPIAS_MAX'" >&2; exit 2; }
+
+if [ "$MODO" = volver ]; then
+  # shellcheck source=dependencias.sh
+  source "$HERE/dependencias.sh"
+  deps_exigir_entorno "$LOCAL" "$VENV" || exit 1
+fi
 
 if [ "$MODO" != listar ] && [ "${UC_CANDADO_TOMADO:-}" != 1 ]; then
   # shellcheck source=guard-deploy.sh

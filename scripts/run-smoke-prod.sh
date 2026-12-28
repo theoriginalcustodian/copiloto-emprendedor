@@ -51,10 +51,10 @@ if [ -n "$WAV" ]; then
 fi
 {
   echo "# smoke beta e2e · sha=$(git -C "$ROOT" rev-parse HEAD) · $(date -u +%FT%TZ) · host=$HOST · tmpdir_remoto=$TMPDIR_REMOTO"
-  ssh "$HOST" "set -a; . /etc/unreal-copilot/copiloto.env; . /etc/unreal-copilot/fusion-pg.env; . /etc/unreal-copilot/fusion-supabase.env; set +a; export UC_ME_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/me_contrato.py'; export UC_LOGIN_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/auth_login_contrato.py'; export UC_CHAT_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/chat_contrato.py'; export UC_REPLY_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/reply_contrato.py'; export UC_CATALOG_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/catalog_contrato.py'; export UC_WARM_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/warm_contrato.py'; cd '$TMPDIR_REMOTO' && /opt/uc-copiloto-venv/bin/python smoke_beta_e2e.py"
+  ssh "$HOST" "set -a; . /etc/unreal-copilot/copiloto.env; . /etc/unreal-copilot/fusion-pg.env; . /etc/unreal-copilot/fusion-supabase.env; set +a; export UC_ME_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/me_contrato.py'; export UC_LOGIN_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/auth_login_contrato.py'; export UC_CHAT_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/chat_contrato.py'; export UC_REPLY_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/reply_contrato.py'; export UC_CATALOG_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/catalog_contrato.py'; export UC_WARM_CONTRATO_PATH='$REMOTE_REPO/apps/copiloto/warm_contrato.py'; cd '$TMPDIR_REMOTO' && /opt/uc-copiloto-app-venv/bin/python smoke_beta_e2e.py"
   echo "# exit=$?"
   # Corre siempre, falle o no el primero. Carga sólo smoke.env: el resto lo hereda del servicio vivo.
-  ssh "$HOST" "if [ -f /etc/unreal-copilot/smoke.env ]; then set -a; . /etc/unreal-copilot/smoke.env; set +a; fi; export UC_REPO_DESPLEGADO='$REMOTE_REPO'; cd '$TMPDIR_REMOTO' && /opt/uc-copiloto-venv/bin/python smoke_integraciones.py $VOZ_ARG"
+  ssh "$HOST" "if [ -f /etc/unreal-copilot/smoke.env ]; then set -a; . /etc/unreal-copilot/smoke.env; set +a; fi; export UC_REPO_DESPLEGADO='$REMOTE_REPO'; cd '$TMPDIR_REMOTO' && /opt/uc-copiloto-app-venv/bin/python smoke_integraciones.py $VOZ_ARG"
   echo "# exit_integraciones=$?"
 } > "$OUT" 2>&1
 rc=$(grep -o '^# exit=[0-9]*' "$OUT" | tail -1 | cut -d= -f2)

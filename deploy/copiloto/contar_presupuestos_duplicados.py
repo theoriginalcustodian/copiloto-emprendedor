@@ -13,7 +13,7 @@ superior — dos presupuestos legítimos idénticos seguidos también cuentan.
 Control positivo: si ningún tenant ve NINGÚN presupuesto propio, se grita (el instrumento estaría ciego).
 
 Uso (en el VPS, con los env de prod sourceados):
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/contar_presupuestos_duplicados.py [--ventana 10]
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/contar_presupuestos_duplicados.py [--ventana 10]
 """
 from __future__ import annotations
 

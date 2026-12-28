@@ -6,8 +6,8 @@ así que cualquier medición de «pocas filas» lo dejaba inutilizado (2026-11-0
 
 DRY-RUN POR DEFECTO: cuenta las filas por tabla y no cambia nada. Para aplicar: `--ejecutar`. Idempotente.
 
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/resetear-vacio-e2e.py
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/resetear-vacio-e2e.py --ejecutar
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/resetear-vacio-e2e.py
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/resetear-vacio-e2e.py --ejecutar
 
 Guardas, todas fail-closed:
 - El tenant se resuelve por el email canónico y se aborta si no resuelve exactamente UNA fila.

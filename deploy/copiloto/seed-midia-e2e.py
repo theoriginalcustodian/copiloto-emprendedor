@@ -16,8 +16,8 @@ DRY-RUN POR DEFECTO. Para aplicar: `--ejecutar`. Idempotente: cada dato nace con
 fijo (`seed-midia-*`) y los stores reales ya deduplican por indice unico — correrlo dos veces no
 duplica nada; el presupuesto ademas se re-backdatea al mismo valor cada vez (UPDATE, no INSERT).
 
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/seed-midia-e2e.py
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/seed-midia-e2e.py --ejecutar
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/seed-midia-e2e.py
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/seed-midia-e2e.py --ejecutar
 """
 from __future__ import annotations
 

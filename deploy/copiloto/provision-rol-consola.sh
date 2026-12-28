@@ -129,7 +129,7 @@ limpiar_sonda() {
 }
 trap 'limpiar_sonda; rm -f "$TMP"' EXIT
 
-/opt/uc-copiloto-venv/bin/python - "$DSN" "$TENANT_A" "$TENANT_B" "$SONDA" "$PGSCHEMA" <<'PY'
+/opt/uc-copiloto-app-venv/bin/python - "$DSN" "$TENANT_A" "$TENANT_B" "$SONDA" "$PGSCHEMA" <<'PY'
 import os, sys, psycopg2
 
 dsn_nuevo, tenant_a, tenant_b, sonda, schema = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]

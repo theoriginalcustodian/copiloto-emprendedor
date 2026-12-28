@@ -21,7 +21,7 @@ LOCAL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOST="${UC_DEPLOY_HOST:-unreal-copilot}"
 REMOTE="${UC_DEPLOY_PATH:-/opt/uc-repos/copiloto}"
 ENVDIR="${UC_ENV_DIR:-/etc/unreal-copilot}"
-VENV="${UC_VENV:-/opt/uc-copiloto-venv}"
+VENV="${UC_VENV:-/opt/uc-copiloto-app-venv}"
 
 SHA="?"; MAIN="?"; SUCIOS="?"; JOBS="?"; E2E="?"
 if [ "$MODO" = publicar ]; then

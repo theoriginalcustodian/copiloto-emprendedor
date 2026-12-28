@@ -32,7 +32,7 @@ AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIR="${UC_BAJAR_DIR:-/var/lib/uc-bajar-version}"
 CLON="${UC_BAJAR_CLON:-$DIR/repo}"
 REMOTE="${UC_DEPLOY_PATH:-/opt/uc-repos/copiloto}"
-VENV="${UC_VENV:-/opt/uc-copiloto-venv}"
+VENV="${UC_VENV:-/opt/uc-copiloto-app-venv}"
 WEB_PORT="${COPILOTO_WEB_PORT:-8099}"
 PLAZO_S="${UC_BAJAR_PLAZO_S:-7200}"
 # Lo que sólo se hace desde la PC.

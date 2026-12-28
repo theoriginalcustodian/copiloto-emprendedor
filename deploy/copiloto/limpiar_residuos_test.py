@@ -9,8 +9,8 @@ Entre ellas hay certificados de PRODUCCIÓN generados durante los spikes: no deb
 
 DRY-RUN POR DEFECTO. Para borrar de verdad: `--ejecutar`.
 
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/limpiar_residuos_test.py            # muestra
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/limpiar_residuos_test.py --ejecutar  # borra
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/limpiar_residuos_test.py            # muestra
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/limpiar_residuos_test.py --ejecutar  # borra
 
 Los tenants REALES no se tocan: el criterio es exactamente "no existe en uc_factory.tenants". El
 tenant de pruebas de facturación tiene su fila, así que queda intacto — igual se lista al final para

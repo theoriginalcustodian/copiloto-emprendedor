@@ -9,7 +9,7 @@ service_role para el cleanup). Cero deps extra: httpx + psycopg2 ya están en el
 Uso (en el VPS):
     set -a; . /etc/unreal-copilot/copiloto.env; . /etc/unreal-copilot/fusion-pg.env; \\
             . /etc/unreal-copilot/fusion-supabase.env; set +a
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/smoke_beta_e2e.py
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/smoke_beta_e2e.py
 
 Parametrizable por env: SMOKE_BASE (default http://127.0.0.1:8099) · SMOKE_CHAT_TIMEOUT (default 120).
 Hace 2 chats con LLM real (COGS ~centavos). Correr antes de abrir la app a testers / tras cada deploy.

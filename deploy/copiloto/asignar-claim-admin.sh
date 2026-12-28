@@ -32,7 +32,7 @@ ENVDIR="$1"; COPILOTO_SRC="$2"; COPILOTO_REF="$3"; EMAIL="$4"
 set -a; . "$ENVDIR/fusion-supabase.env"; set +a
 : "${SUPABASE_URL:?falta SUPABASE_URL}"; : "${SERVICE_ROLE_KEY:?falta SERVICE_ROLE_KEY}"
 
-/opt/uc-copiloto-venv/bin/python - "$COPILOTO_SRC" "$COPILOTO_REF" "$EMAIL" <<'PY'
+/opt/uc-copiloto-app-venv/bin/python - "$COPILOTO_SRC" "$COPILOTO_REF" "$EMAIL" <<'PY'
 import sys
 
 copiloto_src, copiloto_ref, email = sys.argv[1], sys.argv[2], sys.argv[3]
