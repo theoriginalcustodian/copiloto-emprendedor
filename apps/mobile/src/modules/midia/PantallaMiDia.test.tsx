@@ -16,6 +16,7 @@ jest.mock('@copiloto/core', () => {
     crearTarjetaMiDia: jest.fn(),
     leerCalendario: jest.fn(),
     listarCatalogo: jest.fn(),
+    leerPortada: jest.fn(),
   };
 });
 
@@ -51,8 +52,10 @@ import {
   fechaDeHoyMidia,
   KEY_GOOGLE_CALENDAR,
   leerCalendario,
+  leerPortada,
   leerTablero,
   listarCatalogo,
+  type Portada,
 } from '@copiloto/core';
 
 import { cuandoEs, horaCorta, PantallaMiDia } from './PantallaMiDia';
@@ -64,6 +67,7 @@ const cambiarEstadoMock = cambiarEstadoTarjetaMiDia as jest.MockedFunction<typeo
 const borrarMock = borrarTarjetaMiDia as jest.MockedFunction<typeof borrarTarjetaMiDia>;
 const crearMock = crearTarjetaMiDia as jest.MockedFunction<typeof crearTarjetaMiDia>;
 const leerCalendarioMock = leerCalendario as jest.MockedFunction<typeof leerCalendario>;
+const leerPortadaMock = leerPortada as jest.MockedFunction<typeof leerPortada>;
 const listarCatalogoMock = listarCatalogo as jest.MockedFunction<typeof listarCatalogo>;
 
 const TABLERO = {
@@ -626,6 +630,18 @@ describe('PantallaMiDia — la tarjeta anotada a mano se resuelve acá (Martin 1
 });
 
 describe('PantallaMiDia — no pudo cargar (E1.33a)', () => {
+  const PORTADA: Portada = {
+    caja: { saldo: '286000.00', moneda: 'ARS', fechaCorte: null, variacionPct: null, incompleta: false },
+    mes: { ingresos: '300000.00', gastos: '14000.00', rentabilidad: null, facturado: null, cobrado: null },
+    serieMensual: [],
+    mejoresClientes: [],
+    porCobrar: { total: null, vencido: null },
+  };
+  afterEach(() => {
+    leerPortadaMock.mockReset();
+    leerCalendarioMock.mockReset();
+  });
+
   it('ofrece probar de nuevo, y si la segunda lectura anda muestra las tarjetas', async () => {
     jest.clearAllMocks();
     leerMock.mockResolvedValueOnce({ status: 'no_disponible' }).mockResolvedValue({ status: 'ok', tablero: TABLERO });
@@ -644,6 +660,32 @@ describe('PantallaMiDia — no pudo cargar (E1.33a)', () => {
     await waitFor(() => expect(screen.getByText('El trabajo de la panadería te dejó $8.000 en contra.')).toBeTruthy());
     expect(screen.queryByTestId('midia-no-disponible')).toBeNull();
     expect(leerMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('vuelve todo, no sólo la lista: En caja, la agenda y las conexiones (E1.146)', async () => {
+    jest.clearAllMocks();
+    leerMock.mockResolvedValueOnce({ status: 'no_disponible' }).mockResolvedValue({ status: 'ok', tablero: TABLERO });
+    leerPortadaMock.mockResolvedValueOnce({ status: 'no_disponible' }).mockResolvedValue({ status: 'ok', portada: PORTADA });
+    leerCalendarioMock.mockResolvedValue({ status: 'no_disponible' });
+    listarCatalogoMock.mockResolvedValue({ status: 'no_disponible' });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('midia-no-disponible-reintentar')).toBeTruthy());
+    expect(screen.queryByTestId('midia-portada')).toBeNull();
+    await fireEvent.press(screen.getByTestId('midia-no-disponible-reintentar'));
+    await waitFor(() => expect(screen.getByTestId('midia-portada')).toBeTruthy());
+    expect([leerMock, leerPortadaMock, leerCalendarioMock, listarCatalogoMock].map((m) => m.mock.calls.length)).toEqual([2, 2, 2, 2]);
+  });
+
+  it('una lectura que no contesta no deja el botón en «Probando…» (E1.146)', async () => {
+    jest.clearAllMocks();
+    leerMock.mockResolvedValue({ status: 'no_disponible' });
+    leerCalendarioMock.mockReturnValue(new Promise(() => {}));
+    listarCatalogoMock.mockResolvedValue({ status: 'no_disponible' });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('midia-no-disponible-reintentar')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('midia-no-disponible-reintentar'));
+    await waitFor(() => expect(leerMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByText('Probar de nuevo')).toBeTruthy());
   });
 });
 

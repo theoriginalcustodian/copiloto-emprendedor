@@ -54,6 +54,8 @@ tags: [atras, solo-android]
     visible:
       id: chat-burbuja-odobi
     timeout: 60000
+# Sin tocar el campo del chat, lo que se escriba no puede caer en el de Mi día, que ya no se ve (E1.146).
+- inputText: perdido
 # Si tras mandar queda el teclado abierto, el primer «atrás» es suyo y hace falta otro; si no, el primero ya baja el chat.
 # No se usa `hideKeyboard`: sin teclado manda «atrás» igual.
 - back
@@ -69,6 +71,8 @@ tags: [atras, solo-android]
     id: pantalla-midia
 - assertNotVisible:
     id: chat-burbuja-odobi
+- assertNotVisible:
+    text: ".*perdido.*"
 - takeScreenshot: atras-chat-abajo
 # La app sigue adelante y responde: si algún «atrás» la hubiera sacado, este toque caería en el inicio de Android.
 - tapOn:

@@ -133,6 +133,8 @@ describe('AgendaScreen', () => {
     fireEvent.click(screen.getByTestId('agenda-reintentar'));
     await waitFor(() => expect(screen.getByTestId('agenda-grupo-hoy')).toBeInTheDocument());
     expect(leerMock).toHaveBeenCalledTimes(2);
+    // E1.146: si se cayó la red se cayó todo; también se vuelve a pedir lo que no es la agenda.
+    expect([listarCatalogoMock, vencimientosMock].map((m) => m.mock.calls.length)).toEqual([2, 2]);
   });
 
   it('«Nuevo evento» deja el texto en el buzón del chat y abre el chat (no escribe en Calendar)', async () => {
