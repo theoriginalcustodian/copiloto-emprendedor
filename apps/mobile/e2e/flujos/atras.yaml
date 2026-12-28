@@ -71,6 +71,8 @@ tags: [atras, solo-android]
     id: pantalla-midia
 - assertNotVisible:
     id: chat-burbuja-odobi
+- assertNotVisible:
+    text: ".*perdido.*"
 - takeScreenshot: atras-chat-abajo
 # La app sigue adelante y responde: si algún «atrás» la hubiera sacado, este toque caería en el inicio de Android.
 - tapOn:

@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { Keyboard, StyleSheet, Text, TextInput } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 import * as Reanimated from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 
 // Jest (jest-expo) — render de RNTL 14 es ASYNC (await). El COMPORTAMIENTO del gesto (drag/snap/
 // toggle) se valida en el device (Fase 6) + lo validó el spike de Fase 1; en jest cubrimos que las
@@ -659,12 +660,31 @@ describe('PanelDeslizable — cambiar de campo suelta el teclado (E1.146)', () =
     onEnd({ translationY, velocityY });
   };
 
-  it('mandar desde Mi día (la señal de subir) lo suelta; con el chat ya arriba, no', async () => {
+  it('mandar desde Mi día (la señal de subir) lo suelta antes de mover; con el chat ya arriba, no', async () => {
     const vista = await montar();
+    const mover = jest.spyOn(Reanimated, 'withTiming');
     await vista.rerender(arbol({ senalSubir: 1 }));
     expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(dismiss.mock.invocationCallOrder[0]).toBeLessThan(mover.mock.invocationCallOrder[0]);
     await vista.rerender(arbol({ senalSubir: 2 }));
     expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('abrir «Tus funciones» lo suelta una vez; cerrarlas, no', async () => {
+    const reacciones: { leer: () => unknown; reaccionar: (v: unknown, antes: unknown) => void }[] = [];
+    jest.spyOn(Reanimated, 'useAnimatedReaction').mockImplementation(((leer: never, reaccionar: never) => {
+      reacciones.push({ leer, reaccionar });
+    }) as never);
+    const ocultarTira = { value: 0 } as never as SharedValue<number>;
+    await montar({ ocultarTira });
+    let antes = reacciones.map((r) => r.leer());
+    for (const [valor, veces] of [[0.5, 1], [1, 1], [0, 1]]) {
+      ocultarTira.value = valor;
+      const ahora = reacciones.map((r) => r.leer());
+      reacciones.forEach((r, i) => { if (ahora[i] !== antes[i]) r.reaccionar(ahora[i], antes[i]); });
+      antes = ahora;
+      expect(dismiss).toHaveBeenCalledTimes(veces);
+    }
   });
 
   it('«Volver al tablero» (la señal de bajar) lo suelta', async () => {

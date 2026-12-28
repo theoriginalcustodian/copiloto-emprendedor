@@ -31,8 +31,11 @@ tags: [solo-android]
     commands:
       - tapOn:
           id: midia-no-disponible-reintentar
-      - waitForAnimationToEnd:
-          timeout: 5000
+          optional: true
+      - extendedWaitUntil:
+          notVisible:
+            text: "Probando…"
+          timeout: 25000
 - extendedWaitUntil:
     visible:
       id: midia-portada

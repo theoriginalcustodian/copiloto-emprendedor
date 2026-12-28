@@ -514,9 +514,9 @@ export function PanelDeslizable({
     alBajarRef.current = alBajar;
   }, [alBajar]);
   /**
-   * E1.146: Mi día y el chat tienen cada uno su campo, y el panel cambia cuál se ve. El que se deja de ver suelta
-   * el foco y el teclado ANTES de moverse: si no, el teclado queda abierto sobre el otro y lo que se escribe no
-   * aparece. Antes y no al asentarse: ahí el campo ya perdió el foco nativo y `dismiss` no tiene a quién bajar.
+   * E1.146: Mi día y el chat tienen cada uno su campo, y el que se deja de ver no suelta el foco solo: el teclado
+   * queda abierto y lo que se escribe cae en el campo escondido. Se suelta ANTES de mover el panel, para que nada
+   * de lo tecleado durante la animación se pierda.
    */
   const soltarTeclado = useCallback(() => Keyboard.dismiss(), []);
   const avisarBajada = useCallback(() => {
@@ -721,6 +721,14 @@ export function PanelDeslizable({
     () => progresoConversacion(panelY.value, recorrido.value),
     (p) => {
       if (progreso != null) progreso.value = p;
+    },
+  );
+
+  // E1.146: «Tus funciones» también se lleva el campo de Mi día (ver `translacionPanel`).
+  useAnimatedReaction(
+    () => (ocultarTira?.value ?? 0) > 0.01,
+    (tapado, antes) => {
+      if (tapado && antes === false) runOnJS(soltarTeclado)();
     },
   );
 
