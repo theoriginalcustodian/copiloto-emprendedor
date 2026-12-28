@@ -268,6 +268,8 @@ export function Composer({
             placeholderTextColor={tema.color.textoTenue}
             value={borrador}
             onChangeText={setBorrador}
+            onFocus={() => console.log('FOCO entra', enfocarAlTocar ? 'midia' : 'chat')}
+            onBlur={() => console.log('FOCO sale', enfocarAlTocar ? 'midia' : 'chat')}
             editable={!disabled && onTocarCampo == null}
             multiline
           />
