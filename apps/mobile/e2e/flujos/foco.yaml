@@ -1,0 +1,7 @@
+appId: app.copiloto.emprendedor.e2e
+name: foco
+tags: [foco]
+---
+- runFlow:
+    file: _alta.yaml
+- takeScreenshot: listo
