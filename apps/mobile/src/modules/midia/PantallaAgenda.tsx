@@ -191,15 +191,20 @@ export function PantallaAgenda() {
     }
   }, []);
 
-  useEffect(() => {
-    vivo.current = true;
+  // Una sola lista para la entrada y «Reintentar»: si se cayó la red, se cayó todo.
+  const cargarTodo = useCallback(() => {
     void cargar();
     void cargarSaludConexiones();
     void cargarVencimientos();
+  }, [cargar, cargarSaludConexiones, cargarVencimientos]);
+
+  useEffect(() => {
+    vivo.current = true;
+    cargarTodo();
     return () => {
       vivo.current = false;
     };
-  }, [cargar, cargarSaludConexiones, cargarVencimientos]);
+  }, [cargarTodo]);
 
   function nuevoEvento() {
     dejarPendiente(TEXTO_NUEVO_EVENTO);
@@ -260,7 +265,7 @@ export function PantallaAgenda() {
             <Text style={tenue}>No pudimos cargar tu agenda. Probá de nuevo en un momento.</Text>
             <FilaBotones
               testID="agenda-reintentar-fila"
-              botones={[{ etiqueta: 'Reintentar', onPress: () => void cargar(), variante: 'secundario', testID: 'agenda-reintentar' }]}
+              botones={[{ etiqueta: 'Reintentar', onPress: cargarTodo, variante: 'secundario', testID: 'agenda-reintentar' }]}
             />
           </View>
         )}

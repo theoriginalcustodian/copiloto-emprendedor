@@ -513,9 +513,16 @@ export function PanelDeslizable({
   useEffect(() => {
     alBajarRef.current = alBajar;
   }, [alBajar]);
+  /**
+   * E1.146: Mi día y el chat tienen cada uno su campo, y el panel cambia cuál se ve. El que se deja de ver suelta
+   * el foco y el teclado ANTES de moverse: si no, el teclado queda abierto sobre el otro y lo que se escribe no
+   * aparece. Antes y no al asentarse: ahí el campo ya perdió el foco nativo y `dismiss` no tiene a quién bajar.
+   */
+  const soltarTeclado = useCallback(() => Keyboard.dismiss(), []);
   const avisarBajada = useCallback(() => {
+    soltarTeclado();
     alBajarRef.current?.();
-  }, []);
+  }, [soltarTeclado]);
 
   /**
    * ⚠️ **NO agregar un writer de `panelY` atado al foco (`useFocusEffect`).** Se probó (2026-07-20)
@@ -538,12 +545,13 @@ export function PanelDeslizable({
   useEffect(() => {
     if (senalSubir === undefined || senalSubir === senalPrevia.current) return;
     senalPrevia.current = senalSubir;
+    soltarTeclado();
     // Mismo criterio que el snap del gesto: el estado se actualiza cuando la animación TERMINA,
     // para no commitear el árbol de React mientras el panel se está moviendo.
     panelY.value = withTiming(0, CONFIG_SNAP, (finished) => {
       if (finished) runOnJS(setPanelAbajo)(false);
     });
-  }, [senalSubir, panelY, setPanelAbajo]);
+  }, [senalSubir, panelY, setPanelAbajo, soltarTeclado]);
 
   // Baja el panel cuando llega la señal. Mismo criterio que la de subir: el primer render no cuenta y el
   // estado se asienta cuando la animación TERMINA. Sin recorrido medido no se inventa un destino (igual
@@ -587,7 +595,7 @@ export function PanelDeslizable({
       // salta arriba por un cuadro. `finished` es false si otra animación interrumpió a esta: ahí el
       // estado lo fija quien interrumpió, y pisarlo dejaría el espejo mintiendo sobre dónde está el
       // panel.
-      if (destino === max) runOnJS(avisarBajada)();
+      runOnJS(destino === max ? avisarBajada : soltarTeclado)();
       panelY.value = withTiming(destino, CONFIG_SNAP, (finished) => {
         if (finished) runOnJS(setPanelAbajo)(destino === max);
       });
@@ -636,6 +644,7 @@ export function PanelDeslizable({
               ? max
               : 0;
         if (destino === max) runOnJS(avisarBajada)();
+        else if (inicio.value > 0) runOnJS(soltarTeclado)(); // si ya estaba arriba, el teclado es del chat y sigue
         panelY.value = withSpring(
           destino,
           { ...CONFIG_SNAP_GESTO, velocity: e.velocityY },
@@ -690,7 +699,7 @@ export function PanelDeslizable({
           } else if (decision === 'fallar') estado.fail();
         }),
     };
-  }, [panelY, inicio, recorrido, setPanelAbajo, avisarBajada, insetTop, cuerpoY0, cuerpoActivo, enTope, refGestoCuerpo, capturaViva]);
+  }, [panelY, inicio, recorrido, setPanelAbajo, avisarBajada, soltarTeclado, insetTop, cuerpoY0, cuerpoActivo, enTope, refGestoCuerpo, capturaViva]);
   const { gestoAsa, gestoPie, gestoPestana, gestoCuerpo } = gestos;
 
   // SM-P5: el techo del recorrido cambia cuando entra/sale el teclado; `panelY` lo sigue si estaba abajo. En el hilo
