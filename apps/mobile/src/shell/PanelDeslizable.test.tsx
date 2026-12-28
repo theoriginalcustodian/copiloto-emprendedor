@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react-native
 import type React from 'react';
 import { useRef } from 'react';
 import { Keyboard, StyleSheet, Text, TextInput } from 'react-native';
+import { Gesture } from 'react-native-gesture-handler';
 import * as Reanimated from 'react-native-reanimated';
 
 // Jest (jest-expo) — render de RNTL 14 es ASYNC (await). El COMPORTAMIENTO del gesto (drag/snap/
@@ -609,5 +610,88 @@ describe('PanelDeslizable — publica cuánto está desplegada la conversación 
     for (const [leer, usar] of reacciones) usar(leer());
     expect(progreso.value).toBe(1);
     jest.restoreAllMocks();
+  });
+});
+
+// E1.146: Mi día y el chat tienen cada uno su campo. Si el panel cambia cuál se ve, el teclado no puede quedar
+// abierto sobre el que se fue. El gesto se ejercita con sus propios callbacks; que cierre de verdad lo mira Android.
+describe('PanelDeslizable — cambiar de campo suelta el teclado (E1.146)', () => {
+  type Manejador = (e: { translationY: number; velocityY: number }) => void;
+  let onBegin: Manejador;
+  let onEnd: Manejador;
+  let dismiss: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.spyOn(Reanimated, 'useSharedValue').mockImplementation(((v: unknown) => useRef({ value: v }).current) as never);
+    // La posición inicial se aplica un cuadro después de medir.
+    jest.spyOn(global, 'requestAnimationFrame').mockImplementation(((fn: () => void) => (fn(), 0)) as never);
+    const pan = Gesture.Pan;
+    let primero = true;
+    jest.spyOn(Gesture, 'Pan').mockImplementation(() => {
+      const g = pan();
+      if (primero) {
+        primero = false;
+        const [begin, end] = [g.onBegin.bind(g), g.onEnd.bind(g)];
+        g.onBegin = ((fn: Manejador) => begin((onBegin = fn) as never)) as never;
+        g.onEnd = ((fn: Manejador) => end((onEnd = fn) as never)) as never;
+      }
+      return g;
+    });
+    dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const arbol = (props: Partial<React.ComponentProps<typeof PanelDeslizable>> = {}) => (
+    <ThemeProvider>
+      <PanelDeslizable testID="panel" fondo={<Text>fondo</Text>} arrancaAbajo senalSubir={0} senalBajar={0} {...props}>
+        <Text>frente</Text>
+      </PanelDeslizable>
+    </ThemeProvider>
+  );
+  const montar = async (props = {}) => {
+    const vista = await render(arbol(props));
+    await fireEvent(screen.getByTestId('panel'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } });
+    dismiss.mockClear();
+    return vista;
+  };
+  const soltar = (translationY: number, velocityY: number) => {
+    onBegin({ translationY: 0, velocityY: 0 });
+    onEnd({ translationY, velocityY });
+  };
+
+  it('mandar desde Mi día (la señal de subir) lo suelta; con el chat ya arriba, no', async () => {
+    const vista = await montar();
+    await vista.rerender(arbol({ senalSubir: 1 }));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    await vista.rerender(arbol({ senalSubir: 2 }));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('«Volver al tablero» (la señal de bajar) lo suelta', async () => {
+    const vista = await montar({ arrancaAbajo: false });
+    await vista.rerender(arbol({ arrancaAbajo: false, senalBajar: 1 }));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('el toque en el asa lo suelta, al subir y al bajar', async () => {
+    const alBajar = jest.fn();
+    await montar({ alBajar });
+    soltar(0, 0);
+    expect([dismiss.mock.calls.length, alBajar.mock.calls.length]).toEqual([1, 0]);
+    soltar(0, 0);
+    expect([dismiss.mock.calls.length, alBajar.mock.calls.length]).toEqual([2, 1]);
+  });
+
+  it('el arrastre lo suelta si cambia de lado, y no si vuelve a su lugar', async () => {
+    const alBajar = jest.fn();
+    await montar({ alBajar });
+    soltar(30, 2000); // abajo → abajo
+    expect([dismiss.mock.calls.length, alBajar.mock.calls.length]).toEqual([0, 1]);
+    soltar(-30, -2000); // abajo → arriba
+    expect([dismiss.mock.calls.length, alBajar.mock.calls.length]).toEqual([1, 1]);
+    soltar(-30, -2000); // arriba → arriba
+    expect([dismiss.mock.calls.length, alBajar.mock.calls.length]).toEqual([1, 1]);
+    soltar(30, 2000); // arriba → abajo
+    expect([dismiss.mock.calls.length, alBajar.mock.calls.length]).toEqual([2, 2]);
   });
 });

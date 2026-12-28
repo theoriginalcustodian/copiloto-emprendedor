@@ -41,10 +41,10 @@ def en_midia():
     for _ in range(4):
         if any(x.get('resource-id') == 'chat-composer-tocar' for x in arbol()): return
         atras()
-def arrastrar(dy):
+def arrastrar(dy, ms=400):
     xs = [x for x in arbol() if x.get('resource-id') == 'panel-handle']
     if not xs: print('  NO ESTÁ panel-handle'); return
-    x, y = centro(xs[0].get('bounds')); sh('input', 'swipe', str(x), str(y), str(x), str(max(y + dy, 60)), '400'); time.sleep(2)
+    x, y = centro(xs[0].get('bounds')); sh('input', 'swipe', str(x), str(y), str(x), str(max(y + dy, 60)), str(ms)); time.sleep(2)
 
 for v in range(3):
     print(f'\n===== C1.{v+1} mandar desde Mi día y seguir escribiendo')
@@ -56,8 +56,10 @@ tocar('chat-composer-tocar'); escribir('cuatro'); tocar('chat-enviar'); time.sle
 escribir('SEIS'); ver('dentro del chat, SEIS sin tocar')
 print('\n===== C5 bajar el chat arrastrando, con el teclado abierto')
 arrastrar(1500); ver('abajo'); escribir('SIETE'); ver('SIETE sin tocar')
-print('\n===== C3 subir el chat arrastrando, con el teclado de Mi día abierto')
-en_midia(); tocar('chat-composer-tocar'); escribir('ocho'); ver('escrito en Mi día'); arrastrar(-900); ver('arriba'); escribir('NUEVE'); ver('NUEVE sin tocar')
+for ms in (120, 400, 900):
+    print(f'\n===== C3 subir el chat arrastrando en {ms} ms, con el teclado de Mi día abierto')
+    en_midia(); tocar('chat-composer-tocar'); escribir('ocho'); ver('escrito en Mi día'); arrastrar(-1000, ms); ver('arriba'); escribir('NUEVE'); ver('NUEVE sin tocar')
+    en_midia(); arrastrar(-1500, ms); ver('control: subir sin teclado')
 print('\n===== C6 Probar de nuevo')
 sh('cmd', 'connectivity', 'airplane-mode', 'enable'); time.sleep(5); sh('am', 'force-stop', PAQ)
 sh('monkey', '-p', PAQ, '-c', 'android.intent.category.LAUNCHER', '1'); time.sleep(20)

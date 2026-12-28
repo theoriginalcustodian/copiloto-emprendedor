@@ -520,9 +520,8 @@ export function PanelDeslizable({
    */
   const soltarTeclado = useCallback(() => Keyboard.dismiss(), []);
   const avisarBajada = useCallback(() => {
-    soltarTeclado();
     alBajarRef.current?.();
-  }, [soltarTeclado]);
+  }, []);
 
   /**
    * ⚠️ **NO agregar un writer de `panelY` atado al foco (`useFocusEffect`).** Se probó (2026-07-20)
@@ -545,7 +544,7 @@ export function PanelDeslizable({
   useEffect(() => {
     if (senalSubir === undefined || senalSubir === senalPrevia.current) return;
     senalPrevia.current = senalSubir;
-    soltarTeclado();
+    if (panelY.value > 0) soltarTeclado(); // con el chat ya arriba, el teclado es suyo
     // Mismo criterio que el snap del gesto: el estado se actualiza cuando la animación TERMINA,
     // para no commitear el árbol de React mientras el panel se está moviendo.
     panelY.value = withTiming(0, CONFIG_SNAP, (finished) => {
@@ -563,11 +562,12 @@ export function PanelDeslizable({
     senalBajarPrevia.current = senalBajar;
     const max = recorrido.value;
     if (max <= 0) return;
+    soltarTeclado();
     avisarBajada();
     panelY.value = withTiming(max, CONFIG_SNAP, (finished) => {
       if (finished) runOnJS(setPanelAbajo)(true);
     });
-  }, [senalBajar, panelY, recorrido, avisarBajada, setPanelAbajo]);
+  }, [senalBajar, panelY, recorrido, avisarBajada, soltarTeclado, setPanelAbajo]);
 
   // 🔴 **El `useMemo` no es una optimización: Gesture Handler v2 lo exige.** Sin él se construye un
   // objeto de gesto NUEVO en cada render y `GestureDetector` re-adjunta el recognizer, que pierde su
@@ -589,13 +589,15 @@ export function PanelDeslizable({
       const max = recorrido.value;
       if (max <= 0) return; // sin medir todavía: no inventamos un destino
       const destino = panelY.value < max / 2 ? max : 0;
+      runOnJS(console.log)('FOCO alternar', Math.round(panelY.value), Math.round(max), destino);
       // 🔴 `setPanelAbajo` va en el CALLBACK de la animación, no al lado. Llamarlo acá al lado
       // dispara un render de React en pleno snap, y un render es un commit del shadow tree: la vista
       // se re-aplica desde el árbol de React, donde `styles.panel` no tiene transform — el panel
       // salta arriba por un cuadro. `finished` es false si otra animación interrumpió a esta: ahí el
       // estado lo fija quien interrumpió, y pisarlo dejaría el espejo mintiendo sobre dónde está el
       // panel.
-      runOnJS(destino === max ? avisarBajada : soltarTeclado)();
+      runOnJS(soltarTeclado)();
+      if (destino === max) runOnJS(avisarBajada)();
       panelY.value = withTiming(destino, CONFIG_SNAP, (finished) => {
         if (finished) runOnJS(setPanelAbajo)(destino === max);
       });
@@ -643,8 +645,10 @@ export function PanelDeslizable({
             : panelY.value > max / 2
               ? max
               : 0;
+        // Un arrastre que vuelve a su lugar no cambia de campo: ahí el teclado sigue.
+        if (destino > 0 !== inicio.value > 0) runOnJS(soltarTeclado)();
+        runOnJS(console.log)('FOCO onEnd', Math.round(inicio.value), Math.round(panelY.value), Math.round(max), Math.round(e.translationY), Math.round(e.velocityY), destino);
         if (destino === max) runOnJS(avisarBajada)();
-        else if (inicio.value > 0) runOnJS(soltarTeclado)(); // si ya estaba arriba, el teclado es del chat y sigue
         panelY.value = withSpring(
           destino,
           { ...CONFIG_SNAP_GESTO, velocity: e.velocityY },

@@ -20,6 +20,7 @@ on:
       - apps/mobile/e2e/huella-apk.sh
       - apps/mobile/e2e/comprobar-direccion.sh
       - apps/mobile/e2e/correr-android.sh
+      - apps/mobile/e2e/foco.sh
       - apps/mobile/e2e/preparar-maestro.sh
       - apps/mobile/e2e/flujos/**
       - apps/mobile/e2e/scripts/**
@@ -115,7 +116,7 @@ jobs:
   recorrer:
     needs: compilar
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -172,7 +173,7 @@ jobs:
         if: always()
         run: |
           cat salida/foco.txt || true
-          pip install -q pillow && python3 apps/mobile/e2e/mostrar.py salida 300
+          pip install -q pillow && python3 apps/mobile/e2e/mostrar.py salida 240
       - uses: actions/upload-artifact@v4
         if: always()
         with:
