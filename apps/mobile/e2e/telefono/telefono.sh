@@ -117,7 +117,7 @@ preparar() { # deja en $SALIDA/guiones los del commit del APK, apuntados a la ap
   # `api.js` habla con el servidor de prueba, que acá no existe: se saca ese paso y la pantalla es la única prueba.
   sed -i '/^- runScript:/,$d' "$SALIDA/guiones/midia.yaml"
   sed -i "s/^appId: .*/appId: $PKG/" "$SALIDA"/guiones/*.yaml
-  ! grep -rnE "clearState: true|^- clearState|clearKeychain|runScript|registro-submit|factura|misdatos" "$SALIDA/guiones" ||
+  ! grep -rnE "^[^#]*(clearState: true|- clearState|clearKeychain|runScript|registro-submit|factura|misdatos)" "$SALIDA/guiones" ||
     no_pude "un guion borra datos, crea una cuenta, factura o corre un script: no se sigue"
 }
 guion() { # guion <archivo sin .yaml> <nombre de la corrida>
