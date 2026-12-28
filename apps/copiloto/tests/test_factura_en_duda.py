@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 from temporalio import activity
@@ -435,3 +436,102 @@ def test_E1141_un_numero_pedido_que_ya_esta_en_el_libro_no_se_vuelve_a_tomar(m, 
     assert (r["duplicado"], r["nro"], facturas(arca)) == (False, 2, [1, 2])
     if not sin_ambiente:    # con la fila en el libro no hay nada que preguntarle a ARCA
         assert arca.consultas == 0
+
+
+@pytest.mark.parametrize("campos", [{"DocNro": 1}, {"ImpTotal": 7.0}, {"DocTipo": 80}])
+def test_E1144_un_solo_dato_distinto_no_es_la_pedida(m, campos):
+    arca, original = m.arca["prod"], m.arca["prod"].createVoucher
+
+    def otro_llega_primero(data):
+        arca.createVoucher = original
+        arca.cargar(FACTURA, 1, **campos)
+        raise Exception("read timeout")
+    arca.createVoucher = otro_llega_primero
+    with pytest.raises(ErrorAfip):
+        m.emitir(factura(), "perdida")
+    r = m.emitir(factura(), "de-nuevo")
+    assert (r["duplicado"], r["nro"], facturas(arca)) == (False, 2, [1, 2])
+
+
+def _perdida_y_40_ajenas(m):
+    arca = m.arca["prod"]
+    arca.perder = 1
+    with pytest.raises(ErrorAfip):
+        m.emitir(factura(), "perdida")
+    for n in range(2, 42):
+        arca.cargar(FACTURA, n, DocNro=1)
+    return arca
+
+
+def test_E1144_si_arca_contesta_sin_cae_por_el_numero_pedido_no_se_emite(m):
+    arca = _perdida_y_40_ajenas(m)
+    leer = arca.getVoucherInfo
+    arca.getVoucherInfo = lambda n, pv, t: {} if n == 1 else leer(n, pv, t)
+    with pytest.raises(RuntimeError, match="no devolvió el comprobante"):
+        m.emitir(factura(), "de-nuevo")
+    assert len(facturas(arca)) == 41
+
+
+def test_E1144_el_mismo_numero_de_homologacion_no_tapa_al_pedido(m):
+    m.emitir(factura(), "prueba", "dev")
+    m.activo = "prod"
+    arca = _perdida_y_40_ajenas(m)
+    assert m.emitir(factura(), "de-nuevo")["nro"] == 1
+    assert len(facturas(arca)) == 41
+
+
+def test_E1144_numero_ocupado_sin_poder_consultar_el_ultimo_no_toma_la_ajena(m):
+    arca, original = m.arca["prod"], m.arca["prod"].createVoucher
+
+    def ocupado_y_se_cae(data):
+        arca.cargar(FACTURA, 1, CbteFch=str(afip(HOY)))
+        try:
+            return original(data)
+        finally:
+            arca.caida = 1
+    arca.createVoucher = ocupado_y_se_cae
+    with pytest.raises(ErrorAfip):          # reintentable: no es un rechazo de negocio
+        m.emitir(factura(), "ocupada")
+    arca.createVoucher, arca.caida = original, 0
+    arca.cargar(FACTURA, 2, CbteFch=str(afip(HOY)))
+
+    r = m.emitir(factura(), "de-nuevo")
+    assert (r["duplicado"], r["nro"]) == (False, 3)
+
+
+def test_E1144_un_intento_que_vence_mientras_anota_no_pide_ni_toma_la_ajena(m, monkeypatch):
+    arca, anotar, reloj = m.arca["prod"], m.libro.anotar_pedido, [0.0]
+    monkeypatch.setattr(act, "time", SimpleNamespace(monotonic=lambda: reloj[0]))
+
+    def demora(**kw):
+        anotar(**kw)
+        reloj[0] = 100.0
+    monkeypatch.setattr(m.libro, "anotar_pedido", demora)
+    with pytest.raises(RuntimeError, match="se terminó el tiempo"):
+        act._emitir_sync(m.cid, CUIT, factura(), "a", "a", "x", {"nro": 1, "ambiente": "prod"}, 50.0)
+    assert facturas(arca) == []
+    for n in (1, 2):
+        arca.cargar(FACTURA, n, CbteFch=str(afip(HOY)))
+
+    r = m.emitir(factura(), "de-nuevo")
+    assert (r["duplicado"], r["nro"]) == (False, 3)
+
+
+def test_E1144_un_intento_que_vence_despues_de_emitir_queda_en_duda_y_se_recupera(m, monkeypatch):
+    """Acá la factura SÍ salió: anotar que no salió haría emitir otra."""
+    arca, original, reloj = m.arca["prod"], m.arca["prod"].createVoucher, [0.0]
+    monkeypatch.setattr(act, "time", SimpleNamespace(monotonic=lambda: reloj[0]))
+
+    def autoriza_y_demora(data):
+        res = original(data)
+        reloj[0] = 100.0
+        return res
+    arca.createVoucher = autoriza_y_demora
+    with pytest.raises(RuntimeError, match="se terminó el tiempo"):
+        act._emitir_sync(m.cid, CUIT, factura(), "a", "a", "x", {"nro": 1, "ambiente": "prod"}, 50.0)
+    arca.createVoucher = original
+    for n in range(2, 42):
+        arca.cargar(FACTURA, n, DocNro=1)
+
+    assert m.emitir(factura(), "de-nuevo")["nro"] == 1
+    assert len(facturas(arca)) == 41

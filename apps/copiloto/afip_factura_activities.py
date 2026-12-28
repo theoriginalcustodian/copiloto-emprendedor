@@ -170,7 +170,11 @@ def _venta(cuit: str, payload: dict, ambiente: str | None) -> dict:
 
 
 def _anotar_rechazo(store, nro: int, venta: dict) -> None:
-    """Best-effort: lo que hay que contestar es el rechazo. Sin esta marca, sólo se pregunta de más."""
+    """Best-effort: lo que hay que contestar es el rechazo.
+
+    Sin esta marca el número queda como un pedido sin respuesta: se pregunta de más y, si otro sistema
+    lo usó para una factura igual, se la toma por propia.
+    """
     try:
         store.anotar_pedido(nro=nro, rechazado=True, **venta)
     except Exception as exc:  # noqa: BLE001
@@ -330,9 +334,13 @@ def _frenar_si_es_repetida(store, cuit: str, payload: dict, ambiente: str, idem_
                                type="FacturaRepetida", non_retryable=True)
 
 
+class _IntentoVencido(RuntimeError):
+    pass
+
+
 def _exigir_vigente(vence: float | None) -> None:
     if vence is not None and time.monotonic() >= vence:
-        raise RuntimeError("se terminó el tiempo de este intento")
+        raise _IntentoVencido("se terminó el tiempo de este intento")
 
 
 def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
@@ -411,8 +419,8 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                 return _devolver_registrado(ya, payload, nro_reservado)
         if not _asoc:
             store.anotar_pedido(nro=ultimo + 1, **_venta(cuit, payload, ambiente))
-        _exigir_vigente(vence)
         try:
+            _exigir_vigente(vence)      # después de anotar, que pudo demorar: es lo último antes de pedir
             # El número va fijo: si otro pedido lo ocupó, ARCA rechaza éste en vez de dar el siguiente.
             res = gateway.emitir({**payload, "CbteDesde": ultimo + 1, "CbteHasta": ultimo + 1})
         except RechazoAfip as exc:
@@ -420,7 +428,7 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
             if not _asoc:
                 _anotar_rechazo(store, ultimo + 1, _venta(cuit, payload, ambiente))
             raise ApplicationError(str(exc), type="RechazoAfip", non_retryable=True) from None
-        except NumeroOcupado:
+        except (NumeroOcupado, _IntentoVencido):     # se sabe que este pedido no salió
             if not _asoc:
                 _anotar_rechazo(store, ultimo + 1, _venta(cuit, payload, ambiente))
             raise
