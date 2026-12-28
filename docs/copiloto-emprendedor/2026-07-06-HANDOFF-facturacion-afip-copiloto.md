@@ -203,7 +203,7 @@ Es **independiente del split del repo** → sobrevive la reorganización. El dis
 - Docs offline AfipSDK (173 md): `Agencia_IA_HyC\Aplicacion Arca\sdk afip\` (índice en `INDICE_DOCUMENTACION.md`).
 
 **Memorias del proyecto (unreal-copilot) relevantes:**
-- `copiloto-emprendedor-roadmap` · `copiloto-motor-react-concatenadas` (motor ReAct, gate por token, tools 1ra clase) · `mercadopago-gateway-impl-followup` + `mercadopago-integracion-research` (molde de 2º boundary + storage cifrado) · `copiloto-economia-cogs` · `copiloto-frontend-movil-ux-estado` · `billing-system-sistema-compuesto` (regla J27 namespacing) · `agente-conversacional-hardening-3-lentes` · `copiloto-graduacion-fase0-fase1` (la reorganización en curso).
+- `copiloto-emprendedor-roadmap` · `copiloto-motor-react-concatenadas` (motor ReAct, gate por token, tools 1ra clase) · `mercadopago-gateway-impl-followup` + `mercadopago-integracion-research` (molde de 2º boundary + storage cifrado) · registro interno · `copiloto-frontend-movil-ux-estado` · `billing-system-sistema-compuesto` (regla J27 namespacing) · `agente-conversacional-hardening-3-lentes` · `copiloto-graduacion-fase0-fase1` (la reorganización en curso).
 
 **PRs de contexto (repo `theoriginalcustodian/unreal-copilot`):**
 - #110 MercadoPagoGateway (2º boundary — molde directo) · #134 motor ReAct · #137 consultar_actividad (tool read) · #97 walking skeleton del copiloto B · #112 cliente web PWA.

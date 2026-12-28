@@ -70,7 +70,7 @@ Del `CLAUDE.md` de este repo — releélo, pero en corto:
 - **Reutilizar:** arquetipo `recurring_charge` (cobro+dunning FIJO) · app `billing-system` (esquema `billing_plans/subscriptions/usage_events/invoices`) · `dunning`. Namespacing J27: tablas `billing_*` o `plan_*`.
 - **Decisiones 🔴 OPERADOR (escalá, no asumas):**
   1. **Cómo cobra el copiloto su suscripción:** MercadoPago (¿misma cuenta del emprendedor o cuenta del SaaS?) vs Stripe vs otro.
-  2. **Modelo de tiers y qué se mide:** ¿por mensajes / tokens LLM / acciones / features? ¿cuántos tiers y precios? (ver `copiloto-economia-cogs` para COGS).
+  2. **Modelo de tiers y qué se mide:** ¿por mensajes / tokens LLM / acciones / features? ¿cuántos tiers y precios? (ver registro interno para COGS).
   3. **billing como microservicio separado (consumido por API) vs módulo interno** (`apps/copiloto`, como gastos/cobros).
 - **Spikes (vos):** (a) `PaymentGateway.charge(amount_cents, idempotency_key)` real contra el proveedor elegido; (b) cablear `copiloto_metering` y medir volumen real de eventos; (c) si es microservicio: integración cross-app (namespacing + consumo por API).
 - **Done (verificable en VPS):** un tenant se suscribe a un plan → se cobra recurrente E2E (con idempotencia) → el uso se registra en metering → un límite de plan **rechaza** al excederse (test adversarial) → factura generada.
@@ -134,7 +134,7 @@ M7 Backups ────────────> antes del primer cliente pago r
 ## 5. Decisiones 🔴 OPERADOR que destraban el arranque (lleváselas resueltas al agente)
 
 1. **Cómo cobra el copiloto su suscripción** (MP misma-cuenta / MP cuenta-SaaS / Stripe / otro).
-2. **Modelo de tiers + pricing** (qué se mide, cuántos planes, precios) — insumo: `copiloto-economia-cogs`.
+2. **Modelo de tiers + pricing** (qué se mide, cuántos planes, precios) — insumo: registro interno.
 3. **billing y soporte: microservicio separado vs módulo interno** (define el patrón de toda la capa).
 4. **Soporte L1: conversacional (agente) vs sistema de tickets clásico.**
 5. **Textos legales** (ToS/Privacidad) — los aporta el operador/abogado.
@@ -146,5 +146,5 @@ Todo lo demás (spikes, contratos, implementación, tests) lo resuelve el agente
 ## 6. Recursos
 - **Assessment (el porqué):** `docs/copiloto-emprendedor/2026-07-06-production-readiness-assessment.md`.
 - **Biblioteca:** repos `theoriginalcustodian/<app>` · VPS `unreal-copilot:/opt/uc-repos/<app>` · arquetipos `$UC_FABRICA_PATH/deploy/skeleton_kit/archetypes/`.
-- **Memoria relevante:** `billing-system-sistema-compuesto` (J27 namespacing) · `copiloto-economia-cogs` (pricing) · `clinica-hardening-3-frentes` (test adversarial) · `r1-workflow-templates-fixed-mount` (arquetipos FIJOS) · `sprint-biblioteca-7-apps-techo-workflows` (el techo del músculo).
+- **Memoria relevante:** `billing-system-sistema-compuesto` (J27 namespacing) · registro interno (pricing) · `clinica-hardening-3-frentes` (test adversarial) · `r1-workflow-templates-fixed-mount` (arquetipos FIJOS) · `sprint-biblioteca-7-apps-techo-workflows` (el techo del músculo).
 - **Skills:** `temporal-developer`, `temporal-ai-patterns`, `generar-plano`, `spike-first`.

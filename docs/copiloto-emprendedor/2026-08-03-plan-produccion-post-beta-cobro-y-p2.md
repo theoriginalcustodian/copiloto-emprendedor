@@ -135,7 +135,7 @@ M-WEB (§6) ──> independiente del resto, arranca cuando el operador lo prior
 ## 9. Referencias
 - Brief original (fuente de los módulos, biblioteca a reutilizar): `2026-07-06-production-readiness-BRIEF-implementacion.md`
 - Lo que SÍ entró en la etapa anterior: `2026-08-03-plan-beta-sin-cobro-y-agentes-de-soporte.md`
-- Economía/COGS (insumo para tiers): `memoria/copiloto-economia-cogs.md`
+- Economía/COGS (insumo para tiers): registro interno
 
 ## 10. DoD — SaaS listo para producción/cobro (binario, verificable, no autoevaluación)
 

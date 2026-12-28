@@ -77,4 +77,4 @@ SQLite** — prescribir sin profiling es exactamente codificar la esperanza. [[e
   no afirmar).
 
 Relacionado: [[agente-conversacional-hardening-3-lentes]] (barrido adversarial 3 lentes ya hecho al
-agente), [[copiloto-economia-cogs]], [[factory-identidad-automatizacion-ia]].
+agente), registro interno, [[factory-identidad-automatizacion-ia]].

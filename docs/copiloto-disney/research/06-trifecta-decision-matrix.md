@@ -133,7 +133,7 @@ Formato: `#` | SI (condición) | ENTONCES (decisión concreta) | Por qué (fuent
 
 | # | SI | ENTONCES | Por qué | Reversible? | Costo si nos equivocamos |
 |---|---|---|---|---|---|
-| E1 | El LLM es ~95% del COGS medido ($1–12/usuario/mes) y el margen es sobre $50 | **Modelo por rol**: extracción con modelo barato (y capas 0-1 deterministas ANTES del LLM — C1 — que son gratis); conversación con modelo capaz; clasificador RSS con el mínimo. Prompt caching + tool gating (palancas ya medidas en el repo). **COGS por tenant instrumentado día 0** con alerta de outlier | FM F6.4; memoria `copiloto-economia-cogs`; CAN §3 (capas) | Sí | La cola pesada de heavy users come el margen sin que se vea |
+| E1 | El LLM es ~95% del COGS medido ($1–12/usuario/mes) y el margen es sobre $50 | **Modelo por rol**: extracción con modelo barato (y capas 0-1 deterministas ANTES del LLM — C1 — que son gratis); conversación con modelo capaz; clasificador RSS con el mínimo. Prompt caching + tool gating (palancas ya medidas en el repo). **COGS por tenant instrumentado día 0** con alerta de outlier | FM F6.4; registro interno; CAN §3 (capas) | Sí | La cola pesada de heavy users come el margen sin que se vea |
 | E2 | El backfill del onboarding es el pico de COGS por usuario | Backfill **filtrado por remitentes de proveedores ANTES del LLM** (search query de Gmail, no scan del inbox), batch, cap default 24 meses (extensible). El mail que no matchea remitentes conocidos no toca el LLM en backfill | LAT H4.1 ("acotable: filtrar por remitentes primero, batch económico") | Sí | Un onboarding de $20 de LLM por usuario invierte la economía del trial |
 | E3 | Churn SMB estructural 3–7% mensual + wave season concentra ⅓ de reservas en ene–mar + la comisión llega meses después de la venta | Lo técnico que esto exige HOY: (a) billing con soporte anual/mensual desde el esquema; (b) los features de "valor de temporada baja" ya salen de D3 (comisiones adeudadas y cuándo llegan) y D1 (re-marketing de clientes pasados); (c) métrica visible "plata que el producto te movió/protegió" por tenant. El pricing/packaging en sí = decisión MAYOR M5 | FM F6.1/F6.2 | Sí | LTV ≈ $1.000–1.500 fija techo duro de CAC; sin valor visible en temporada baja, el churn estacional es predecible |
 
@@ -265,7 +265,7 @@ Afecta M1 y el COGS. `[ASSUMED_PENDING_VERIFY]` — hoy no sabemos quién es el 
 
 - **Spike:** medir tokens/mail del extractor sobre el corpus S1 × volumen mensual realista (ventas/mes de la usuaria-cero + mails de modificación + backfill amortizado).
 - **Mide:** USD/usuario/mes de extracción, p50 y p95.
-- **Criterio:** extracción < $5/usuario/mes en p95 (deja el COGS total dentro del rango ya medido $1–12 con margen sobre $50 — memoria `copiloto-economia-cogs`).
+- **Criterio:** extracción < $5/usuario/mes en p95 (deja el COGS total dentro del rango ya medido $1–12 con margen sobre $50 — registro interno).
 
 ---
 
