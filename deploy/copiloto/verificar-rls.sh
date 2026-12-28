@@ -17,7 +17,7 @@
 set -euo pipefail
 
 HOST="${UC_DEPLOY_HOST:-unreal-copilot}"
-VENV="${UC_VENV:-/opt/uc-copiloto-venv}"
+VENV="${UC_VENV:-/opt/uc-copiloto-app-venv}"
 ENV_FILE="${UC_ENV_FILE:-/etc/unreal-copilot/fusion-pg.env}"
 
 ssh "$HOST" "set -a; . '$ENV_FILE' 2>/dev/null; set +a; '$VENV/bin/python' - " <<'PY'

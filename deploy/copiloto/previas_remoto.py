@@ -366,7 +366,7 @@ def argumentos(argv=None):
     p.add_argument("modo", choices=(PUBLICAR, VOLVER))
     p.add_argument("--repo", default="/opt/uc-repos/copiloto")
     p.add_argument("--env-dir", default="/etc/unreal-copilot")
-    p.add_argument("--venv", default="/opt/uc-copiloto-venv")
+    p.add_argument("--venv", default="/opt/uc-copiloto-app-venv")
     p.add_argument("--copia-dir", default="/var/backups/uc/negocio")
     p.add_argument("--disco-min-gb", type=float, default=5)
     p.add_argument("--web-host", default="copilotoemprendedor.duckdns.org")

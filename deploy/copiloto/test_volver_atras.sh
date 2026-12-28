@@ -158,7 +158,7 @@ correr() {
   # `--default-signal`: el runner del CI ignora SIGPIPE y una shell no puede atrapar lo que heredó ignorado;
   # en el servidor, sshd entrega las señales por defecto.
   SALIDA="$(env --default-signal=PIPE PATH="$S/bin:$PATH" MUNDO="$S" UC_DEPLOY_HOST=h UC_DEPLOY_PATH="$R" UC_ENV_DIR="$S/etc" \
-    UC_VENV="$S/venv" UC_UNIT_DIR="$S/units" UC_AUTH_URL="" UC_TEST_CORTAR="${CORTAR:-}" UC_TEST_CORTE="${CORTE:-}" UC_TEST_SIN_ESPACIO="${SIN_ESPACIO:-}" UC_TEST_PIP="${PIP:-}" \
+    UC_VENV="${ENTORNO:-$S/venv}" UC_UNIT_DIR="$S/units" UC_AUTH_URL="" UC_TEST_CORTAR="${CORTAR:-}" UC_TEST_CORTE="${CORTE:-}" UC_TEST_SIN_ESPACIO="${SIN_ESPACIO:-}" UC_TEST_PIP="${PIP:-}" \
     UC_DEPLOY_FUERA_DE_MAIN="${FUERA:-}" UC_SKIP_DRIFT_CHECK="${FUERA:-}" \
     bash "$L/deploy/copiloto/$guion" "$@" 2>&1)"
   RC=$?
@@ -483,6 +483,84 @@ va guardar
 verificar "(candado) con otro en curso: 1" test "$RC" = 1
 va listar
 verificar "(candado) listar no lo toma" test "$RC" = 0
+
+# --- entorno propio (E1.147): lo que instala Copiloto no toca el entorno compartido de antes ---------
+unidad_con() {  # $1 = entorno que usan los servicios del árbol
+  local u
+  for u in web worker worker-soporte; do
+    printf '[Service]\nExecStart=%s/bin/python -m serve\n' "$1" > "$R/deploy/copiloto/uc-copiloto-$u.service"
+  done
+}
+de_entorno() { "$1/bin/python" -I -m pip freeze 2>/dev/null | tr '\n' ' '; }
+
+nuevo_mundo srv; instalar A; unidad_con "$S/venv"; pedir 2.0 2.0
+ENTORNO="$S/propio" publicar
+verificar "(ent a) publicar crea el entorno propio con las versiones pedidas" test "$(de_entorno "$S/propio")" = "$V2"
+verificar "(ent a) y el compartido queda como estaba" test "$(paquetes)" = "$V1"
+id_A="$(grep -oE 'guardada: [0-9TZ]+-[0-9a-f]{8}' <<<"$SALIDA" | cut -d' ' -f2 || true)"
+verificar "(ent b) la copia guarda los paquetes del entorno que corría, no los del nuevo" \
+  test "$(tr '\n' ' ' < "$C/${id_A:-no}.pip" 2>/dev/null)" = "$V1"
+
+instalar B; unidad_con "$S/propio"
+instalar_paquetes uc_test_b==2.0   # otro servicio cambió el compartido después de la copia
+: > "$S/estado/systemctl.log"
+ENTORNO="$S/propio" va volver "${id_A:-20200101T000000Z-deadbeef}" --aceptar base --aceptar workflows
+verificar "(ent c) volver a la versión del compartido anda, y avisa que cambió" \
+  test "$RC" = 0 -a -n "$(grep 'ese entorno cambió desde la copia' <<<"$SALIDA")"
+verificar "(ent c) sin instalar nada en ninguno de los dos" \
+  test "$(paquetes)" = "uc-test-a==1.0 uc_test_b==2.0 " -a "$(de_entorno "$S/propio")" = "$V2"
+verificar "(ent c) los servicios repuestos usan el compartido" grep -q "^ExecStart=$S/venv/bin/python" "$S/units/uc-copiloto-web.service"
+id_B="$(ultimo_id)"
+ENTORNO="$S/propio" va volver "${id_B:-20200101T000000Z-deadbeef}" --aceptar base --aceptar workflows
+verificar "(ent d) y se puede ir otra vez a la del entorno propio" \
+  test "$RC" = 0 -a -n "$(grep "^ExecStart=$S/propio/bin/python" "$S/units/uc-copiloto-web.service")" -a "$(paquetes)" = "uc-test-a==1.0 uc_test_b==2.0 "
+
+# Ya en la versión del compartido, repetir la vuelta (o ir a otra de esa época) tampoco instala ahí.
+va_a() { ENTORNO="$S/propio" va volver "${1:-20200101T000000Z-deadbeef}" --aceptar base --aceptar workflows; }
+nuevo_mundo srv; instalar A; unidad_con "$S/venv"; va guardar; id_A="$(ultimo_id)"
+instalar A2; unidad_con "$S/venv"; instalar_paquetes uc_test_b==2.0; python3 -m venv "$S/propio"
+va_a "$id_A"; va_a "$id_A"
+verificar "(ent i) de una versión del compartido a otra: anda y no instala nada ahí" \
+  test "$RC" = 0 -a "$(paquetes)" = "uc-test-a==1.0 uc_test_b==2.0 "
+
+# B y C corren en el propio con paquetes distintos: volver a B desde A (compartido) repone los de B.
+"$S/propio/bin/python" -m pip install -q uc-test-a==1.0 uc_test_b==1.0
+instalar B; unidad_con "$S/propio"; ENTORNO="$S/propio" va guardar; id_B="$(ultimo_id)"
+"$S/propio/bin/python" -m pip install -q uc-test-a==2.0 uc_test_b==2.0
+instalar C; unidad_con "$S/propio"
+va_a "$id_A"; va_a "$id_B"
+verificar "(ent j) al volver al entorno propio se reponen sus paquetes, aunque se venga del compartido" \
+  test "$RC" = 0 -a "$(de_entorno "$S/propio")" = "$V1" -a "$(paquetes)" = "uc-test-a==1.0 uc_test_b==2.0 "
+
+nuevo_mundo srv; instalar A; unidad_con "$S/venv"; pedir 2.0 2.0
+for u in web worker worker-soporte; do printf 'ExecStart=%s/bin/python x.py\n' "$S/propio" > "$L/deploy/copiloto/uc-copiloto-$u.service"; done
+antes="$(foto)"; publicar
+verificar "(ent k) con UC_VENV en un entorno que los servicios no usan, publicar corta sin tocar nada" \
+  test "$RC" != 0 -a "$(paquetes)" = "$V1" -a "$(foto)" = "$antes" -a "$(copias)" = 0 -a -n "$(grep 'ABORT: UC_VENV' <<<"$SALIDA")"
+
+nuevo_mundo srv; instalar A; unidad_con "$S/venv"
+va guardar; id_A="$(ultimo_id)"
+instalar B; unidad_con "$S/propio"; python3 -m venv "$S/propio"
+printf '#!/bin/sh\ncase "$*" in *"import "*) exit 1;; esac\nexec "%s/venv-real/bin/python" "$@"\n' "$S" > "$S/venv/bin/python"
+antes="$(foto)"; ENTORNO="$S/propio" va volver "$id_A" --aceptar base --aceptar workflows
+verificar "(ent e) si el código viejo no arranca en su entorno, corta sin cambiar nada" test "$RC" = 5 -a "$(foto)" = "$antes"
+
+asegurar() { correr dependencias.sh asegurar "$1"; }
+nuevo_mundo srv
+mkdir -p "$S/medias/bin"; : > "$S/medias/pyvenv.cfg"; asegurar "$S/medias"
+verificar "(ent f) un entorno a medias se rehace" test "$RC" = 0 -a -x "$S/medias/bin/python"
+"$S/medias/bin/python" -m pip install -q uc-test-a==1.0; asegurar "$S/medias"
+verificar "(ent f) uno sano no se toca" test "$RC" = 0 -a -z "$SALIDA" -a "$(de_entorno "$S/medias")" = "uc-test-a==1.0 "
+rm -rf "$S"/medias/lib/python3*/site-packages/pip*; asegurar "$S/medias"
+verificar "(ent g) uno que perdió pip se repara sin perder lo instalado" \
+  test "$RC" = 0 -a "$(de_entorno "$S/medias")" = "uc-test-a==1.0 "
+
+propio="$(sed -n 's/^VENV="${UC_VENV:-\(.*\)}"$/\1/p' "$HERE/deploy.sh")"
+verificar "(ent h) los tres servicios usan el entorno en que instala deploy.sh" \
+  test -n "$propio" -a "$(grep -h '^ExecStart=' "$HERE"/uc-copiloto-{web,worker,worker-soporte}.service | grep -c "^ExecStart=$propio/bin/python ")" = 3
+COMPARTIDO=/opt/uc-copiloto; COMPARTIDO+=-venv
+verificar "(ent h) ningún guion nombra el entorno compartido" \
+  test -z "$(grep -rlF --exclude-dir=__pycache__ "$COMPARTIDO" "$HERE" "$HERE/../../scripts" "$HERE/../../apps/copiloto" || true)"
 
 [ "$fallo" = 0 ] && echo "--- test_volver_atras: todo en verde ---"
 exit "$fallo"

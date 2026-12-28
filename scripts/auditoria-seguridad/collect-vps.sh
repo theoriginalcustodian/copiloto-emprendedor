@@ -18,7 +18,7 @@ mkdir -p "$OUT"
 # ---- script remoto (únicamente lectura) --------------------------------------------------------------
 remoto() { cat <<'REMOTO'
 sec() { printf '\n###SEC %s\n' "$1"; }
-PY=/opt/uc-copiloto-venv/bin/python
+PY=/opt/uc-copiloto-app-venv/bin/python
 
 sec A1_usuarios
 getent passwd | awk -F: '$7 !~ /(nologin|false|sync)$/ {print $1":"$3":"$6":"$7}'

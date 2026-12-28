@@ -36,7 +36,7 @@ set -euo pipefail
 
 HOST="${UC_DEPLOY_HOST:-unreal-copilot}"
 STAGE="${UC_TEST_STAGE:-/opt/uc-copiloto-cliente-stage}"
-VENV="${UC_VENV:-/opt/uc-copiloto-venv}"
+VENV="${UC_VENV:-/opt/uc-copiloto-app-venv}"
 LOCAL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MOTOR="motor"
 

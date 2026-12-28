@@ -5,7 +5,7 @@
 set -uo pipefail
 WT="$1"; cd "$WT"
 export UC_TESTDB_NAME="${UC_TESTDB_NAME:-copiloto-test-db-control-n52}" UC_TESTDB_PORT="${UC_TESTDB_PORT:-55499}" UC_TEST_STAGE="${UC_TEST_STAGE:-/opt/uc-stage-control-n52}"
-HOST="${UC_DEPLOY_HOST:-unreal-copilot}"; STAGE=$UC_TEST_STAGE; VENV="${UC_VENV:-/opt/uc-copiloto-venv}"
+HOST="${UC_DEPLOY_HOST:-unreal-copilot}"; STAGE=$UC_TEST_STAGE; VENV="${UC_VENV:-/opt/uc-copiloto-app-venv}"
 eval "$(bash deploy/copiloto/test-db.sh --export 2>/dev/null | grep '^export ')"
 F="tests/test_admin_auditoria.py tests/test_admin_errores.py tests/test_admin_errores_reintentar.py tests/test_admin_soporte.py tests/test_admin_soporte_tickets.py tests/test_admin_tenants.py tests/test_admin_uso.py tests/test_auditoria_store.py tests/test_rls_invariantes.py"
 T=uc_factory.copiloto_traumas

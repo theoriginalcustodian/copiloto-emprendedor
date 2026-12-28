@@ -13,7 +13,7 @@
 #   UC_DEPLOY_HOST        alias SSH del VPS destino          (default: unreal-copilot)
 #   UC_DEPLOY_PATH        path estable del código en el VPS   (default: /opt/uc-repos/copiloto)
 #   UC_ENV_DIR            dir de EnvironmentFile del VPS      (default: /etc/unreal-copilot)
-#   UC_VENV               venv Python del VPS                 (default: /opt/uc-copiloto-venv)
+#   UC_VENV               venv Python del VPS                 (default: /opt/uc-copiloto-app-venv)
 #   COPILOTO_WEB_PORT     puerto donde escucha uvicorn         (default: 8099)
 #   UC_BASE_DOMAIN        dominio base (sslip.io del VPS)      (default: 178-105-191-1.sslip.io)
 #   UC_COPILOTO_SUBDOMAIN subdominio nuevo del front-door      (default: copiloto)
@@ -71,7 +71,7 @@ fi
 HOST="${UC_DEPLOY_HOST:-unreal-copilot}"
 REMOTE="${UC_DEPLOY_PATH:-/opt/uc-repos/copiloto}"
 ENVDIR="${UC_ENV_DIR:-/etc/unreal-copilot}"
-VENV="${UC_VENV:-/opt/uc-copiloto-venv}"
+VENV="${UC_VENV:-/opt/uc-copiloto-app-venv}"
 WEB_PORT="${COPILOTO_WEB_PORT:-8099}"
 BASE_DOMAIN="${UC_BASE_DOMAIN:-178-105-191-1.sslip.io}"
 COPILOTO_SUBDOMAIN="${UC_COPILOTO_SUBDOMAIN:-copiloto}"
@@ -85,11 +85,21 @@ WEB_UNIT="uc-copiloto-web.service"
 WORKER_UNIT="uc-copiloto-worker.service"
 WORKER_SOPORTE_UNIT="uc-copiloto-worker-soporte.service"   # SOP4 -- task_queue propio (agent-soporte)
 
+# Los servicios tienen la ruta de su entorno escrita: instalar en otro (UC_VENV que quedó puesta) le cambiaría
+# los paquetes a quien lo use, y el control de importación aprobaría algo que no corre (E1.147).
+for u in "$WEB_UNIT" "$WORKER_UNIT" "$WORKER_SOPORTE_UNIT"; do
+  _suyo="$(sed -n 's#^ExecStart=\(/.*\)/bin/python .*#\1#p' "$LOCAL/deploy/copiloto/$u" 2>/dev/null || true)"
+  if [ -n "$_suyo" ] && [ "$_suyo" != "$VENV" ]; then
+    echo "ABORT: UC_VENV es $VENV y $u usa $_suyo; no se cambió nada." >&2
+    exit 1
+  fi
+done
+
 # Antes de tocar nada: que las versiones de requirements.txt se puedan instalar. El programa y la lista
 # viajan a una carpeta temporal porque pueden no estar todavía en el servidor.
-echo "==> [0/7] dependencias: comprobar (no cambia nada)"
+echo "==> [0/7] dependencias: el entorno propio existe y se pueden instalar (no cambia nada de lo que corre)"
 tar -C "$LOCAL" -czf - deploy/copiloto/dependencias.sh requirements.txt \
-  | ssh "$HOST" "d=\$(mktemp -d) && trap 'rm -rf \"\$d\"' EXIT && tar -C \"\$d\" -xzf - && bash \"\$d/deploy/copiloto/dependencias.sh\" comprobar '$VENV' \"\$d/requirements.txt\""
+  | ssh "$HOST" "d=\$(mktemp -d) && trap 'rm -rf \"\$d\"' EXIT && tar -C \"\$d\" -xzf - && bash \"\$d/deploy/copiloto/dependencias.sh\" asegurar '$VENV' && bash \"\$d/deploy/copiloto/dependencias.sh\" comprobar '$VENV' \"\$d/requirements.txt\""
 
 # Vuelta atrás (E1.6): copia de lo que corre ANTES de tocar el VPS. Si la copia falla, `set -e` corta acá.
 UC_CANDADO_TOMADO=1 bash "$LOCAL/deploy/copiloto/volver-atras.sh" guardar --empieza --motivo "antes de deploy.sh"

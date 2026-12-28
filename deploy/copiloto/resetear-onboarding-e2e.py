@@ -3,8 +3,8 @@ para repetir la evidencia del onboarding (K-14) sin crear usuarios E2E nuevos (r
 
 DRY-RUN POR DEFECTO: muestra qué cambiaría. Para aplicar: `--ejecutar`. Idempotente.
 
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/resetear-onboarding-e2e.py
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/resetear-onboarding-e2e.py --ejecutar
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/resetear-onboarding-e2e.py
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/resetear-onboarding-e2e.py --ejecutar
 
 Nunca toca otro tenant: el WHERE es por el email canónico, y se aborta si no resuelve exactamente UNA fila.
 """

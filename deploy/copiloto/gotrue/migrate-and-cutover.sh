@@ -15,7 +15,7 @@
 set -euo pipefail
 
 ENVDIR="${UC_ENV_DIR:-/etc/unreal-copilot}"
-VENV="${UC_VENV:-/opt/uc-copiloto-venv}"
+VENV="${UC_VENV:-/opt/uc-copiloto-app-venv}"
 STACK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COPILOTO_SRC="${UC_COPILOTO_SRC:-/opt/uc-repos/copiloto/apps/copiloto}"
 WEB_PORT="${COPILOTO_WEB_PORT:-8099}"
