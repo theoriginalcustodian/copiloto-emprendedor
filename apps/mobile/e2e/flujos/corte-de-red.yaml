@@ -22,6 +22,25 @@ tags: [solo-android]
     id: login-screen
 - takeScreenshot: sin-red
 - setAirplaneMode: disabled
+# «Probar de nuevo» trae todo, no sólo la lista (E1.146). La red puede tardar más que el primer toque.
+- repeat:
+    times: 10
+    while:
+      visible:
+        id: midia-no-disponible-reintentar
+    commands:
+      - tapOn:
+          id: midia-no-disponible-reintentar
+          optional: true
+      - extendedWaitUntil:
+          notVisible:
+            text: "Probando…"
+          timeout: 25000
+- extendedWaitUntil:
+    visible:
+      id: midia-portada
+    timeout: 30000
+- takeScreenshot: probar-de-nuevo
 - stopApp
 - launchApp:
     clearState: false

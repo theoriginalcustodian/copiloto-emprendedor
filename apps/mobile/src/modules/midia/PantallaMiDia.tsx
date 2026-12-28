@@ -216,17 +216,28 @@ export function PantallaMiDia({
     }
   }, []);
 
+  // Lo que no es el tablero. Una sola lista para el foco y «Probar de nuevo»: si se cayó la red, se cayó todo.
+  const cargarElResto = useCallback(() => {
+    void cargarCalendario();
+    void cargarPortada();
+    void cargarSaludConexiones();
+  }, [cargarCalendario, cargarPortada, cargarSaludConexiones]);
+
   useFocusEffect(
     useCallback(() => {
       vivo.current = true;
-      void cargarCalendario();
-      void cargarPortada();
-      void cargarSaludConexiones();
+      cargarElResto();
       return () => {
         vivo.current = false;
       };
-    }, [cargarCalendario, cargarPortada, cargarSaludConexiones]),
+    }, [cargarElResto]),
   );
+
+  // El botón espera sólo al tablero, que es lo que el aviso dice que falta.
+  const probarDeNuevo = useCallback(() => {
+    cargarElResto();
+    return cargar();
+  }, [cargar, cargarElResto]);
 
   // a.5: el cierre del ciclo. Un `n` ya atendido no se repite (un re-render con el mismo cierre no manda
   // otro PATCH).
@@ -310,7 +321,7 @@ export function PantallaMiDia({
 
         {estado === 'no_disponible' && (
           <View style={styles.centro}>
-            <AvisoReintentar testID="midia-no-disponible" texto="No pudimos cargar tu día." onReintentar={cargar} />
+            <AvisoReintentar testID="midia-no-disponible" texto="No pudimos cargar tu día." onReintentar={probarDeNuevo} />
           </View>
         )}
 
