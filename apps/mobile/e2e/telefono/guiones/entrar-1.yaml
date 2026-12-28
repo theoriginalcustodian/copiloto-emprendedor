@@ -25,23 +25,19 @@ appId: app.copiloto.emprendedor.e2e
 - hideKeyboard
 - assertVisible:
     id: login-screen
-# «Atrás» vuelve un paso sin cerrar la app ni borrar lo escrito.
+# «Atrás» vuelve un paso, a elegir cómo entrar, sin cerrar la app. Desde ahí el mail lleva directo al ingreso, con lo escrito.
 - back
-- waitForAnimationToEnd
-- assertNotVisible:
-    id: login-screen
-- runFlow:
-    when:
-      visible:
-        id: metodo-mail
-    commands:
-      - tapOn:
-          id: metodo-mail
+- extendedWaitUntil:
+    visible:
+      id: metodo-mail
+    timeout: 30000
 - tapOn:
-    id: registro-ir-ingreso
-- assertVisible:
-    id: login-email
-    text: ${CORREO}
+    id: metodo-mail
+- extendedWaitUntil:
+    visible:
+      id: login-email
+      text: ${CORREO}
+    timeout: 30000
 - tapOn:
     id: login-password
 - waitForAnimationToEnd
