@@ -32,6 +32,10 @@ class ErrorAfip(RuntimeError):
     """Falla técnica hablando con AFIP/AfipSDK. Es reintentable."""
 
 
+class NumeroOcupado(ErrorAfip):
+    """ARCA no tomó el pedido: ese número ya lo tiene otro comprobante. Se reintenta con el que sigue."""
+
+
 class RechazoAfip(Exception):
     """AFIP procesó el pedido y lo RECHAZÓ. NO es reintentable — es un resultado, no una falla.
 
@@ -246,7 +250,7 @@ class AfipGateway:
             # otro pedido y se reintenta; si lo sigue siendo, el problema es la fecha.
             if "(10016)" in mensaje and self.ultimo_comprobante(
                     punto_venta=payload["PtoVta"], tipo_cbte=payload["CbteTipo"]) >= numero:
-                raise ErrorAfip(f"el número {numero} ya está usado") from exc
+                raise NumeroOcupado(f"el número {numero} ya está usado") from exc
             # AfipSDK levanta excepción con el código de AFIP embebido. Los rechazos de negocio NO se
             # reintentan; los errores de transporte sí.
             if re.match(r"\((\d{5}|600|601)\)", mensaje):

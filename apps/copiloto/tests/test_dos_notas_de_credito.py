@@ -87,6 +87,17 @@ class Arca:
 class Libro:
     def __init__(self):
         self.filas: dict[tuple[int, int, int], dict] = {}
+        self.pedidos: list[tuple[int, dict, bool]] = []
+
+    def anotar_pedido(self, *, nro, rechazado=False, **venta):
+        self.pedidos.append((nro, venta, rechazado))
+
+    def nros_pedidos(self, **venta):
+        saldo: dict[int, int] = {}
+        for n, v, rechazado in self.pedidos:
+            if v == venta and (v["tipo_cbte"], v["punto_venta"], n) not in self.filas:
+                saldo[n] = saldo.get(n, 0) + (-1 if rechazado else 1)
+        return sorted(n for n, cuantos in saldo.items() if cuantos > 0)
 
     def por_idem_key(self, clave, *, ambiente=None):
         # Las fechas salen como texto, igual que del libro real: la fila viaja por Temporal.
