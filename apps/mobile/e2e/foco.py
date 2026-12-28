@@ -28,6 +28,11 @@ def ver(rotulo):
     print('  EditText nativos:', [l.strip()[:120] for l in top.splitlines() if 'EditText' in l][:6])
     with open(f'{SAL}/foco-{n:02d}.png', 'wb') as f:
         subprocess.run(['adb', 'exec-out', 'screencap', '-p'], stdout=f, timeout=60)
+    if not any(x.get('package') == PAQ for x in ns):
+        print('  LA APP NO ESTÁ AL FRENTE. pid:', sh('pidof', PAQ).strip() or 'ninguno')
+        print(subprocess.run(['adb', 'logcat', '-b', 'crash', '-d'], capture_output=True, text=True).stdout[-3000:])
+        subprocess.run(['adb', 'logcat', '-b', 'crash', '-c'])
+        sh('monkey', '-p', PAQ, '-c', 'android.intent.category.LAUNCHER', '1'); time.sleep(12)
     sys.stdout.flush()
     return ns
 def tocar(rid, ultimo=False):
@@ -56,6 +61,9 @@ tocar('chat-composer-tocar'); escribir('cuatro'); tocar('chat-enviar'); time.sle
 escribir('SEIS'); ver('dentro del chat, SEIS sin tocar')
 print('\n===== C5 bajar el chat arrastrando, con el teclado abierto')
 arrastrar(1500); ver('abajo'); escribir('SIETE'); ver('SIETE sin tocar')
+for ms in (120, 900):
+    print(f'\n===== C5 otra vez, bajar en {ms} ms')
+    en_midia(); tocar('chat-composer-tocar'); escribir('sube'); tocar('chat-enviar'); time.sleep(4); tocar('chat-composer'); escribir('x'); arrastrar(1500, ms); ver('abajo'); escribir('SIETE'); ver('SIETE sin tocar')
 for ms in (120, 400, 900):
     print(f'\n===== C3 subir el chat arrastrando en {ms} ms, con el teclado de Mi día abierto')
     en_midia(); tocar('chat-composer-tocar'); escribir('ocho'); ver('escrito en Mi día'); arrastrar(-1000, ms); ver('arriba'); escribir('NUEVE'); ver('NUEVE sin tocar')

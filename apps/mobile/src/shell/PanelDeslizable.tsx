@@ -589,7 +589,6 @@ export function PanelDeslizable({
       const max = recorrido.value;
       if (max <= 0) return; // sin medir todavía: no inventamos un destino
       const destino = panelY.value < max / 2 ? max : 0;
-      runOnJS(console.log)('FOCO alternar', Math.round(panelY.value), Math.round(max), destino);
       // 🔴 `setPanelAbajo` va en el CALLBACK de la animación, no al lado. Llamarlo acá al lado
       // dispara un render de React en pleno snap, y un render es un commit del shadow tree: la vista
       // se re-aplica desde el árbol de React, donde `styles.panel` no tiene transform — el panel
@@ -647,7 +646,6 @@ export function PanelDeslizable({
               : 0;
         // Un arrastre que vuelve a su lugar no cambia de campo: ahí el teclado sigue.
         if (destino > 0 !== inicio.value > 0) runOnJS(soltarTeclado)();
-        runOnJS(console.log)('FOCO onEnd', Math.round(inicio.value), Math.round(panelY.value), Math.round(max), Math.round(e.translationY), Math.round(e.velocityY), destino);
         if (destino === max) runOnJS(avisarBajada)();
         panelY.value = withSpring(
           destino,
