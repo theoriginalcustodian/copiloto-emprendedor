@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { avisosDelFormulario, textoDeFalloAlGuardar, type EstadoFacturaResp, type ReceptorInput } from '@copiloto/core';
+import { avisosDelFormulario, textoDeFalloAlGuardar, textoDeLoQueFalta, type EstadoFacturaResp, type ReceptorInput } from '@copiloto/core';
 
 import { useTema } from '../../theme/ThemeProvider';
 import { CampoSelect, CampoTexto, FilaBotones, useRevelarCampo } from '../../theme/glass/campos';
@@ -79,8 +79,11 @@ export function PasoCliente({
    * anticipa lo evidente; el gate duro sigue siendo el backend, que ya devuelve `faltantes`.
    */
   const requiereDocumento = tipoDoc !== '' && tipoDoc !== String(TIPO_DOC_CONSUMIDOR_FINAL);
-  const listoLocal =
-    condicionIva !== '' && tipoDoc !== '' && (!requiereDocumento || nroDoc.trim() !== '');
+  const falta = textoDeLoQueFalta([
+    ['condición IVA', condicionIva !== ''],
+    ['tipo de documento', tipoDoc !== ''],
+    ['número de documento', !requiereDocumento || nroDoc.trim() !== ''],
+  ]);
 
   async function continuar() {
     setEnviando(true);
@@ -156,6 +159,12 @@ export function PasoCliente({
       <CampoTexto etiqueta="Nombre / Razón social (opcional)" valor={nombre} onChange={setNombre} testID={`${testID}-nombre`} />
       <CampoTexto etiqueta="Domicilio (opcional)" valor={domicilio} onChange={setDomicilio} testID={`${testID}-domicilio`} />
 
+      {falta !== null && !enviando && (
+        <Text testID={`${testID}-falta`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+          {falta}
+        </Text>
+      )}
+
       <FilaBotones
         testID={`${testID}-botones`}
         botones={[
@@ -163,7 +172,7 @@ export function PasoCliente({
             etiqueta: enviando ? 'Guardando…' : 'Continuar',
             onPress: continuar,
             variante: 'primario',
-            deshabilitado: !listoLocal || enviando,
+            deshabilitado: falta !== null || enviando,
             testID: `${testID}-continuar`,
           },
           ...(modoEdicion && onVolverResumen

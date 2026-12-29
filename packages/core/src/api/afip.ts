@@ -1477,6 +1477,17 @@ export function avisosDelFormulario(
   return avisos.length === 0 && envio.sinEco ? ['Todavía no vemos el cambio. Probá de nuevo.'] : avisos;
 }
 
+/**
+ * Lo que falta para que el botón de un paso se encienda, o `null` si no falta nada. El botón se apaga con ESTO
+ * mismo: si fueran dos cuentas, un día quedaría apagado sin decir por qué.
+ */
+export function textoDeLoQueFalta(campos: readonly (readonly [nombre: string, cargado: boolean])[]): string | null {
+  const faltan = campos.filter(([, cargado]) => !cargado).map(([nombre]) => nombre);
+  if (faltan.length === 0) return null;
+  const ultimo = faltan.pop();
+  return `Falta completar: ${faltan.length > 0 ? `${faltan.join(', ')} y ${ultimo}` : ultimo}.`;
+}
+
 /** `null` = cambió la sesión: no se dice nada. */
 export function textoDeFalloAlGuardar(err: unknown): string | null {
   if (esSesionCambiada(err)) return null;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { avisosDelFormulario, textoDeFalloAlGuardar, type DatosVentaInput, type EstadoFacturaResp } from '@copiloto/core';
+import { avisosDelFormulario, textoDeFalloAlGuardar, textoDeLoQueFalta, type DatosVentaInput, type EstadoFacturaResp } from '@copiloto/core';
 
 import { useTema } from '../../theme/ThemeProvider';
 import { CampoFecha, CampoSelect, FilaBotones, useRevelarCampo } from '../../theme/glass/campos';
@@ -64,10 +64,13 @@ export function PasoDatosVenta({
   });
 
   const requiereFechasServicio = concepto === '2' || concepto === '3';
-  const listoLocal =
-    fecha !== '' &&
-    condicionVenta !== '' &&
-    (!requiereFechasServicio || (fechaServicioDesde !== '' && fechaServicioHasta !== '' && fechaVtoPago !== ''));
+  const falta = textoDeLoQueFalta([
+    ['fecha', fecha !== ''],
+    ['condición de venta', condicionVenta !== ''],
+    ['servicio desde', !requiereFechasServicio || fechaServicioDesde !== ''],
+    ['servicio hasta', !requiereFechasServicio || fechaServicioHasta !== ''],
+    ['vencimiento de pago', !requiereFechasServicio || fechaVtoPago !== ''],
+  ]);
 
   async function continuar() {
     setEnviando(true);
@@ -156,6 +159,12 @@ export function PasoDatosVenta({
         </View>
       )}
 
+      {falta !== null && !enviando && (
+        <Text testID={`${testID}-falta`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+          {falta}
+        </Text>
+      )}
+
       <FilaBotones
         testID={`${testID}-botones`}
         botones={[
@@ -163,7 +172,7 @@ export function PasoDatosVenta({
             etiqueta: enviando ? 'Guardando…' : 'Continuar',
             onPress: continuar,
             variante: 'primario',
-            deshabilitado: !listoLocal || enviando,
+            deshabilitado: falta !== null || enviando,
             testID: `${testID}-continuar`,
           },
           ...(modoEdicion && onVolverResumen

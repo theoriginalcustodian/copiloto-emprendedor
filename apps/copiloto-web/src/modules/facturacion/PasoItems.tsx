@@ -12,6 +12,7 @@ import {
   type EstadoFacturaResp,
   type ItemFactura,
   type NuevoItem,
+  textoDeLoQueFalta,
 } from '@copiloto/core';
 
 import { Button, useFocoAlMontar } from '../../design-system';
@@ -62,7 +63,13 @@ export function PasoItems({
   /** Clave cuya anulación ya se mandó: el servidor puede descartarla, así que no se vuelve a guardar con ella. */
   const claveAnulada = useRef<string | null>(null);
 
-  const listoLocal = descripcion.trim() !== '' && cantidad !== '' && precioUnitario !== '';
+  const falta = textoDeLoQueFalta([
+    ['descripción', descripcion.trim() !== ''],
+    ['cantidad', cantidad !== ''],
+    ['precio unitario', precioUnitario !== ''],
+  ]);
+  // Con los tres campos vacíos no se dice nada: puede no querer agregar otro ítem.
+  const empezado = descripcion !== '' || cantidad !== '' || precioUnitario !== '';
   const enviando = ocupado && quitando === null;
   const avisos = ocupado ? [] : avisosDelPaso(estado, 'items');
 
@@ -271,10 +278,15 @@ export function PasoItems({
             {aviso}
           </p>
         )}
+        {falta !== null && empezado && !ocupado && (
+          <p className="facturacion-paso__falta" data-testid={`${testID}-falta`}>
+            {falta}
+          </p>
+        )}
         <Button
           variant="ghost"
           onClick={agregar}
-          disabled={!listoLocal || ocupado}
+          disabled={falta !== null || ocupado}
           data-testid={`${testID}-agregar`}
         >
           {enviando ? 'Agregando…' : enDuda !== null ? 'Probar de nuevo' : 'Agregar ítem'}

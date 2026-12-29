@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { avisosDelFormulario, textoDeFalloAlGuardar, type EstadoFacturaResp, type ReceptorInput } from '@copiloto/core';
+import { avisosDelFormulario, textoDeFalloAlGuardar, textoDeLoQueFalta, type EstadoFacturaResp, type ReceptorInput } from '@copiloto/core';
 
 import { Button, useFocoAlMontar } from '../../design-system';
 import { OPCIONES_CONDICION_IVA_RECEPTOR, OPCIONES_TIPO_DOC, TIPO_DOC_CONSUMIDOR_FINAL } from './catalogos';
@@ -57,8 +57,11 @@ export function PasoCliente({
    * anticipa lo evidente; el gate duro sigue siendo el backend, que ya devuelve `faltantes`.
    */
   const requiereDocumento = tipoDoc !== '' && tipoDoc !== String(TIPO_DOC_CONSUMIDOR_FINAL);
-  const listoLocal =
-    condicionIva !== '' && tipoDoc !== '' && (!requiereDocumento || nroDoc.trim() !== '');
+  const falta = textoDeLoQueFalta([
+    ['condición IVA', condicionIva !== ''],
+    ['tipo de documento', tipoDoc !== ''],
+    ['número de documento', !requiereDocumento || nroDoc.trim() !== ''],
+  ]);
 
   async function continuar() {
     setEnviando(true);
@@ -168,10 +171,15 @@ export function PasoCliente({
         />
       </label>
 
+      {falta !== null && !enviando && (
+        <p className="facturacion-paso__falta" data-testid={`${testID}-falta`}>
+          {falta}
+        </p>
+      )}
       <div className="paso-cliente__acciones" data-testid={`${testID}-botones`}>
         <Button
           onClick={() => void continuar()}
-          disabled={!listoLocal || enviando}
+          disabled={falta !== null || enviando}
           data-testid={`${testID}-continuar`}
         >
           {enviando ? 'Guardando…' : 'Continuar'}
