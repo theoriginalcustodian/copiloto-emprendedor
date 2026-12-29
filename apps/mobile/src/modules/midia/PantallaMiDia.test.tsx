@@ -43,7 +43,7 @@ jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => {
 import type { ComponentProps } from 'react';
 import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react-native';
 
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 
 import {
   borrarTarjetaMiDia,
@@ -59,6 +59,7 @@ import {
 } from '@copiloto/core';
 
 import { cuandoEs, horaCorta, PantallaMiDia } from './PantallaMiDia';
+import { ESPERAS_REINTENTO_MS, PEDIDO_PERDIDO_MS } from './useTableroMiDia';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { ACOMODAR_MS } from '../../theme/glass/campos/ScrollFormulario';
 
@@ -720,5 +721,134 @@ describe('PantallaMiDia — cuando el pedido no llega (E1.135)', () => {
     await waitFor(() => expect(cambiarEstadoMock).toHaveBeenCalled());
     await act(async () => {});
     expect(alerta).not.toHaveBeenCalled();
+  });
+});
+
+describe('PantallaMiDia — se recupera sola al volver internet (E1.149)', () => {
+  const [PRIMERA, SEGUNDA, TERCERA] = ESPERAS_REINTENTO_MS;
+  const avanzar = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+  const llamadas = () => [leerMock, leerPortadaMock, leerCalendarioMock, listarCatalogoMock].map((m) => m.mock.calls.length);
+  const PORTADA: Portada = {
+    caja: { saldo: '286000.00', moneda: 'ARS', fechaCorte: null, variacionPct: null, incompleta: false },
+    mes: { ingresos: '300000.00', gastos: '14000.00', rentabilidad: null, facturado: null, cobrado: null },
+    serieMensual: [],
+    mejoresClientes: [],
+    porCobrar: { total: null, vencido: null },
+  };
+  const estadoApp = Object.getOwnPropertyDescriptor(AppState, 'currentState');
+  const oyentes = new Set<(e: 'active' | 'background') => void>();
+  const avisar = (e: 'active' | 'background') => oyentes.forEach((fn) => fn(e));
+
+  beforeEach(() => {
+    oyentes.clear();
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_tipo, fn) => {
+      oyentes.add(fn);
+      return { remove: () => void oyentes.delete(fn) } as ReturnType<typeof AppState.addEventListener>;
+    });
+    [leerMock, leerPortadaMock, leerCalendarioMock, listarCatalogoMock].forEach((m) => m.mockReset());
+    leerPortadaMock.mockResolvedValue({ status: 'no_disponible' });
+    leerCalendarioMock.mockResolvedValue({ status: 'no_disponible' });
+    listarCatalogoMock.mockResolvedValue({ status: 'no_disponible' });
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    if (estadoApp) Object.defineProperty(AppState, 'currentState', estadoApp);
+  });
+
+  it('sin tocar nada vuelve el tablero y, una sola vez, todo lo demás', async () => {
+    leerMock.mockRejectedValueOnce(new TypeError('Network request failed')).mockResolvedValue({ status: 'ok', tablero: TABLERO });
+    leerPortadaMock.mockReset();
+    leerPortadaMock.mockRejectedValueOnce(new TypeError('Network request failed')).mockResolvedValue({ status: 'ok', portada: PORTADA });
+    await montar();
+    await avanzar(0);
+    expect(screen.getByTestId('midia-no-disponible')).toBeTruthy();
+    await avanzar(PRIMERA - 1);
+    expect(llamadas()).toEqual([1, 1, 1, 1]);
+    await avanzar(1);
+    expect(screen.queryByTestId('midia-no-disponible')).toBeNull();
+    expect(screen.getByTestId('midia-portada')).toBeTruthy();
+    expect(llamadas()).toEqual([2, 2, 2, 2]);
+    await avanzar(10 * TERCERA);
+    expect(llamadas()).toEqual([2, 2, 2, 2]);
+  });
+
+  it('mientras no vuelve pide sólo el tablero, cada vez más espaciado, y el aviso sigue a la vista', async () => {
+    leerMock.mockRejectedValue(new TypeError('Network request failed'));
+    await montar();
+    await avanzar(0);
+    await avanzar(PRIMERA);
+    expect(leerMock).toHaveBeenCalledTimes(2);
+    await avanzar(SEGUNDA - 1);
+    expect(leerMock).toHaveBeenCalledTimes(2);
+    await avanzar(1);
+    expect(leerMock).toHaveBeenCalledTimes(3);
+    await avanzar(TERCERA);
+    await avanzar(TERCERA);
+    expect(llamadas()).toEqual([5, 1, 1, 1]);
+    expect(screen.getByText('Probar de nuevo')).toBeTruthy();
+  });
+
+  it('en segundo plano no pide nada; al volver pide enseguida y empieza de nuevo las esperas', async () => {
+    leerMock.mockResolvedValue({ status: 'no_disponible' });
+    await montar();
+    await avanzar(0);
+    Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true });
+    await act(async () => avisar('background'));
+    await avanzar(5 * TERCERA);
+    expect(leerMock).toHaveBeenCalledTimes(1);
+    Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+    await act(async () => avisar('active'));
+    expect(leerMock).toHaveBeenCalledTimes(2);
+    await avanzar(SEGUNDA);
+    expect(leerMock).toHaveBeenCalledTimes(3);
+    await act(async () => avisar('active'));
+    expect(leerMock).toHaveBeenCalledTimes(4);
+    await avanzar(SEGUNDA);
+    expect(leerMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('con un pedido andando no suma otro; uno colgado no lo frena para siempre; al salir se corta', async () => {
+    leerMock.mockResolvedValueOnce({ status: 'no_disponible' }).mockReturnValue(new Promise(() => {}));
+    const vista = await montar();
+    await avanzar(0);
+    await avanzar(PRIMERA);
+    expect(leerMock).toHaveBeenCalledTimes(2);
+    await avanzar(PEDIDO_PERDIDO_MS - 1);
+    await act(async () => avisar('active'));
+    expect(leerMock).toHaveBeenCalledTimes(2);
+    await avanzar(1);
+    await act(async () => avisar('active'));
+    expect(leerMock).toHaveBeenCalledTimes(3);
+    await vista.unmount();
+    await avanzar(5 * TERCERA);
+    expect([jest.getTimerCount(), oyentes.size]).toEqual([0, 0]);
+  });
+
+  it('una lectura vieja del tablero que contesta tarde no tapa a la nueva', async () => {
+    let vieja!: (r: Awaited<ReturnType<typeof leerTablero>>) => void;
+    leerMock.mockReturnValueOnce(new Promise((r) => (vieja = r))).mockResolvedValue({ status: 'ok', tablero: tableroCon([tarjetaDe('nueva')]) });
+    // El cierre que vuelve del chat mueve la tarjeta y relee: es la segunda lectura.
+    await montar({ cierreDeAviso: { tarjetaId: 'vieja', n: 1 } });
+    await avanzar(0);
+    expect(screen.getByTestId('midia-tarjeta-nueva')).toBeTruthy();
+    await act(async () => vieja({ status: 'ok', tablero: tableroCon([tarjetaDe('vieja')]) }));
+    expect(screen.getByTestId('midia-tarjeta-nueva')).toBeTruthy();
+    expect(screen.queryByTestId('midia-tarjeta-vieja')).toBeNull();
+  });
+
+  it('una lectura vieja del calendario que contesta tarde no tapa a la nueva', async () => {
+    let vieja!: (r: Awaited<ReturnType<typeof leerCalendario>>) => void;
+    leerMock.mockResolvedValueOnce({ status: 'no_disponible' }).mockResolvedValue({ status: 'ok', tablero: TABLERO });
+    leerCalendarioMock.mockReset();
+    leerCalendarioMock
+      .mockReturnValueOnce(new Promise((r) => (vieja = r)))
+      .mockResolvedValue({ status: 'ok', calendario: { conectado: true, eventos: [] } });
+    await montar();
+    await avanzar(0);
+    await avanzar(PRIMERA);
+    expect(screen.getByTestId('midia-calendario-vacio')).toBeTruthy();
+    await act(async () => vieja({ status: 'no_disponible' }));
+    expect(screen.getByTestId('midia-calendario-vacio')).toBeTruthy();
   });
 });
