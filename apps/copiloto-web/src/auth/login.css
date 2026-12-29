@@ -233,3 +233,10 @@ button.login-screen__link-hint:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+
+/* Dentro del shell (Mi cuenta › textos legales) el contenedor recorta (`overflow: hidden`): cada
+   pantalla trae su propio scroll. Fuera del shell (ingreso, alta) scrollea la página. */
+.app-shell__content .login-screen,
+.desktop-shell__content .login-screen {
+  overflow-y: auto;
+}
