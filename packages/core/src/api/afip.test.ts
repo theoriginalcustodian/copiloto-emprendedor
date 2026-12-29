@@ -7,6 +7,7 @@ import {
   mismoReceptor,
   mismosDatos,
   textoDeFalloAlGuardar,
+  textoDeLoQueFalta,
   type EstadoFacturaResp,
   cancelarFactura,
   conectarArca,
@@ -1596,6 +1597,14 @@ describe('avisosDelPaso: por qué no avanza', () => {
     expect(avisosDelFormulario(e, 'cliente', { ...envio, fallo: 'sin red' })).toEqual(['sin red']);
     expect(avisosDelFormulario(e, 'cliente', envio)).toEqual(['aviso']);
     expect(avisosDelFormulario(con({}), 'cliente', envio)).toEqual(['Todavía no vemos el cambio. Probá de nuevo.']);
+  });
+
+  it('dice todo lo que falta, y nada si no falta nada', () => {
+    expect(textoDeLoQueFalta([['fecha', false], ['condición de venta', true]])).toBe('Falta completar: fecha.');
+    expect(textoDeLoQueFalta([['fecha', false], ['x', true], ['condición de venta', false], ['vencimiento', false]])).toBe(
+      'Falta completar: fecha, condición de venta y vencimiento.',
+    );
+    expect(textoDeLoQueFalta([['fecha', true]])).toBeNull();
   });
 
   it('texto de la falla al guardar', () => {

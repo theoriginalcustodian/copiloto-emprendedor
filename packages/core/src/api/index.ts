@@ -351,7 +351,7 @@ export type {
   ReceptorInput,
   ResultadoEmision,
 } from './afip';
-export { avisosDelFormulario, avisosDelPaso, mismoReceptor, mismosDatos, textoDeFalloAlGuardar } from './afip';
+export { avisosDelFormulario, avisosDelPaso, mismoReceptor, mismosDatos, textoDeFalloAlGuardar, textoDeLoQueFalta } from './afip';
 
 /**
  * Cobros de comprobantes (hito 3 del sprint de Inteligencia de Negocio) — lo que permite responder

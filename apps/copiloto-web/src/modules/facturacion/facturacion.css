@@ -271,6 +271,7 @@
 }
 
 /* ---------- PasoItems ---------- */
+.facturacion-paso__falta,
 .paso-items__vacio {
   font-family: var(--font-body);
   font-size: 13.5px;

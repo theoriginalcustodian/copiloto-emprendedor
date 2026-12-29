@@ -16,6 +16,7 @@ import {
   type EstadoFacturaResp,
   type ItemFactura,
   type NuevoItem,
+  textoDeLoQueFalta,
 } from '@copiloto/core';
 
 import { useTema } from '../../theme/ThemeProvider';
@@ -83,7 +84,13 @@ export function PasoItems({
   const [base, setBase] = useState(['', '', '']);
   const cambios = enDuda !== null || descripcion !== base[0] || cantidad !== base[1] || precioUnitario !== base[2];
 
-  const listoLocal = descripcion.trim() !== '' && cantidad !== '' && precioUnitario !== '';
+  const falta = textoDeLoQueFalta([
+    ['descripción', descripcion.trim() !== ''],
+    ['cantidad', cantidad !== ''],
+    ['precio unitario', precioUnitario !== ''],
+  ]);
+  // Con los tres campos vacíos no se dice nada: puede no querer agregar otro ítem.
+  const empezado = descripcion !== '' || cantidad !== '' || precioUnitario !== '' || editando !== null;
   const enviando = ocupado && quitando === null;
   const avisos = ocupado ? [] : avisosDelPaso(estado, 'items');
 
@@ -325,6 +332,11 @@ export function PasoItems({
             {aviso}
           </Text>
         )}
+        {falta !== null && empezado && !ocupado && (
+          <Text testID={`${testID}-falta`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+            {falta}
+          </Text>
+        )}
         <FilaBotones
           testID={`${testID}-agregar-botones`}
           botones={[
@@ -338,7 +350,7 @@ export function PasoItems({
                     : 'Agregar ítem',
               onPress: agregar,
               variante: 'secundario',
-              deshabilitado: !listoLocal || ocupado,
+              deshabilitado: falta !== null || ocupado,
               testID: `${testID}-agregar`,
             },
             ...(faltaLeer

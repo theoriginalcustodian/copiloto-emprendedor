@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { avisosDelFormulario, textoDeFalloAlGuardar, type DatosVentaInput, type EstadoFacturaResp } from '@copiloto/core';
+import { avisosDelFormulario, textoDeFalloAlGuardar, textoDeLoQueFalta, type DatosVentaInput, type EstadoFacturaResp } from '@copiloto/core';
 
 import { Button, useFocoAlMontar } from '../../design-system';
 import { OPCIONES_CONCEPTO, OPCIONES_CONDICION_VENTA } from './catalogos';
@@ -49,10 +49,13 @@ export function PasoDatosVenta({
   const [sinEco, setSinEco] = useState(false);
 
   const requiereFechasServicio = concepto === '2' || concepto === '3';
-  const listoLocal =
-    fecha !== '' &&
-    condicionVenta !== '' &&
-    (!requiereFechasServicio || (fechaServicioDesde !== '' && fechaServicioHasta !== '' && fechaVtoPago !== ''));
+  const falta = textoDeLoQueFalta([
+    ['fecha', fecha !== ''],
+    ['condición de venta', condicionVenta !== ''],
+    ['servicio desde', !requiereFechasServicio || fechaServicioDesde !== ''],
+    ['servicio hasta', !requiereFechasServicio || fechaServicioHasta !== ''],
+    ['vencimiento de pago', !requiereFechasServicio || fechaVtoPago !== ''],
+  ]);
 
   async function continuar() {
     setEnviando(true);
@@ -168,10 +171,15 @@ export function PasoDatosVenta({
         </div>
       )}
 
+      {falta !== null && !enviando && (
+        <p className="facturacion-paso__falta" data-testid={`${testID}-falta`}>
+          {falta}
+        </p>
+      )}
       <div className="paso-datos-venta__acciones" data-testid={`${testID}-botones`}>
         <Button
           onClick={() => void continuar()}
-          disabled={!listoLocal || enviando}
+          disabled={falta !== null || enviando}
           data-testid={`${testID}-continuar`}
         >
           {enviando ? 'Guardando…' : 'Continuar'}
