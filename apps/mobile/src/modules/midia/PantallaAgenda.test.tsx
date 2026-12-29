@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn() },
@@ -199,6 +199,35 @@ describe('PantallaAgenda (BL-J13)', () => {
     expect(mockLeer).toHaveBeenCalledTimes(2);
     // E1.146: si se cayó la red se cayó todo; también se vuelve a pedir lo que no es la agenda.
     expect([mockListarCatalogo, mockVenc].map((m) => m.mock.calls.length)).toEqual([2, 2]);
+  });
+
+  it('unos vencimientos viejos que contestan tarde no tapan a los nuevos (E1.149)', async () => {
+    let vieja!: (r: Awaited<ReturnType<typeof leerVencimientos>>) => void;
+    const vencimientos = [{ tipo: 'cae' as const, id: '7', titulo: 'CAE de la factura N° 3', fecha: '2026-11-01', dias: -6, vencido: true }];
+    mockLeer.mockResolvedValueOnce({ status: 'no_disponible' });
+    mockVenc.mockReturnValueOnce(new Promise((r) => (vieja = r))).mockResolvedValue({ status: 'ok', vencimientos });
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('agenda-no-disponible')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('agenda-reintentar'));
+    await waitFor(() => expect(screen.getByTestId('agenda-vencimientos')).toBeTruthy());
+    await act(async () => vieja({ status: 'no_disponible' }));
+    expect(screen.getByTestId('agenda-vencimientos')).toBeTruthy();
+  });
+
+  it('una agenda vieja que contesta tarde no tapa a la nueva (E1.149)', async () => {
+    let vieja!: (r: Awaited<ReturnType<typeof leerAgenda>>) => void;
+    mockLeer.mockResolvedValueOnce({ status: 'no_disponible' }).mockReturnValueOnce(new Promise((r) => (vieja = r)));
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('agenda-no-disponible')).toBeTruthy());
+    const boton = screen.getByTestId('agenda-reintentar');
+    // Dos toques antes de que la pantalla se redibuje: el segundo pedido es el que vale.
+    await act(async () => {
+      boton.props.onClick?.({ nativeEvent: {} });
+      boton.props.onClick?.({ nativeEvent: {} });
+    });
+    expect(mockLeer).toHaveBeenCalledTimes(3);
+    await act(async () => vieja({ status: 'no_disponible' }));
+    expect(screen.queryByTestId('agenda-no-disponible')).toBeNull();
   });
 
   it('🔴 «Nuevo evento» deja el pedido para el CHAT PRINCIPAL y cierra el glass (no escribe en Calendar)', async () => {

@@ -154,7 +154,6 @@ export function PantallaMiDia({
   const hora = useHoraActual();
 
   const tema = useTema();
-  const { estado, tablero, cargar, borrar, mover } = useTableroMiDia();
   // `undefined`: no tocó nada, va abierta la primera. `null`: cerró la que estaba abierta.
   const [expandida, setExpandida] = useState<string | null | undefined>(undefined);
   const [estadoCalendario, setEstadoCalendario] = useState<EstadoLista>('cargando');
@@ -167,13 +166,17 @@ export function PantallaMiDia({
   // `/mi-dia/calendario` no trae (ver `CalendarioMiDia`). `null` si el catálogo no responde.
   const [estadoGoogleCalendar, setEstadoGoogleCalendar] = useState<EstadoConexion | null>(null);
   const vivo = useRef(true);
+  const pedidoCalendario = useRef(0);
 
   // Panel aparte, independiente del Kanban (contrato CAL1 §3): un calendario caído no puede tapar
   // ni bloquear el tablero, así que carga y degrada en su propio estado, nunca comparte `estado`.
   const cargarCalendario = useCallback(async () => {
+    // Sólo escribe el último pedido: uno viejo que contesta tarde no puede tapar al nuevo (E1.149).
+    const mio = ++pedidoCalendario.current;
+    const vigente = () => vivo.current && mio === pedidoCalendario.current;
     try {
       const res = await leerCalendario();
-      if (!vivo.current) return;
+      if (!vigente()) return;
       if (res.status === 'ok') {
         setCalendario(res.calendario);
         setEstadoCalendario('ok');
@@ -181,7 +184,7 @@ export function PantallaMiDia({
       }
       setEstadoCalendario('no_disponible');
     } catch {
-      if (vivo.current) setEstadoCalendario('no_disponible');
+      if (vigente()) setEstadoCalendario('no_disponible');
     }
   }, []);
 
@@ -222,6 +225,8 @@ export function PantallaMiDia({
     void cargarPortada();
     void cargarSaludConexiones();
   }, [cargarCalendario, cargarPortada, cargarSaludConexiones]);
+
+  const { estado, tablero, cargar, borrar, mover } = useTableroMiDia(cargarElResto);
 
   useFocusEffect(
     useCallback(() => {
