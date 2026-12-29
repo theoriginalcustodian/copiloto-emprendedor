@@ -80,6 +80,9 @@ function IconoComprobante() {
 export interface SeccionMisComprobantesProps {
   cuit: string;
   onVerDetalle: (comprobante: Comprobante) => void;
+  /** Una factura quedó anulada, o se cerró el panel: lo que se debe y lo facturado pueden haber cambiado, y esas
+   *  cifras las dibuja la PANTALLA. Si se cierra antes de que el servidor termine, nadie avisa después. */
+  onAnulacion?: () => void;
   testID?: string;
 }
 
@@ -90,7 +93,7 @@ export interface SeccionMisComprobantesHandle {
 }
 
 export const SeccionMisComprobantes = forwardRef<SeccionMisComprobantesHandle, SeccionMisComprobantesProps>(
-function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-comprobantes' }, ref) {
+function SeccionMisComprobantes({ cuit, onVerDetalle, onAnulacion, testID = 'facturacion-mis-comprobantes' }, ref) {
   const [estadoLista, setEstadoLista] = useState<EstadoLista>('cargando');
   const [comprobantes, setComprobantes] = useState<Comprobante[]>([]);
   // La relectura falló con una lista en pantalla: la lista se queda y se avisa que puede estar vieja.
@@ -344,10 +347,17 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, testID = 'facturacion-mis-
   function cerrarYRefrescar() {
     reiniciarPanel(null);
     void cargar(true);
+    onAnulacion?.();
   }
 
   const vista =
     anulacionId != null && estadoAnulacionActual != null ? vistaDeAnulacion(estadoAnulacionActual) : null;
+
+  // Apenas se anula, sin esperar a «Listo»: «Te deben» está a la vista y seguiría sumando la factura.
+  const anulada = vista?.tipo === 'anulada';
+  useEffect(() => {
+    if (anulada) onAnulacion?.();
+  }, [anulada, onAnulacion]);
 
   return (
     // Sin `<h2>` propio (Tarea 3, CLAUDE.md §5): el rótulo "Mis comprobantes" + pill "Nueva factura"
