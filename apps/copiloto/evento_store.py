@@ -62,6 +62,7 @@ def registrar_evento(cur, cliente_id: str, *, entidad_tipo: str, entidad_id, eve
     cada `execute` commitea solo, así que esto NO es un commit compartido — es el append inmediato del
     evento justo después de que la mutación se persistió. Llamarlo **sólo** en el camino donde la
     mutación efectivamente escribió (nunca en un replay idempotente que devuelve algo que ya existía).
+    La excepción es `emision`: ahí el hecho es el pedido a ARCA, y se anota antes de hacerlo.
 
     `entidad_id` se guarda como texto: las claves naturales del dominio son heterogéneas
     (`numero` de presupuesto, `payment_id`, `cuit|tipo|pv|nro` de comprobante, id de fila de gasto).

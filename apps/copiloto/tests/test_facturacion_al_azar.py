@@ -35,6 +35,7 @@ METODOS_DEL_LIBRO = ("registrar", "por_idem_key", "get", "nros_sin_registrar")
 def vaciar_libro(conn_de_tenant, cid):
     with conn_de_tenant(cid)().cursor() as cur:
         cur.execute("DELETE FROM uc_factory.afip_comprobantes WHERE cliente_id=%s", (cid,))
+        cur.execute("DELETE FROM uc_factory.copiloto_eventos WHERE cliente_id=%s", (cid,))
 
 
 def filas_completas(mundo):
