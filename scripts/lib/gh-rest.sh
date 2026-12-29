@@ -8,7 +8,7 @@
 # local). Sin eso no define nada y los scripts usan el `gh` de siempre.
 #
 # Soporta lo que esos scripts piden, y ante cualquier otra cosa FALLA con 64 en vez de adivinar:
-#   gh pr view <N> --json <campos> [--jq <filtro>]   ·   gh pr merge <N> --squash
+#   gh pr view <N> --json <campos> [--jq <filtro>]   ·   gh pr merge <N> --squash --match-head-commit <sha>
 # El resto de los subcomandos pasa al `gh` real.
 
 [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || [ "${UC_GH_REST:-}" = "1" ] || return 0
@@ -62,9 +62,10 @@ gh() {
       [ -n "$campos" ] || { echo "[gh-rest] 'pr view' sin --json no está soportado" >&2; return 64; }
       _gh_rest_pr_view "$n" "$campos" "$filtro" ;;
     merge)
-      [ "$#" -eq 4 ] && [ "$4" = "--squash" ] || { echo "[gh-rest] sólo 'pr merge <N> --squash': gh $*" >&2; return 64; }
+      [ "$#" -eq 6 ] && [ "$4" = "--squash" ] && [ "$5" = "--match-head-commit" ] && [ -n "$6" ] \
+        || { echo "[gh-rest] sólo 'pr merge <N> --squash --match-head-commit <sha>': gh $*" >&2; return 64; }
       # Con `sha`, GitHub rechaza el merge si alguien pusheó después de medir.
-      sha="$(_gh_rest_pr_view "$n" headRefOid .headRefOid)" || return 1
+      sha="$6"
       command gh api -X PUT "repos/$(_gh_rest_repo)/pulls/$n/merge" -f merge_method=squash -f "sha=$sha" ;;
     *) echo "[gh-rest] subcomando no soportado: gh pr $sub" >&2; return 64 ;;
   esac

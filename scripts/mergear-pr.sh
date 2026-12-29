@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# mergear-pr.sh <PR> — mergea un PR verde y CIERRA el trabajo, midiendo el EFECTO en el remoto.
+# mergear-pr.sh <PR> <sha> — mergea un PR verde y CIERRA el trabajo, midiendo el EFECTO en el remoto.
+#
+# <sha>: los 40 caracteres del commit que se revisó: el que aprobó la auditoría o, si después sólo se
+# unió `main`, el que comprobó la comparación. Si el PR ya está en otro, no se mergea (código 6).
+# Acá se compara el sha; que exista una aprobación lo sigue mirando quien mergea.
 #
 # Por qué existe (2026-09-30, dos veces el mismo día). `gh pr merge --squash --delete-branch` sale
 # **rc=1 con el merge YA hecho** cuando `main` está tomado por otro worktree:
@@ -19,7 +23,7 @@
 # mensaje tenga que elegir una (`memoria/dos-causas-distintas-comparten-el-codigo-de-salida-y-el-mensaje-elige-una.md`):
 #   0  mergeado Y rama borrada, las dos cosas VERIFICADAS contra el remoto
 #   1  el PR no está verde  → no se intentó mergear
-#   2  falta `gh` en el PATH → no se pudo medir nada (no es "no verde")
+#   2  falta `gh` en el PATH, o no se pudo leer la punta del PR → no se pudo medir (no es "no verde")
 #   3  se intentó el merge y el remoto NO dice MERGED → el merge no ocurrió
 #   4  mergeado, pero la rama sigue en el remoto → trabajo a medias, hay que volver
 #   5  el CI TODAVÍA está corriendo (cero jobs fallados y cero ausentes) → no se intentó
@@ -28,10 +32,16 @@
 #      causas en su propio rc=1 — medido por auditoría el 2026-10-08 sobre el PR #948 con los 6
 #      jobs IN_PROGRESS/QUEUED. Delegar el gate hace que este script herede sus fusiones: el
 #      arreglo no valía sin propagarlo acá
+#   6  la punta del PR no es el <sha> revisado → no se intentó mergear
+#   7  mergeado, pero con otro sha que el revisado → no se borra la rama: hay que mirar qué entró
+#  64  falta el <sha> o no son 40 caracteres → no se midió nada
 set -uo pipefail
 
 PR="${1:-}"
-[ -n "$PR" ] || { echo "uso: mergear-pr.sh <número de PR>"; exit 1; }
+SHA="${2:-}"
+[ -n "$PR" ] || { echo "uso: mergear-pr.sh <número de PR> <sha revisado>"; exit 1; }
+[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
+  echo "❌ falta el sha revisado, completo (40 caracteres). Uso: mergear-pr.sh <número de PR> <sha>"; exit 64; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # En la nube `gh pr` está bloqueado (GraphQL): esto lo traduce a REST. En local no define nada.
@@ -42,6 +52,8 @@ command -v gh >/dev/null 2>&1 || {
 estado_de() { gh pr view "$PR" --json state --jq '.state' 2>/dev/null; }
 rama_de()   { gh pr view "$PR" --json headRefName --jq '.headRefName' 2>/dev/null; }
 
+punta_de()  { gh pr view "$PR" --json headRefOid --jq '.headRefOid' 2>/dev/null; }
+
 RAMA="$(rama_de)"
 [ -n "$RAMA" ] || { echo "❌ no pude leer la rama del PR $PR"; exit 3; }
 
@@ -50,6 +62,12 @@ RAMA="$(rama_de)"
 if [ "$(estado_de)" = "MERGED" ]; then
   echo "ℹ️  PR $PR ya estaba MERGED — no reintento el merge, sólo cierro la rama (idempotente)"
 else
+  punta="$(punta_de)"
+  [ -n "$punta" ] || { echo "❌ no pude leer la punta del PR $PR — no se intentó mergear"; exit 2; }
+  if [ "$punta" != "$SHA" ]; then
+    echo "❌ el PR $PR está en $punta y lo revisado es $SHA — no se intentó mergear. Falta revisar lo que cambió"
+    exit 6
+  fi
   echo "── gate: ci-verde.sh $PR"
   # El rc se CAPTURA en vez de negarse: `if !` colapsa todos los no-cero en un solo mensaje, y
   # el 3 del gate («todavía corriendo») no es la misma noticia que el 1 («algún job falló»).
@@ -61,8 +79,9 @@ else
   if [ "$rc_gate" -ne 0 ]; then
     echo "❌ PR $PR NO está verde (gate rc=$rc_gate) — no se intentó mergear"; exit 1
   fi
-  # ── Paso 2: el merge. El rc se IGNORA a propósito: no es el veredicto.
-  salida_merge="$(gh pr merge "$PR" --squash 2>&1)"; rc_merge=$?
+  # ── Paso 2: el merge. El rc se IGNORA a propósito: no es el veredicto. Va atado al sha: si alguien
+  # sube algo mientras se mira el CI, GitHub lo rechaza.
+  salida_merge="$(gh pr merge "$PR" --squash --match-head-commit "$SHA" 2>&1)"; rc_merge=$?
   # ── Paso 3: el veredicto, leído del remoto.
   if [ "$(estado_de)" != "MERGED" ]; then
     echo "❌ el remoto NO dice MERGED (rc de gh = $rc_merge). Salida real:"
@@ -73,6 +92,12 @@ else
     echo "⚠️  gh salió rc=$rc_merge y el merge SÍ está hecho — era la fase local, no el merge:"
     printf '%s\n' "$salida_merge" | sed 's/^/     /'
   fi
+fi
+# Un PR ya mergeado, o que mergeó otro mientras se miraba el CI, pudo entrar con otra punta.
+punta="$(punta_de)"
+if [ "$punta" != "$SHA" ]; then
+  echo "❌ el PR $PR está MERGED con '${punta:-no lo pude leer}' y lo revisado es $SHA — no borro la rama. Hay que mirar qué entró"
+  exit 7
 fi
 COMMIT="$(gh pr view "$PR" --json mergeCommit --jq '.mergeCommit.oid' 2>/dev/null | cut -c1-8)"
 echo "✅ PR $PR MERGED en el remoto · commit ${COMMIT:-?}"
