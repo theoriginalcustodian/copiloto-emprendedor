@@ -77,6 +77,9 @@ export interface SeccionMisComprobantesProps {
    * —lo probé con un log— y en pantalla no pasaba nada.
    */
   onVerDetalle: (comprobante: Comprobante) => void;
+  /** Una factura quedó anulada, o se cerró el panel: lo que se debe y lo facturado pueden haber cambiado, y esas
+   *  cifras las dibuja la PANTALLA. Si se cierra antes de que el servidor termine, nadie avisa después. */
+  onAnulacion?: () => void;
   /** Avisa si la lista cargó vacía, para que la pantalla saque el buscador (Martin 14/11). */
   onVacio?: (vacio: boolean) => void;
   testID?: string;
@@ -92,7 +95,7 @@ export interface SeccionMisComprobantesHandle {
 }
 
 export const SeccionMisComprobantes = forwardRef<SeccionMisComprobantesHandle, SeccionMisComprobantesProps>(
-function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'facturacion-mis-comprobantes' }, ref) {
+function SeccionMisComprobantes({ cuit, onVerDetalle, onAnulacion, onVacio, testID = 'facturacion-mis-comprobantes' }, ref) {
   const tema = useTema();
   const [estadoLista, setEstadoLista] = useState<EstadoLista>('cargando');
   const [comprobantes, setComprobantes] = useState<Comprobante[]>([]);
@@ -331,10 +334,17 @@ function SeccionMisComprobantes({ cuit, onVerDetalle, onVacio, testID = 'factura
   function cerrarYRefrescar() {
     reiniciarPanel(null);
     void cargar(true);
+    onAnulacion?.();
   }
 
   const vista =
     anulacionId != null && estadoAnulacionActual != null ? vistaDeAnulacion(estadoAnulacionActual) : null;
+
+  // Apenas se anula, sin esperar a «Listo»: «Te deben» está a la vista y seguiría sumando la factura.
+  const anulada = vista?.tipo === 'anulada';
+  useEffect(() => {
+    if (anulada) onAnulacion?.();
+  }, [anulada, onAnulacion]);
 
   const vacio = estadoLista === 'ok' && comprobantes.length === 0;
   useEffect(() => {

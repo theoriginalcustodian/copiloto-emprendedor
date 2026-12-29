@@ -251,6 +251,11 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     refMeDeben.current?.olvidarApertura();
     setDetalleComprobante(c);
   }, []);
+  /** Una anulación cambia lo que se debe y lo facturado en el mes. */
+  const alAnular = useCallback(() => {
+    void refMeDeben.current?.recargar();
+    void refResumen.current?.recargar();
+  }, []);
   /** `idem_key` en vuelo -- ver docstring de `leerClaveIdemGuardada` más arriba. */
   const claveIdem = useRef<string | null>(null);
   const [refrescandoLista, setRefrescandoLista] = useState(false);
@@ -906,6 +911,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
                 ref={refComprobantes}
                 cuit={cuitConocido}
                 onVerDetalle={abrirDetalle}
+                onAnulacion={alAnular}
                 onVacio={setSinComprobantes}
               />
             </BuscadorActividad>

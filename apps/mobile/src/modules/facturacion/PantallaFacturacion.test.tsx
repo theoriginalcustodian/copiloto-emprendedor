@@ -1945,3 +1945,79 @@ describe('PantallaFacturacion — «Te deben» abre la factura (E1.127)', () => 
     },
   );
 });
+
+describe('PantallaFacturacion — anular una factura actualiza lo que se debe', () => {
+  const PANEL = 'facturacion-mis-comprobantes-anulacion-11-6-8';
+  const FACTURA = {
+    id: 99, cuit: '20111111112', tipoCbte: 11, puntoVenta: 6, nro: 8, cae: '1', caeVto: '2026-08-01', fechaEmision: '2026-07-21',
+    total: '1000.00', estado: 'emitida', pdfUrl: null, cbteAsocNro: null, driveFileId: null, driveLink: null,
+    receptorNombre: null, docTipo: null, docNro: null,
+  };
+  const paso = (p: string, extra = {}) => ({
+    paso: p, original: null, errores: [], resultado: null, motivo: null, terminado: p !== 'esperando_confirmacion', marcada: p === 'anulada', ...extra,
+  }) as never;
+  /** Lo que el servidor tiene: la nota de crédito ya salió. */
+  let anulada = false;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    anulada = false;
+    jest.mocked(estadoAfip).mockReset().mockResolvedValue(estadoAfipMock({ cuit: FACTURA.cuit }));
+    jest.mocked(leerPortada).mockReset().mockResolvedValue({ status: 'no_disponible' } as never);
+    jest.mocked(listarComprobantes).mockReset().mockImplementation(async () => ({
+      status: 'ok', comprobantes: [{ ...FACTURA, estado: anulada ? 'anulada' : 'emitida' }],
+    }) as never);
+    jest.mocked(listarImpagos).mockReset().mockImplementation(async () => ({
+      status: 'ok',
+      totalAdeudado: anulada ? '0.00' : '1000.00',
+      comprobantes: anulada ? [] : [{
+        id: 99, nro: 8, receptorNombre: null, fechaEmision: '2026-07-21', total: '1000.00',
+        cobrado: '0.00', saldo: '1000.00', estadoCobro: 'impaga', dias: 0,
+      }],
+    }) as never);
+    // Hay una anulación esperando el «Confirmar».
+    jest.mocked(estadoAnulacion).mockReset().mockResolvedValue(paso('esperando_confirmacion'));
+    jest.mocked(confirmarAnulacion).mockReset().mockResolvedValue({ ok: true } as never);
+  });
+  // El mock no se resetea entre bloques: sin esto, el estado de la anulación se filtra.
+  afterEach(() => void jest.mocked(estadoAnulacion).mockReset());
+
+  const abrirPanel = async () => {
+    await montar();
+    await screen.findByTestId('facturacion-me-deben-fila-99');
+    await fireEvent.press(await screen.findByTestId('facturacion-mis-comprobantes-anular-11-6-8'));
+    await screen.findByTestId(`${PANEL}-confirmar`);
+  };
+
+  it('apenas se anula, «Te deben» y «Facturado este mes» se releen, sin tocar «Listo»', async () => {
+    await abrirPanel();
+    const portadas = jest.mocked(leerPortada).mock.calls.length;
+    jest.mocked(estadoAnulacion).mockImplementation(async () => {
+      anulada = true;
+      return paso('anulada');
+    });
+    await fireEvent.press(screen.getByTestId(`${PANEL}-confirmar`));
+
+    await screen.findByTestId(`${PANEL}-resultado`);
+    await waitFor(() => expect(screen.queryByTestId('facturacion-me-deben-fila-99')).toBeNull());
+    expect(leerPortada).toHaveBeenCalledTimes(portadas + 1);
+    // El resultado sigue a la vista: releer no cierra el panel.
+    expect(screen.getByTestId(`${PANEL}-resultado`)).toBeTruthy();
+  });
+
+  it('al cerrar el panel también las relee: ve la anulación que el servidor ya terminó', async () => {
+    await abrirPanel();
+    anulada = true;
+    await fireEvent.press(screen.getByTestId(`${PANEL}-salir`));
+    await waitFor(() => expect(screen.queryByTestId('facturacion-me-deben-fila-99')).toBeNull());
+  });
+
+  it('control negativo: si la anulación falla, la deuda queda', async () => {
+    await abrirPanel();
+    jest.mocked(estadoAnulacion).mockResolvedValue(paso('fallida'));
+    await fireEvent.press(screen.getByTestId(`${PANEL}-confirmar`));
+    await screen.findByTestId(`${PANEL}-resultado`);
+    expect(screen.getByTestId('facturacion-me-deben-fila-99')).toBeTruthy();
+    expect(listarImpagos).toHaveBeenCalledTimes(1);
+  });
+});
