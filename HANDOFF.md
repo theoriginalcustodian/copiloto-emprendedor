@@ -304,7 +304,7 @@ for u in json.load(sys.stdin).get(\"users\",[]):
 
 - Abrí la sesión con los dos repos: éste y `copiloto-coordinacion` (reglas, skills y buzón).
 - `gh pr` y `gh issue` no funcionan (GraphQL bloqueado): usá `gh api` (REST).
-- `scripts/ci-verde.sh <PR>` y `scripts/mergear-pr.sh <PR>` traen esa adaptación (`scripts/lib/gh-rest.sh`).
+- `scripts/ci-verde.sh <PR>` y `scripts/mergear-pr.sh <PR> <sha revisado>` traen esa adaptación (`scripts/lib/gh-rest.sh`).
 - `scripts/ci/lint.sh` completa solo la historia si el clon es superficial.
 - Los hooks del repo no corren solos (`core.hooksPath` sin configurar; con los dos repos clonados
   tampoco corrieron los de `.claude/settings.json`): los controles se ejecutan a mano.

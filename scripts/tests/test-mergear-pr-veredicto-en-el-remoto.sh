@@ -14,6 +14,9 @@
 #   4. rc=0 sin MERGED → exit 3: el remoto manda, aunque gh diga que salió bien ← el inverso
 #   5. rama sobrevive  → exit 4: mergeado pero a medias, y lo dice
 #   6. ya MERGED       → idempotente: no reintenta el merge, sólo cierra la rama
+#   7. otra punta      → exit 6 y el merge NO se invoca: lo que está en el PR no es lo que se revisó
+#   7.bis MERGED con otra punta → exit 7 y la rama NO se borra
+#   8. sin sha         → exit 64 antes de medir nada
 #
 # Los casos 2 y 4 son los que impiden que esto sea un sello: sin ellos, un script que mergeara sin
 # mirar el gate, o que confiara en el `rc=0` de gh, pasaría el resto igual
@@ -36,6 +39,7 @@ mal() { printf '  MAL  %s\n' "$1"; fallos=$((fallos+1)); }
 echo "test-mergear-pr-veredicto-en-el-remoto"
 
 BASH_BIN="$(command -v bash)"
+REVISADO=1111111111111111111111111111111111111111
 mkdir -p "$T/bin"
 # shellcheck source=scripts/lib/gh-stub.sh
 . "$ROOT/scripts/lib/gh-stub.sh"
@@ -80,7 +84,7 @@ chmod +x "$T/bin/git"
 
 correr() {   # correr <nombre=valor>... -> deja $rc y $out; la rama arranca EXISTIENDO
   : > "$T/testigo-merge"; : > "$T/marca-rama"
-  out="$(env "$@" GH_STUB_MERGE_TESTIGO="$T/testigo-merge" MARCA_RAMA="$T/marca-rama" GH_STUB_ROLLUP="${ROLLUP:-$(rollup_con SUCCESS)}" GH_STUB_HEADREF="plan/rama-de-prueba" PATH="$T/bin:$PATH" "$BASH_BIN" "$SCRIPT" 999 2>&1)"
+  out="$(env "$@" GH_STUB_MERGE_TESTIGO="$T/testigo-merge" MARCA_RAMA="$T/marca-rama" GH_STUB_ROLLUP="${ROLLUP:-$(rollup_con SUCCESS)}" GH_STUB_HEADREF="plan/rama-de-prueba" GH_STUB_HEADOID="${PUNTA:-$REVISADO}" PATH="$T/bin:$PATH" "$BASH_BIN" "$SCRIPT" 999 ${REV-$REVISADO} 2>&1)"
   rc=$?
 }
 testigo_vacio() { [ ! -s "$T/testigo-merge" ]; }
@@ -89,7 +93,7 @@ rama_existe()   { [ -f "$T/marca-rama" ]; }
 echo "-- Caso 1: gh AUSENTE"
 ROLLUP="$(rollup_con SUCCESS)"
 : > "$T/marca-rama"
-out="$(PATH="" MARCA_RAMA="$T/marca-rama" "$BASH_BIN" "$SCRIPT" 999 2>&1)"; rc=$?
+out="$(PATH="" MARCA_RAMA="$T/marca-rama" "$BASH_BIN" "$SCRIPT" 999 "$REVISADO" 2>&1)"; rc=$?
 if [ "$rc" -eq 2 ]; then ok "exit 2: no-pude-medir no se confunde con no-verde"
 else mal "rc=$rc; compartir exit con no-verde obliga al mensaje a elegir una causa"; fi
 
@@ -129,7 +133,7 @@ else mal "rc=$rc rama=$(rama_existe && echo presente || echo borrada); salida: $
 
 echo "-- Caso 4: el remoto NO dice MERGED aunque gh saliera 0"
 correr GH_STUB_STATE=OPEN GH_STUB_MERGE_RC=0
-if [ "$rc" -eq 3 ]; then ok "exit 3: el remoto manda sobre el rc=0 de gh"
+if [ "$rc" -eq 3 ] && grep -q -- "--match-head-commit $REVISADO" "$T/testigo-merge"; then ok "exit 3: el remoto manda sobre el rc=0 de gh"
 else mal "rc=$rc; un rc=0 no puede declarar mergeado lo que el remoto dice OPEN"; fi
 
 echo "-- Caso 5: la rama sobrevive al borrado"
@@ -143,6 +147,23 @@ correr GH_STUB_STATE=MERGED
 if [ "$rc" -eq 0 ] && testigo_vacio; then
   ok "no reinvoco el merge y cerro la rama (corrible N veces)"
 else mal "rc=$rc testigo=$(wc -c < "$T/testigo-merge")B; reintentar un merge hecho es el otro modo de fallar"; fi
+
+echo "-- Caso 7: la punta del PR no es el sha revisado"
+PUNTA=2222222222222222222222222222222222222222 correr GH_STUB_STATE=OPEN
+if [ "$rc" -eq 6 ] && testigo_vacio && rama_existe; then ok "exit 6 sin invocar el merge"
+else mal "rc=$rc testigo=$(wc -c < "$T/testigo-merge")B; iba a mergear algo que nadie reviso"; fi
+
+echo "-- Caso 7.bis: ya MERGED, con una punta que no es la revisada"
+PUNTA=2222222222222222222222222222222222222222 correr GH_STUB_STATE=MERGED
+if [ "$rc" -eq 7 ] && testigo_vacio && rama_existe; then ok "exit 7 y la rama sigue: hay que mirar que entro"
+else mal "rc=$rc rama=$(rama_existe && echo presente || echo borrada); daria por bueno lo que nadie reviso"; fi
+
+echo "-- Caso 8: sin sha, o abreviado"
+for corto in "" 11111111; do
+  REV="$corto" correr GH_STUB_STATE=OPEN
+  if [ "$rc" -eq 64 ] && testigo_vacio; then ok "exit 64 con sha '$corto'"
+  else mal "rc=$rc con sha '$corto'"; fi
+done
 
 echo
 if [ "$fallos" -eq 0 ]; then
