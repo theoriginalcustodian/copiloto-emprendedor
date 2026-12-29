@@ -58,6 +58,7 @@ class Mundo:
         self.voz_paga = (200, {"transcript": "hola"})
         self.pedidos, self.audios = [], []
         self.confirmaciones, self.anulada, self.soltar = 0, False, threading.Event()
+        self.pdf_nota = "https://pdf/nota"
         self.__dict__.update(cfg)
 
     def posts(self):
@@ -117,8 +118,10 @@ class Servidor(BaseHTTPRequestHandler):
                                         "token_confirmacion": "token-verdadero",
                                         "motivo_codigo": "token_desactualizado" if m.confirmaciones else None})
         if ruta == "/afip/comprobantes":
-            return self.responder(200, {"comprobantes": [
-                {"nro": 7, "tipo_cbte": 11, "estado": "anulada" if m.anulada else "emitida"}]})
+            filas = [{"nro": 7, "tipo_cbte": 11, "estado": "anulada" if m.anulada else "emitida"}]
+            if m.anulada:
+                filas.append({"nro": 1, "tipo_cbte": 13, "estado": "emitida", "pdf_url": m.pdf_nota})
+            return self.responder(200, {"comprobantes": filas})
         if ruta == "/afip/comprobantes/anular":
             return self.responder(200, {"anulacion_id": "a1"})
         if ruta == "/afip/anulaciones/a1/confirmar":
@@ -262,6 +265,11 @@ chk("(e) el gateway recibe una sola llamada, de 1 peso, con referencia smoke- y 
     len(g.llamadas) == 1 and g.llamadas[0][1]["amount"] == 1 and g.llamadas[0][1]["title"] == "Prueba posterior a publicar"
     and g.llamadas[0][1]["notification_url"] == "https://example.com/smoke"
     and len(g.llamadas[0][1]["external_reference"]) == len("smoke-") + 8, g.llamadas)
+
+codigo, texto, _, _ = correr(Mundo(pdf_nota=None))
+chk("(e) la nota de crédito sin PDF es falla",
+    codigo == 1 and f"[INT-FALLA] {smoke.FACTURA}" in texto and "FALLA la nota de crédito tiene PDF" in texto,
+    f"{codigo} {texto}")
 
 # (f) link sin init_point o gateway que falla
 codigo, texto, _, _ = correr(gateway=Gateway(link={"id": "p1"}))
