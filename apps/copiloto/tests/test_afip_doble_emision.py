@@ -33,6 +33,12 @@ class StoreVacio:
     def por_idem_key(self, idem_key, *, ambiente=None):
         return None            # nunca se registró — la capa 1 no puede ayudar
 
+    def nros_pedidos(self, **kw):
+        return []
+
+    def anotar_pedido(self, **kw):
+        pass
+
     def nros_sin_registrar(self, *, desde, hasta, tope, **kw):
         return [11] if desde <= 11 <= hasta else []     # del 1 al 10 están en el libro
 
