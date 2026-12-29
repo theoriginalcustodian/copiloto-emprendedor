@@ -170,10 +170,10 @@ describe('DetallePresupuesto — el estado', () => {
 });
 
 describe('DetallePresupuesto — «Mandalo por mail» (K-07)', () => {
-  it('con la sugerencia y Doc: muestra el chip y abre el correo con el Doc adentro', async () => {
+  it('con la sugerencia y Doc: muestra el chip y abre el correo con el presupuesto escrito, sin el enlace del Doc', async () => {
     const abrir = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
     await montar(
-      presupuesto({ docLink: 'https://docs.google.com/d/1', receptor: { nombre: 'P', docTipo: null, docNro: '', condicionIva: null, domicilio: '', contacto: 'p@x.com' } }),
+      presupuesto({ items: [{ orden: 1, descripcion: 'Cable', cantidad: '2.00', precioUnitario: '10.00', codigo: '' }], docLink: 'https://docs.google.com/d/1', receptor: { nombre: 'P', docTipo: null, docNro: '', condicionIva: null, domicilio: '', contacto: 'p@x.com' } }),
       jest.fn(),
       { docLink: 'https://docs.google.com/d/1' },
     );
@@ -183,7 +183,8 @@ describe('DetallePresupuesto — «Mandalo por mail» (K-07)', () => {
     expect(abrir).toHaveBeenCalledTimes(1);
     const url = decodeURIComponent(abrir.mock.calls[0][0]);
     expect(url).toContain('mailto:p@x.com');
-    expect(url).toContain('https://docs.google.com/d/1');
+    expect(url).toContain('• Cable — 2 × $10');
+    expect(url).not.toContain('docs.google.com');
     abrir.mockRestore();
   });
 
@@ -358,10 +359,11 @@ describe('DetallePresupuesto — sin el detalle no se manda ni se corrige', () =
     expect(boton('hoja')).not.toBeNull();
   });
 
-  it('caído con documento de Google: el documento se puede mandar, pero no corregir', async () => {
-    await montar(presupuesto({ docLink: 'https://docs.google.com/d/1' }));
+  it('caído con documento de Google: tampoco se manda, porque faltan los ítems', async () => {
+    await montar(presupuesto({ docLink: 'https://docs.google.com/d/1' }), jest.fn(), { docLink: 'https://docs.google.com/d/1' });
     await screen.findByTestId('detalle-presupuesto-items-error');
-    expect(boton('compartir')).toBeEnabled();
+    expect(boton('compartir')).toBeDisabled();
+    expect(boton('mandar-por-mail')).toBeDisabled();
     expect(boton('corregir')).toBeDisabled();
   });
 

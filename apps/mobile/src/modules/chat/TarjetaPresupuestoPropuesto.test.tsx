@@ -162,13 +162,13 @@ describe('TarjetaPresupuestoPropuesto', () => {
     expect(screen.getByTestId('presupuesto-propuesto-guardado-titulo')).toHaveTextContent('Presupuesto anotado — N° 7');
     // `pres-ciclo` (mapeo 2026-10-12): el recibo trae el total y el receptor, como el `REC` del prototipo.
     expect(screen.getByTestId('presupuesto-propuesto-guardado-detalle-0')).toHaveTextContent('$45.000 · Juan Pérez');
-    // Sin docLink no hay «Doc listo para mandar» ni enlace: `null` no es un error (docstring de `Presupuesto`).
+    // Sin docLink no hay «Doc guardado en tu Drive» ni enlace: `null` no es un error (docstring de `Presupuesto`).
     expect(screen.getByTestId('presupuesto-propuesto-guardado-detalle-1')).toHaveTextContent(/^Pendiente$/);
     expect(screen.queryByTestId('presupuesto-propuesto-guardado-enlace')).toBeNull();
     expect(screen.queryByTestId('presupuesto-propuesto-formulario-guardar')).toBeNull();
   });
 
-  it('con Doc generado el recibo ofrece el enlace «Doc» y dice que está listo para mandar', async () => {
+  it('con Doc generado el recibo ofrece el enlace «Doc» y dice que quedó en su Drive', async () => {
     mockCrear.mockResolvedValue({
       status: 'ok',
       presupuesto: { ...presupuestoGuardado(7), docLink: 'https://docs.google.com/document/d/abc' },
@@ -181,7 +181,7 @@ describe('TarjetaPresupuestoPropuesto', () => {
 
     await waitFor(() => expect(screen.getByTestId('presupuesto-propuesto-guardado-enlace')).toBeTruthy());
     expect(screen.getByTestId('presupuesto-propuesto-guardado-detalle-1')).toHaveTextContent(
-      'Pendiente · Doc listo para mandar',
+      'Pendiente · Doc guardado en tu Drive',
     );
   });
 
@@ -203,7 +203,7 @@ describe('TarjetaPresupuestoPropuesto', () => {
     expect(screen.getByTestId('presupuesto-propuesto-formulario-cancelar')).toHaveTextContent('Descartar');
   });
 
-  it('con la sugerencia del backend el recibo ofrece «Mandalo por mail» y abre el mailto con el link del Doc', async () => {
+  it('con la sugerencia del backend el recibo ofrece «Mandalo por mail» y abre el mailto con el presupuesto escrito, sin el link del Doc', async () => {
     const abrir = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
     mockCrear.mockResolvedValue({
       status: 'ok',
@@ -223,7 +223,8 @@ describe('TarjetaPresupuestoPropuesto', () => {
     expect(abrir).toHaveBeenCalledTimes(1);
     const url = String(abrir.mock.calls[0]?.[0]);
     expect(url.startsWith('mailto:')).toBe(true);
-    expect(decodeURIComponent(url)).toContain('https://docs.google.com/document/d/abc');
+    expect(decodeURIComponent(url)).toContain('Total: $45.000');
+    expect(url).not.toContain('docs.google.com');
     abrir.mockRestore();
   });
 

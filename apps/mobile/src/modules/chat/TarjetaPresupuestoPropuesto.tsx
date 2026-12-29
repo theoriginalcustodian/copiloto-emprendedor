@@ -118,7 +118,7 @@ export function TarjetaPresupuestoPropuesto({
       // el presupuesto pudo haberse aprobado después.
       const situacion = [
         ...(creado.estado === 'pendiente' ? ['Pendiente'] : []),
-        ...(creado.docLink != null ? ['Doc listo para mandar'] : []),
+        ...(creado.docLink != null ? ['Doc guardado en tu Drive'] : []),
       ];
       if (situacion.length > 0) detalle.push(situacion.join(' · '));
     }
@@ -137,9 +137,8 @@ export function TarjetaPresupuestoPropuesto({
             {AVISO_CONECTAR_GOOGLE}
           </Text>
         )}
-        {/* Compartir SIEMPRE (Martin 14/11): con documento va su link, sin él el presupuesto como texto — antes,
-            sin Google conectado, un presupuesto guardado no tenía cómo salir del teléfono. «Mandalo por mail» es
-            el chip del `pres-ciclo` del prototipo y sólo existe con documento: abre el `mailto:` con su link. */}
+        {/* Compartir SIEMPRE (Martin 14/11), y siempre como texto: el documento de Google es privado. «Mandalo por
+            mail» es el chip del `pres-ciclo` del prototipo y lo ofrece el backend: abre el `mailto:` con el texto. */}
         {datos != null && (
           <View testID={`${testID}-guardado-botones`} style={{ gap: tema.espacio.sm }}>
             <BotonWhatsApp testID={`${testID}-guardado-compartir`} onPress={() => void compartirPresupuesto(datos)} />
@@ -151,10 +150,7 @@ export function TarjetaPresupuestoPropuesto({
                     etiqueta: 'Mandalo por mail',
                     onPress: () =>
                       void Linking.openURL(
-                        mailtoMandarPresupuesto(
-                          { numero: creado.numero, contacto: creado.receptor.contacto },
-                          mandarPorMail.docLink,
-                        ),
+                        mailtoMandarPresupuesto(creado),
                       ).catch(() => undefined),
                     variante: 'secundario',
                     testID: `${testID}-guardado-mandar-por-mail`,

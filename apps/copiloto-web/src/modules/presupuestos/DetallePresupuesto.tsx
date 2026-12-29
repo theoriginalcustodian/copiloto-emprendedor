@@ -8,6 +8,7 @@ import {
   formatearImporte,
   mailtoMandarPresupuesto,
   obtenerPresupuesto,
+  textoPresupuesto,
   type EstadoPresupuesto,
   type Presupuesto,
 } from '@copiloto/core';
@@ -122,6 +123,9 @@ function PreguntaDesestimar({ marcando, facturando, error, onSi, onNo }: {
   );
 }
 
+// Chrome en Windows descartaba en silencio, hasta la versión 142, un enlace a otro programa de más de 2.048 caracteres.
+const TOPE_MAILTO = 2000;
+
 export function DetallePresupuesto({
   presupuesto: inicial,
   onCerrar,
@@ -139,6 +143,7 @@ export function DetallePresupuesto({
   const [estadoFacturar, setEstadoFacturar] = useState<EstadoFacturar>('idle');
   const [facturaIdPrevia, setFacturaIdPrevia] = useState<string | null>(null);
   const [motivoEstado, setMotivoEstado] = useState<string | null>(null);
+  const [avisoMail, setAvisoMail] = useState<string | null>(null);
   const [marcando, setMarcando] = useState(false);
   const [preguntando, setPreguntando] = useState(false);
   // Al marcar, «Corregir» sube adonde estaba «Sí, marcar»: espera, para no tomar el segundo toque.
@@ -244,6 +249,20 @@ export function DetallePresupuesto({
     } finally {
       candado.current = false;
       if (vivo.current) setMarcando(false);
+    }
+  }
+
+  async function mandarPorMail() {
+    const url = mailtoMandarPresupuesto(p);
+    if (url.length <= TOPE_MAILTO) {
+      window.location.href = url;
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(textoPresupuesto(p));
+      setAvisoMail('Es largo para abrirlo en el correo: lo copiamos, pegalo en un mail nuevo.');
+    } catch {
+      setAvisoMail('Es largo para abrirlo en el correo y no pudimos copiarlo. Copialo de esta pantalla.');
     }
   }
 
@@ -363,16 +382,17 @@ export function DetallePresupuesto({
             </Button>
             {sugerenciaMandarPorMail != null && (
               <Button
-                onClick={() => {
-                  window.location.href = mailtoMandarPresupuesto(
-                    { numero: p.numero, contacto: p.receptor.contacto },
-                    sugerenciaMandarPorMail.docLink,
-                  );
-                }}
+                onClick={() => void mandarPorMail()}
+                disabled={!completo}
                 data-testid="detalle-presupuesto-mandar-por-mail"
               >
                 Mandalo por mail
               </Button>
+            )}
+            {avisoMail != null && (
+              <p className="detalle-presupuesto__aviso" role="status">
+                {avisoMail}
+              </p>
             )}
           </div>
         ) : (

@@ -539,6 +539,7 @@
 
 .detalle-presupuesto__acciones-doc {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 

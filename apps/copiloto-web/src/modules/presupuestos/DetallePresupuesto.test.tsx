@@ -14,7 +14,7 @@ vi.mock('@copiloto/core', async (orig) => ({
   cambiarEstadoPresupuesto,
 }));
 
-import type { Presupuesto } from '@copiloto/core';
+import { textoPresupuesto, type Presupuesto } from '@copiloto/core';
 
 import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
 import { DetallePresupuesto } from './DetallePresupuesto';
@@ -52,7 +52,7 @@ function montar(sugerencia?: { docLink: string } | null) {
   );
 }
 
-// K-07: «Mandalo por mail» se ofrece sólo si el backend lo sugirió al guardar (hay Doc que mandar).
+// K-07: «Mandalo por mail» se ofrece sólo si el backend lo sugirió al guardar (hay Doc).
 describe('DetallePresupuesto — «Mandalo por mail» (K-07)', () => {
   beforeEach(() => {
     obtenerPresupuesto.mockReset();
@@ -63,6 +63,50 @@ describe('DetallePresupuesto — «Mandalo por mail» (K-07)', () => {
     montar({ docLink: 'https://docs.google.com/d/1' });
     await waitFor(() => expect(screen.getByTestId('detalle-presupuesto-ver-doc')).toBeTruthy());
     expect(screen.getByTestId('detalle-presupuesto-mandar-por-mail')).toBeTruthy();
+  });
+
+  /** jsdom no navega: se cambia `location` para leer a dónde mandó el botón. */
+  async function mandar(cantidadItems: number, copiar = vi.fn().mockResolvedValue(undefined)) {
+    const destino = { href: '' };
+    vi.stubGlobal('location', destino);
+    vi.stubGlobal('navigator', { ...window.navigator, clipboard: { writeText: copiar } });
+    const p = presupuesto({
+      items: Array.from({ length: cantidadItems }, (_, i) => ({ orden: i + 1, descripcion: 'Cable', cantidad: '2.00', precioUnitario: '10.00', codigo: '' })),
+    });
+    try {
+      render(<DetallePresupuesto presupuesto={p} onCerrar={() => {}} onFacturar={() => {}} onCorregir={() => {}} sugerenciaMandarPorMail={{ docLink: p.docLink! }} />);
+      fireEvent.click(await screen.findByTestId('detalle-presupuesto-mandar-por-mail'));
+      await act(async () => {});
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    return { destino, copiar, p };
+  }
+
+  it('abre el correo con el presupuesto escrito, sin el enlace del documento', async () => {
+    const { destino, copiar } = await mandar(1);
+    const url = decodeURIComponent(destino.href);
+    expect(url).toContain('mailto:p@x.com');
+    expect(url).toContain('• Cable — 2 × $10');
+    expect(url).not.toContain('docs.google.com');
+    expect(copiar).not.toHaveBeenCalled();
+  });
+
+  it('largo: lo copia entero y lo dice, en vez de un clic que el navegador puede descartar', async () => {
+    const { destino, copiar, p } = await mandar(60);
+    expect(destino.href).toBe('');
+    expect(copiar).toHaveBeenCalledWith(textoPresupuesto(p));
+    expect(screen.getByRole('status')).toHaveTextContent('lo copiamos');
+  });
+
+  it('largo y sin permiso para copiar: no dice que lo copió', async () => {
+    await mandar(60, vi.fn().mockRejectedValue(new Error('no')));
+    expect(screen.getByRole('status')).toHaveTextContent('no pudimos copiarlo');
+  });
+
+  it('sin los ítems a la vista no se manda', async () => {
+    montar({ docLink: 'https://docs.google.com/d/1' });
+    expect(await screen.findByTestId('detalle-presupuesto-mandar-por-mail')).toBeDisabled();
   });
 
   it('sin la sugerencia: no aparece nada nuevo (compatibilidad visual)', async () => {

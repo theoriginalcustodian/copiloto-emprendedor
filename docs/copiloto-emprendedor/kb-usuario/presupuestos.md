@@ -62,12 +62,9 @@ Además del concepto y el cliente, cada presupuesto queda con un número correla
 
 ## Compartir el presupuesto con tu cliente
 
-Si tenés Google Docs conectado desde Apps, cada presupuesto que crees genera automáticamente un documento de Google con toda la información, listo para compartir. Desde el detalle vas a ver dos opciones:
+Desde el detalle, en la app del celular, **Compartir** abre el menú para compartir, para que se lo mandes por donde hables con tu cliente (WhatsApp, mail, lo que tengas instalado). Le llega el presupuesto escrito en el mensaje: número, concepto, a nombre de quién está, cada ítem y el total. No necesitás tener nada conectado.
 
-- **Ver en Google Docs**: abre el documento.
-- **Compartir**: abre el menú para compartir de tu celular, para que se lo mandes por la app que uses con tu cliente (WhatsApp, mail, lo que tengas instalado).
-
-Si todavía no conectaste Google Docs, el presupuesto se guarda y funciona exactamente igual — simplemente no vas a tener un documento para compartir hasta que conectes esa app desde Apps. No es un requisito para usar Presupuestos, es un plus.
+Si además tenés Google Docs conectado desde Apps, cada presupuesto que crees genera un documento en tu Drive. **Ver en Google Docs** lo abre. Ese documento es privado, para vos: si le pasás el enlace a tu cliente, Google le va a pedir permiso para verlo.
 
 ## Hacer un presupuesto por voz o por chat
 
@@ -99,9 +96,9 @@ Un presupuesto que marcaste como "no me lo tomaron" no se puede facturar directa
 
 Necesitás cargar tus datos fiscales en Ajustes → Facturación ARCA antes de poder convertir cualquier presupuesto en factura.
 
-### "No tengo botón para compartir el presupuesto"
+### "El botón para compartir el presupuesto está apagado"
 
-Puede ser que todavía no conectaste Google Docs desde Apps. El presupuesto existe y funciona igual, pero el documento para compartir se genera solo cuando esa app está conectada.
+Pasa cuando todavía no se pudieron cargar los ítems, por ejemplo sin conexión. Tocá para reintentar: apenas se cargan, lo podés mandar.
 
 ### "Volví a tocar Facturar y sigue en el mismo borrador de antes"
 
@@ -143,7 +140,7 @@ Sí, los chips de conceptos frecuentes que cargaste en Ajustes están disponible
 
 ### ¿Qué pasa si el cliente pide cambios después de que le mandé el presupuesto?
 
-Corregí el presupuesto —lo que crea una versión nueva, como vimos— y volvé a compartir el documento actualizado. El cliente va a recibir el link con los datos corregidos.
+Corregí el presupuesto —lo que crea una versión nueva, como vimos— y volvé a compartirlo. El cliente va a recibir el presupuesto con los datos corregidos.
 
 ## Cómo saber en qué estado está cada presupuesto de un vistazo
 

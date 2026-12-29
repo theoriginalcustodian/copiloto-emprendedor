@@ -39,7 +39,6 @@ import { AvisoReintentar } from '../../theme/AvisoReintentar';
 import { elevacion } from '../../theme/BloqueCifra';
 import { FilaBotones } from '../../theme/glass/campos';
 import { ACOMODAR_MS, ScrollFormulario, useRevelarCampo } from '../../theme/glass/campos/ScrollFormulario';
-import { compartirLink } from '../../util/abrirYCompartir';
 import { AVISO_CONECTAR_GOOGLE, CLAVE_AVISO_CONECTAR_GOOGLE, useAvisoUnaVez } from '../../util/avisoUnaVez';
 import { compartirPresupuesto } from './compartirPresupuesto';
 import { useTema } from '../../theme/ThemeProvider';
@@ -242,19 +241,11 @@ export function DetallePresupuesto({
   }
 
   async function mandarPorMail() {
-    if (sugerenciaMandarPorMail == null) return;
     try {
-      await Linking.openURL(mailtoMandarPresupuesto({ numero: p.numero, contacto: p.receptor.contacto }, sugerenciaMandarPorMail.docLink));
+      await Linking.openURL(mailtoMandarPresupuesto(p));
     } catch {
       // Sin app de correo el `openURL` rechaza: el botón «Compartir» de al lado cubre ese caso.
     }
-  }
-
-  async function compartir() {
-    if (p.docLink == null) return;
-    // `Share.share` rechaza (link roto, hoja de compartir que la plataforma no puede abrir) y nadie
-    // lo escuchaba: quedaba como unhandled rejection y el botón simplemente no hacía nada.
-    await compartirLink(p.docLink, 'el presupuesto');
   }
 
   /**
@@ -270,7 +261,6 @@ export function DetallePresupuesto({
   const fallo = !completo && (lectura === 'caida' || lectura === 'no_encontrado');
   // Con un borrador sin emitir sí se ofrece: el borrador pudo cancelarse.
   const puedeDesestimar = lectura === 'ok' && !yaFacturado && p.estado !== 'desestimado';
-  const sinEnvio = !completo && p.docLink == null;
 
   const insets = useSafeAreaInsets();
   const nombreComercial = useNombreComercial();
@@ -284,12 +274,6 @@ export function DetallePresupuesto({
       : null;
   // El rótulo dice qué documento es («DNI», «CUIT») y el valor es sólo el número.
   const rotuloDocumento = (p.receptor.docTipo != null ? ETIQUETA_DOC[p.receptor.docTipo] : undefined) ?? 'Documento';
-
-  /** Con documento de Google sale su link; sin él, el presupuesto como texto. Las dos abren la hoja de compartir. */
-  function enviarAlCliente() {
-    if (p.docLink != null) void compartir();
-    else void compartirPresupuesto(p);
-  }
 
   // La segunda acción, al lado de «Enviar al cliente»: convertirlo en factura (o seguir la que ya se empezó).
   // En uno desestimado no hay ninguna de las dos.
@@ -309,7 +293,7 @@ export function DetallePresupuesto({
   // Lo demás va callado, en una tarjeta de filas: son cosas que se hacen cada tanto.
   const otras: { etiqueta: string; onPress: () => void; deshabilitado?: boolean; testID: string }[] = [];
   if (p.docLink != null && sugerenciaMandarPorMail != null) {
-    otras.push({ etiqueta: 'Mandalo por mail', onPress: () => void mandarPorMail(), testID: `${testID}-mandar-por-mail` });
+    otras.push({ etiqueta: 'Mandalo por mail', onPress: () => void mandarPorMail(), deshabilitado: !completo, testID: `${testID}-mandar-por-mail` });
   }
   if (p.docLink != null) {
     // «Ver en Google Docs», no «Ver» a secas: manda al navegador, y un «Ver» pelado hace esperar que abra adentro.
@@ -607,14 +591,14 @@ export function DetallePresupuesto({
             )}
             <Pressable
               testID={`${testID}-compartir`}
-              onPress={enviarAlCliente}
-              disabled={sinEnvio}
+              onPress={() => void compartirPresupuesto(p)}
+              disabled={!completo}
               accessibilityRole="button"
               style={pressableStyle([
                 styles.boton,
                 styles.botonPrincipal,
                 { backgroundColor: tema.color.acentoSuperficie },
-                sinEnvio && styles.apagado,
+                !completo && styles.apagado,
               ])}
             >
               <Text style={{ color: tema.color.acentoTexto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base }}>
