@@ -12,7 +12,7 @@
  * revertido no prueba nada, porque "deslogueado" se parece demasiado a un estado legítimo.
  */
 import { alExpirarSesion, marcarSesionViva } from '@copiloto/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { clearToken, getRefreshToken, getToken, setRefreshToken, setToken } from '../../auth/session';
 import { ApiError, SesionCambiadaError, UnauthorizedError, apiClient, postMultipart } from './client';
@@ -118,10 +118,17 @@ describe('un 401 sólo destruye la sesión cuando la sesión es el problema', ()
   });
 });
 
+/** Desde vitest 4, `AbortSignal` es el de Node y su reloj no obedece a `useFakeTimers`: éste sí. */
+function limitePorSetTimeout(ms: number): AbortSignal {
+  const corte = new AbortController();
+  setTimeout(() => corte.abort(new DOMException('', 'TimeoutError')), ms);
+  return corte.signal;
+}
+
 /** E1.10 — sólo un 401 al renovar cierra la sesión; todo lo demás es «no pude confirmar». */
 describe('renovación: rechazada vs. sin confirmar', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
-  let avisos: ReturnType<typeof vi.fn>;
+  let avisos: Mock<() => void>;
   let desuscribir: () => void;
 
   beforeEach(() => {
@@ -137,6 +144,7 @@ describe('renovación: rechazada vs. sin confirmar', () => {
 
   afterEach(() => {
     desuscribir();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
@@ -284,6 +292,7 @@ describe('renovación: rechazada vs. sin confirmar', () => {
 
   it('(g) la renovación que no contesta se corta a los 20 segundos y da 408', async () => {
     vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(limitePorSetTimeout);
     window.localStorage.removeItem('copiloto-token');
     fetchMock.mockImplementation(colgado);
 
@@ -294,6 +303,7 @@ describe('renovación: rechazada vs. sin confirmar', () => {
 
   it('(g) `me()` colgado se corta a los 20 segundos y da 408', async () => {
     vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(limitePorSetTimeout);
     fetchMock.mockImplementation(colgado);
 
     await seCortaALos20s(seguir(me()));
@@ -302,6 +312,7 @@ describe('renovación: rechazada vs. sin confirmar', () => {
 
   it('(g) `me()`: el reintento tras renovar también lleva tope', async () => {
     vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(limitePorSetTimeout);
     fetchMock
       .mockResolvedValueOnce(respuesta(401, {}))
       .mockResolvedValueOnce(respuesta(200, { access_token: 'tok-nuevo', refresh_token: 'rt-rotado' }))
@@ -345,7 +356,7 @@ describe('renovación: rechazada vs. sin confirmar', () => {
 });
 
 describe('cada pedido queda atado a la sesión con la que salió', () => {
-  let avisos: ReturnType<typeof vi.fn>;
+  let avisos: Mock<() => void>;
   let desuscribir: () => void;
   let envios: { url: string; authorization?: string }[];
   let responder: (url: string, authorization?: string) => Response | Promise<Response>;
