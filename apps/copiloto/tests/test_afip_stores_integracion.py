@@ -8,7 +8,7 @@ ausente. El happy-path ("cada uno ve lo suyo") pasa igual si el aislamiento no e
 Corre en el VPS, con `DATABASE_URL` cargada:
 
     set -a; . /etc/unreal-copilot/fusion-pg.env; set +a
-    /opt/uc-copiloto-venv/bin/python -m pytest tests/test_afip_stores_integracion.py -q
+    /opt/uc-copiloto-app-venv/bin/python -m pytest tests/test_afip_stores_integracion.py -q
 
 Si falta `DATABASE_URL` los tests se saltean (no se inventa un verde con fakes).
 """

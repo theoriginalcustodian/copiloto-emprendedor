@@ -140,6 +140,13 @@ abrir_copias() {
   chmod 700 "$COPIAS_DIR"
 }
 
+# El entorno de Python que usa un árbol: el de su servicio web. Si el servicio no lo dice, $2.
+venv_de() {
+  local v
+  v="$(sed -n 's#^ExecStart=\(/.*\)/bin/python .*#\1#p' "$1/deploy/copiloto/$WEB_UNIT" 2>/dev/null | head -n 1)" || true
+  printf '%s\n' "${v:-$2}"
+}
+
 # Copia lo que corre. Deja el ID en ID_COPIA (vacío si no se copió). Los argumentos son IDs que la poda
 # no puede borrar.
 guardar_copia() {
@@ -422,9 +429,17 @@ volver() {
   frenar_si_no_es_compatible "$x"
   guardar_copia "antes de volver a $ID" "$ID"
   ID_PREVIO="$ID_COPIA"
+  VENV="$(venv_de "$x" "$PROPIO")"
   deps_foto "$VENV" > "$CORRIDA/paquetes-antes.txt" < /dev/null || morir 1 "no se pudo leer la lista de paquetes; no se cambió nada"
   # La lista es la foto completa: se repone tal cual, sin volver a resolver dependencias.
-  if [ -f "$COPIAS_DIR/$ID.pip" ]; then
+  # Sólo en el entorno propio. En otro (el compartido de antes de E1.147) no se instala nada, porque puede
+  # tener otros servicios: se avisa si no está como en la copia.
+  if [ "$VENV" != "$PROPIO" ]; then
+    echo "La copia $ID usa otro entorno de Python ($VENV): no se le toca ningún paquete."
+    if [ -f "$COPIAS_DIR/$ID.pip" ] && ! cmp -s "$CORRIDA/paquetes-antes.txt" "$COPIAS_DIR/$ID.pip"; then
+      echo "AVISO: ese entorno cambió desde la copia; abajo se comprueba si el código igual arranca." >&2
+    fi
+  elif [ -f "$COPIAS_DIR/$ID.pip" ]; then
     PAQUETES=1
     deps_pip "$VENV" install -q --no-deps -r "$COPIAS_DIR/$ID.pip" < /dev/null || morir 1 "no se pudieron reponer los paquetes de la copia $ID"
   else
@@ -457,6 +472,8 @@ main() {
   REMOTE="${args[1]}"; ENVDIR="${args[2]}"; VENV="${args[3]}"; PUERTO="${args[4]}"
   COPIAS_DIR="${args[5]}"; COPIAS_MAX="${args[6]}"; UNIT_DIR="${args[7]}"
   ID="${args[10]}"; ACEPTA_BASE="${args[11]}"; ACEPTA_WORKFLOWS="${args[12]}"; POLLER_TIMEOUT="${args[13]}"
+  PROPIO="$VENV"   # el único en que se instala; VENV pasa a ser el del árbol con que se trabaja
+  VENV="$(venv_de "$REMOTE" "$PROPIO")"
   trap al_salir EXIT
   # Una señal (incluida la conexión caída) es una falla, no el `$?` del último comando.
   trap 'exit 1' HUP INT TERM PIPE

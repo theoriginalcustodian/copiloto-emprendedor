@@ -5,8 +5,8 @@ del shell / en `ps`). DRY-RUN POR DEFECTO: sólo verifica si el login con la can
 Con `--ejecutar`, si NO funciona, la restablece con la API admin (`PUT /auth/v1/admin/users/{id}`).
 Idempotente: si ya es la canónica, no toca nada. Nunca opera sobre otro usuario.
 
-    printf '%s' "$E2E_DEVICE_PASSWORD" | /opt/uc-copiloto-venv/bin/python deploy/copiloto/restaurar-contrasena-e2e.py
-    printf '%s' "$E2E_DEVICE_PASSWORD" | /opt/uc-copiloto-venv/bin/python deploy/copiloto/restaurar-contrasena-e2e.py --ejecutar
+    printf '%s' "$E2E_DEVICE_PASSWORD" | /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/restaurar-contrasena-e2e.py
+    printf '%s' "$E2E_DEVICE_PASSWORD" | /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/restaurar-contrasena-e2e.py --ejecutar
 """
 from __future__ import annotations
 

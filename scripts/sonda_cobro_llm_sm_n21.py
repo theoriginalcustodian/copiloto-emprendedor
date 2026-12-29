@@ -94,7 +94,7 @@ def vps_sql(sql: str, params: tuple, cliente_id: str, *, fetch: bool = True):
         "print(json.dumps(cur.fetchall() if p['fetch'] else cur.rowcount, default=str))",
     ])
     # El script viaja por STDIN (sin pasar por el quoting de la shell remota); los parámetros, embebidos como JSON.
-    r = subprocess.run(["ssh", SSH, "/opt/uc-copiloto-venv/bin/python", "-"], input=codigo,
+    r = subprocess.run(["ssh", SSH, "/opt/uc-copiloto-app-venv/bin/python", "-"], input=codigo,
                        capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         fallo(f"consulta en el VPS falló: {r.stderr.strip()[:200]}")

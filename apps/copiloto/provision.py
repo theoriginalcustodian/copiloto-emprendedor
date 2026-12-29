@@ -23,7 +23,7 @@ Idempotente: corrible N veces sin side effects (CREATE TABLE/INDEX IF NOT EXISTS
 policy con DROP+CREATE, GRANT repetible). Uso (VPS, venv con psycopg2, env fusion-pg.env cargado):
 
   set -a; . /etc/unreal-copilot/fusion-pg.env; set +a
-  /opt/uc-copiloto-venv/bin/python provision.py
+  /opt/uc-copiloto-app-venv/bin/python provision.py
 """
 from __future__ import annotations
 

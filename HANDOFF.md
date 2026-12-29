@@ -167,7 +167,7 @@ copiloto-emprendedor/
 ## 5. Cómo trabajar
 
 > **Regla dura:** no se declara "verde" sin haberlo corrido. La PC no tiene `temporalio`/`psycopg2`: el
-> backend se prueba en una sesión en la nube (§5.7) o en el VPS (`/opt/uc-copiloto-venv`, Python 3.12).
+> backend se prueba en una sesión en la nube (§5.7) o en el VPS (`/opt/uc-copiloto-app-venv`, Python 3.12).
 
 ### 5.1 Tests
 ```bash
@@ -218,6 +218,12 @@ Al empezar, `volver` avisa: «Esto repone el código, la web y los servicios. No
 tocar nada comprueba que se puedan instalar, y después comprueba que hayan quedado así. No desinstala paquetes. Cada copia
 guarda la lista de paquetes y `volver` la repone; en una copia sin lista, los paquetes quedan como están y lo avisa. Para
 mirar qué cambiaría, sin cambiar nada: `dependencias.sh comprobar <venv> requirements.txt`, en el servidor.
+
+**Entorno propio (E1.147):** Copiloto usa `/opt/uc-copiloto-app-venv` y nadie más. `deploy.sh` lo crea si falta. Antes compartía
+`/opt/uc-copiloto-venv` con otro servicio, que lo sigue usando: no se borra ni se le instala nada. `volver` a una copia de
+aquella época usa ese entorno tal como esté y avisa si cambió desde la copia.
+Se vuelve atrás siempre con el `volver-atras.sh` de `main`: el anterior a este cambio instala en el compartido. Cambiar la ruta
+es cambiar los tres servicios y `UC_VENV` juntos; si no coinciden, `deploy.sh` y `volver` cortan antes de tocar nada.
 
 Se frena (salida 4) sin cambiar nada si la copia tiene otra versión de los archivos de la base (`--aceptar base`) o de los
 workflows y lo que importan (`--aceptar workflows`). Aceptar workflows puede dejar conversaciones sin responder, reintentando
@@ -323,7 +329,7 @@ nunca un sync ciego.
 ## 7. Infra viva y accesos (punteros — el detalle en memoria/)
 
 - **VPS:** alias SSH `unreal-copilot` → `178.105.191.1` (Hetzner, CX33 8GB). Copiloto vivo `/opt/uc-repos/copiloto`,
-  venv `/opt/uc-copiloto-venv` (py3.12). `memoria/plataforma-agentica-estado.md`, `memoria/copiloto-deploy-multitenant-vivo.md`.
+  venv `/opt/uc-copiloto-app-venv` (py3.12). `memoria/plataforma-agentica-estado.md`, `memoria/copiloto-deploy-multitenant-vivo.md`.
 - **Dominio:** `copilotoemprendedor.duckdns.org` (Caddy → :8099). Legacy `copiloto.178-105-191-1.sslip.io` sigue vivo
   para callbacks de MercadoPago. `memoria/copiloto-dominio-duckdns.md`.
 - **Auth:** GoTrue **dedicada**, docker-compose project `copiloto-auth` (gotrue+caddy+pg, :9997 loopback), Google

@@ -8,7 +8,7 @@ lado: ni en la base, ni en el event history, ni en su salida.
 haga falta sin emitir un comprobante real. `--ambiente prod` está deliberadamente ausente.
 
 Corre EN EL VPS:
-    AFIP_CLAVE_FILE=<ruta> /opt/uc-copiloto-venv/bin/python deploy/copiloto/setup_tenant_pruebas.py
+    AFIP_CLAVE_FILE=<ruta> /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/setup_tenant_pruebas.py
 
 IDEMPOTENTE: si el usuario ya existe lo reusa, y si ya tiene certificado no vuelve a pedir el alta.
 La password se genera una sola vez y queda en `/root/.secrets/` con permisos 600 — nunca en el repo,

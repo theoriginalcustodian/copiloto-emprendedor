@@ -5,7 +5,7 @@ endpoints que consume el frontend. Un E2E que hable con Temporal pasaría aunque
 estuviera roto — y eso ya pasó una vez.
 
 Corre EN EL VPS, contra el tenant que deja `setup_tenant_pruebas.py`:
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/e2e_facturacion_http.py
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/e2e_facturacion_http.py
 
 **Homologación**: los comprobantes tienen CAE real pero NO tienen efecto fiscal.
 """

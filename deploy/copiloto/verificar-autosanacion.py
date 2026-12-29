@@ -9,7 +9,7 @@ separa las dos cosas mirando el mecanismo, no el resultado.
 Corre en el VPS, con el venv del servicio:
 
     set -a; . /etc/unreal-copilot/copiloto.env; set +a
-    /opt/uc-copiloto-venv/bin/python deploy/copiloto/verificar-autosanacion.py
+    /opt/uc-copiloto-app-venv/bin/python deploy/copiloto/verificar-autosanacion.py
 
 Sale 1 si algo está mal. Cuatro medidas:
   1. SCHEDULE   — existe, no está pausado, y con qué horas de disparo.

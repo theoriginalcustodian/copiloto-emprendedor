@@ -88,15 +88,20 @@ export function AgendaScreen({ onVolver, onAbrirChat }: AgendaScreenProps) {
     }
   }, []);
 
-  useEffect(() => {
-    vivo.current = true;
+  // Una sola lista para la entrada y «Reintentar»: si se cayó la red, se cayó todo.
+  const cargarTodo = useCallback(() => {
     void cargar();
     void cargarSaludConexiones();
     void cargarVencimientos();
+  }, [cargar, cargarSaludConexiones, cargarVencimientos]);
+
+  useEffect(() => {
+    vivo.current = true;
+    cargarTodo();
     return () => {
       vivo.current = false;
     };
-  }, [cargar, cargarSaludConexiones, cargarVencimientos]);
+  }, [cargarTodo]);
 
   return (
     <div className="midia-screen agenda-screen" data-testid="pantalla-agenda">
@@ -134,7 +139,7 @@ export function AgendaScreen({ onVolver, onAbrirChat }: AgendaScreenProps) {
       {estado === 'no_disponible' && (
         <p className="midia-screen__calendario-invitacion" data-testid="agenda-no-disponible">
           No pudimos cargar tu agenda. Probá de nuevo en un momento.{' '}
-          <button type="button" className="agenda-screen__volver" data-testid="agenda-reintentar" onClick={() => void cargar()}>
+          <button type="button" className="agenda-screen__volver" data-testid="agenda-reintentar" onClick={cargarTodo}>
             Reintentar
           </button>
         </p>

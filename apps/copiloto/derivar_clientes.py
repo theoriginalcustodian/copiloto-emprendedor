@@ -3,8 +3,8 @@
 Uso (en el VPS, con el env de la base cargado):
 
     set -a; . /etc/unreal-copilot/fusion-pg.env; set +a
-    /opt/uc-copiloto-venv/bin/python derivar_clientes.py            # todos los tenants
-    /opt/uc-copiloto-venv/bin/python derivar_clientes.py <cliente_id>
+    /opt/uc-copiloto-app-venv/bin/python derivar_clientes.py            # todos los tenants
+    /opt/uc-copiloto-app-venv/bin/python derivar_clientes.py <cliente_id>
 
 Corre **por tenant**, y no por una consulta global que junte todo: `ClienteStore` fija el
 `cliente_id` en el constructor y filtra con él en cada consulta, que es la barrera efectiva de
