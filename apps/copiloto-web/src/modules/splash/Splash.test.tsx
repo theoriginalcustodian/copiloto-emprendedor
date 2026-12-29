@@ -55,7 +55,9 @@ describe('Splash (BL-X10, identidad)', () => {
     const play = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal(
       'Audio',
-      vi.fn().mockImplementation(() => ({ play })),
+      vi.fn().mockImplementation(function () {
+        return { play };
+      }),
     );
     render(<Splash onFin={vi.fn()} pronunciacionAsset="/assets/odobi.mp3" />);
     fireEvent.click(screen.getByRole('button', { name: 'Escuchar cómo se pronuncia Odobi' }));
