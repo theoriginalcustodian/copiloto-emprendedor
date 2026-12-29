@@ -719,7 +719,7 @@ def _params_pdf_de_ejemplo() -> dict:
 
 
 def test_armar_params_pdf_nota_credito_clona_items_y_pisa_solo_lo_que_cambia():
-    original = {"tipo_cbte": int(TipoComprobante.FACTURA_C), "params_pdf_json": _params_pdf_de_ejemplo()}
+    original = _factura_c(nro=555, params_pdf_json=_params_pdf_de_ejemplo())
     params = armar_params_pdf_nota_credito(
         original, numero=901, cae="CAE-NC", cae_vto=date(2026, 8, 14), fecha_emision=date(2026, 8, 4))
 
@@ -733,6 +733,49 @@ def test_armar_params_pdf_nota_credito_clona_items_y_pisa_solo_lo_que_cambia():
     assert params["total_amount"] == 500.0
     assert params["receiver_name"] == "Consumidor Final"
     assert params["issuer_business_name"] == "Fulano SRL"
+
+
+# Los obligatorios de `credit-note-c` según https://afipsdk.com/docs/pdfs/credit-note-c/ (2026-12-29).
+# Si falta uno, el servicio contesta 400 y la nota queda con CAE y sin PDF.
+_OBLIGATORIOS_NOTA_CREDITO = {
+    "voucher_number", "sales_point", "issue_date", "cae_due_date", "issuer_cuit", "cae",
+    "issuer_business_name", "issuer_address", "issuer_iva_condition", "issuer_gross_income",
+    "issuer_activity_start_date", "receiver_name", "receiver_address", "receiver_document_type",
+    "receiver_document_number", "receiver_iva_condition", "sale_condition", "currency_id",
+    "currency_rate", "concept", "items", "vat_amount", "tributes_amount", "total_amount",
+    "net_amount_taxed", "net_amount_untaxed", "exempt_amount", "credit_note_reason",
+}
+_OBLIGATORIOS_SERVICIOS = {"billing_from", "billing_to", "payment_due_date"}
+
+
+@pytest.mark.parametrize("concepto", [Concepto.PRODUCTOS, Concepto.SERVICIOS])
+def test_el_pdf_de_la_nota_lleva_todo_lo_que_exige_su_template(concepto):
+    """Desde el armado real de la factura: la nota lo clona y le suma lo que sólo ella exige."""
+    fechas = {} if concepto is Concepto.PRODUCTOS else {
+        "fecha_servicio_desde": date(2026, 7, 1), "fecha_servicio_hasta": date(2026, 7, 31),
+        "fecha_vto_pago": date(2026, 8, 10)}
+    factura = armar_params_pdf(
+        perfil_monotributo(),
+        borrador_valido(datos_venta=DatosVenta(
+            fecha=HOY, concepto=concepto, condicion_venta="Contado", **fechas)),
+        numero=6, cae="86290616997729", cae_vto=date(2026, 7, 31), fecha_emision=HOY)
+
+    params = armar_params_pdf_nota_credito(
+        _factura_c(params_pdf_json=factura), numero=901, cae="CAE-NC",
+        cae_vto=date(2026, 8, 14), fecha_emision=date(2026, 8, 4))
+
+    obligatorios = _OBLIGATORIOS_NOTA_CREDITO | (_OBLIGATORIOS_SERVICIOS if fechas else set())
+    assert {campo for campo in obligatorios if params.get(campo) in (None, "")} == set()
+
+
+def test_el_pdf_de_la_nota_dice_que_factura_anula():
+    params = armar_params_pdf_nota_credito(
+        _factura_c(punto_venta=3, nro=555, params_pdf_json=_params_pdf_de_ejemplo()),
+        numero=901, cae="CAE-NC", cae_vto=date(2026, 8, 14), fecha_emision=date(2026, 8, 4))
+
+    assert params["credit_note_reason"] == "Anulación de la factura N° 00003-00000555"
+    assert params["associated_vouchers"] == [
+        {"voucher_type": 11, "point_of_sale": 3, "voucher_number": 555}]
 
 
 def test_armar_params_pdf_nota_credito_sin_params_pdf_json_levanta_value_error():

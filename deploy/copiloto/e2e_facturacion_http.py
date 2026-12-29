@@ -253,6 +253,11 @@ def emitir_y_anular() -> int:
           bool(original) and original.get("estado") == "anulada",
           f"estado={(original or {}).get('estado')} asoc={(original or {}).get('cbte_asoc_nro')}")
 
+    # El PDF de la nota se genera antes de marcar el original: si ya está marcado, no va a llegar.
+    # Si falla, la anulación termina bien igual: sólo se ve mirando el libro.
+    nota = next((c for c in emitidos if c.get("nro") == nc.get("nro") and c.get("tipo_cbte") == 13), None)
+    check("la nota de crédito tiene PDF", bool((nota or {}).get("pdf_url")))
+
     print("\nE2E FACTURACIÓN HTTP: " + ("VERDE" if not fallas else f"ROJO -> {fallas}"))
     return 0 if not fallas else 1
 
