@@ -119,6 +119,17 @@ describe('DetalleComprobante', () => {
     });
   });
 
+  it.each([
+    [13, 'nota_credito'],
+    [13, 'emitida'],
+    [8, 'nota_credito'],
+  ])('una nota de crédito (tipo %i, %s) dice qué factura anula, no que la anularon', async (tipoCbte, estado) => {
+    await montar(comprobante({ tipoCbte, estado, cbteAsocNro: 16 }));
+
+    expect(screen.getByTestId('detalle-comprobante-anula-a')).toHaveTextContent('Anula la factura N° 16.');
+    expect(screen.queryByText(/Anulada por/)).toBeNull();
+  });
+
   it('sin ningún link no dibuja botones que no llevan a ninguna parte', async () => {
     await montar(comprobante({ pdfUrl: null }));
 

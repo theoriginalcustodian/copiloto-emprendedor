@@ -620,7 +620,7 @@
   font-family: var(--font-display);
   font-size: 22px;
   font-weight: 700;
-  color: var(--btn-fg, var(--heading));
+  color: var(--heading);
   margin: 0;
 }
 
@@ -881,7 +881,7 @@
   font-family: var(--font-body);
   font-weight: 600;
   font-size: 14px;
-  color: var(--btn-fg, var(--heading));
+  color: var(--heading);
   cursor: pointer;
 }
 
@@ -910,7 +910,7 @@
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 18px;
-  color: var(--btn-fg, var(--heading));
+  color: var(--heading);
 }
 
 .detalle-comprobante__anulada-por {

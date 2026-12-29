@@ -25,6 +25,12 @@ class StoreEspia:
     def por_idem_key(self, idem_key, *, ambiente=None):
         return self.dedup
 
+    def nros_pedidos(self, **kw):
+        return []
+
+    def anotar_pedido(self, **kw):
+        pass
+
     def nros_sin_registrar(self, **kw):
         return []
 

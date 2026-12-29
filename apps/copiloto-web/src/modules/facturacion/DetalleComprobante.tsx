@@ -107,6 +107,7 @@ export function DetalleComprobante({
   const enDrive = c.driveLink != null;
 
   const cobrable = c.estado === 'emitida' && c.tipoCbte !== TIPO_NOTA_CREDITO;
+  const esNota = c.estado === 'nota_credito' || c.tipoCbte === TIPO_NOTA_CREDITO;
 
   return (
     <div
@@ -172,9 +173,11 @@ export function DetalleComprobante({
           />
         )}
 
+        {/* El mismo dato apunta para lados opuestos: en una factura es la nota que la anuló; en una nota, la
+            factura que ella anula. Las notas viejas dicen `emitida`: por eso también se mira el tipo. */}
         {c.cbteAsocNro != null && (
-          <p className="detalle-comprobante__anulada-por" data-testid={`${testID}-anulada-por`}>
-            Anulada por la nota de crédito N° {c.cbteAsocNro}.
+          <p className="detalle-comprobante__anulada-por" data-testid={`${testID}-${esNota ? 'anula-a' : 'anulada-por'}`}>
+            {esNota ? 'Anula la factura' : 'Anulada por la nota de crédito'} N° {c.cbteAsocNro}.
           </p>
         )}
 
