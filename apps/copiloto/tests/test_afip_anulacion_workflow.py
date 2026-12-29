@@ -272,6 +272,12 @@ def test_la_nota_de_credito_registra_a_QUIEN_anula(monkeypatch):
         def get(self, **kw):
             return None
 
+        def nros_pedidos(self, **kw):
+            return []
+
+        def anotar_pedido(self, **kw):
+            pass
+
         def nros_sin_registrar(self, **kw):
             return []
 
@@ -314,6 +320,12 @@ def test_control_una_factura_comun_no_queda_asociada_a_nada(monkeypatch):
 
         def get(self, **kw):
             return None
+
+        def nros_pedidos(self, **kw):
+            return []
+
+        def anotar_pedido(self, **kw):
+            pass
 
         def nros_sin_registrar(self, **kw):
             return []

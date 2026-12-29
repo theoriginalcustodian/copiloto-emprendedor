@@ -252,6 +252,15 @@ describe('BL-Q4 — pares color/fondo PINTADOS en las pieles vigentes (>=4.5:1)'
     expect(inline.some((p) => p.archivo.endsWith('Marca.tsx'))).toBe(true);
   });
 
+  // El barrido de abajo supone `--X-bg` si la regla no trae fondo, y saltea `background: none`: así «Cerrar» y el
+  // CAE quedaron crema sobre crema (1,07:1). El fondo y el color del botón van en la misma regla.
+  it('la tinta del botón (`--btn-fg`) sólo se usa en reglas que pintan el fondo del botón', () => {
+    const sueltas = [...todos, ...inline]
+      .filter((p) => tokenDe(p.fg) === '--btn-fg' && (p.bg === null || tokenDe(p.bg) !== '--btn-bg'))
+      .map((p) => `${p.archivo} «${p.selector}»`);
+    expect(sueltas).toEqual([]);
+  });
+
   for (const [tema, vars] of Object.entries(VARS)) {
     it(`${tema}: ningún par pintado queda bajo AA sin deuda declarada`, () => {
       const fallas: string[] = [];

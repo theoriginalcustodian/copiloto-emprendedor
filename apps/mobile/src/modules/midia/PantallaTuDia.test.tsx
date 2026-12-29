@@ -72,6 +72,7 @@ import {
 
 import { TarjetaMiDiaRow } from './TarjetaMiDiaRow';
 import { PantallaTuDia } from './PantallaTuDia';
+import { ESPERAS_REINTENTO_MS } from './useTableroMiDia';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { atras, preguntas, registrados, responder, simularSalida } from '../../navegacion/pruebaSinGuardar';
 
@@ -487,6 +488,21 @@ describe('PantallaTuDia — lo que NO inventa', () => {
 
     await waitFor(() => expect(screen.getByTestId('midia-no-disponible')).toBeTruthy());
     expect(screen.queryByTestId('midia-lista')).toBeNull();
+  });
+
+  it('si el tablero no cargó, vuelve a pedirlo solo (E1.149)', async () => {
+    jest.useFakeTimers();
+    try {
+      leerMock.mockResolvedValueOnce({ status: 'no_disponible' });
+      await montar();
+      await act(async () => void (await jest.advanceTimersByTimeAsync(0)));
+      expect(screen.getByTestId('midia-no-disponible')).toBeTruthy();
+      await act(async () => void (await jest.advanceTimersByTimeAsync(ESPERAS_REINTENTO_MS[0])));
+      expect(screen.queryByTestId('midia-no-disponible')).toBeNull();
+      expect(screen.getByTestId('midia-tarjeta-t1')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('🔴 tablero REAL sin ninguna tarjeta dice «nada pendiente» — NO se confunde con no_disponible', async () => {

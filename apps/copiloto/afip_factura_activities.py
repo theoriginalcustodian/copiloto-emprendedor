@@ -163,6 +163,45 @@ def _mismos_datos(info: dict, payload: dict, campos: tuple[str, ...]) -> bool:
                for c in campos)
 
 
+def _venta(cuit: str, payload: dict, ambiente: str | None) -> dict:
+    return {"cuit": cuit, "tipo_cbte": int(payload["CbteTipo"]), "punto_venta": int(payload["PtoVta"]),
+            "ambiente": ambiente, "doc_tipo": payload.get("DocTipo"), "doc_nro": payload.get("DocNro"),
+            "total": payload.get("ImpTotal")}
+
+
+def _anotar_rechazo(store, nro: int, venta: dict) -> None:
+    """Best-effort: lo que hay que contestar es el rechazo.
+
+    Sin esta marca el número queda como un pedido sin respuesta: se pregunta de más y, si otro sistema
+    lo usó para una factura igual, se la toma por propia.
+    """
+    try:
+        store.anotar_pedido(nro=nro, rechazado=True, **venta)
+    except Exception as exc:  # noqa: BLE001
+        activity.logger.warning("no se pudo anotar el rechazo del número %s: %s", nro, type(exc).__name__)
+
+
+def _pedido_que_salio(gateway, store, cuit: str, payload: dict, *, ultimo: int,
+                      ambiente: str) -> tuple[int, dict] | None:
+    """La factura igual que se le pidió a ARCA y salió sin que Odobi se enterara, o `None`.
+
+    El número va fijo en cada pedido, así que se pregunta por ése: no importa cuántos comprobantes hubo
+    después ni cuánto hace.
+    """
+    venta = _venta(cuit, payload, ambiente)
+    for nro in store.nros_pedidos(**venta):
+        if nro > ultimo:
+            break
+        info = gateway.info_comprobante(numero=nro, punto_venta=venta["punto_venta"], tipo_cbte=venta["tipo_cbte"])
+        if not _cae(info):
+            raise RuntimeError(f"ARCA no devolvió el comprobante {venta['punto_venta']}-{nro}")
+        fila = store.get(cuit=cuit, tipo_cbte=venta["tipo_cbte"], punto_venta=venta["punto_venta"], nro=nro,
+                         ambiente=ambiente) or {}
+        if fila.get("cae") != _cae(info) and _mismos_datos(info, payload, ("DocTipo", "DocNro", "ImpTotal")):
+            return nro, info
+    return None
+
+
 def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int,
                         desde: int, ambiente: str) -> tuple[int, dict] | None:
     """El comprobante de este mismo pedido que ARCA autorizó y Odobi no registró, o `None`.
@@ -180,6 +219,10 @@ def _ya_emitido_en_arca(gateway, store, cuit: str, payload: dict, *, ultimo: int
         raise RuntimeError(f"ARCA iba por el {desde - 1} al reservar y ahora va por el {ultimo}")
     pv, tipo = int(payload["PtoVta"]), int(payload["CbteTipo"])
     asoc = _asociados(payload)
+    if not asoc:
+        pedido = _pedido_que_salio(gateway, store, cuit, payload, ultimo=ultimo, ambiente=ambiente)
+        if pedido:
+            return pedido
     limite = _fecha(payload.get("CbteFch"))
     limite = limite - MARGEN_FACTURA if limite else None
     if asoc:
@@ -291,9 +334,13 @@ def _frenar_si_es_repetida(store, cuit: str, payload: dict, ambiente: str, idem_
                                type="FacturaRepetida", non_retryable=True)
 
 
+class _IntentoVencido(RuntimeError):
+    pass
+
+
 def _exigir_vigente(vence: float | None) -> None:
     if vence is not None and time.monotonic() >= vence:
-        raise RuntimeError("se terminó el tiempo de este intento")
+        raise _IntentoVencido("se terminó el tiempo de este intento")
 
 
 def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
@@ -359,7 +406,7 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
         if fila and fila["cae"] == cae:
             ambiente = fila.get("ambiente")     # ya estaba, quizá sin ambiente: es ésa y no otra más
     else:
-        from afip_gateway import RechazoAfip
+        from afip_gateway import NumeroOcupado, RechazoAfip
 
         # El intento anterior de este pedido puede seguir vivo y haber registrado mientras mirábamos.
         ya = _ya_registrado(gateway, store, cuit, idem_key, ambiente)
@@ -370,13 +417,21 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
                                         control_repetida.get("aceptada"))
             if ya:
                 return _devolver_registrado(ya, payload, nro_reservado)
-        _exigir_vigente(vence)
+        if not _asoc:
+            store.anotar_pedido(nro=ultimo + 1, **_venta(cuit, payload, ambiente))
         try:
+            _exigir_vigente(vence)      # después de anotar, que pudo demorar: es lo último antes de pedir
             # El número va fijo: si otro pedido lo ocupó, ARCA rechaza éste en vez de dar el siguiente.
             res = gateway.emitir({**payload, "CbteDesde": ultimo + 1, "CbteHasta": ultimo + 1})
         except RechazoAfip as exc:
             # Rechazo de negocio: NO se reintenta. Es un resultado, no una falla.
+            if not _asoc:
+                _anotar_rechazo(store, ultimo + 1, _venta(cuit, payload, ambiente))
             raise ApplicationError(str(exc), type="RechazoAfip", non_retryable=True) from None
+        except (NumeroOcupado, _IntentoVencido):     # se sabe que este pedido no salió
+            if not _asoc:
+                _anotar_rechazo(store, ultimo + 1, _venta(cuit, payload, ambiente))
+            raise
         nro, cae, cae_vto, resultado = res.numero, res.cae, res.cae_vto, res.resultado
         fecha = _fecha(payload.get("CbteFch"))
 

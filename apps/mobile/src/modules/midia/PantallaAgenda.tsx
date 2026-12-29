@@ -157,20 +157,25 @@ export function PantallaAgenda() {
   const [vencimientos, setVencimientos] = useState<readonly Vencimiento[] | null>(null);
   const vivo = useRef(true);
 
+  const pedidoVencimientos = useRef(0);
   const cargarVencimientos = useCallback(async () => {
+    // Sólo escribe el último pedido: uno viejo que contesta tarde no puede tapar al nuevo (E1.149).
+    const mio = ++pedidoVencimientos.current;
     try {
       const res = await leerVencimientos();
-      if (!vivo.current) return;
+      if (!vivo.current || mio !== pedidoVencimientos.current) return;
       setVencimientos(res.status === 'ok' ? res.vencimientos : null);
     } catch {
       /* fail-soft: sin vencimientos la sección no se muestra. */
     }
   }, []);
 
+  const pedidoAgenda = useRef(0);
   const cargar = useCallback(async () => {
+    const mio = ++pedidoAgenda.current;
     setEstado('cargando');
     const res = await leerAgenda(rangoAgenda());
-    if (!vivo.current) return;
+    if (!vivo.current || mio !== pedidoAgenda.current) return;
     if (res.status === 'ok') {
       setAgenda(res.agenda);
       setEstado('ok');

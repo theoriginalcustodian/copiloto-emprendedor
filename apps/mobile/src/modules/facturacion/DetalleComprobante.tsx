@@ -125,6 +125,8 @@ export function DetalleComprobante({
     if (link) await compartirLink(link, 'tu factura');
   }
 
+  const esNota = c.estado === 'nota_credito' || c.tipoCbte === TIPO_NOTA_CREDITO;
+
   // Es una capa y no una ruta: sin esto «atrás» sale de toda la función.
   useSinGuardar({ sucio: false, ocupado: false, alCerrar: onCerrar });
 
@@ -219,9 +221,11 @@ export function DetalleComprobante({
                 />
               )}
 
+              {/* El mismo dato apunta para lados opuestos: en una factura es la nota que la anuló; en una nota, la
+                  factura que ella anula. Las notas viejas dicen `emitida`: por eso también se mira el tipo. */}
               {c.cbteAsocNro != null && (
-                <Text testID={`${testID}-anulada-por`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
-                  Anulada por la nota de crédito N° {c.cbteAsocNro}.
+                <Text testID={`${testID}-${esNota ? 'anula-a' : 'anulada-por'}`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
+                  {esNota ? 'Anula la factura' : 'Anulada por la nota de crédito'} N° {c.cbteAsocNro}.
                 </Text>
               )}
 
