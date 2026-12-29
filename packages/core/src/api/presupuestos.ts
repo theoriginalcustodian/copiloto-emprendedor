@@ -2,6 +2,7 @@ import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
 import { ApiError, codigoDeConflicto, mensajeDeConflicto, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
+import { formatearCantidad, formatearImporteSinCentavosCero } from '../dinero/formatoDinero';
 
 /**
  * `/presupuestos` — los presupuestos del emprendedor: alta, listado, detalle y el atajo a facturar.
@@ -469,8 +470,8 @@ export async function crearPresupuesto(
 
 /**
  * K-07 — acciones que el backend sugiere tras guardar. **Aditivo**: un backend viejo no manda el campo y
- * eso es `null` (cliente viejo = comportamiento de antes). `mandarPorMail` sólo viene con un Doc que
- * mandar; sin él no se ofrece nada. Ofrecer NO envía: el mail lo compone el usuario en su app de correo.
+ * eso es `null` (cliente viejo = comportamiento de antes). `mandarPorMail` sólo viene con un Doc ya
+ * generado; al cliente va el texto, no su enlace. Ofrecer NO envía: el mail lo compone el usuario en su app de correo.
  */
 export interface SugerenciasPresupuesto {
   mandarPorMail: { docLink: string } | null;
@@ -484,12 +485,34 @@ function normalizarSugerencias(
   return { mandarPorMail: { docLink } };
 }
 
-/** `mailto:` con el Doc adentro — «Mandalo por mail» abre el correo del usuario, no manda nada solo. */
-export function mailtoMandarPresupuesto(p: { numero: number; contacto: string }, docLink: string): string {
-  const para = p.contacto.includes('@') ? encodeURIComponent(p.contacto.trim()) : '';
+/**
+ * Lo que recibe el cliente, por WhatsApp o por mail: el presupuesto como TEXTO.
+ *
+ * 🔴 Nunca el enlace del documento de Google: nace privado y nadie le da permiso al cliente, que vería
+ * «Solicitar acceso». El documento es la copia del emprendedor.
+ *
+ * No calcula nada: el total es el del backend y los ítems van como vinieron. Si el presupuesto llegó sin
+ * ítems (el listado no los trae), el texto los omite en vez de inventarlos.
+ */
+export function textoPresupuesto(p: Pick<Presupuesto, 'numero' | 'concepto' | 'receptor' | 'items' | 'total'>): string {
+  const lineas = [`Presupuesto N° ${p.numero}${p.concepto.trim() !== '' ? ` — ${p.concepto.trim()}` : ''}`];
+  if (p.receptor.nombre.trim() !== '') lineas.push(`Para: ${p.receptor.nombre.trim()}`);
+  if (p.items.length > 0) {
+    lineas.push('');
+    for (const it of p.items) lineas.push(`• ${it.descripcion} — ${formatearCantidad(it.cantidad)} × ${formatearImporteSinCentavosCero(it.precioUnitario)}`);
+  }
+  lineas.push('', `Total: ${formatearImporteSinCentavosCero(p.total)}`);
+  return lineas.join('\n');
+}
+
+/** `mailto:` con el presupuesto adentro — «Mandalo por mail» abre el correo del usuario, no manda nada solo. */
+export function mailtoMandarPresupuesto(p: Parameters<typeof textoPresupuesto>[0]): string {
+  const contacto = p.receptor.contacto;
+  const para = contacto.includes('@') ? encodeURIComponent(contacto.trim()) : '';
   const asunto = encodeURIComponent(`Presupuesto N° ${p.numero}`);
   const cuerpo = encodeURIComponent(`Hola, te paso el presupuesto:
-${docLink}`);
+
+${textoPresupuesto(p)}`);
   return `mailto:${para}?subject=${asunto}&body=${cuerpo}`;
 }
 

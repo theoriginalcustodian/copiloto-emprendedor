@@ -37,4 +37,4 @@ export function useAvisoUnaVez(clave: string, activo = true): boolean {
 /** «Con Google conectado…»: una sola vez, sea en un presupuesto del chat o en su detalle. */
 export const CLAVE_AVISO_CONECTAR_GOOGLE = 'odobi-aviso-conectar-google';
 export const AVISO_CONECTAR_GOOGLE =
-  'Si conectás Google desde Apps, los próximos presupuestos traen su documento para mandar por mail o guardar en Drive.';
+  'Si conectás Google desde Apps, los próximos presupuestos quedan también como documento en tu Drive.';

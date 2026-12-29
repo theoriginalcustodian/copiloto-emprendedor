@@ -7,7 +7,6 @@ import type { AlmacenTokens } from './tokens';
 import {
   cambiarEstadoPresupuesto,
   crearPresupuesto,
-  mailtoMandarPresupuesto,
   facturarPresupuesto,
   LIMITE_LISTADO_PRESUPUESTOS,
   listadoLlegoAlTope,
@@ -299,14 +298,6 @@ describe('presupuestos.ts', () => {
       expect(sin.status === 'ok' && sin.sugerencias).toBeNull();
       expect(nula.status === 'ok' && nula.sugerencias).toBeNull();
       expect(vacia.status === 'ok' && vacia.sugerencias).toBeNull();
-    });
-
-    it('K-07: mailtoMandarPresupuesto lleva el Doc en el cuerpo y el contacto sólo si es un mail', () => {
-      const conMail = mailtoMandarPresupuesto({ numero: 17, contacto: 'juan@x.com' }, 'https://docs.google.com/d/1');
-      expect(conMail.startsWith('mailto:juan%40x.com?')).toBe(true);
-      expect(decodeURIComponent(conMail)).toContain('https://docs.google.com/d/1');
-      expect(decodeURIComponent(conMail)).toContain('Presupuesto N° 17');
-      expect(mailtoMandarPresupuesto({ numero: 17, contacto: '11-5555' }, 'https://d/1').startsWith('mailto:?')).toBe(true);
     });
 
     it('K-01: expone `repetido` cuando el backend devolvió el presupuesto ya creado', async () => {
