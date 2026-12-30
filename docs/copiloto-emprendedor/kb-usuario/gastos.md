@@ -6,28 +6,29 @@ Gastos es donde anotás la plata que sale de tu negocio: lo que pagás de mercad
 
 ## Por qué es distinto de anotar un ingreso
 
-Ingresos y Gastos son dos caras opuestas de lo mismo: uno registra lo que entra, el otro lo que sale. La diferencia importante a tener en cuenta es que los gastos, a diferencia de los ingresos, **no se pueden editar ni borrar después de guardados** —así que conviene prestarle un poco más de atención antes de confirmar uno.
+Ingresos y Gastos son dos caras opuestas de lo mismo: uno registra lo que entra, el otro lo que sale. Cada uno tiene su pantalla y su resumen: un gasto nunca se anota como ingreso ni al revés.
 
 ## Los tres orígenes de un gasto
 
-Cada gasto queda etiquetado según cómo lo cargaste: a mano desde el formulario, dictado por voz al Copiloto, o extraído de la foto de un ticket. Esta distinción es más que un detalle interno — te permite, por ejemplo, mirar más adelante qué tan seguido usás cada forma de carga, y le sirve al Copiloto para saber cuándo mostrarte la sugerencia de monto leído del ticket en vez de esperar que lo tipees vos.
+Cada gasto queda etiquetado según cómo lo cargaste: a mano desde el formulario, dictado por voz al Copiloto, o extraído de la foto de un ticket. Esta distinción es más que un detalle interno — te permite, por ejemplo, mirar más adelante qué tan seguido usás cada forma de carga, y le sirve al Copiloto para saber cuándo cargar el total leído del ticket y pedirte que lo revises.
 
 ## Cómo cargar un gasto
 
-Desde la pantalla de Gastos, tocás **Nuevo gasto** y completás:
+Desde la pantalla de Gastos, tocás **Anotar a mano** y completás:
 
 - **Monto**: es el único dato obligatorio.
-- **Fecha**: opcional; si no la tocás, se guarda con la fecha de hoy.
 - **Categoría**: elegís entre las categorías disponibles (ver más abajo); si no elegís ninguna, queda como "Otros".
 - **Proveedor**: opcional, a quién le pagaste.
 - **Medio de pago**: opcional.
-- **Descripción**: opcional, para anotar cualquier detalle.
+- **Detalle**: opcional, para anotar cualquier cosa.
 
-Con solo el monto ya podés guardar el gasto — el resto lo completás si querés, cuando quieras.
+Con solo el monto ya podés guardar el gasto — el resto lo completás si querés.
 
 ## La fecha cuando no la especificás
 
-Igual que con los ingresos, si cargás un gasto sin tocar la fecha, el Copiloto lo guarda automáticamente con la fecha de hoy calculada según el huso horario de Argentina, para evitar que un gasto cargado tarde a la noche quede registrado por error con la fecha del día siguiente.
+El alta a mano no pide fecha: el gasto se guarda con la fecha de hoy según el horario de Argentina. Si fue otro día, abrilo después desde la lista y tocá **Corregir**.
+
+Cuando el gasto sale de una foto o de algo que dictaste, la fecha se ve antes de guardar y la podés cambiar. Si es de un mes anterior, te avisa en qué mes va a contar.
 
 ## Categorías disponibles
 
@@ -44,15 +45,13 @@ Las categorías son una lista fija de ocho opciones:
 
 Si no elegís ninguna categoría al cargar el gasto, queda clasificado automáticamente como "Otros".
 
-## Un gasto guardado no se puede editar ni borrar
+## Corregir o borrar un gasto guardado
 
-Es una decisión a propósito, no una limitación técnica: una vez que guardás un gasto, queda así. Si te equivocaste, la corrección se hace **antes** de guardarlo —en la tarjeta editable, cuando lo dictás por voz o lo sacás de una foto— nunca después. Tenelo en cuenta al cargar un gasto manual: revisá bien los datos antes de tocar guardar.
-
-Lo único que sí podés hacer sobre un gasto ya guardado es asignarlo a un trabajo específico, para que el Copiloto pueda calcularte el margen de ese trabajo con sus gastos correspondientes.
+Abrí el gasto desde la lista. Con **Corregir** podés cambiar el monto, la fecha, la categoría, el proveedor, el medio de pago y el detalle. Con **Borrar el gasto** lo sacás de tu historial; te pide confirmación porque no se puede deshacer.
 
 ## Asignar un gasto a un trabajo
 
-Si querés saber cuánto te dejó ganando un trabajo puntual, podés asignarle los gastos que le correspondan desde el detalle de ese gasto. Esto no cambia ningún dato del gasto en sí (monto, categoría, etc.) — solo lo vincula a ese trabajo para que el cálculo de margen lo tenga en cuenta. Es la única acción disponible sobre un gasto después de guardado.
+Si querés saber cuánto te dejó ganando un trabajo puntual, podés asignarle los gastos que le correspondan desde el detalle de ese gasto. Esto no cambia ningún dato del gasto en sí (monto, categoría, etc.) — solo lo vincula a ese trabajo para que el cálculo de margen lo tenga en cuenta.
 
 ## El resumen mensual
 
@@ -62,19 +61,21 @@ Desde Gastos podés ver un resumen del mes: el total gastado, el desglose por ca
 
 Podés decirle al Copiloto algo como *"pagué 12 mil de mercadería"* y te va a armar una propuesta con lo que entendió: monto, categoría (si la mencionaste o la puede inferir), proveedor, medio de pago y descripción.
 
-Igual que en el resto de la app, **no se guarda directo**: te va a mostrar una tarjeta editable para que revises y ajustes cualquier dato antes de confirmar con "Guardar el gasto". Como después no vas a poder editarlo, este es el momento de corregir cualquier cosa que el Copiloto haya entendido mal.
+Igual que en el resto de la app, **no se guarda directo**: te va a mostrar una tarjeta editable para que revises y ajustes cualquier dato antes de confirmar con "Guardar el gasto". Este es el momento más cómodo para corregir cualquier cosa que el Copiloto haya entendido mal, incluida la fecha.
 
 ## Registrar un gasto sacándole una foto al ticket
 
-También podés sacarle o subir una foto a un ticket o comprobante de gasto, y el Copiloto va a leerlo automáticamente para sugerirte los datos: monto, fecha, proveedor y categoría.
+Podés sacarle o subir una foto a un ticket desde la pantalla de Gastos (**Foto del ticket**) o, en la app del teléfono, con el botón de la cámara que está al lado del campo de texto en Mi día y en el chat. El Copiloto lee la foto y te arma el gasto: monto, fecha, proveedor y categoría.
 
-Hay un detalle importante en cómo funciona esto, pensado para cuidarte de un error caro: **el monto que lee de la foto nunca se carga solo en el campo del monto.** Te lo muestra aparte, como una sugerencia tocable ("Del ticket leímos: $X — tocá para usarlo"), y tenés que tocarlo vos para que se copie al campo definitivo. Esto es a propósito: la lectura automática de una foto puede fallar sin que se note a simple vista, así que el Copiloto prefiere que confirmes vos el número final en lugar de darlo por bueno automáticamente.
+**El total leído ya aparece en el campo del monto**, con un aviso para que lo revises: la lectura automática de una foto puede fallar sin que se note. Si no encontró ese total entre los renglones del ticket, el aviso lo dice. Nada se guarda hasta que tocás **Guardar el gasto**.
 
-El medio de pago nunca se completa solo desde una foto —una imagen de ticket no dice cómo pagaste, así que ese campo lo tenés que cargar vos si querés dejarlo asentado. Si la categoría que detecta no es ninguna de las ocho disponibles, se guarda como "Otros" sin que falle nada.
+Con **Ver lo que leímos** se despliegan el comercio, la fecha, el total y los renglones del ticket. Es sólo para mirar: no se edita y no queda guardado con el gasto.
 
-## Por qué la corrección se hace antes de guardar, y no después
+El medio de pago no se completa solo desde una foto —ese campo lo tenés que cargar vos si querés dejarlo asentado—. Si la categoría que detecta no es ninguna de las ocho disponibles, se guarda como "Otros" sin que falle nada.
 
-Puede parecer una limitación incómoda al principio, pero tiene una razón concreta: un gasto es, para el Copiloto, un registro cerrado apenas lo confirmás —como si fuera un recibo que ya extendiste—, no un borrador que se pueda seguir tocando. Por eso todo el cuidado está puesto en el momento previo a guardar: la tarjeta editable cuando lo dictás por voz, y la sugerencia tocable (nunca automática) cuando lo sacás de una foto. Una vez que decidís confirmarlo, ese gasto queda como parte fija de tu historial.
+## Por qué conviene revisar antes de guardar
+
+Un monto mal leído o mal entendido cambia el total del mes, y después cuesta notarlo. Por eso la tarjeta del chat y el formulario de la foto muestran el monto y la fecha antes de guardar. Si igual se te pasa algo, lo podés corregir desde el detalle del gasto.
 
 ## Errores y confusiones frecuentes
 
@@ -84,11 +85,11 @@ Revisá que hayas puesto un monto mayor a cero; es el único dato realmente obli
 
 ### "Me equivoqué al cargar un gasto y no encuentro cómo corregirlo"
 
-Los gastos ya guardados no se pueden editar ni borrar. Si necesitás corregir algo, revisá bien la tarjeta antes de confirmarla la próxima vez —esa es la única instancia donde se puede ajustar.
+Tocá el gasto en la lista de Gastos y elegí **Corregir**. También podés borrarlo desde ahí.
 
 ### "Le saqué una foto al ticket pero el monto salió en blanco"
 
-Es el comportamiento esperado: el monto leído de la foto nunca se carga solo, aparece como sugerencia aparte para que la confirmes tocándola. Si el ticket estaba borroso o el número no se lee bien, puede que directamente no haya sugerencia y tengas que cargarlo a mano.
+Quiere decir que no se pudo leer el total: cargalo a mano mirando el ticket. Con una foto más nítida, derecha y con buena luz suele leerse mejor.
 
 ### "La categoría no coincide con lo que esperaba"
 
@@ -96,7 +97,7 @@ Solo existen ocho categorías fijas. Si tu gasto no encaja claramente en ninguna
 
 ### "¿Puedo asignar un gasto viejo a un trabajo?"
 
-Sí, esa es la única acción que se puede hacer sobre un gasto después de guardado: asignarlo a un trabajo para calcular su margen. Sus datos (monto, categoría, etc.) no se pueden tocar.
+Sí: abrí el gasto y asignalo al trabajo, así entra en el cálculo de su margen.
 
 ### "El porcentaje del resumen mensual no suma exactamente 100%"
 
@@ -108,7 +109,7 @@ Fijate si te quedó pendiente la tarjeta de confirmación: hasta que no la revis
 
 ### "Saqué la foto de un ticket arrugado o borroso"
 
-El Copiloto va a intentar leerlo igual, pero si no logra identificar el monto con claridad, es posible que no te muestre ninguna sugerencia tocable. En ese caso, cargá el monto vos mismo a mano, mirando el ticket.
+El Copiloto va a intentar leerlo igual. Puede no identificar el total, o leer un número que no es: revisá siempre el monto antes de guardar y compará con **Ver lo que leímos**.
 
 ### "¿Por qué el medio de pago nunca se completa solo con la foto?"
 
@@ -116,7 +117,7 @@ Porque una foto de ticket no incluye esa información —no hay forma de que el 
 
 ## Preguntas frecuentes
 
-**¿Puedo cargar un gasto de un mes anterior?** Sí, podés elegir cualquier fecha al cargarlo; a diferencia de las facturas, no hay una restricción de rango de días para los gastos.
+**¿Puedo cargar un gasto de un mes anterior?** Sí. Con foto o dictado, cambiás la fecha antes de guardar; en el alta a mano, guardalo y corregí la fecha desde el detalle. A diferencia de las facturas, no hay una restricción de rango de días para los gastos.
 
 **¿Los gastos afectan mis facturas o mis impuestos de alguna forma automática?** No directamente: Gastos es un registro interno tuyo, separado del circuito fiscal de Facturación. Te sirve para tu propio control, no genera ningún movimiento ante ARCA.
 
@@ -128,4 +129,4 @@ Porque una foto de ticket no incluye esa información —no hay forma de que el 
 
 **¿Puedo cargar un gasto sin saber todavía a qué trabajo corresponde?** Sí, no hace falta asignarlo a un trabajo en el momento de cargarlo — podés hacerlo después, cuando quieras calcular el margen de ese trabajo puntual.
 
-**¿Qué pasa si le saco una foto a un ticket que no es de un gasto de mi negocio?** El Copiloto va a intentar leerlo igual y sugerirte los datos, pero como el monto nunca se carga solo, tenés la oportunidad de darte cuenta y no confirmarlo si no corresponde.
+**¿Qué pasa si le saco una foto a un ticket que no es de un gasto de mi negocio?** El Copiloto va a intentar leerlo igual y sugerirte los datos, pero nada se guarda hasta que tocás **Guardar el gasto**: si no corresponde, tocá **Cancelar**.

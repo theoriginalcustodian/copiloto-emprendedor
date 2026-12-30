@@ -161,47 +161,33 @@ describe('TarjetaGastoPropuesto', () => {
   });
 
   describe('origen: "foto" — Gastos Fase 2, addendum de la foto', () => {
-    it('🔴 arranca con el monto VACÍO y Guardar deshabilitado — el diseño, no un dato roto', async () => {
-      const p = propuesta({ origen: 'foto', monto: '', monto_sugerido: '1076.21' });
-      await montar(p);
+    it('🔴 el total leído ya está en el resumen, con aviso, y NO se guarda solo', async () => {
+      await montar(propuesta({ origen: 'foto', monto: '', monto_sugerido: '1076.21' }));
 
-      expect(screen.getByTestId('gasto-monto-input').props.value).toBe('');
-      expect(screen.getByTestId('gasto-guardar').props.accessibilityState?.disabled).toBe(true);
+      expect(screen.getByTestId('gasto-monto-cifra')).toHaveTextContent('$1.076,21');
+      expect(screen.getByTestId('gasto-monto-aviso')).toHaveTextContent('Leído de la foto: revisalo antes de guardar.');
+      expect(mockCrear).not.toHaveBeenCalled();
     });
 
-    it('🔴 la sugerencia se muestra pero NO pre-carga el monto — hay que TOCARLA', async () => {
-      const p = propuesta({ origen: 'foto', monto: '', monto_sugerido: '1076.21' });
-      await montar(p);
-
-      expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: $1.076,21 — tocá para usarlo');
-      expect(screen.getByTestId('gasto-monto-input').props.value).toBe('');
-    });
-
-    it('tocar la sugerencia llena el campo — recién ahí se puede guardar', async () => {
+    it('guardar sin tocar nada más manda el total leído', async () => {
       mockCrear.mockResolvedValue({ status: 'ok', gasto: gastoGuardado('1076.21') });
-      const p = propuesta({ origen: 'foto', monto: '', monto_sugerido: '1076.21' });
-      await montar(p);
+      await montar(propuesta({ origen: 'foto', monto: '', monto_sugerido: '1076.21' }));
 
-      await act(async () => { fireEvent.press(screen.getByTestId('gasto-monto-sugerido')); });
-
-      expect(screen.getByTestId('gasto-monto-input').props.value).toBe('1076,21');
       await act(async () => { fireEvent.press(screen.getByTestId('gasto-guardar')); });
+
       expect(mockCrear).toHaveBeenCalledWith(
         expect.objectContaining({ monto: '1076.21', origen: 'foto', montoSugerido: '1076.21' }),
       );
     });
 
-    it('el usuario puede IGNORAR la sugerencia y tipear otro monto — nunca se le impone', async () => {
+    it('el usuario puede corregir el total leído — manda lo suyo y lo leído', async () => {
       mockCrear.mockResolvedValue({ status: 'ok', gasto: gastoGuardado('500.00') });
-      const p = propuesta({ origen: 'foto', monto: '', monto_sugerido: '1076.21' });
-      await montar(p);
+      await montar(propuesta({ origen: 'foto', monto: '', monto_sugerido: '1076.21' }));
 
-      await act(async () => {
-        fireEvent.changeText(screen.getByTestId('gasto-monto-input'), '500');
-      });
+      await act(async () => { fireEvent.press(screen.getByTestId('gasto-monto-cambiar')); });
+      await act(async () => { fireEvent.changeText(screen.getByTestId('gasto-monto-input'), '500'); });
       await act(async () => { fireEvent.press(screen.getByTestId('gasto-guardar')); });
 
-      // `montoSugerido` viaja igual (para poder medir que el usuario corrigió), pero `monto` es el suyo.
       expect(mockCrear).toHaveBeenCalledWith(
         expect.objectContaining({ monto: '500', montoSugerido: '1076.21' }),
       );
@@ -211,7 +197,8 @@ describe('TarjetaGastoPropuesto', () => {
       const p = propuesta({ origen: 'foto', monto: '' });
       await montar(p);
 
-      expect(screen.queryByTestId('gasto-monto-sugerido')).toBeNull();
+      expect(screen.queryByTestId('gasto-monto-aviso')).toBeNull();
+      expect(screen.getByTestId('gasto-monto-input').props.value).toBe('');
     });
   });
 

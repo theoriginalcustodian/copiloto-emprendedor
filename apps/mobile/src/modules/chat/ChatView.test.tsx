@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
 import { despacharTextoAlChat } from '../../navegacion/despachoAlChat';
@@ -692,18 +692,66 @@ describe('ChatView -- voz-comando (F6): hold-graba / soltar-envía / deslizar-fi
   });
 });
 
-describe('ChatView -- SM-N24: la cámara NO es del chat, es de Gastos', () => {
+describe('ChatView -- la cámara del chat (E1.158, reemplaza a SM-N24)', () => {
+  const FOTO = { nombre: 'ticket.jpg', mime: 'image/jpeg', datos: 'file:///cache/t.jpg' };
+  let alerta: jest.SpyInstance;
+
   beforeEach(() => {
-    jest.mocked(api.sendChat).mockReset();
+    jest.mocked(api.sendFoto).mockReset();
+    jest.mocked(api.sendFoto).mockResolvedValue({ accepted: true } as never);
     jest.mocked(api.getReply).mockReset();
     jest.mocked(api.getReply).mockResolvedValue({ replies: [], next_id: 0 });
+    mockLaunchCameraAsync.mockReset();
+    mockRequestRecordingPermissionsAsync.mockReset().mockResolvedValue({ granted: true });
+    alerta = jest.spyOn(Alert, 'alert');
+  });
+  afterEach(() => alerta.mockRestore());
+
+  const elegir = (texto: string) => act(async () => {
+    alerta.mock.calls.at(-1)![2]!.find((b: { text?: string }) => b.text === texto)!.onPress!();
   });
 
-  it('el composer del chat no pinta el botón de cámara', async () => {
+  async function listo() {
     await renderChatView();
     await waitFor(() => expect(screen.getByTestId('chat-composer').props.editable).toBe(true));
+  }
 
+  it('sacar la foto la manda al chat una vez', async () => {
+    mockLaunchCameraAsync.mockResolvedValue({ canceled: false, assets: [{ uri: FOTO.datos, mimeType: FOTO.mime }] });
+    await listo();
+    await act(async () => { fireEvent.press(screen.getByTestId('chat-foto')); });
+    await elegir('Cámara');
+    await waitFor(() => expect(api.sendFoto).toHaveBeenCalledTimes(1));
+  });
+
+  it('cancelar no hace nada', async () => {
+    await listo();
+    await act(async () => { fireEvent.press(screen.getByTestId('chat-foto')); });
+    await elegir('Cancelar');
+    expect(api.sendFoto).not.toHaveBeenCalled();
+  });
+
+  it('con un audio en curso el botón no está', async () => {
+    await listo();
+    await fireEvent.press(screen.getByTestId('boton-voz'));
+    await waitFor(() => expect(screen.getByTestId('onda-flotante')).toBeTruthy());
     expect(screen.queryByTestId('chat-foto')).toBeNull();
+  });
+
+  it('la foto de Mi día espera a que el chat cargue y se manda una sola vez', async () => {
+    let cargar: (v: null) => void = () => {};
+    jest.mocked(almacenClave.leer).mockReturnValueOnce(new Promise((r) => { cargar = r; }));
+    const arbol = (foto: { foto: typeof FOTO; id: number }) => (
+      <ThemeProvider>
+        <ChatView fotoEntrante={foto} />
+      </ThemeProvider>
+    );
+    const { rerender } = await render(arbol({ foto: FOTO, id: 1 }));
+    expect(api.sendFoto).not.toHaveBeenCalled();
+    await act(async () => { cargar(null); });
+    await waitFor(() => expect(api.sendFoto).toHaveBeenCalledTimes(1));
+    await rerender(arbol({ foto: FOTO, id: 1 }));
+    expect(api.sendFoto).toHaveBeenCalledTimes(1);
   });
 });
 

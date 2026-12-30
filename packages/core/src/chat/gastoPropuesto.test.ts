@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { datosGastoPropuesto, leerGastoPropuesto } from './gastoPropuesto';
+import { avisoFechaGasto, datosGastoPropuesto, leerGastoPropuesto } from './gastoPropuesto';
 
 /** La forma EXACTA que manda el motor (`avance_backend..._gastos-hito-4`, verificada por su E2E). */
 function card(over: Record<string, unknown> = {}) {
@@ -144,5 +144,44 @@ describe('datosGastoPropuesto — BL-J7 3er ítem del DoD, `POST /gastos/leer-fo
     expect(datosGastoPropuesto(null)).toBeNull();
     expect(datosGastoPropuesto('no soy un objeto')).toBeNull();
     expect(datosGastoPropuesto(undefined)).toBeNull();
+  });
+});
+
+describe('gasto_propuesto — lo leído del ticket y los avisos (E1.158)', () => {
+  const foto = (over: Record<string, unknown>) => datosGastoPropuesto({ monto: '', origen: 'foto', ...over })!;
+
+  it('lee `renglones` y `monto_visto`', () => {
+    const p = foto({ renglones: ['TOTAL 10', 3, null, {}, ''], monto_visto: false });
+    expect(p.renglones).toEqual(['TOTAL 10']);
+    expect(p.montoVisto).toBe(false);
+  });
+
+  it.each([{}, { renglones: [] }, { renglones: 'x', monto_visto: 'si' }, { renglones: null, monto_visto: null }])(
+    'sin los campos (%j) queda como el servidor de antes',
+    (over) => {
+      expect(foto(over)).not.toHaveProperty('renglones');
+      expect(foto(over)).not.toHaveProperty('montoVisto');
+    },
+  );
+
+  it('corta en 60 renglones', () => {
+    expect(foto({ renglones: Array.from({ length: 80 }, () => 'x') }).renglones).toHaveLength(60);
+  });
+
+  it('en una propuesta de voz se ignoran', () => {
+    const p = datosGastoPropuesto({ monto: '1', origen: 'voz', renglones: ['x'], monto_visto: true })!;
+    expect(p).not.toHaveProperty('renglones');
+  });
+
+  it.each([
+    ['2026-09-30', '2026-12-30', 'Va a contar en septiembre de 2026.'],
+    ['2026-12-01', '2027-01-02', 'Va a contar en diciembre de 2026.'],
+    ['2026-12-01', '2026-12-30', null],
+    ['2026-12-30', '2026-12-30', null],
+    ['2026-12-31', '2026-12-30', 'Esa fecha todavía no llegó.'],
+    ['2027-01-01', '2026-12-30', 'Esa fecha todavía no llegó: no va a contar en este mes.'],
+    ['', '2026-12-30', null],
+  ])('fecha %s con hoy %s', (fecha, hoy, aviso) => {
+    expect(avisoFechaGasto(fecha, hoy)).toBe(aviso);
   });
 });

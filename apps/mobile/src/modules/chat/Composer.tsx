@@ -71,8 +71,7 @@ export interface ComposerProps {
   /** Deshabilita el composer entero -- lo usa `ChatView` mientras el chat todavía no terminó de
    * hidratarse (`estado === null`, ver `useChat.ts`). */
   disabled?: boolean;
-  /** Foto adjunta (hoy sólo Soporte). Ausente == sin botón de cámara: el chat no la pasa (SM-N24) --
-   * ver el docstring del componente. */
+  /** Foto del ticket. Ausente == sin botón de cámara (Soporte) -- ver el docstring del componente. */
   onFoto?: () => void;
   /**
    * El texto de invitación del campo. Opcional: el chat general conserva el suyo («Escribí, o hablá…», que
@@ -151,8 +150,7 @@ function textoEstado(sendStatus: SendStatus, motivoFallo: MotivoFallo | null): s
  * está en vuelo.
  *
  * 🔴 **`onFoto` rompe la regla de "sin botones de acción propios", y es la única excepción a
- * propósito** — pero ya NO la usa el chat (SM-N24): la foto del comprobante es sólo de Gastos
- * (`gastos/FotoFuncion`), y el chat no pasa `onFoto`. Hoy lo pasa Soporte, para adjuntar a un ticket.
+ * propósito**: lo pasan el chat y Mi día, para sacarle la foto a un ticket (pedido del 2026-12-30).
  * Abrir la cámara es una capacidad del DISPOSITIVO, no del agente ("sacame una foto" no se puede pedir
  * hablando), por eso es un botón y no lenguaje natural. Vive DENTRO del composer porque no tiene ciclo
  * de vida propio que animar: `useCapturaFoto().elegir()` es una sola llamada que se resuelve o cancela.

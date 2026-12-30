@@ -2991,6 +2991,16 @@
       "motivo": "baseline BL-Q1 v2 (por pantalla): drift preexistente detectado al encender el gate por-pantalla, sin triage id-por-id todavia. Incluye drift que v1 (comparacion global) no veia -- mismo id en pantallas distintas de cada plataforma no es par real. No implica que sea unilateral por diseno -- es deuda visible, no invisible. Dueno: backend. Disparador para triar: la proxima vez que alguien toque la pantalla que lo contiene.",
       "pantalla": "modules/feedback"
     },
+    "modules/gastos::gasto-fecha-cambiar": {
+      "en": [
+        "apps/mobile/src/modules/gastos/FormularioGasto.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-30",
+      "id": "gasto-fecha-cambiar",
+      "motivo": "E1.158: la fila «Fecha · Cambiar» es del formulario en modo resumen, que sólo existe en la tarjeta del chat de la app; la web muestra el campo de fecha (gasto-fecha) siempre abierto. Unilateral por diseño.",
+      "pantalla": "modules/gastos"
+    },
     "modules/gastos::detalle-gasto-categoria": {
       "en": [
         "apps/mobile/src/modules/gastos/DetalleGasto.tsx"

@@ -38,9 +38,14 @@ case "$E157_QUE" in
     paso entrada; medir al-abrir reveal-entrada-primario; foto entrada
     paso legal; medir texto-legal legal-screen-tos legal-screen-tos-contenido; foto legal
     paso legal-fin; medir texto-legal-al-final legal-screen-version; foto legal-fin
-    paso alta; medir midia chat-composer-tocar panel-funciones-pestana; foto midia-cerrado
+    if [ "$E157_LETRA" = 1.0 ]; then paso alta; else paso entrar completo@copiloto.test; fi; medir midia chat-composer-tocar panel-funciones-pestana; foto midia-cerrado
     paso midia-teclado; medir midia-con-teclado chat-composer chat-enviar; foto midia-teclado
-    cerrar_teclado; sleep 5; medir midia-5s-despues chat-composer-tocar
+    adb shell input text borrador; sleep 3; medir midia-con-borrador chat-composer chat-enviar; foto midia-borrador
+    cerrar_teclado; sleep 5; medir midia-5s-despues chat-composer-tocar chat-composer
+    for i in 1 2 3; do
+      paso midia-teclado; medir "abrir-$i" chat-composer; foto "abrir-$i"
+      cerrar_teclado; sleep 4; medir "cerrar-$i" chat-composer chat-composer-tocar
+    done
     paso chat-teclado; medir chat-con-teclado chat-composer chat-enviar; foto chat-teclado
     cerrar_teclado; sleep 5; medir chat-5s-despues chat-composer chat-enviar
     paso conexion; medir conexion-con-teclado sheet-requiere-conexion-ahora-no sheet-requiere-conexion-conectar; foto conexion

@@ -180,7 +180,7 @@ describe('EscritorioFunciones — el dibujo de cada función (14/11)', () => {
   it.each([
     [1, 96],
     [1.3, 107.4],
-  ])('E1.157: con letra %s las seis casillas miden %s y no hay relleno al pie', async (fontScale, esperado) => {
+  ])('E1.157: con letra %s las seis casillas miden %s y el pie deja 3', async (fontScale, esperado) => {
     const ventana = Dimensions.get('window');
     Dimensions.set({ window: { ...ventana, fontScale } });
     try {
@@ -189,7 +189,7 @@ describe('EscritorioFunciones — el dibujo de cada función (14/11)', () => {
         expect(StyleSheet.flatten(screen.getByTestId(`tile-${key}`).props.style).height).toBeCloseTo(esperado);
       }
       const raiz = screen.toJSON() as unknown as { props: { style?: object } };
-      expect(StyleSheet.flatten(raiz.props.style as never)).toMatchObject({ paddingBottom: 0, paddingTop: 58 });
+      expect(StyleSheet.flatten(raiz.props.style as never)).toMatchObject({ paddingBottom: 3, paddingTop: 58 });
     } finally {
       Dimensions.set({ window: ventana });
     }

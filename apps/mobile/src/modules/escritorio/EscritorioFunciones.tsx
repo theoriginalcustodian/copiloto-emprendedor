@@ -353,8 +353,9 @@ export function EscritorioFunciones({
 }
 
 const styles = StyleSheet.create({
+  // `paddingBottom`: la lista queda a unos 10 dp de la línea del tirador (medido con letra 1,0 y 1,3).
   // `paddingTop` y la fila del avatar repiten los de `PantallaMiDia`: si no, el avatar saltaría al cambiar de capa.
-  contenedor: { flex: 1, paddingTop: 58, paddingHorizontal: 16, paddingBottom: 0 },
+  contenedor: { flex: 1, paddingTop: 58, paddingHorizontal: 16, paddingBottom: 3 },
   filaAvatar: { flexDirection: 'row', justifyContent: 'flex-end', paddingBottom: 8 },
   // El título se alinea con el contenido de las casillas (16 + 4), no flota suelto más adentro.
   titulo: { fontSize: 28, lineHeight: 32, paddingHorizontal: 4, paddingTop: 4, paddingBottom: 20 },

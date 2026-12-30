@@ -3,7 +3,8 @@ jest.mock('@copiloto/core', () => {
   return { ...actual, crearGasto: jest.fn(), corregirGasto: jest.fn() };
 });
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import type { ComponentProps } from 'react';
 
 import { ApiError, corregirGasto, crearGasto, ETIQUETA_ORIGEN_GASTO, type Gasto, type OrigenGasto } from '@copiloto/core';
 
@@ -474,9 +475,11 @@ describe('FormularioGasto — sin respuesta y monto del ticket (E1.111)', () => 
     expect(screen.getByTestId('gasto-error')).toHaveTextContent('No pudimos confirmar si se guardó. Probá de nuevo.');
   });
 
-  it.each([false, true])('el monto leído del ticket se muestra con formato (resumido=%s)', async (resumido) => {
-    await montar({ iniciales: { montoSugerido: '12345.67' }, resumido });
-    expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: $12.345,67 — tocá para usarlo');
+  it.each([false, true])('el monto leído del ticket entra solo en el campo, con formato (resumido=%s)', async (resumido) => {
+    await montar({ iniciales: { monto: '', montoSugerido: '12345.67' }, resumido });
+    if (resumido) expect(screen.getByTestId('gasto-monto-cifra')).toHaveTextContent('$12.345,67');
+    else expect(screen.getByTestId('gasto-monto-input').props.value).toBe('12345,67');
+    expect(screen.queryByTestId('gasto-monto-sugerido')).toBeNull();
   });
 });
 
@@ -530,5 +533,177 @@ describe('FormularioGasto — fecha que todavía no llegó (E1.128)', () => {
   ])('%s avisa y deja guardar', async (fecha, texto) => {
     expect(await conFecha(fecha)).toHaveTextContent(texto, { exact: true });
     expect(screen.getByTestId('gasto-guardar').props.accessibilityState?.disabled ?? false).toBe(false);
+  });
+});
+
+describe('FormularioGasto — el gasto que sale de la foto (E1.158)', () => {
+  const GUARDADO = {
+    id: 7, monto: '186000.00', montoSugerido: '186000.00', categoria: 'otros', origen: 'foto', fecha: '2026-12-02',
+    proveedor: 'Hotel Prueba', medioPago: null, descripcion: null,
+  } as unknown as Gasto;
+  const FOTO = {
+    monto: '', montoSugerido: '186000.00', proveedor: 'Hotel Prueba', fecha: '2026-12-02',
+    renglones: ['HABITACION DOBLE', 'TOTAL ARS 186.000,00'],
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers({ now: new Date('2026-12-27T12:00:00-03:00') });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  async function montar(props: Partial<ComponentProps<typeof FormularioGasto>> = {}) {
+    await render(
+      <ThemeProvider>
+        <FormularioGasto origen="foto" iniciales={FOTO} onCreado={jest.fn()} onCancelar={jest.fn()} {...props} />
+      </ThemeProvider>,
+    );
+  }
+  const tocar = (id: string) => act(async () => { fireEvent.press(screen.getByTestId(id)); });
+  const escribir = (id: string, v: string) => act(async () => { fireEvent.changeText(screen.getByTestId(id), v); });
+  const valor = (id: string) => screen.getByTestId(id).props.value;
+
+  it.each([false, true])('el campo nace con el total y se guarda sin tocar nada más (resumido=%s)', async (resumido) => {
+    crearMock.mockResolvedValue({ status: 'ok', gasto: GUARDADO });
+    await montar({ resumido });
+    if (resumido) expect(screen.queryByTestId('gasto-monto-input')).toBeNull();
+    else expect(valor('gasto-monto-input')).toBe('186000,00');
+    expect(crearMock).not.toHaveBeenCalled();
+    await tocar('gasto-guardar');
+    expect(crearMock).toHaveBeenCalledTimes(1);
+    expect(crearMock.mock.calls[0]![0]).toMatchObject({ monto: '186000.00', montoSugerido: '186000.00', fecha: '2026-12-02' });
+  });
+
+  it('borrado queda vacío, no vuelve solo y no deja guardar', async () => {
+    await montar();
+    await escribir('gasto-monto-input', '');
+    await act(async () => { fireEvent(screen.getByTestId('gasto-monto-input'), 'blur'); });
+    expect(valor('gasto-monto-input')).toBe('');
+    expect(screen.getByTestId('gasto-guardar').props.accessibilityState?.disabled).toBe(true);
+  });
+
+  it.each([
+    [false, 'No encontramos ese total entre los renglones: revisalo.'],
+    [true, 'Leído de la foto: revisalo antes de guardar.'],
+    [null, 'Leído de la foto: revisalo antes de guardar.'],
+    [undefined, 'Leído de la foto: revisalo antes de guardar.'],
+  ])('montoVisto=%s avisa sin frenar guardar', async (montoVisto, aviso) => {
+    await montar({ iniciales: { ...FOTO, montoVisto } });
+    expect(screen.getByTestId('gasto-monto-aviso')).toHaveTextContent(aviso);
+    expect(screen.getByTestId('gasto-guardar').props.accessibilityState?.disabled).toBeFalsy();
+  });
+
+  it('el aviso se va al escribir otro monto', async () => {
+    await montar();
+    await escribir('gasto-monto-input', '500');
+    expect(screen.queryByTestId('gasto-monto-aviso')).toBeNull();
+  });
+
+  it.each([false, true])('sin total leído no hay aviso y el campo está abierto (resumido=%s)', async (resumido) => {
+    await montar({ iniciales: { monto: '', fecha: '2026-12-02' }, resumido });
+    expect(valor('gasto-monto-input')).toBe('');
+    expect(screen.queryByTestId('gasto-monto-aviso')).toBeNull();
+  });
+
+  it.each([false, true])('«Ver lo que leímos» abre comercio, fecha, total y renglones, sin campos (resumido=%s)', async (resumido) => {
+    await montar({ resumido });
+    expect(screen.queryByTestId('gasto-ticket-detalle')).toBeNull();
+    await tocar('gasto-ticket-ver');
+    const detalle = screen.getByTestId('gasto-ticket-detalle');
+    for (const t of ['Hotel Prueba', '2 dic 2026', '$186.000,00', 'HABITACION DOBLE', 'TOTAL ARS 186.000,00']) {
+      expect(detalle).toHaveTextContent(t, { exact: false });
+    }
+    expect(within(detalle).queryByTestId(/-input$/)).toBeNull();
+  });
+
+  it('sin renglones muestra el resto', async () => {
+    await montar({ iniciales: { ...FOTO, renglones: undefined } });
+    await tocar('gasto-ticket-ver');
+    expect(screen.getByTestId('gasto-ticket-detalle')).toHaveTextContent('Hotel Prueba', { exact: false });
+    expect(screen.queryByText('Renglones del ticket')).toBeNull();
+  });
+
+  it('muestra 60 renglones como máximo', async () => {
+    await montar({ iniciales: { ...FOTO, renglones: Array.from({ length: 70 }, (_, i) => `renglon ${i + 1}.`) } });
+    await tocar('gasto-ticket-ver');
+    expect(screen.getByText('renglon 60.')).toBeTruthy();
+    expect(screen.queryByText('renglon 61.')).toBeNull();
+  });
+
+  it('una propuesta dictada muestra la fecha y no el detalle del ticket', async () => {
+    await montar({ origen: 'voz', iniciales: { monto: '100', fecha: '2026-12-26' } });
+    expect(valor('gasto-fecha-dia')).toBe('26');
+    expect(screen.queryByTestId('gasto-ticket-ver')).toBeNull();
+    expect(screen.queryByTestId('gasto-monto-aviso')).toBeNull();
+  });
+
+  it('la fecha corregida es la que se manda', async () => {
+    crearMock.mockResolvedValue({ status: 'ok', gasto: GUARDADO });
+    await montar();
+    await escribir('gasto-fecha-dia', '05');
+    await tocar('gasto-guardar');
+    expect(crearMock.mock.calls[0]![0]).toMatchObject({ fecha: '2026-12-05' });
+  });
+
+  it('en el resumen la fecha es una fila, se abre y queda abierta', async () => {
+    await montar({ resumido: true });
+    expect(screen.getByTestId('gasto-fecha-cambiar')).toHaveTextContent('2 dic 2026', { exact: false });
+    await tocar('gasto-fecha-cambiar');
+    await escribir('gasto-fecha-dia', '05');
+    expect(valor('gasto-fecha-dia')).toBe('05');
+  });
+
+  it.each([false, true])('borrar la fecha leída no deja guardar (resumido=%s)', async (resumido) => {
+    await montar({ resumido });
+    if (resumido) await tocar('gasto-fecha-cambiar');
+    await escribir('gasto-fecha-dia', '');
+    expect(screen.getByTestId('gasto-guardar').props.accessibilityState?.disabled).toBe(true);
+  });
+
+  it('en el reintento sin respuesta se corrige con la fecha corregida', async () => {
+    crearMock
+      .mockRejectedValueOnce(new ApiError(500, 'x', 'x'))
+      .mockResolvedValueOnce({ status: 'ok', gasto: GUARDADO });
+    jest.mocked(corregirGasto).mockResolvedValue({ status: 'ok', gasto: GUARDADO });
+    await montar();
+    await tocar('gasto-guardar');
+    await escribir('gasto-fecha-dia', '05');
+    await tocar('gasto-guardar');
+    expect(jest.mocked(corregirGasto)).toHaveBeenCalledWith(7, { fecha: '2026-12-05' });
+  });
+
+  it('el reintento del alta a mano no manda fecha', async () => {
+    crearMock
+      .mockRejectedValueOnce(new ApiError(500, 'x', 'x'))
+      .mockResolvedValueOnce({ status: 'ok', gasto: { ...GUARDADO, origen: 'manual', monto: '100', proveedor: null } });
+    jest.mocked(corregirGasto).mockResolvedValue({ status: 'ok', gasto: GUARDADO });
+    await montar({ origen: 'manual', iniciales: undefined });
+    await escribir('gasto-monto-input', '100');
+    await tocar('gasto-guardar');
+    await escribir('gasto-monto-input', '200');
+    await tocar('gasto-guardar');
+    expect(crearMock.mock.calls[0]![0]).not.toHaveProperty('fecha');
+    expect(jest.mocked(corregirGasto)).toHaveBeenCalledWith(7, { monto: '200' });
+    expect(screen.queryByTestId('gasto-fecha')).toBeNull();
+  });
+
+  it.each([
+    ['2026-09-30', 'Va a contar en septiembre de 2026.'],
+    ['2025-12-30', 'Va a contar en diciembre de 2025.'],
+    ['2026-12-28', 'Esa fecha todavía no llegó.'],
+  ])('fecha %s: un solo aviso, también al corregir', async (fecha, aviso) => {
+    await montar({ iniciales: { ...FOTO, fecha } });
+    expect(screen.getByTestId('gasto-fecha-futura')).toHaveTextContent(aviso);
+    await render(
+      <ThemeProvider>
+        <FormularioGasto origen="manual" corrige={{ ...GUARDADO, fecha }} onCreado={jest.fn()} onCancelar={jest.fn()} />
+      </ThemeProvider>,
+    );
+    expect(screen.getAllByTestId('gasto-fecha-futura').at(-1)).toHaveTextContent(aviso);
+  });
+
+  it('el ejemplo del campo vacío no se confunde con un importe', async () => {
+    await montar({ origen: 'manual', iniciales: undefined });
+    expect(screen.getByTestId('gasto-monto-input').props.placeholder).toBe('Ej.: 15.000,50');
   });
 });

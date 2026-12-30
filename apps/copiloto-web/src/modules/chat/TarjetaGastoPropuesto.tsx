@@ -89,6 +89,8 @@ export function TarjetaGastoPropuesto({ propuesta, mensajeId }: TarjetaGastoProp
             medioPago: propuesta.medioPago ?? undefined,
             descripcion: propuesta.descripcion ?? undefined,
             montoSugerido: propuesta.montoSugerido ?? undefined,
+            renglones: propuesta.renglones,
+            montoVisto: propuesta.montoVisto,
             fecha: propuesta.fecha !== '' ? propuesta.fecha : undefined,
           }}
           onCreado={(g) => {
