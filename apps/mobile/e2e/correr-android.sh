@@ -119,7 +119,6 @@ anotar "- Pantalla: $(adb shell wm size | tr -d '\r' | tr '\n' ' ') · $(adb she
 [ -z "${MINUTOS_COMPILAR:-}" ] || anotar "- Compilar: $MINUTOS_COMPILAR min"
 [ -z "${INICIO_EMULADOR:-}" ] || anotar "- Prender el Android: $((($(date +%s) - INICIO_EMULADOR + 30) / 60)) min"
 
-source "$AQUI/flujos/_e158.sh"
 # ---------------------------------------------------------------- video
 # `screenrecord` corta a los 3 minutos: se graba en partes hasta que se pide cortar.
 MAX_PARTES=30 # más de lo que entra en el tope del trabajo: ningún bucle queda sin fin
@@ -205,6 +204,7 @@ contar_falla() { # contar_falla <carpeta>
   echo "::endgroup::"
 }
 
+source "$AQUI/flujos/_e158.sh"
 corridos=0
 fallados=()
 repetidos=()
