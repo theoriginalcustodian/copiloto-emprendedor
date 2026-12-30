@@ -1,4 +1,5 @@
 import type { ReplyCard } from '../api/types';
+import { formatearMesDePeriodo } from '../dinero/formatoDinero';
 import { esCategoriaValida, type CategoriaGasto, type OrigenGasto } from '../api/gastos';
 
 /**
@@ -26,17 +27,20 @@ export interface GastoPropuesto {
    *
    * 🔴 **Puede venir `''` cuando `origen === 'foto'`, y NO es un dato roto.** Es la decisión de diseño
    * del addendum de Gastos Fase 2 (`gastos-fase2-la-foto`): el monto **no se pre-carga** desde el OCR
-   * — un campo relleno con un número plausible se confirma sin leer, y ahí la revisión deja de ser un
-   * control. Ver `montoSugerido`.
+   * — el servidor no afirma un importe que no garantiza. La app lo resuelve con `montoSugerido`.
    */
   monto: string;
   /**
    * Lo que leyó el OCR de la foto del ticket, o `null` cuando no aplica (`origen` distinto de
-   * `'foto'`) o el modelo no pudo leer nada. Se ofrece **al lado** del campo vacío, como sugerencia
-   * que el usuario toca para aceptar — nunca se pre-carga en `monto`. Mismo campo que `Gasto.
-   * montoSugerido` (`gastos.ts`), acá leído de la card en vez de la respuesta de `GET /gastos`.
+   * `'foto'`) o el modelo no pudo leer nada. El formulario lo carga en el campo del monto, con un aviso
+   * para que se revise (pedido del operador, 2026-12-30); nada se guarda sin tocar «Guardar el gasto».
+   * Mismo campo que `Gasto.montoSugerido` (`gastos.ts`), acá leído de la card en vez de `GET /gastos`.
    */
   montoSugerido: string | null;
+  /** Lo impreso en el ticket, renglón por renglón. Sólo foto; ausente si el servidor no lo manda. */
+  renglones?: string[];
+  /** Si el total leído aparece en algún renglón; `null` o ausente cuando no se pudo cruzar. */
+  montoVisto?: boolean | null;
   /**
    * Ya resuelta por el backend: hoy, o lo que se dictó (*«ayer»*, *«el lunes»*).
    *
@@ -51,6 +55,43 @@ export interface GastoPropuesto {
   /** Lo que dictó, textual — es contra esto que el emprendedor contrasta lo que la card entendió. */
   descripcion: string | null;
   origen: OrigenGasto;
+}
+
+/** Tope de renglones que la app muestra, aunque lleguen más. */
+export const MAX_RENGLONES_TICKET = 60;
+
+/** `renglones` y `monto_visto` de la lectura de un ticket. Vacío o mal formado es igual que no venir. */
+function datosDelTicket(d: Record<string, unknown>): Pick<GastoPropuesto, 'renglones' | 'montoVisto'> {
+  const renglones = Array.isArray(d.renglones)
+    ? d.renglones.filter((r): r is string => texto(r) != null).slice(0, MAX_RENGLONES_TICKET)
+    : [];
+  return {
+    ...(renglones.length > 0 ? { renglones } : {}),
+    ...(typeof d.monto_visto === 'boolean' ? { montoVisto: d.monto_visto } : {}),
+  };
+}
+
+/** Lo que se dice debajo de un monto que salió de la foto. No frena guardar. */
+export function avisoMontoLeido(montoVisto: boolean | null | undefined): string {
+  return montoVisto === false
+    ? 'No encontramos ese total entre los renglones: revisalo.'
+    : 'Leído de la foto: revisalo antes de guardar.';
+}
+
+/**
+ * Aviso de la fecha que se va a guardar (`YYYY-MM-DD`): un mes pasado dice en cuál va a contar y una fecha
+ * futura, que todavía no llegó. `null` si es de este mes y ya llegó, o si no hay fecha. No frena guardar.
+ */
+export function avisoFechaGasto(fecha: string, hoy: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return null;
+  const mes = fecha.slice(0, 7);
+  if (mes < hoy.slice(0, 7)) {
+    return `Va a contar en ${formatearMesDePeriodo(mes).toLowerCase()} de ${fecha.slice(0, 4)}.`;
+  }
+  if (fecha <= hoy) return null;
+  return mes > hoy.slice(0, 7)
+    ? 'Esa fecha todavía no llegó: no va a contar en este mes.'
+    : 'Esa fecha todavía no llegó.';
 }
 
 function texto(v: unknown): string | null {
@@ -95,6 +136,7 @@ export function datosGastoPropuesto(data: unknown): GastoPropuesto | null {
     // trajera este campo (no debería), mostrar "del ticket leímos" sobre un dictado sería la UI
     // inventando una fuente que no existió.
     montoSugerido: origen === 'foto' ? texto(d.monto_sugerido) : null,
+    ...(origen === 'foto' ? datosDelTicket(d) : {}),
     // `?? ''` y no la fecha de hoy calculada acá: si el backend no la mandó, el que sabe qué día es
     // "hoy" para este negocio es él (zona horaria argentina), no el teléfono. Un `''` hace que el
     // formulario omita el campo y el backend aplique su default, que es lo correcto.

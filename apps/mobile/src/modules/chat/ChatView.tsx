@@ -21,6 +21,7 @@ import { conAlfa } from '../../theme/glass/conAlfa';
 import { ScrimDock } from '../../theme/glass/ScrimDock';
 import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
 import { useTema } from '../../theme/ThemeProvider';
+import { useCapturaFoto } from './useCapturaFoto';
 import { useChat } from './useChat';
 import { useConexionRequerida } from './useConexionRequerida';
 
@@ -51,6 +52,8 @@ export interface ChatViewProps {
    * `avisoEntrante`. `id` crece con cada audio.
    */
   audioEntrante?: { audio: ArchivoSubida; duracionSeg: number; id: number } | null;
+  /** La foto de un ticket sacada desde Mi día: baja por props y se manda una vez por `id`, como el audio. */
+  fotoEntrante?: { foto: ArchivoSubida; id: number } | null;
   /**
    * SM-P1 — el chat acaba de tomar y mandar un mensaje que otra pantalla le dejó (`dejarPendiente`: «Cómo usar»,
    * «Nuevo evento»…). Esa pantalla cierra su glass y el usuario queda donde estaba —con el escritorio abierto si
@@ -86,9 +89,9 @@ export interface ChatViewProps {
  * que el scroll se lo coma a él — es la causa raíz del bug de device que este contrato vino a cerrar
  * (§2 del contrato).
  *
- * 🔴 **El chat NO lleva botón de cámara (SM-N24).** La foto del comprobante es sólo de Gastos: vive en
- * `gastos/FotoFuncion` y aparece cuando se va a cargar un gasto. Acá no se pasa `onFoto` al dock, así que
- * el composer no pinta el botón. Soporte tampoco (se sacó el 2026-11-04, decisión del operador).
+ * 🔴 **El chat y Mi día llevan botón de cámara** (pedido del operador, 2026-12-30; reemplaza a SM-N24): la
+ * foto del ticket se saca desde Gastos, desde el chat o desde Mi día. Las dos últimas van por el chat
+ * (`enviarFoto`), que devuelve la tarjeta del gasto. Soporte no lleva cámara (decisión del 2026-11-04).
  *
  * 🔴 **El mic MANDA el audio** (decisión del operador, 2026-11-04: «funciona igual que en WhatsApp», igual en toda la app):
  * mantener y soltar envía; deslizar arriba fija y se envía con el botón. Es el mismo camino que el dock de Mi día
@@ -101,14 +104,15 @@ export interface ChatViewProps {
  * este ownership) que ya aporta el chrome — mismo criterio que `PantallaFacturacion`/`PantallaApps`
  * en `escritorio/`. Un `backgroundColor` acá taparía el vidrio detrás.
  */
-export function ChatView({ avisoEntrante = null, onVolverAlTablero, audioEntrante = null, desplazamientoTeclado = 0, margenSuperior = 0, onPendienteMandado }: ChatViewProps = {}) {
+export function ChatView({ avisoEntrante = null, onVolverAlTablero, audioEntrante = null, fotoEntrante = null, desplazamientoTeclado = 0, margenSuperior = 0, onPendienteMandado }: ChatViewProps = {}) {
   const tema = useTema();
   // `''` sólo si `me` todavía no resolvió (no debería pasar: el guard de `_layout.tsx` exige
   // `estado === 'autenticado'` antes de montar este árbol) — `useChat` degrada ese caso a sesión
   // efímera sin persistir, nunca a una clave compartida entre tenants. Ver el hallazgo del
   // 2026-07-23 en `memoria/`.
   const { me } = useSession();
-  const { estado, send, enviarAudio, descartarConexion, marcarCardResuelta } = useChat(me?.cliente_id ?? '');
+  const { estado, send, enviarAudio, enviarFoto, descartarConexion, marcarCardResuelta } = useChat(me?.cliente_id ?? '');
+  const captura = useCapturaFoto();
   const scrollRef = useRef<FlatList>(null);
 
   const manejarEnvio = useCallback((text: string) => void send(text, { kind: 'text' }), [send]);
@@ -168,6 +172,14 @@ export function ChatView({ avisoEntrante = null, onVolverAlTablero, audioEntrant
     void enviarAudio(audioEntrante.audio, audioEntrante.duracionSeg);
   }, [audioEntrante, hidratado, enviarAudio]);
 
+  // La foto sacada en el dock de Mi día, con el mismo criterio que el audio.
+  const ultimaFoto = useRef<number | null>(null);
+  useEffect(() => {
+    if (fotoEntrante == null || !hidratado || fotoEntrante.id === ultimaFoto.current) return;
+    ultimaFoto.current = fotoEntrante.id;
+    void enviarFoto(fotoEntrante.foto);
+  }, [fotoEntrante, hidratado, enviarFoto]);
+
   // Las pantallas de función (y Mi día) despachan ACÁ sin desmontar este chat: ver `despachoAlChat.ts`. Sólo con el
   // estado hidratado, por la misma razón que arriba: `send`/`enviarAudio` descartan en silencio mientras sea `null`.
   useEffect(() => {
@@ -217,6 +229,12 @@ export function ChatView({ avisoEntrante = null, onVolverAlTablero, audioEntrant
 
   // El mic MANDA el audio (como WhatsApp: soltar o Enviar tras fijar), igual que en Mi día y en las funciones.
   const alAudio = useCallback((audio: ArchivoSubida, duracionSeg: number) => void enviarAudio(audio, duracionSeg), [enviarAudio]);
+
+  // Cámara del chat: elegir o sacar la foto del ticket y mandarla. Cancelar no hace nada.
+  const alFoto = useCallback(async () => {
+    const foto = await captura.elegir();
+    if (foto !== null) await enviarFoto(foto);
+  }, [captura, enviarFoto]);
 
   // SM-N25 — alto real del dock flotante: es el padding que la lista reserva al final. Medido, no supuesto.
   const [altoDock, setAltoDock] = useState(0);
@@ -311,6 +329,7 @@ export function ChatView({ avisoEntrante = null, onVolverAlTablero, audioEntrant
         sendStatus={estado?.sendStatus ?? 'idle'}
         onEnviarTexto={manejarEnvio}
         onAudio={alAudio}
+        onFoto={() => void alFoto()}
         disabled={estado === null}
         semilla={semilla}
         scrollRef={scrollRef}

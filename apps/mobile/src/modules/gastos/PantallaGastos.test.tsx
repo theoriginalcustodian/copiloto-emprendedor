@@ -672,7 +672,7 @@ describe('PantallaGastos — BL-J7 3er ítem del DoD (foto del ticket sin chat, 
     mockResumen.mockResolvedValue({ status: 'ok', resumen: resumen({ total: '0.00', porCategoria: [] }) });
   });
 
-  it('200 → abre el alta con la propuesta del OCR: `monto` vacío, `montoSugerido` como sugerencia tocable, origen "foto"', async () => {
+  it('200 → abre el alta con la propuesta del OCR: el total leído ya puesto, origen "foto"', async () => {
     mockElegirFoto.mockResolvedValue({ nombre: 'ticket.jpg', mime: 'image/jpeg', datos: 'file:///cache/ticket.jpg' });
     mockLeerFoto.mockResolvedValue({ gasto: dataFotoGasto() });
 
@@ -684,8 +684,8 @@ describe('PantallaGastos — BL-J7 3er ítem del DoD (foto del ticket sin chat, 
     });
 
     await waitFor(() => expect(screen.getByTestId('gasto-monto-input')).toBeTruthy());
-    expect(screen.getByTestId('gasto-monto-input').props.value).toBe('');
-    expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: $4.590,00 — tocá para usarlo');
+    expect(screen.getByTestId('gasto-monto-input').props.value).toBe('4590,00');
+    expect(screen.getByTestId('gasto-monto-aviso')).toBeTruthy();
     expect(screen.getByTestId('gasto-origen')).toHaveTextContent('Salió de una foto');
     expect(mockCrear).not.toHaveBeenCalled();
   });
@@ -870,7 +870,7 @@ describe('PantallaGastos — corregir y borrar (E1.11)', () => {
       contestar({ gasto: dataFotoGasto() });
     });
 
-    expect(screen.queryByTestId('gasto-fecha')).toBeNull();
+    expect(screen.queryByText('Corregir el gasto')).toBeNull();
     expect(screen.getByTestId('gasto-origen')).toHaveTextContent('Salió de una foto');
   });
 

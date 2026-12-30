@@ -2,6 +2,8 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import {
   ApiError,
+  avisoFechaGasto,
+  avisoMontoLeido,
   cambiosDeGasto,
   CATEGORIAS_GASTO,
   corregirGasto,
@@ -12,7 +14,6 @@ import {
   esDecimal,
   esDecimalPositivo,
   esResultadoIncierto,
-  formatearImporte,
   hoyArgentinaISO,
   normalizarDecimal,
   type CambiosGasto,
@@ -23,6 +24,7 @@ import {
 
 import { Button, useFocoAlMontar } from '../../design-system';
 import { generarId } from '../../util/id';
+import { LoLeidoDelTicket } from './LoLeidoDelTicket';
 
 /**
  * Port de `apps/mobile/src/modules/gastos/FormularioGasto.tsx` — MISMA validación (sólo el monto es
@@ -32,8 +34,7 @@ import { generarId } from '../../util/id';
  *
  * `iniciales` (contrato `cards-propuesto-web`, 2026-08-12): precarga desde `gasto_propuesto` —
  * mismo mecanismo que `ValoresInicialesPresupuesto` de `FormularioPresupuesto`. `montoSugerido` es
- * la lectura del OCR (origen `'foto'`): se muestra como cita tocable, NUNCA precarga sola el campo
- * `monto` — ver el docstring del mobile para el porqué (no prestarle autoridad a un número alucinado).
+ * la lectura del OCR (origen `'foto'`): carga el campo del monto, con un aviso para que se revise.
  */
 export interface ValoresInicialesGasto {
   monto?: string;
@@ -42,7 +43,12 @@ export interface ValoresInicialesGasto {
   medioPago?: string;
   descripcion?: string;
   fecha?: string;
+  /** Lo que leyó el OCR: carga el campo si `monto` viene vacío. Ver `Gasto.montoSugerido`. */
   montoSugerido?: string;
+  /** Lo impreso en el ticket, para «Ver lo que leímos». */
+  renglones?: string[];
+  /** `false`: el total leído no aparece entre los renglones. */
+  montoVisto?: boolean | null;
 }
 
 export interface FormularioGastoProps {
@@ -91,12 +97,17 @@ export function FormularioGasto({
   enDuda,
 }: FormularioGastoProps) {
   const foco = useFocoAlMontar<HTMLFormElement>();
-  const [monto, setMonto] = useState(decimalParaEditar(corrige?.monto ?? iniciales?.monto ?? ''));
+  // La foto manda `monto` vacío y el total leído aparte: el campo nace con ese total.
+  const montoInicial = decimalParaEditar(iniciales?.monto || iniciales?.montoSugerido || '');
+  const [monto, setMonto] = useState(corrige != null ? decimalParaEditar(corrige.monto) : montoInicial);
   const [categoria, setCategoria] = useState<CategoriaGasto>(corrige?.categoria ?? iniciales?.categoria ?? 'otros');
   const [proveedor, setProveedor] = useState(corrige?.proveedor ?? iniciales?.proveedor ?? '');
   const [medioPago, setMedioPago] = useState(corrige?.medioPago ?? iniciales?.medioPago ?? '');
   const [descripcion, setDescripcion] = useState(corrige?.descripcion ?? iniciales?.descripcion ?? '');
-  const [fecha, setFecha] = useState(corrige?.fecha ?? '');
+  const [fecha, setFecha] = useState(corrige?.fecha ?? iniciales?.fecha ?? '');
+  // Sólo se manda (y se muestra) la fecha que vino con la propuesta: en el alta a mano la pone el backend.
+  const fechaPropuesta = corrige == null && iniciales?.fecha !== undefined;
+  const conFecha = corrige != null || fechaPropuesta;
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // IDEM-gasto/BL-V33: misma derivación que el mobile — ver el docstring de `mensajeId`.
@@ -115,16 +126,15 @@ export function FormularioGasto({
     return () => { vivo.current = false; };
   }, []);
 
-  // Se avisa y se deja guardar: puede ser un pago ya agendado.
-  const hoy = hoyArgentinaISO(Date.now());
-  const avisoFecha =
-    fecha <= hoy
-      ? null
-      : fecha.slice(0, 7) > hoy.slice(0, 7)
-        ? 'Esa fecha todavía no llegó: no va a contar en este mes.'
-        : 'Esa fecha todavía no llegó.';
+  // Se avisa y se deja guardar: puede ser un pago ya agendado o un ticket del mes pasado.
+  const avisoFecha = conFecha ? avisoFechaGasto(fecha, hoyArgentinaISO(Date.now())) : null;
+  // El aviso del total leído vale mientras el campo tiene lo que salió de la foto.
+  const avisoMonto =
+    corrige == null && iniciales?.montoSugerido != null && monto === decimalParaEditar(iniciales.montoSugerido)
+      ? avisoMontoLeido(iniciales.montoVisto)
+      : null;
 
-  const puedeGuardar = esDecimalPositivo(monto) && !guardando && (corrige == null || fecha !== '');
+  const puedeGuardar = esDecimalPositivo(monto) && !guardando && (!conFecha || fecha !== '');
 
   function liberar(mensaje: string | null) {
     candado.current = false;
@@ -227,7 +237,7 @@ export function FormularioGasto({
         ...(proveedor.trim() !== '' ? { proveedor: proveedor.trim() } : {}),
         ...(medioPago.trim() !== '' ? { medioPago: medioPago.trim() } : {}),
         ...(descripcion.trim() !== '' ? { descripcion: descripcion.trim() } : {}),
-        ...(iniciales?.fecha !== undefined ? { fecha: iniciales.fecha } : {}),
+        ...(fechaPropuesta ? { fecha } : {}),
         ...(iniciales?.montoSugerido !== undefined ? { montoSugerido: iniciales.montoSugerido } : {}),
         idemKey: idemKey.current,
       });
@@ -238,7 +248,9 @@ export function FormularioGasto({
       // Sólo después de un intento sin confirmar: el `repetido` del servidor no alcanza, porque la
       // card del chat repite la clave al remontarse y pisaría lo que ya se corrigió en Gastos.
       if (incierto.current && vivo.current) {
-        const cambios = cambiosDeGasto(res.gasto, escrito(res.gasto.fecha), dudas.get(res.gasto.id));
+        // Sin campo de fecha (alta a mano) se respeta la del servidor: mandar la vacía sería una corrección mala.
+        const escritoAhora = escrito(fechaPropuesta ? fecha : res.gasto.fecha);
+        const cambios = cambiosDeGasto(res.gasto, escritoAhora, dudas.get(res.gasto.id));
         if (Object.keys(cambios).length > 0) {
           await corregirAlta(res.gasto, cambios);
           return;
@@ -278,27 +290,20 @@ export function FormularioGasto({
           value={monto}
           onChange={(e) => setMonto(e.target.value)}
           onBlur={salirDelMonto}
-          placeholder="15000,50"
+          placeholder="Ej.: 15.000,50"
           disabled={guardando}
         />
       </label>
 
-      {/* La sugerencia del OCR (origen 'foto') se muestra como CITA del ticket, sin tratamiento que
-          sugiera validación — ver el docstring de arriba y el de `apps/mobile/.../FormularioGasto.tsx`.
-          Es TOCABLE: llena el campo, no lo precarga sola. */}
-      {corrige == null && iniciales?.montoSugerido != null && (
-        <button
-          type="button"
-          className="formulario-gasto__sugerido"
-          data-testid="gasto-monto-sugerido"
-          onClick={() => setMonto(decimalParaEditar(iniciales.montoSugerido as string))}
-          disabled={guardando}
-        >
-          Del ticket leímos: {formatearImporte(iniciales.montoSugerido)} — tocá para usarlo
-        </button>
+      {avisoMonto != null && (
+        <p className="formulario-gasto__aviso" data-testid="gasto-monto-aviso" role="status">
+          {avisoMonto}
+        </p>
       )}
 
-      {corrige != null && (
+      {corrige == null && origen === 'foto' && iniciales != null && <LoLeidoDelTicket leido={iniciales} />}
+
+      {conFecha && (
         <label className="formulario-gasto__campo">
           <span className="formulario-gasto__etiqueta">Fecha</span>
           <input
@@ -311,8 +316,8 @@ export function FormularioGasto({
           />
         </label>
       )}
-      {corrige != null && avisoFecha != null && (
-        <p data-testid="gasto-fecha-futura" role="status">
+      {avisoFecha != null && (
+        <p className="formulario-gasto__aviso" data-testid="gasto-fecha-futura" role="status">
           {avisoFecha}
         </p>
       )}

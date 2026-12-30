@@ -61,8 +61,10 @@ export function FotoFuncion({ onLectura, onError, disabled }: FotoFuncionProps) 
         return;
       }
       onLectura({
-        monto: '', // BL-J7 §2/§3: `monto` SIEMPRE vacío — `montoSugerido` es sólo sugerencia tocable.
+        monto: '', // BL-J7 §2/§3: `monto` SIEMPRE vacío — el formulario carga `montoSugerido`.
         montoSugerido: propuesta.montoSugerido ?? undefined,
+        renglones: propuesta.renglones,
+        montoVisto: propuesta.montoVisto,
         categoria: propuesta.categoria,
         proveedor: propuesta.proveedor ?? undefined,
         medioPago: propuesta.medioPago ?? undefined,

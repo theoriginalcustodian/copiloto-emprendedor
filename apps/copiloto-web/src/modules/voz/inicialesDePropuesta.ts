@@ -22,6 +22,8 @@ export function inicialesDeGasto(p: GastoPropuesto): ValoresInicialesGasto {
     medioPago: p.medioPago ?? undefined,
     descripcion: p.descripcion ?? undefined,
     montoSugerido: p.montoSugerido ?? undefined,
+    renglones: p.renglones,
+    montoVisto: p.montoVisto,
     // 🔴 La fecha SÍ viaja acá: el motor ya resolvió lo que se dictó («ayer», «el lunes»). Omitirla
     // haría que el backend ponga hoy y un gasto dictado como «lo de ayer» quede con la fecha equivocada.
     fecha: p.fecha !== '' ? p.fecha : undefined,

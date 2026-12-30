@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { StrictMode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { StrictMode, type ComponentProps } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Partial mock: solo la red. Mismo arnes que `TarjetaGastoPropuesto.test.tsx`: lo demas, REAL. */
 vi.mock('@copiloto/core', async (importOriginal) => {
@@ -427,9 +427,8 @@ describe('FormularioGasto — cortes y respuestas tardías (E1.11b)', () => {
 });
 
 describe('FormularioGasto — monto sugerido por la foto (E1.45)', () => {
-  it('al tocarlo entra con coma: «1.500» es uno y medio', () => {
-    render(<FormularioGasto origen="foto" iniciales={{ montoSugerido: '1.500' }} onCreado={vi.fn()} onCancelar={vi.fn()} />);
-    fireEvent.click(screen.getByTestId('gasto-monto-sugerido'));
+  it('entra solo y con coma: «1.500» es uno y medio', () => {
+    render(<FormularioGasto origen="foto" iniciales={{ monto: '', montoSugerido: '1.500' }} onCreado={vi.fn()} onCancelar={vi.fn()} />);
     expect(screen.getByTestId('gasto-monto')).toHaveValue('1,500');
   });
 });
@@ -444,9 +443,10 @@ describe('FormularioGasto — sin respuesta y monto del ticket (E1.111)', () => 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No pudimos confirmar si se guardó. Probá de nuevo.'));
   });
 
-  it('el monto leído del ticket se muestra con formato', () => {
-    render(<FormularioGasto origen="foto" iniciales={{ montoSugerido: '12345.67' }} onCreado={vi.fn()} onCancelar={vi.fn()} />);
-    expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('Del ticket leímos: $12.345,67 — tocá para usarlo');
+  it('el monto leído del ticket entra solo en el campo', () => {
+    render(<FormularioGasto origen="foto" iniciales={{ monto: '', montoSugerido: '12345.67' }} onCreado={vi.fn()} onCancelar={vi.fn()} />);
+    expect(screen.getByTestId('gasto-monto')).toHaveValue('12345,67');
+    expect(screen.queryByTestId('gasto-monto-sugerido')).toBeNull();
   });
 });
 
@@ -473,5 +473,125 @@ describe('FormularioGasto — signo y fecha futura (E1.128)', () => {
     else expect(screen.getByTestId('gasto-fecha-futura').textContent).toBe(texto);
     expect(screen.getByTestId('gasto-guardar')).not.toBeDisabled();
     vi.useRealTimers();
+  });
+});
+
+describe('FormularioGasto — el gasto que sale de la foto (E1.158)', () => {
+  const GUARDADO = {
+    id: 7, monto: '186000.00', montoSugerido: '186000.00', categoria: 'otros', origen: 'foto', fecha: '2026-12-02',
+    proveedor: 'Hotel Prueba', medioPago: null, descripcion: null,
+  } as unknown as Gasto;
+  const FOTO = {
+    monto: '', montoSugerido: '186000.00', proveedor: 'Hotel Prueba', fecha: '2026-12-02',
+    renglones: ['HABITACION DOBLE', 'TOTAL ARS 186.000,00'],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ now: new Date('2026-12-27T12:00:00-03:00'), toFake: ['Date'] });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function montar(props: Partial<ComponentProps<typeof FormularioGasto>> = {}) {
+    render(<FormularioGasto origen="foto" iniciales={FOTO} onCreado={vi.fn()} onCancelar={vi.fn()} {...props} />);
+  }
+  const escribir = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+  const tocar = (id: string) => fireEvent.click(screen.getByTestId(id));
+
+  it('el campo nace con el total y se guarda sin tocar nada más', async () => {
+    mockCrear.mockResolvedValue({ status: 'ok', gasto: GUARDADO });
+    montar();
+    expect(screen.getByTestId('gasto-monto')).toHaveValue('186000,00');
+    expect(mockCrear).not.toHaveBeenCalled();
+    tocar('gasto-guardar');
+    await waitFor(() => expect(mockCrear).toHaveBeenCalledTimes(1));
+    expect(mockCrear.mock.calls[0]![0]).toMatchObject({ monto: '186000.00', montoSugerido: '186000.00', fecha: '2026-12-02' });
+  });
+
+  it('borrado queda vacío y no vuelve solo', () => {
+    montar();
+    escribir('gasto-monto', '');
+    fireEvent.blur(screen.getByTestId('gasto-monto'));
+    expect(screen.getByTestId('gasto-monto')).toHaveValue('');
+    expect(screen.getByTestId('gasto-guardar')).toBeDisabled();
+  });
+
+  it.each([
+    [false, 'No encontramos ese total entre los renglones: revisalo.'],
+    [undefined, 'Leído de la foto: revisalo antes de guardar.'],
+  ])('montoVisto=%s avisa sin frenar guardar', (montoVisto, aviso) => {
+    montar({ iniciales: { ...FOTO, montoVisto } });
+    expect(screen.getByTestId('gasto-monto-aviso')).toHaveTextContent(aviso);
+    expect(screen.getByTestId('gasto-guardar')).toBeEnabled();
+  });
+
+  it('sin total leído no hay aviso y el campo está vacío', () => {
+    montar({ iniciales: { monto: '', fecha: '2026-12-02' } });
+    expect(screen.getByTestId('gasto-monto')).toHaveValue('');
+    expect(screen.queryByTestId('gasto-monto-aviso')).toBeNull();
+  });
+
+  it('«Ver lo que leímos» muestra los datos y los renglones sin campos editables', () => {
+    montar();
+    expect(screen.queryByTestId('gasto-ticket-detalle')).toBeNull();
+    tocar('gasto-ticket-ver');
+    const detalle = screen.getByTestId('gasto-ticket-detalle');
+    for (const t of ['Hotel Prueba', '2 dic 2026', '$186.000,00', 'HABITACION DOBLE', 'TOTAL ARS 186.000,00']) {
+      expect(detalle).toHaveTextContent(t);
+    }
+    expect(detalle.querySelector('input, textarea, select')).toBeNull();
+  });
+
+  it('sin renglones muestra el resto', () => {
+    montar({ iniciales: { ...FOTO, renglones: undefined } });
+    tocar('gasto-ticket-ver');
+    expect(screen.getByTestId('gasto-ticket-detalle')).toHaveTextContent('Hotel Prueba');
+    expect(screen.queryByText('Renglones del ticket')).toBeNull();
+  });
+
+  it('la fecha corregida es la que se manda, también en el reintento', async () => {
+    mockCrear.mockRejectedValueOnce(new ApiError(500, 'x', 'x')).mockResolvedValueOnce({ status: 'ok', gasto: GUARDADO });
+    vi.mocked(corregirGasto).mockResolvedValue({ status: 'ok', gasto: GUARDADO });
+    montar();
+    tocar('gasto-guardar');
+    await screen.findByTestId('gasto-error');
+    escribir('gasto-fecha', '2026-12-05');
+    tocar('gasto-guardar');
+    await waitFor(() => expect(corregirGasto).toHaveBeenCalledWith(7, { fecha: '2026-12-05' }));
+  });
+
+  it('el reintento del alta a mano no manda fecha', async () => {
+    mockCrear
+      .mockRejectedValueOnce(new ApiError(500, 'x', 'x'))
+      .mockResolvedValueOnce({ status: 'ok', gasto: { ...GUARDADO, origen: 'manual', monto: '100', proveedor: null } });
+    vi.mocked(corregirGasto).mockResolvedValue({ status: 'ok', gasto: GUARDADO });
+    montar({ origen: 'manual', iniciales: undefined });
+    escribir('gasto-monto', '100');
+    tocar('gasto-guardar');
+    await screen.findByTestId('gasto-error');
+    escribir('gasto-monto', '200');
+    tocar('gasto-guardar');
+    await waitFor(() => expect(corregirGasto).toHaveBeenCalledWith(7, { monto: '200' }));
+    expect(mockCrear.mock.calls[0]![0]).not.toHaveProperty('fecha');
+    expect(screen.queryByTestId('gasto-fecha')).toBeNull();
+  });
+
+  it('borrar la fecha leída no deja guardar', () => {
+    montar();
+    escribir('gasto-fecha', '');
+    expect(screen.getByTestId('gasto-guardar')).toBeDisabled();
+  });
+
+  it.each([
+    ['2026-09-30', 'Va a contar en septiembre de 2026.'],
+    ['2026-12-28', 'Esa fecha todavía no llegó.'],
+  ])('fecha %s avisa', (fecha, aviso) => {
+    montar({ iniciales: { ...FOTO, fecha } });
+    expect(screen.getByTestId('gasto-fecha-futura')).toHaveTextContent(aviso);
+  });
+
+  it('el ejemplo del campo vacío no se confunde con un importe', () => {
+    montar({ origen: 'manual', iniciales: undefined });
+    expect(screen.getByTestId('gasto-monto')).toHaveAttribute('placeholder', 'Ej.: 15.000,50');
   });
 });

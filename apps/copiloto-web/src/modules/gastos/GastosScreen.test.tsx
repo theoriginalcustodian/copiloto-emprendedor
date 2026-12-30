@@ -146,7 +146,7 @@ describe('GastosScreen — BL-J7 3er ítem del DoD (foto del ticket sin chat, co
     });
   });
 
-  it('200 → abre el alta con la propuesta del OCR: `monto` vacío, `montoSugerido` como sugerencia tocable, origen "foto"', async () => {
+  it('200 → abre el alta con la propuesta del OCR: el total leído ya puesto, origen "foto"', async () => {
     mockLeerFoto.mockResolvedValue({ gasto: dataFotoGasto() });
 
     render(<GastosScreen />);
@@ -154,8 +154,8 @@ describe('GastosScreen — BL-J7 3er ítem del DoD (foto del ticket sin chat, co
 
     await elegirFoto();
 
-    expect(await screen.findByTestId('gasto-monto')).toHaveValue('');
-    expect(screen.getByTestId('gasto-monto-sugerido')).toHaveTextContent('$4.590,00');
+    expect(await screen.findByTestId('gasto-monto')).toHaveValue('4590,00');
+    expect(screen.getByTestId('gasto-monto-aviso')).toBeInTheDocument();
     expect(screen.getByTestId('gasto-origen')).toHaveAttribute('data-origen', 'foto');
     expect(mockCrear).not.toHaveBeenCalled();
   });
@@ -330,7 +330,7 @@ describe('GastosScreen — corregir y borrar (E1.11)', () => {
     await tocar('detalle-gasto-corregir');
     await act(async () => { contestar({ gasto: dataFotoGasto() }); });
 
-    expect(screen.queryByTestId('gasto-fecha')).toBeNull();
+    expect(screen.queryByText('Corregir el gasto')).toBeNull();
     expect(screen.getByTestId('gasto-origen')).toHaveAttribute('data-origen', 'foto');
   });
 

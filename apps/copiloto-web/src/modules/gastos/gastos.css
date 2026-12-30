@@ -323,21 +323,61 @@
   outline-offset: 2px;
 }
 
-.formulario-gasto__sugerido {
+.formulario-gasto__aviso {
+  margin: -6px 0 0;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--label);
+}
+
+.ticket-leido {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-family: var(--font-body);
+  font-size: 12px;
+}
+
+.ticket-leido__ver {
+  align-self: flex-start;
   background: none;
   border: none;
   padding: 0;
-  margin: -6px 0 0;
-  text-align: left;
-  font-family: var(--font-body);
-  font-size: 12px;
-  /* `--muted-fg` no existe en ningún tema (censo de auditoría, 2026-09-07): el fallback a
-     `currentColor` heredaba el color del texto circundante, anulando el propósito de "atenuado"
-     (una sugerencia clicable no debería leerse igual que el texto normal). `--label` es el token
-     real que cumple ese rol en el resto del repo (ajustes.css, account.css, admin.css, etc.). */
+  font: inherit;
   color: var(--label);
   text-decoration: underline;
   cursor: pointer;
+}
+
+.ticket-leido__detalle {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.ticket-leido__detalle dl,
+.ticket-leido__detalle ul,
+.ticket-leido__detalle p,
+.ticket-leido__detalle dd {
+  margin: 0;
+}
+
+.ticket-leido__detalle ul {
+  padding: 0;
+  list-style: none;
+}
+
+.ticket-leido__detalle dt {
+  display: inline;
+  color: var(--label);
+}
+
+.ticket-leido__detalle dd {
+  display: inline;
+}
+
+.ticket-leido__rotulo {
+  padding-top: 6px;
+  color: var(--label);
 }
 
 .formulario-gasto__error {

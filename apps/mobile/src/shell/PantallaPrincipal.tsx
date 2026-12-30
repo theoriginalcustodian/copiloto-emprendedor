@@ -33,6 +33,7 @@ import { destinoDe } from '../modules/actividad/destinoActividad';
 import { ChatView } from '../modules/chat';
 import { ALTO_COMPOSER_REPOSO } from '../modules/chat/Composer';
 import { DockEntrada } from '../modules/chat/DockEntrada';
+import { useCapturaFoto } from '../modules/chat/useCapturaFoto';
 import { hayCapturaEnCurso } from '../navegacion/capturaEnCurso';
 import { despacharTextoAlChat } from '../navegacion/despachoAlChat';
 import { EscritorioFunciones, type FuncionKey } from '../modules/escritorio/EscritorioFunciones';
@@ -195,6 +196,17 @@ export function PantallaPrincipal() {
     setAudioEntrante({ audio, duracionSeg, id: audioSeq.current });
     setSenalSubir((n) => n + 1);
   }, []);
+  // La foto del ticket desde Mi día va al chat, como la voz: ahí está la tarjeta y queda en el historial.
+  const [fotoEntrante, setFotoEntrante] = useState<{ foto: ArchivoSubida; id: number } | null>(null);
+  const fotoSeq = useRef(0);
+  const captura = useCapturaFoto();
+  const alFotoDesdeMiDia = useCallback(async () => {
+    const foto = await captura.elegir();
+    if (foto === null) return;
+    fotoSeq.current += 1;
+    setFotoEntrante({ foto, id: fotoSeq.current });
+    setSenalSubir((n) => n + 1);
+  }, [captura]);
   // SM-P9 (decisión del operador, 2026-11-04): el campo de Mi día SE EDITA, igual que en todas las funciones. Al enviar,
   // el mensaje se manda y recién entonces sube el chat, que llega con la card en camino. Tocar el campo ya no sube nada.
   const alTextoDesdeMiDia = useCallback(
@@ -293,7 +305,14 @@ export function PantallaPrincipal() {
       arrancaAbajo
       ocultarTira={progresoFunciones}
       // SM-N22: el asa queda ENCIMA del campo (mapa). El campo vive en el panel, bajo el asa.
-      pieAbajo={<DockEntrada onEnviarTexto={alTextoDesdeMiDia} onAudio={alAudioDesdeMiDia} enfocarAlTocar />}
+      pieAbajo={
+        <DockEntrada
+          onEnviarTexto={alTextoDesdeMiDia}
+          onAudio={alAudioDesdeMiDia}
+          onFoto={() => void alFotoDesdeMiDia()}
+          enfocarAlTocar
+        />
+      }
       altoPieAbajo={ALTO_COMPOSER_REPOSO}
       fondo={
         <PanelFunciones
@@ -343,6 +362,7 @@ export function PantallaPrincipal() {
         avisoEntrante={avisoEntrante}
         onVolverAlTablero={alVolverAlTablero}
         audioEntrante={audioEntrante}
+        fotoEntrante={fotoEntrante}
         onPendienteMandado={alMandarPendiente}
         margenSuperior={ALTO_HANDLE + AIRE_PESTANA + espacioSuperior(insets.top)}
       />
