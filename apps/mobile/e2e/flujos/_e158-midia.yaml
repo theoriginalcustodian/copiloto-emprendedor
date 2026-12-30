@@ -1,0 +1,17 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    file: _entrar.yaml
+- waitForAnimationToEnd
+- takeScreenshot: midia
+- tapOn:
+    id: chat-foto
+- runFlow:
+    file: _e158-elegir.yaml
+- extendedWaitUntil:
+    visible:
+      id: gasto-monto-cifra
+    timeout: 90000
+- assertVisible:
+    id: gasto-monto-cifra
+    text: ".*12.345,67.*"

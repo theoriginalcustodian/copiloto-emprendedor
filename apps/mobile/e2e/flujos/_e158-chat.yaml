@@ -1,0 +1,20 @@
+# Sigue donde quedó el de Mi día: el chat arriba con la primera tarjeta. Se la descarta y se saca otra foto.
+appId: app.copiloto.emprendedor.e2e
+---
+- scrollUntilVisible:
+    element:
+      id: gasto-cancelar
+- tapOn:
+    id: gasto-cancelar
+- waitForAnimationToEnd
+- tapOn:
+    id: chat-foto
+- runFlow:
+    file: _e158-elegir.yaml
+- extendedWaitUntil:
+    visible:
+      id: gasto-monto-cifra
+    timeout: 90000
+- assertVisible:
+    id: gasto-monto-cifra
+    text: ".*12.345,67.*"

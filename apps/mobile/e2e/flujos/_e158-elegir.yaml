@@ -1,0 +1,36 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- extendedWaitUntil:
+    visible:
+      text: "Galería"
+    timeout: 20000
+- tapOn:
+    text: "Galería"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible:
+        text: "Allow.*"
+    commands:
+      - tapOn:
+          text: "Allow.*"
+- waitForAnimationToEnd
+- takeScreenshot: selector
+- tapOn:
+    text: "Photo taken on.*"
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: ".*icon_thumbnail"
+    commands:
+      - tapOn:
+          id: ".*icon_thumbnail"
+          index: 0
+- runFlow:
+    when:
+      visible:
+        text: "Add|Done"
+    commands:
+      - tapOn:
+          text: "Add|Done"

@@ -1,0 +1,19 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    file: _entrar.yaml
+- runFlow:
+    file: _abrir_funcion.yaml
+    env:
+      FUNCION: gastos
+- tapOn:
+    id: foto-funcion-boton
+- runFlow:
+    file: _e158-elegir.yaml
+- extendedWaitUntil:
+    visible:
+      id: gasto-monto-aviso
+    timeout: 60000
+- assertVisible:
+    id: gasto-monto-input
+    text: ".*12345,67.*"

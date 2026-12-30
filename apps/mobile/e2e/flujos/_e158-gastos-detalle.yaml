@@ -1,0 +1,7 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: gasto-ticket-ver
+- waitForAnimationToEnd
+- assertVisible:
+    id: gasto-ticket-detalle
