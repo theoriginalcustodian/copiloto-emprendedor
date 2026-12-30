@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 
 // Jest (jest-expo) — describe/it/expect son globales, no se importan de vitest.
@@ -175,6 +175,24 @@ describe('EscritorioFunciones — el dibujo de cada función (14/11)', () => {
     const alto = (key: string) => StyleSheet.flatten(screen.getByTestId(`tile-${key}`).props.style).height;
     expect(alto('inteligencia')).toBe(alto('gastos'));
     expect(alto('gastos')).toEqual(expect.any(Number));
+  });
+
+  it.each([
+    [1, 96],
+    [1.3, 107.4],
+  ])('E1.157: con letra %s las seis casillas miden %s y el pie deja 3', async (fontScale, esperado) => {
+    const ventana = Dimensions.get('window');
+    Dimensions.set({ window: { ...ventana, fontScale } });
+    try {
+      await envolver();
+      for (const key of KEYS_ESPERADAS) {
+        expect(StyleSheet.flatten(screen.getByTestId(`tile-${key}`).props.style).height).toBeCloseTo(esperado);
+      }
+      const raiz = screen.toJSON() as unknown as { props: { style?: object } };
+      expect(StyleSheet.flatten(raiz.props.style as never)).toMatchObject({ paddingBottom: 3, paddingTop: 58 });
+    } finally {
+      Dimensions.set({ window: ventana });
+    }
   });
 
   it('🔴 en piel oscura van los MISMOS dibujos, en vector: nunca el glifo sobre chip', async () => {
