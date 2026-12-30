@@ -65,11 +65,11 @@ def _fecha_leida(valor) -> str | None:
     """La fecha que leyó el OCR, o `None` si no leyó una fecha ISO válida. El prompt le pide al modelo
     YYYY-MM-DD directo; sólo hay que blindarse de que mienta el formato."""
     if not isinstance(valor, str):
-        return None
+        return None       # formato inventado por el modelo: no se leyó fecha, y `fecha_leida` lo dice
     try:
         return date.fromisoformat(valor.strip()).isoformat()
     except ValueError:
-        return None
+        return None       # formato inventado por el modelo: no se leyó fecha, y `fecha_leida` lo dice
 
 
 def _monto_leido(valor) -> str | None:
