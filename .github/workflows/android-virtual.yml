@@ -114,6 +114,23 @@ jobs:
           retention-days: 1
   recorrer:
     needs: compilar
+    name: recorrer (${{ matrix.t }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { t: recorridos, que: '', anim: '0', letra: '1.0', tamano: '', densidad: '' }
+          - { t: vueltas-1, que: 'vueltas', anim: '1', letra: '1.0', tamano: '', densidad: '' }
+          - { t: vueltas-2, que: 'vueltas', anim: '1', letra: '1.0', tamano: '', densidad: '' }
+          - { t: vueltas-3, que: 'vueltas', anim: '1', letra: '1.0', tamano: '', densidad: '' }
+          - { t: vueltas-4, que: 'vueltas', anim: '1', letra: '1.0', tamano: '', densidad: '' }
+          - { t: vueltas-5, que: 'vueltas', anim: '1', letra: '1.0', tamano: '', densidad: '' }
+          - { t: medir-10, que: 'medir', anim: '1', letra: '1.0', tamano: '', densidad: '' }
+          - { t: medir-13, que: 'medir', anim: '1', letra: '1.3', tamano: '', densidad: '' }
+          - { t: aviso-13, que: 'aviso', anim: '1', letra: '1.3', tamano: '', densidad: '', minima: '9.9.9' }
+          - { t: fotos-384-10, que: 'fotos', anim: '1', letra: '1.0', tamano: '1080x2400', densidad: '450' }
+          - { t: fotos-384-13, que: 'fotos', anim: '1', letra: '1.3', tamano: '1080x2400', densidad: '450' }
+          - { t: fotos-360-10, que: 'fotos', anim: '1', letra: '1.0', tamano: '1080x1920', densidad: '480' }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -135,7 +152,10 @@ jobs:
         env:
           UC_ENTORNO_HOST_PUBLICO: 10.0.2.2
           UC_ENTORNO_CORTAFUEGO: '1'
+          E157_MINIMA: ${{ matrix.minima }}
         run: |
+          [ -z "$E157_MINIMA" ] || sed -i 's|^UC_ENTORNO_ID=\$id$|&\nCOPILOTO_APP_VERSION_MINIMA=9.9.9\nCOPILOTO_APP_ENLACE_DESCARGA=https://ejemplo.test/app.apk|' scripts/entorno-prueba/entorno.sh
+          [ -z "$E157_MINIMA" ] || sed -i 's|"UC_BUILD_SHA",|"UC_BUILD_SHA", "COPILOTO_APP_VERSION_MINIMA", "COPILOTO_APP_ENLACE_DESCARGA",|' scripts/entorno-prueba/candado.py
           # Con cortafuego el servidor corre con otro usuario y tiene que poder leer el repo.
           chmod o+x "$HOME"
           bash scripts/entorno-prueba/entorno.sh subir
@@ -144,6 +164,7 @@ jobs:
           APK_PROBADO: ${{ needs.compilar.outputs.apk }}
         run: |
           mkdir -p salida
+          python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" -q install pillow==11.0.0
           echo "$APK_PROBADO" > salida/apk.txt
           df -h / | tee salida/disco.txt
           free -m | tee salida/memoria.txt
@@ -155,6 +176,14 @@ jobs:
           ETIQUETA: ${{ inputs.etiqueta }}
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
+          E157_QUE: ${{ matrix.que }}
+          E157_ANIM: ${{ matrix.anim }}
+          E157_LETRA: ${{ matrix.letra }}
+          E157_TAMANO: ${{ matrix.tamano }}
+          E157_DENSIDAD: ${{ matrix.densidad }}
+          E157_ROTULO: ${{ matrix.t }}
+          E157_VUELTAS: '20'
+          E157_PY: ${{ runner.temp }}/pil/bin/python
         with:
           api-level: ${{ env.ANDROID_API }}
           emulator-build: 16970787 # 37.3.10.0, el mismo de android-arranque.yml
@@ -164,13 +193,13 @@ jobs:
           # Con 2 núcleos y 2 GB, como en android-arranque, había toques que la app no alcanzaba a tomar.
           cores: 4
           ram-size: 4096M
-          disable-animations: true
+          disable-animations: ${{ matrix.anim == '0' }}
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -timezone America/Argentina/Buenos_Aires > salida/emulador.txt 2>&1
           script: bash apps/mobile/e2e/correr-android.sh "$APK" "$ETIQUETA"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-recorridos
+          name: android-recorridos-${{ matrix.t }}
           path: salida
           retention-days: 7

@@ -1,0 +1,4 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn: "OK|Aceptar"
+- waitForAnimationToEnd

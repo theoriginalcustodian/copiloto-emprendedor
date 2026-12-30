@@ -204,6 +204,8 @@ contar_falla() { # contar_falla <carpeta>
   echo "::endgroup::"
 }
 
+if [ -n "${E157_QUE:-}" ]; then source "$AQUI/flujos/_e157.sh"; fi
+
 corridos=0
 fallados=()
 repetidos=()
@@ -244,6 +246,10 @@ for guion in "${guiones[@]}"; do
     fallados+=("$nombre")
   fi
 done
+
+adb shell monkey -p "$PAQUETE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 15
+adb shell dumpsys window displays >"$SALIDA/barra.win"
+anotar "E157|barra|recorridos|$(grep -oE 'InsetsSource[^\n]*type=navigationBars[^\n]*visible=(true|false)' "$SALIDA/barra.win" | head -n1)"
 
 anotar ""
 anotar "correr-android: corrieron $corridos de $esperados; pasaron $((corridos - ${#fallados[@]})) de $esperados; fallaron ${#fallados[@]}${fallados[*]:+ (${fallados[*]})}"

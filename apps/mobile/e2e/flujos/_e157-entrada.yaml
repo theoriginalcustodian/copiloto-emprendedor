@@ -1,0 +1,9 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: reveal-entrada-primario
+    timeout: 60000
+- waitForAnimationToEnd

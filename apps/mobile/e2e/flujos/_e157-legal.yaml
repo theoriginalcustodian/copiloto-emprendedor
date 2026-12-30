@@ -1,0 +1,12 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: reveal-entrada-primario
+- tapOn:
+    id: metodo-mail
+- tapOn: Términos
+- extendedWaitUntil:
+    visible:
+      id: legal-screen-tos-contenido
+    timeout: 60000
+- waitForAnimationToEnd

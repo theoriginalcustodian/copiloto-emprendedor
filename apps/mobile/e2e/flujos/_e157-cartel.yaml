@@ -1,0 +1,7 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- tapOn:
+    id: midia-alta-enviar
+- extendedWaitUntil:
+    visible: "No se pudo anotar la tarjeta"
+    timeout: 60000

@@ -1,0 +1,23 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: chat-composer-tocar
+- waitForAnimationToEnd
+- inputText: hola, cómo va
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: chat-burbuja-odobi
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: chat-composer
+- waitForAnimationToEnd

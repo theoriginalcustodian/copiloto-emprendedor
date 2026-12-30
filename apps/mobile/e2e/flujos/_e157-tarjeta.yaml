@@ -1,0 +1,26 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: midia-ver-tablero
+    centerElement: true
+- tapOn:
+    id: midia-ver-tablero
+- extendedWaitUntil:
+    visible:
+      id: midia-alta-abrir
+    timeout: 60000
+- tapOn:
+    id: midia-alta-abrir
+- tapOn:
+    id: midia-alta-texto-input
+- inputText: tarjeta sin red
+- hideKeyboard
+- waitForAnimationToEnd

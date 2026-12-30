@@ -1,0 +1,21 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: panel-funciones-pestana
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: tile-gastos
+    timeout: 30000
+- tapOn:
+    id: tile-gastos
+- waitForAnimationToEnd
+- tapOn: "Anotá un gasto.*"
+- waitForAnimationToEnd

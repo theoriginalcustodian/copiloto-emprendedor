@@ -1,0 +1,16 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: panel-funciones-pestana
+- extendedWaitUntil:
+    visible:
+      id: escritorio-actividad
+    timeout: 60000
+- waitForAnimationToEnd

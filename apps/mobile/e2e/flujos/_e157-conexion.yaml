@@ -1,0 +1,20 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: panel-funciones-pestana
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: chat-composer-tocar
+- waitForAnimationToEnd
+- inputText: mandale un mail a prueba
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: sheet-requiere-conexion-ahora-no
+    timeout: 60000
+- waitForAnimationToEnd

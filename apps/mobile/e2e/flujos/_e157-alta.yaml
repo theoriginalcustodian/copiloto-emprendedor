@@ -1,0 +1,5 @@
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    file: _alta.yaml
+- waitForAnimationToEnd
