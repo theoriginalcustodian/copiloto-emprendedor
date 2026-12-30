@@ -100,6 +100,16 @@ export function opacidadRotuloAbierto(y: number, alto: number): number {
   return Math.min(Math.max((1 + y / alto - 0.4) / 0.2, 0), 1);
 }
 
+/**
+ * Cuánto se ve el escritorio: nada cerrado, entero apenas empieza a bajar. Cerrado, la pestaña asoma sobre los
+ * últimos renglones de la lista y no tienen que verse bajo la barra de estado.
+ */
+export function opacidadContenido(y: number, alto: number): number {
+  'worklet';
+  if (alto <= 0) return 0;
+  return Math.min(Math.max((1 + y / alto) / 0.05, 0), 1);
+}
+
 /** Cuánto baja la capa desde su lugar cerrado: 0 cerrada (o sin medir), `alto` abierta. */
 export function desplazamientoCapa(y: number, alto: number): number {
   'worklet';
@@ -257,6 +267,8 @@ export function PanelFunciones({
   const estiloRotuloCerrado = useAnimatedStyle(() => ({ opacity: 1 - opacidadRotuloAbierto(y.value, alto.value) }));
   const estiloRotuloAbierto = useAnimatedStyle(() => ({ opacity: opacidadRotuloAbierto(y.value, alto.value) }));
 
+  const estiloContenido = useAnimatedStyle(() => ({ opacity: opacidadContenido(y.value, alto.value) }));
+
   return (
     <View style={styles.raiz} testID={testID}>
       {/* La BASE — Mi día. Ocupa todo; el escritorio le cae encima. */}
@@ -273,9 +285,13 @@ export function PanelFunciones({
         }}
       >
         <CristalVidrio nivel="conversacion" style={styles.cristal}>
-          <View style={styles.contenido}>{escritorio}</View>
+          <Animated.View style={[styles.contenido, estiloContenido]} testID={`${testID}-contenido`}>
+            {escritorio}
+          </Animated.View>
           <GestureDetector gesture={gesto}>
-            <View style={[styles.pestana, { height: altoPestana, paddingTop: espacio }]} testID={`${testID}-pestana`} accessible accessibilityRole="button"
+            {/* Abierta, la pestaña no necesita el aire de la barra de estado: se lo deja a la lista. El tirador no
+                se mueve, porque va fijada abajo. */}
+            <View style={[styles.pestana, abierto ? null : { height: altoPestana, paddingTop: espacio }]} testID={`${testID}-pestana`} accessible accessibilityRole="button"
               accessibilityLabel={abierto ? 'Cerrar funciones' : 'Ver funciones'}
               accessibilityState={{ expanded: abierto }}
             >
@@ -312,11 +328,21 @@ const styles = StyleSheet.create({
   // Cuelga por encima del borde de arriba: con el `marginTop` de la pestaña, sin transform sólo asoma ella.
   capa: { position: 'absolute', top: '-100%', right: 0, left: 0, height: '100%', zIndex: 2 },
   cristal: { flex: 1 },
-  contenido: { flex: 1 },
+  // Termina donde empieza la pestaña ABIERTA; cerrada, la pestaña (más alta) le queda encima.
+  contenido: { flex: 1, marginBottom: ALTO_PESTANA },
   // La pestaña va ABAJO de la capa: es el borde que asoma cuando el escritorio está arriba, fuera de
-  // pantalla. Su alto real es `altoPestanaCon(insets.top)` (se pisa inline), el mismo número que se le resta al
-  // recorrido; el `paddingTop` inline es el aire fijo bajo la barra de estado (SM-N23).
-  pestana: { height: ALTO_PESTANA, alignItems: 'center', justifyContent: 'center', gap: 6 },
+  // pantalla. Cerrada, su alto es `altoPestanaCon(insets.top)` (inline), el mismo número que se le resta al
+  // recorrido; el `paddingTop` inline es el aire fijo bajo la barra de estado (SM-N23). Abierta mide `ALTO_PESTANA`.
+  pestana: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    left: 0,
+    height: ALTO_PESTANA,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
   barra: { width: 44, height: 5, borderRadius: 3 },
   // `.grip .txt` del prototipo (`index.html:78`): 11 px, `letter-spacing: .02em`, sin mayúsculas.
   rotulos: { alignSelf: 'stretch' },
