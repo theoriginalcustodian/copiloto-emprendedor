@@ -1,4 +1,5 @@
-import { act, render, screen } from '@testing-library/react-native';
+import { useRef } from 'react';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AccessibilityInfo, Dimensions, Keyboard, Platform, StyleSheet, Text } from 'react-native';
@@ -202,7 +203,8 @@ describe('BarraNavegacion', () => {
 });
 
 describe('quien mide contra la ventana descuenta el margen', () => {
-  it.each([48, 24, 0])('Mi día: con %i de barra, el campo queda justo sobre el teclado', async (margen) => {
+  // La barra oculta reaparece con el teclado: el margen que vale es el de ahora, no el de cuando se abrió.
+  it.each([[48, 48], [24, 24], [0, 0], [0, 48], [48, 0]])('Mi día: barra de %i al abrir el teclado y de %i después, el campo queda justo encima', async (alAbrir, despues) => {
     const ventana = Dimensions.get('window').height;
     const screenY = Math.round(ventana * 0.6);
     const manejadores: Record<string, (e?: unknown) => void> = {};
@@ -210,30 +212,40 @@ describe('quien mide contra la ventana descuenta el margen', () => {
       manejadores[evento] = fn;
       return { remove: jest.fn() };
     }) as never);
-    const compartidos: { value: unknown }[] = [];
-    const sv = jest.spyOn(Reanimated, 'useSharedValue').mockImplementation(((inicial: unknown) => {
-      const { useRef } = require('react');
-      const ref = useRef(null);
-      if (ref.current == null) {
-        ref.current = { value: inicial };
-        compartidos.push(ref.current);
-      }
-      return ref.current;
-    }) as never);
+    const sv = jest.spyOn(Reanimated, 'useSharedValue').mockImplementation(((inicial: unknown) => useRef({ value: inicial }).current) as never);
+    const estilo = jest.spyOn(Reanimated, 'useAnimatedStyle').mockImplementation(((f: () => object) => f()) as never);
+    const panel = (
+      <PanelDeslizable testID="panel" arrancaAbajo fondo={<Text>fondo</Text>} pieAbajo={<Text>campo</Text>} altoPieAbajo={60}>
+        <Text>chat</Text>
+      </PanelDeslizable>
+    );
+    const arbol = (bottom: number) => (
+      <SafeAreaInsetsContext.Provider value={insets(bottom)}>
+        <ThemeProvider skinForzado="claro">
+          <MargenBarraSistema>{panel}</MargenBarraSistema>
+        </ThemeProvider>
+      </SafeAreaInsetsContext.Provider>
+    );
+    const y = () => (StyleSheet.flatten(screen.getByTestId('panel-capa').props.style) as { transform: { translateY: number }[] }).transform[0]!.translateY;
     try {
-      await montar(
-        margen,
-        <PanelDeslizable fondo={<Text>fondo</Text>} pieAbajo={<Text>campo</Text>} altoPieAbajo={60}>
-          <Text>chat</Text>
-        </PanelDeslizable>,
-      );
+      const { rerender } = await render(arbol(alAbrir));
+      await fireEvent(screen.getByTestId('panel'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: ventana } } });
+      await rerender(arbol(alAbrir + 1));
+      await rerender(arbol(alAbrir));
+      const reposo = y();
+      expect(reposo).toBeGreaterThan(0);
       manejadores.keyboardDidShow?.({ endCoordinates: { screenY } });
-      const teclado = ventana - screenY - margen;
-      // Lo que guarda el panel es lo que después levanta: la altura del teclado menos lo que ya reservó la raíz.
-      expect(compartidos.map((c) => c.value)).toContain(teclado);
+      await rerender(arbol(despues + 1));
+      await rerender(arbol(despues));
+      expect(reposo - y()).toBe(ventana - screenY - despues);
+      manejadores.keyboardDidHide?.();
+      await rerender(arbol(despues + 1));
+      await rerender(arbol(despues));
+      expect(y()).toBe(reposo);
     } finally {
       alta.mockRestore();
       sv.mockRestore();
+      estilo.mockRestore();
     }
   });
 
