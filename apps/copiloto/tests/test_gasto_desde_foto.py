@@ -163,3 +163,19 @@ def test_basura_en_la_lista_no_rompe(basura):
 def test_renglones_que_no_son_lista(basura):
     g = _con(basura)
     assert g["renglones"] == [] and g["monto_visto"] is None
+
+
+@pytest.mark.parametrize("renglon", [
+    "Nro Op 12345678 186000,00", "Comp 0003-00012345 186000,00", "1250 3750 12500", "Factura B 00003-00012345",
+    "Op 4111111111111111.50"])
+def test_importes_y_comprobantes_no_se_tapan(renglon):
+    assert _con([renglon])["renglones"] == [renglon]
+
+
+@pytest.mark.parametrize("renglon", ["Nro 00012345", "Factura B 0003 00012345", "Ticket 012345,00"])
+def test_un_numero_con_ceros_adelante_no_es_el_total(renglon):
+    assert _con([renglon], monto=12345)["monto_visto"] is False
+
+
+def test_un_importe_menor_que_uno_sigue_contando():
+    assert _con(["Redondeo 0,50"], monto=0.5)["monto_visto"] is True

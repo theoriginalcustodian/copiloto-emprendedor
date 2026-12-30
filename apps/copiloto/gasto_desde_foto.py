@@ -25,14 +25,18 @@ _TRAMO = re.compile(r"\d[\d.,]*(?:[-/:]\d[\d.,]*)*")
 # Las dos escrituras válidas de un importe: (con separador de miles o sin él) y hasta dos decimales.
 _CON_COMA = re.compile(r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?")
 _CON_PUNTO = re.compile(r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?")
-# 13 dígitos o más, seguidos o en grupos de 4 o más (como se imprime una tarjeta).
-_NUMERO_LARGO = re.compile(r"(?<!\d)(?:\d{13,}|\d{4,}(?:[ -]\d{4,})*(?:[ -]\d{1,3}(?!\d))?)")
+# 13 dígitos o más seguidos, o agrupados como en una tarjeta (4-4-4-x o 4-6-4/5). Nunca si siguen decimales:
+# juntar grupos sueltos se comía importes y números de comprobante.
+_NUMERO_LARGO = re.compile(
+    r"(?<!\d)(?:\d{13,}|\d{4}(?:[ -]\d{4}){2}(?:[ -]\d{1,4}){1,2}|\d{4}[ -]\d{6}[ -]\d{4,5})(?!\d|[.,]\d)")
 
 
 def _importes(renglon: str):
     """Todos los números de un renglón que pueden ser plata, probando las dos lecturas de `.` y `,`."""
     for tramo in _TRAMO.findall(renglon):
         tramo = tramo.rstrip(".,")
+        if re.match(r"0\d", tramo):     # un importe no empieza con ceros: es un número de comprobante
+            continue
         if _CON_COMA.fullmatch(tramo):
             yield Decimal(tramo.replace(".", "").replace(",", "."))
         if _CON_PUNTO.fullmatch(tramo):
