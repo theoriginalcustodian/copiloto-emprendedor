@@ -81,21 +81,17 @@ describe('TarjetaGastoPropuesto', () => {
     expect(await screen.findByText('«quince mil de insumos en la ferretería»')).toBeInTheDocument();
   });
 
-  it('origen foto: NO precarga el monto, ofrece la sugerencia del OCR tocable', async () => {
+  it('origen foto: el total leído entra solo en el campo, con aviso, y no guarda nada', async () => {
     render(
       <TarjetaGastoPropuesto
-        propuesta={propuesta({ monto: '', monto_sugerido: '8500', origen: 'foto', descripcion: null })}
+        propuesta={propuesta({ monto: '', monto_sugerido: '8500', monto_visto: false, origen: 'foto', descripcion: null })}
         mensajeId={MENSAJE_ID}
       />,
     );
 
-    expect(await screen.findByTestId('gasto-monto')).toHaveValue('');
-    const sugerido = screen.getByTestId('gasto-monto-sugerido');
-    expect(sugerido).toHaveTextContent('$8.500');
-
-    fireEvent.click(sugerido);
-
-    expect(screen.getByTestId('gasto-monto')).toHaveValue('8500');
+    expect(await screen.findByTestId('gasto-monto')).toHaveValue('8500');
+    expect(screen.getByTestId('gasto-monto-aviso')).toHaveTextContent('No encontramos ese total');
+    expect(mockCrear).not.toHaveBeenCalled();
   });
 
   it('al guardar se convierte en confirmación — no persiste en automático', async () => {

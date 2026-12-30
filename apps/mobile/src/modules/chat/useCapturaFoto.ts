@@ -30,9 +30,9 @@ export interface UseCapturaFotoResult {
  * no un modal de vidrio). Se resuelve con el picker que el usuario ya conoce de cualquier app.
  *
  * 🔴 **CERO retención del lado de ESTE hook.** El archivo que devuelve `launchCameraAsync`/
- * `launchImageLibraryAsync` vive en la caché del sistema (cámara) o es la URI original del archivo
- * (galería, no se copia) -- este hook no lo persiste ni lo toca más allá de leer `uri`/`mimeType`.
- * El borrado post-upload lo hace `useChat.enviarFoto` (`borrarArchivoLocal`), mismo lugar y mismo
+ * `launchImageLibraryAsync` es siempre una copia en la caché de la app, también desde la galería
+ * (`MediaHandler.kt` de expo-image-picker 57): borrarlo no toca la foto original del teléfono. Este
+ * hook no lo persiste ni lo toca más allá de leer `uri`/`mimeType`. El borrado post-upload lo hace `useChat.enviarFoto` (`borrarArchivoLocal`), mismo lugar y mismo
  * motivo que el audio: el archivo tiene que seguir existiendo mientras el upload lo está leyendo.
  *
  * 🔴 **`mimeType` puede faltar** (Android con algunos `ContentProvider`, ver el tipo de
