@@ -22,7 +22,7 @@
  * y el bloque negro con el encabezado TAPEABLE "Actividad reciente" (→ `/recientes`) y su lista, que scrollea
  * adentro. El negro va abajo, en lo que ya pasó: en Mi día va arriba, en lo que hay que hacer.
  */
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { G, Path } from 'react-native-svg';
 /**
  * 🔴 **`ScrollView` sale de Gesture Handler, NO de `react-native`, y no es preferencia de estilo.**
@@ -145,7 +145,12 @@ function DibujoCasilla({ funcion, testID }: { funcion: FuncionKey; testID: strin
   );
 }
 
-const LADO_DIBUJO = 44;
+const LADO_DIBUJO = 36;
+
+/** Alto de las casillas según la letra del teléfono: el dibujo y dos renglones de nombre, sin recortar. */
+export function altoCasilla(escalaLetra: number): number {
+  return Math.max(96, 58 + 38 * escalaLetra);
+}
 
 /**
  * Las funciones OPERATIVAS, en orden. Es lo que el DoD del contrato exige que se vea sin scrollear, y
@@ -245,6 +250,7 @@ export function EscritorioFunciones({
   sinActividad = false,
 }: EscritorioFuncionesProps) {
   const tema = useTema();
+  const alto = altoCasilla(useWindowDimensions().fontScale);
 
   return (
     <View style={styles.contenedor}>
@@ -271,7 +277,7 @@ export function EscritorioFunciones({
                 // SM-I4 (oscuro): `superficieAlta` es el token del CAMPO aplanado (1,02:1 contra el lienzo): la
                 // casilla desaparecía. `superficie` es el de las cards (Tarjeta, SM-N45), ya medido legible en
                 // oscuro en device. En claro los dos son iguales: sin cambio.
-                style={[styles.tile, { backgroundColor: tema.color.superficie }]}
+                style={[styles.tile, { height: alto, backgroundColor: tema.color.superficie }]}
               >
                 <DibujoCasilla funcion={t.key} testID={`dibujo-${t.key}`} />
                 {/* `numberOfLines={2}` acota el peor caso: una etiqueta más larga que las actuales
@@ -348,7 +354,7 @@ export function EscritorioFunciones({
 
 const styles = StyleSheet.create({
   // `paddingTop` y la fila del avatar repiten los de `PantallaMiDia`: si no, el avatar saltaría al cambiar de capa.
-  contenedor: { flex: 1, paddingTop: 58, paddingHorizontal: 16, paddingBottom: 16 },
+  contenedor: { flex: 1, paddingTop: 58, paddingHorizontal: 16, paddingBottom: 0 },
   filaAvatar: { flexDirection: 'row', justifyContent: 'flex-end', paddingBottom: 8 },
   // El título se alinea con el contenido de las casillas (16 + 4), no flota suelto más adentro.
   titulo: { fontSize: 28, lineHeight: 32, paddingHorizontal: 4, paddingTop: 4, paddingBottom: 20 },
@@ -356,14 +362,13 @@ const styles = StyleSheet.create({
   filaGrid: { flexDirection: 'row', gap: 12 },
   // `flex:1` y NO un ancho fijo: sin scroll horizontal las tres columnas se reparten el ancho real
   // del teléfono, que es lo que hace que el grid entre igual en un 360 y en un 430.
-  // Alto FIJO: todas las casillas miden lo mismo aunque un rótulo ocupe dos renglones (con `minHeight` la
+  // Alto FIJO (`altoCasilla`): todas las casillas miden lo mismo aunque un rótulo ocupe dos renglones (con `minHeight` la
   // fila de «Inteligencia de Negocio» salía más alta que la otra). Dibujo arriba, nombre abajo a la izquierda.
   tile: {
     flex: 1,
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    height: 128,
-    paddingVertical: 14,
+    paddingVertical: 10,
     paddingHorizontal: 16,
     borderRadius: 22,
     borderWidth: 0,
