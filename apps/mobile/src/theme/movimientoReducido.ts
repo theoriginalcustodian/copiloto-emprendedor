@@ -36,16 +36,25 @@ import { AccessibilityInfo } from 'react-native';
  * Android, la app deja de latir en el momento.
  */
 export function useMovimientoReducido(): boolean {
-  const [reducido, setReducido] = useState(false);
+  return useMovimientoReducidoConocido() ?? false;
+}
+
+/**
+ * El mismo ajuste, distinguiendo «no» de «todavía no sé»: `null` hasta que Android conteste, o si la lectura falla.
+ * Para quien ante la duda no puede actuar como si las animaciones estuvieran prendidas (`BarraNavegacion`).
+ */
+export function useMovimientoReducidoConocido(): boolean | null {
+  const [reducido, setReducido] = useState<boolean | null>(null);
 
   useEffect(() => {
     let vivo = true;
     // El valor inicial llega por promesa. Si falla —plataforma sin soporte, mock incompleto— se
-    // queda en `false`: el default es la app COMO ES HOY. Un fallo de lectura no puede apagarle las
-    // animaciones a alguien que no las pidió apagar.
+    // queda en `null`: para las animaciones eso es `false`, la app COMO ES HOY. Un fallo de lectura no puede
+    // apagarle las animaciones a alguien que no las pidió apagar. Si un cambio en vivo llegó antes que la
+    // lectura inicial, gana el cambio: es más nuevo.
     AccessibilityInfo.isReduceMotionEnabled()
       .then((v) => {
-        if (vivo) setReducido(v === true);
+        if (vivo) setReducido((previo) => previo ?? v === true);
       })
       .catch(() => {});
 
