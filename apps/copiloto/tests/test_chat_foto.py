@@ -62,9 +62,11 @@ class _FakeComposioGateway:
 @pytest.fixture(autouse=True)
 def _mp_fernet_key_env(monkeypatch):
     monkeypatch.setenv("COPILOTO_FERNET_KEY", FernetCrypto.generate_key())
+    # Sin clave, el lector de renglones por defecto nunca sale a la red desde un test.
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
 
-def _build_app(*, require_tenant, extraer_ticket=None, adapter=None):
+def _build_app(*, require_tenant, extraer_ticket=None, adapter=None, extraer_renglones=None):
     adapter = adapter or _SpyAdapter()
     app = web_module.create_web_app(
         temporal_client=_FakeTemporal(),
@@ -76,6 +78,7 @@ def _build_app(*, require_tenant, extraer_ticket=None, adapter=None):
         mp_gateway=_FakeMpGateway(),
         composio_gateway=_FakeComposioGateway(),
         extraer_ticket=extraer_ticket,
+        extraer_renglones=extraer_renglones,
     )
     return app, adapter
 
@@ -253,3 +256,15 @@ def test_chat_foto_oversized_returns_413(monkeypatch):
     assert r.status_code == 413
     assert called["n"] == 0
     assert adapter.sent == []
+
+
+# --- E1.159: la card del chat trae los renglones -------------------------------------
+def test_chat_foto_card_trae_renglones_y_total_visto():
+    app, adapter = _build_app(require_tenant=_require_tenant_fixed("cid-A"),
+                              extraer_ticket=lambda b, ct: {"monto": 100},
+                              extraer_renglones=lambda b, ct: ["TOTAL 100,00"])
+    assert _post_foto(app).status_code == 200
+    data = adapter.sent[0]["card"]["data"]
+    assert data["renglones"] == ["TOTAL 100,00"]
+    assert data["monto_visto"] is True
+    assert data["monto"] == ""

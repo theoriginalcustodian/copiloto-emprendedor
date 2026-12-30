@@ -22,7 +22,10 @@ import logging
 import os
 import re
 import sys
+import threading
+import time
 import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Literal
@@ -723,6 +726,57 @@ def _default_extraer_ticket(imagen_bytes: bytes, content_type: str) -> dict:
         imagen_bytes, content_type=content_type or "image/jpeg")
 
 
+def _default_extraer_renglones(imagen_bytes: bytes, content_type: str) -> list[str]:
+    """Segunda lectura de la foto: lo impreso, renglón por renglón. Mismo modelo que la primera."""
+    return OpenAIVisionOCR().leer_renglones(imagen_bytes, content_type=content_type or "image/jpeg")
+
+
+# La segunda lectura es un agregado: no puede romper el gasto ni demorarlo más que esto después de la
+# primera. Como su hilo sigue vivo al vencer la espera, el lugar se libera recién cuando el hilo termina.
+ESPERA_RENGLONES_S = 8.0
+MAX_LECTURAS_RENGLONES = 3
+_lugares_renglones = threading.BoundedSemaphore(MAX_LECTURAS_RENGLONES)
+# Hilos propios: una lectura colgada no le quita lugar al resto de los `to_thread` del front-door.
+_hilos_renglones = ThreadPoolExecutor(MAX_LECTURAS_RENGLONES, thread_name_prefix="renglones")
+
+
+def _lanzar_renglones(extraer: Callable[[bytes, str], list], imagen_bytes: bytes,
+                      content_type: str) -> Future | None:
+    """Arranca la lectura sin esperarla; `None` si no hay lugar. En los registros va sólo si salió,
+    cuánto tardó y cuántos renglones: nunca el contenido (ni el mensaje del error, que puede traerlo)."""
+    if not _lugares_renglones.acquire(blocking=False):
+        _log.warning("renglones del ticket: sin lugar, se sigue sin ellos")
+        return None
+
+    def _leer() -> list:
+        desde = time.monotonic()
+        try:
+            renglones = extraer(imagen_bytes, content_type)
+            renglones = renglones if isinstance(renglones, list) else []
+            # `warning` y no `info`: sin `basicConfig` un `info` no llega a los registros del servidor.
+            _log.warning("renglones del ticket: leídos %d en %.1f s", len(renglones), time.monotonic() - desde)
+            return renglones
+        except Exception as e:  # noqa: BLE001 -- nada de acá puede tumbar la lectura del gasto
+            _log.warning("renglones del ticket: falló (%s) en %.1f s", type(e).__name__,
+                         time.monotonic() - desde)
+            return []
+        finally:
+            _lugares_renglones.release()
+
+    return _hilos_renglones.submit(_leer)
+
+
+async def _esperar_renglones(pedido: Future | None) -> list:
+    if pedido is None:
+        return []
+    futuro = asyncio.wrap_future(pedido)
+    listos, _ = await asyncio.wait({futuro}, timeout=ESPERA_RENGLONES_S)  # `wait` no cancela al vencer
+    if not listos:
+        _log.warning("renglones del ticket: no llegaron en %.1f s", ESPERA_RENGLONES_S)
+        return []
+    return futuro.result()
+
+
 # --- C4.1: barrera de alta (invite-token + allow-list), FAIL-CLOSED -----------------------------
 # El repo es público y el alta estaba abierta: cualquiera con `curl` creaba un tenant facturable, y
 # cualquier cuenta de Google se autoprovisionaba en `ensure-tenant`. `disable_signup:true` de GoTrue
@@ -896,6 +950,7 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
                    read_replies_fn: Callable[[str, str, int], list] | None = None,
                    transcribe: Callable[[bytes, str], str] | None = None,
                    extraer_ticket: Callable[[bytes, str], dict] | None = None,
+                   extraer_renglones: Callable[[bytes, str], list[str]] | None = None,
                    warm_fn: Callable[[str], bool] | None = None,
                    asegurar_tareas: Callable | None = None,
                    mp_start_refresh: Callable | None = None,
@@ -917,6 +972,9 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
     `GROQ_API_KEY` no esté seteado; solo revienta si `/chat/audio` recibe un request real sin key,
     y ahí la ruta lo traduce a 503). Los tests inyectan un fake.
 
+    `extraer_renglones(imagen_bytes, content_type) -> list[str]`: segunda lectura de la foto del ticket,
+    en paralelo con `extraer_ticket`; si falla o tarda, el gasto sale igual sin renglones.
+
     `warm_fn(cliente_id) -> bool` (opt-in, perceived latency): precalienta la memoria de largo plazo del
     tenant en `POST /warm` (el front lo dispara al abrir la app / volver a la pestaña de chat, ANTES del 1er
     mensaje → el grafo llega caliente y el 1er turno no paga el cache-miss). `None` (default) → `/warm` es
@@ -934,6 +992,7 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
         lambda cliente_id, session_id, after_id: _read_replies(conn_factory, cliente_id, session_id, after_id))
     transcribe = transcribe or _default_transcribe
     extraer_ticket = extraer_ticket or _default_extraer_ticket
+    extraer_renglones = extraer_renglones or _default_extraer_renglones
     crypto = FernetCrypto()
 
     # BUILDSHA (contrato 2026-09-28): leído UNA vez al arrancar el proceso (composition root, no por
@@ -1295,6 +1354,7 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
             # D6: el content_type declarado ya pasó el whitelist de arriba, pero eso es sólo lo que
             # dice el cliente -- acá se verifica que los bytes reales sean ese formato.
             raise HTTPException(status_code=415, detail="formato de imagen no soportado (jpg/png)")
+        renglones = _lanzar_renglones(extraer_renglones, imagen_bytes, content_type)
         try:
             extraido = await asyncio.to_thread(extraer_ticket, imagen_bytes, content_type)
         except RuntimeError as e:
@@ -1309,7 +1369,7 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
         if not extraido or not any(extraido.get(k) is not None
                                    for k in ("monto", "fecha", "proveedor", "categoria")):
             raise HTTPException(status_code=422, detail="no se reconoció un ticket en la imagen")
-        return construir_gasto_desde_foto(extraido)
+        return construir_gasto_desde_foto(extraido, renglones=await _esperar_renglones(renglones))
 
     @app.post("/chat/foto")
     async def chat_foto(session_id: str = Form(...), imagen: UploadFile = File(...),

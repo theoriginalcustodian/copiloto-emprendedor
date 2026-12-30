@@ -40,6 +40,17 @@ _PROMPT_BASE = (
     "NUNCA inventes un monto ni una fecha: null es siempre preferible a un valor inventado."
 )
 
+MAX_RENGLONES = 60
+_MAX_TOKENS_RENGLONES = 1500
+_ESPERA_RENGLONES_S = 20.0      # `urllib` corta por espera sin recibir datos, no por duración total
+_PROMPT_RENGLONES = (
+    "Transcribí el ticket de la imagen, renglón por renglón. Devolvé SOLO JSON (sin markdown) con la "
+    f'forma {{"renglones": ["...", "..."]}}, con hasta {MAX_RENGLONES} renglones. '
+    "Copiá lo que se ve, sin completar, corregir ni inventar. "
+    "Dejá afuera los datos del comprador y los números de tarjeta. "
+    'Si la imagen no es un ticket, devolvé {"renglones": []}.'
+)
+
 
 class OpenAIVisionOCR:
     """Cliente de OCR de tickets vía OpenAI Vision. `leer_ticket(imagen_bytes)` -> dict crudo del
@@ -59,19 +70,31 @@ class OpenAIVisionOCR:
         legible). Lanza si falta la key o falla la API (el caller decide qué HTTP status corresponde,
         mismo criterio que `GroqSTT.transcribe`). Respuesta no-JSON del modelo -> dict vacío (ningún
         campo se pre-carga, que es siempre el comportamiento seguro acá)."""
+        return self._pedir(self._prompt, imagen_bytes, content_type, 300, self._timeout)
+
+    def leer_renglones(self, imagen_bytes: bytes, *, content_type: str = "image/jpeg") -> list[str]:
+        """Lo impreso en el ticket, renglón por renglón. Mismos errores que `leer_ticket`; respuesta
+        cortada o sin la forma pedida -> lista vacía."""
+        leido = self._pedir(_PROMPT_RENGLONES, imagen_bytes, content_type, _MAX_TOKENS_RENGLONES,
+                            min(self._timeout, _ESPERA_RENGLONES_S))
+        renglones = leido.get("renglones")
+        return [r for r in renglones if isinstance(r, str)] if isinstance(renglones, list) else []
+
+    def _pedir(self, prompt: str, imagen_bytes: bytes, content_type: str, max_tokens: int,
+               timeout: float) -> dict:
         key = os.environ.get(self._api_key_env)
         if not key:
             raise RuntimeError(f"falta {self._api_key_env} en el env del worker")
         data_uri = f"data:{content_type};base64,{base64.b64encode(imagen_bytes).decode()}"
         payload = {"messages": [{"role": "user", "content": [
-            {"type": "text", "text": self._prompt},
+            {"type": "text", "text": prompt},
             {"type": "image_url", "image_url": {"url": data_uri}}]}]}
-        _aplicar_modelo(payload, self.model, 300)
+        _aplicar_modelo(payload, self.model, max_tokens)
         req = urllib.request.Request(
             self._url, data=json.dumps(payload).encode(), method="POST",
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
                      "User-Agent": "uc-clinic-agent/1.0"})
-        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             d = json.loads(resp.read().decode())
         texto = (d["choices"][0]["message"]["content"] or "").strip().strip("`")
         if texto.startswith("json"):

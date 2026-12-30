@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from gasto_desde_foto import construir_gasto_desde_foto
 
 
@@ -83,3 +85,81 @@ def test_origen_siempre_foto():
     g = construir_gasto_desde_foto({"monto": None, "fecha": None, "proveedor": None,
                                     "categoria": None})
     assert g["origen"] == "foto"
+
+
+# ── E1.159: renglones del ticket y cruce del total ──────────────────────────────────────────────────
+def _con(renglones, monto=186000):
+    return construir_gasto_desde_foto({"monto": monto}, renglones=renglones)
+
+
+def test_renglones_de_un_ticket_y_total_visto():
+    ticket = ["HOTEL INVENTADO", "Subtotal 153.719,01", "IVA 21% 32.280,99", "TOTAL ARS 186.000,00",
+              "Forma de pago: efectivo"]
+    g = _con(ticket)
+    assert g["renglones"] == ticket
+    assert g["monto_visto"] is True
+    assert g["monto"] == ""
+    assert _con(ticket, monto=153000)["monto_visto"] is False
+
+
+@pytest.mark.parametrize("renglon", [
+    "TOTAL ARS 186.000,00", "$186000", "186,000.00", "TOTAL: $ 186.000.", "Total 186000,00", "TOTAL -186.000,00"])
+def test_total_se_reconoce_en_distintas_escrituras(renglon):
+    assert _con([renglon])["monto_visto"] is True
+
+
+@pytest.mark.parametrize("renglon", [
+    "TOTAL 1.860,00", "TOTAL 86.000,00", "Comprobante 0003-186000", "CUIT 20-186000-9", "Ticket 0001860000",
+    "Fecha 18/60/00", "18.600,000"])
+def test_otros_numeros_no_son_el_total(renglon):
+    assert _con([renglon])["monto_visto"] is False
+
+
+@pytest.mark.parametrize("renglones,monto", [([], 186000), (None, 186000), (["TOTAL 5"], None)])
+def test_sin_renglones_o_sin_importe_no_se_sabe(renglones, monto):
+    assert _con(renglones, monto)["monto_visto"] is None
+
+
+def test_topes_y_el_total_cortado_igual_cuenta():
+    g = _con([f"item {i}" for i in range(60)] + ["TOTAL 186.000,00"])
+    assert len(g["renglones"]) == 60
+    assert g["monto_visto"] is True
+    g = _con(["x" * 130 + " TOTAL 186.000,00"])
+    assert len(g["renglones"][0]) == 120
+    assert g["monto_visto"] is True
+
+
+@pytest.mark.parametrize("crudo,tapado", [
+    ("Tarjeta 4111111111111111", "Tarjeta ************1111"),
+    ("Tarjeta 4111 1111 1111 1111 VISA", "Tarjeta ************1111 VISA"),
+    ("Tarjeta 4111-1111-1111-1111", "Tarjeta ************1111"),
+    ("AMEX 3782 822463 10005", "AMEX ***********0005"),
+    ("CAE 71234567890123", "CAE **********0123"),
+])
+def test_numeros_largos_salen_tapados(crudo, tapado):
+    assert _con([crudo])["renglones"] == [tapado]
+
+
+@pytest.mark.parametrize("renglon", [
+    "CUIT 30-71234567-8", "3 125000 375000", "Fecha 30/12/2026 18:43", "Tel 011 4000 1234"])
+def test_numeros_comunes_no_se_tapan(renglon):
+    assert _con([renglon])["renglones"] == [renglon]
+
+
+def test_tapa_antes_de_cortar():
+    g = _con(["x" * 110 + " 4111111111111111"])
+    assert "41111" not in g["renglones"][0]
+
+
+@pytest.mark.parametrize("basura", [[1, None, {"a": 1}, ["b"], "", "   ", "TOTAL 186.000,00"],
+                                    ["TOTAL\x00 186.000,00\ud800"]])
+def test_basura_en_la_lista_no_rompe(basura):
+    g = _con(basura)
+    assert g["renglones"] == ["TOTAL 186.000,00"]
+    assert g["monto_visto"] is True
+
+
+@pytest.mark.parametrize("basura", ["TOTAL 5", 7, {"renglones": ["a"]}])
+def test_renglones_que_no_son_lista(basura):
+    g = _con(basura)
+    assert g["renglones"] == [] and g["monto_visto"] is None
