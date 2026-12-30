@@ -22,7 +22,7 @@ jest.mock('react-native-gesture-handler', () => {
 });
 
 import { ThemeProvider } from '../theme/ThemeProvider';
-import { altoPestanaCon, desplazamientoCapa, opacidadRotuloAbierto, PanelFunciones } from './PanelFunciones';
+import { altoPestanaCon, desplazamientoCapa, opacidadContenido, opacidadRotuloAbierto, PanelFunciones } from './PanelFunciones';
 import { espacioSuperior } from './PanelDeslizable';
 
 async function envolver() {
@@ -178,6 +178,46 @@ describe('PanelFunciones — el escritorio colgado del borde de arriba (Ola 4)',
     await medirCapa();
     await act(async () => gesto('TapGestureHandler').onEnd({}, false));
     expect(abierto()).toBe(false);
+  });
+
+  // E1.157: abierta, la lista llega hasta la pestaña; cerrada, la pestaña mide lo de siempre y lo tapado no se ve.
+  describe('E1.157 — el lugar de la lista', () => {
+    const estilo = (id: string) =>
+      StyleSheet.flatten(screen.getByTestId(`panel-funciones-${id}`).props.style) as Record<string, number | string>;
+
+    it('abierta la pestaña mide 44, sin aire, y el contenido termina en su borde de arriba', async () => {
+      await medirCapa();
+      await act(async () => gesto('TapGestureHandler').onEnd({}, true));
+      expect(estilo('pestana')).toMatchObject({ position: 'absolute', bottom: 0, height: 44 });
+      expect(estilo('pestana').paddingTop).toBeUndefined();
+      expect(estilo('contenido').marginBottom).toBe(44);
+    });
+
+    it('cerrada la pestaña va fijada abajo con el alto de siempre', async () => {
+      await medirCapa();
+      expect(estilo('pestana')).toMatchObject({ position: 'absolute', bottom: 0, height: altoPestanaCon(0) });
+      expect(estilo('contenido').marginBottom).toBe(44);
+    });
+
+    it('cerrada el contenido no se ve; se ve entero apenas empieza a bajar', () => {
+      expect(opacidadContenido(0, 0)).toBe(0);
+      expect(opacidadContenido(-756, 756)).toBe(0);
+      expect(opacidadContenido(-756 * 0.975, 756)).toBeCloseTo(0.5);
+      expect(opacidadContenido(-756 * 0.9, 756)).toBe(1);
+      expect(opacidadContenido(0, 756)).toBe(1);
+    });
+
+    it('la capa del contenido lleva esa opacidad', async () => {
+      const espia = jest
+        .spyOn(Reanimated, 'useAnimatedStyle')
+        .mockImplementation(((actualizar: () => object) => actualizar()) as never);
+      try {
+        await envolver();
+        expect(estilo('contenido').opacity).toBe(0);
+      } finally {
+        espia.mockRestore();
+      }
+    });
   });
 
   it('el Pan sigue declarado: arrastrar abre/cierra, y el toque ya no vive SÓLO ahí', async () => {
