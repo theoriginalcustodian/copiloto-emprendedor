@@ -11,6 +11,7 @@ leído aparece en alguno: `None` si no hay con qué comparar. Ayuda a revisar, n
 from __future__ import annotations
 
 import re
+from datetime import date
 from decimal import Decimal
 
 from gasto_store import CATEGORIAS, LIMITES, hoy_del_negocio
@@ -35,7 +36,7 @@ def _importes(renglon: str):
     """Todos los números de un renglón que pueden ser plata, probando las dos lecturas de `.` y `,`."""
     for tramo in _TRAMO.findall(renglon):
         tramo = tramo.rstrip(".,")
-        if re.match(r"0\d", tramo):     # un importe no empieza con ceros: es un número de comprobante
+        if re.match(r"0(?!$|[.,]\d{1,2}$)", tramo):     # comprobante («00012345») o peso («0,500 kg»)
             continue
         if _CON_COMA.fullmatch(tramo):
             yield Decimal(tramo.replace(".", "").replace(",", "."))
@@ -60,18 +61,15 @@ def _limpios(renglones) -> list[str]:
     return [r for r in limpios if r]
 
 
-def _fecha_leida(valor, *, ahora=None) -> str:
-    """`fecha` de la card: la que leyó el OCR si es una fecha ISO válida, si no, hoy del negocio.
-    A diferencia de `_fecha_dictada` (voz), acá no hay lenguaje natural que resolver — el prompt le
-    pide al modelo YYYY-MM-DD directo; sólo hay que blindarse de que mienta el formato."""
-    if isinstance(valor, str) and valor.strip():
-        try:
-            from datetime import date
-            date.fromisoformat(valor.strip())
-            return valor.strip()
-        except ValueError:
-            pass          # el modelo mintió el formato -> cae al default de abajo, no es un fallo real
-    return hoy_del_negocio(ahora).isoformat()
+def _fecha_leida(valor) -> str | None:
+    """La fecha que leyó el OCR, o `None` si no leyó una fecha ISO válida. El prompt le pide al modelo
+    YYYY-MM-DD directo; sólo hay que blindarse de que mienta el formato."""
+    if not isinstance(valor, str):
+        return None
+    try:
+        return date.fromisoformat(valor.strip()).isoformat()
+    except ValueError:
+        return None
 
 
 def _monto_leido(valor) -> str | None:
@@ -103,6 +101,7 @@ def construir_gasto_desde_foto(extraido: dict, *, renglones: list[str] | None = 
     if categoria not in CATEGORIAS:
         categoria = "otros"          # el modelo inventó/no supo un rubro: cae en otros, no falla
     sugerido = _monto_leido(extraido.get("monto"))
+    fecha = _fecha_leida(extraido.get("fecha"))
     leidos = _limpios(renglones)
     visto = None                     # el cruce va ANTES de tapar y de cortar
     if leidos and sugerido is not None:
@@ -113,7 +112,8 @@ def construir_gasto_desde_foto(extraido: dict, *, renglones: list[str] | None = 
         "monto_sugerido": sugerido,
         "monto_visto": visto,
         "renglones": [_NUMERO_LARGO.sub(_tapar, r)[:MAX_LETRAS_RENGLON] for r in leidos[:MAX_RENGLONES]],
-        "fecha": _fecha_leida(extraido.get("fecha"), ahora=ahora),
+        "fecha": fecha or hoy_del_negocio(ahora).isoformat(),
+        "fecha_leida": fecha is not None,     # False: la de arriba es la de hoy, no la del ticket
         "categoria": categoria,
         "proveedor": _texto(extraido.get("proveedor"), LIMITES["proveedor"]),
         "medio_pago": None,          # una foto de ticket no dice el medio de pago; nunca se infiere

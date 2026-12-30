@@ -3,7 +3,7 @@ OCR (`vision.OpenAIVisionOCR`) al `data` de la card `gasto_propuesto` que consum
 `packages/core/src/chat/gastoPropuesto.ts`."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -179,3 +179,26 @@ def test_un_numero_con_ceros_adelante_no_es_el_total(renglon):
 
 def test_un_importe_menor_que_uno_sigue_contando():
     assert _con(["Redondeo 0,50"], monto=0.5)["monto_visto"] is True
+
+
+@pytest.mark.parametrize("cruda,leida", [
+    ("2026-07-15", True), (" 2026-07-15 ", True), (None, False), ("", False), ("15/07/2026", False),
+    ("2026-02-30", False), (20260715, False),
+])
+def test_E1159_dice_si_la_fecha_salio_del_ticket(cruda, leida):
+    ahora = datetime(2026, 12, 30, 15, tzinfo=timezone.utc)
+    g = construir_gasto_desde_foto({"monto": 100, "fecha": cruda}, ahora=ahora)
+    assert g["fecha_leida"] is leida
+    assert g["fecha"] == ("2026-07-15" if leida else "2026-12-30")
+
+
+def test_E1159_sin_la_clave_fecha_tampoco_dice_que_la_leyo():
+    assert construir_gasto_desde_foto({"monto": 100})["fecha_leida"] is False
+
+
+@pytest.mark.parametrize("renglon,monto,visto", [
+    ("Queso 0,500 kg", 500, False), ("Pan 0.750 kg", 750, False), ("Bolsa 0,50", 0.5, True),
+])
+def test_E1159_un_peso_con_tres_decimales_no_es_el_total(renglon, monto, visto):
+    g = construir_gasto_desde_foto({"monto": monto}, renglones=[renglon])
+    assert g["monto_visto"] is visto
