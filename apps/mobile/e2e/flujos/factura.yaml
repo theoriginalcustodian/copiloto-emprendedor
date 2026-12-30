@@ -44,9 +44,25 @@ tags: [factura]
     visible:
       id: facturacion-paso-items-descripcion-input
     timeout: 60000
+# Con una factura a medio armar no se ofrece empezar otra, ni dictar encima.
+- assertNotVisible:
+    id: facturacion-nueva-factura-pill
+- assertNotVisible:
+    id: chat-composer
 - tapOn:
     id: facturacion-paso-items-descripcion-input
 - inputText: Servicio de recorrido
+# Para empezar otra se sale con «atrás», que pregunta y deja seguir sin perder lo escrito.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+      - back
+      - assertVisible: "¿Salir sin guardar?"
+      - takeScreenshot: salir-sin-guardar
+      - tapOn: "Seguir cargando"
+      - assertVisible: "Servicio de recorrido"
 - tapOn:
     id: facturacion-paso-items-cantidad-input
 - inputText: "1"

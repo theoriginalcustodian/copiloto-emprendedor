@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, StyleSheet, Text } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, StyleSheet, Text } from 'react-native';
 
 import {
   avisoErrorTranscripcion,
@@ -33,6 +33,8 @@ export interface DockFuncionProps {
   onAudioCrudo?: (audio: ArchivoSubida, duracionSeg: number) => void;
   /** Ver `Composer.semilla`: para devolver al campo lo que no se pudo enviar. */
   semilla?: { texto: string; id: number } | null;
+  /** No se ve, pero sigue montado: conserva lo escrito a medias. */
+  oculto?: boolean;
 }
 
 /**
@@ -47,7 +49,7 @@ export interface DockFuncionProps {
  * `KeyboardAvoidingView` envuelve SÓLO al dock: sube con el teclado y le achica el lugar al scroll de arriba,
  * que ya maneja su propio teclado (`ScrollFormulario`).
  */
-export function DockFuncion({ onTexto, contexto, placeholder, disabled, onError, onAudioCrudo, semilla }: DockFuncionProps) {
+export function DockFuncion({ onTexto, contexto, placeholder, disabled, onError, onAudioCrudo, semilla, oculto = false }: DockFuncionProps) {
   const tema = useTema();
   // Duración del último dictado transcripto: alimenta el chip «Por voz · m:ss» (DoD FE1 #5).
   const [ultimaDuracionSeg, setUltimaDuracionSeg] = useState<number | null>(null);
@@ -59,6 +61,10 @@ export function DockFuncion({ onTexto, contexto, placeholder, disabled, onError,
     const id = setTimeout(() => setUltimaDuracionSeg(null), CHIP_VOZ_MS);
     return () => clearTimeout(id);
   }, [ultimaDuracionSeg]);
+
+  useEffect(() => {
+    if (oculto) Keyboard.dismiss();
+  }, [oculto]);
 
   async function alAudio(audio: ArchivoSubida, duracionSeg: number) {
     if (onAudioCrudo != null) {
@@ -83,7 +89,7 @@ export function DockFuncion({ onTexto, contexto, placeholder, disabled, onError,
   }
 
   return (
-    <KeyboardAvoidingView testID="dock-funcion" behavior="padding">
+    <KeyboardAvoidingView testID="dock-funcion" behavior="padding" style={oculto ? styles.oculto : undefined}>
       <DockSobreContenido>
       {ultimaDuracionSeg !== null && (
         <Text testID="dock-funcion-chip" style={[styles.chip, { color: tema.color.textoTenue }]}>
@@ -107,5 +113,6 @@ export function DockFuncion({ onTexto, contexto, placeholder, disabled, onError,
 }
 
 const styles = StyleSheet.create({
+  oculto: { display: 'none' },
   chip: { fontSize: 12, alignSelf: 'flex-end', paddingHorizontal: 18 },
 });

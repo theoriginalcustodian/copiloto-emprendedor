@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Keyboard } from 'react-native';
 
 // Jest (jest-expo) -- describe/it/expect/jest son globales, no se importan de vitest.
 
@@ -157,5 +158,30 @@ describe('DockFuncion -- SM-P14: sin barra de confirmación, y el chip no queda 
 
     await waitFor(() => expect(onTexto).toHaveBeenCalledWith('otro gasto', 'escrito'));
     expect(screen.queryByTestId('dock-funcion-chip')).toBeNull();
+  });
+});
+
+describe('DockFuncion oculto (E1.161)', () => {
+  const arbol = (oculto: boolean) => (
+    <ThemeProvider>
+      <DockFuncion onTexto={jest.fn()} contexto="gasto" placeholder="Anotá…" onError={jest.fn()} oculto={oculto} />
+    </ThemeProvider>
+  );
+
+  it('no se ve, cierra el teclado y conserva lo escrito a medias', async () => {
+    mockVoz.fase = 'inactivo';
+    const cerrar = jest.spyOn(Keyboard, 'dismiss');
+    const { rerender } = await render(arbol(false));
+    await fireEvent.changeText(screen.getByTestId('chat-composer'), 'facturale a');
+    expect(cerrar).not.toHaveBeenCalled();
+
+    await rerender(arbol(true));
+    expect(screen.getByTestId('dock-funcion', { includeHiddenElements: true })).not.toBeVisible();
+    expect(cerrar).toHaveBeenCalled();
+
+    await rerender(arbol(false));
+    expect(screen.getByTestId('dock-funcion')).toBeVisible();
+    expect(screen.getByTestId('chat-composer').props.value).toBe('facturale a');
+    cerrar.mockRestore();
   });
 });
