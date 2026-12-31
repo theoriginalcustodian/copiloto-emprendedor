@@ -3,7 +3,7 @@
  * quien guarda o manda es la misma función del botón.
  */
 
-import { formatearImporteSinCentavosCero, normalizarDecimal } from '../dinero/formatoDinero';
+import { decimalParaEditar, formatearImporteSinCentavosCero, normalizarDecimal } from '../dinero/formatoDinero';
 import { quedaRespuestaPendiente, type ChatMessage } from './chatMachine';
 import { clasificarChoices, sanitizarHitlRespondido } from './hitl';
 
@@ -232,13 +232,14 @@ export function decidirRespuesta({
 
 /** Los campos que se editan de cada tarjeta que se guarda. Nunca `renglones`. */
 const CAMPOS: Record<string, readonly string[]> = {
-  gasto_propuesto: ['monto', 'categoria', 'proveedor', 'medio_pago', 'descripcion', 'fecha'],
-  ingreso_propuesto: ['monto', 'medio', 'cliente_nombre', 'concepto', 'fecha'],
-  cliente_propuesto: ['nombre', 'doc_tipo', 'doc_nro', 'condicion_iva', 'domicilio', 'email', 'telefono', 'notas'],
-  presupuesto_propuesto: ['concepto', 'receptor', 'items', 'validez_dias', 'condiciones', 'fecha'],
+  gasto_propuesto: ['monto', 'categoria', 'proveedor', 'medio_pago', 'descripcion', 'fecha', 'origen'],
+  ingreso_propuesto: ['monto', 'medio', 'cliente_nombre', 'concepto', 'fecha', 'origen'],
+  cliente_propuesto: ['nombre', 'doc_tipo', 'doc_nro', 'condicion_iva', 'domicilio', 'email', 'telefono', 'notas', 'origen'],
+  presupuesto_propuesto: ['concepto', 'receptor', 'items'],
 };
 
 const canonico = (v: unknown) => (typeof v === 'string' ? normalizarDecimal(v) : v);
+const delServidor = (v: unknown) => (typeof v === 'string' ? normalizarDecimal(decimalParaEditar(v)) : v);
 
 export interface TarjetasEnviadas {
   total: number;
@@ -246,18 +247,30 @@ export interface TarjetasEnviadas {
 }
 
 /** Lo que viaja en `ChatRequest.tarjetas`: las que se guardan, hasta 3, las más nuevas, con los números canónicos. */
-export function tarjetasParaEnviar(abiertas: readonly TarjetaAbierta[]): TarjetasEnviadas | undefined {
+export function tarjetasParaEnviar(
+  abiertas: readonly TarjetaAbierta[],
+  borradorDe: (id: string) => Record<string, unknown>,
+): TarjetasEnviadas | undefined {
   const seGuardan = abiertas.filter((t) => CAMPOS[t.tipo]);
   if (seGuardan.length === 0) return undefined;
   const lista = seGuardan.slice(-MAX_TARJETAS_ENVIADAS).map((t) => {
+    const borrador = borradorDe(t.id);
     const data: Record<string, unknown> = {};
-    for (const campo of CAMPOS[t.tipo]!) if (t.data[campo] !== undefined) data[campo] = t.data[campo];
-    if (data.monto !== undefined) data.monto = canonico(data.monto);
+    for (const campo of CAMPOS[t.tipo]!) {
+      const valor = campo in borrador ? borrador[campo] : t.data[campo];
+      if (valor !== undefined) data[campo] = valor;
+    }
+    if (t.tipo === 'gasto_propuesto' && !('monto' in borrador)) {
+      const mostrado = t.data.monto || t.data.monto_sugerido;
+      if (mostrado) data.monto = mostrado;
+    }
+    if (data.monto !== undefined) data.monto = ('monto' in borrador ? canonico : delServidor)(data.monto);
     if (Array.isArray(data.items)) {
+      const numero = 'items' in borrador ? canonico : delServidor;
       data.items = (data.items as Record<string, unknown>[]).map((i) => ({
         ...i,
-        cantidad: canonico(i.cantidad),
-        precio_unitario: canonico(i.precio_unitario),
+        cantidad: numero(i.cantidad),
+        precio_unitario: numero(i.precio_unitario),
       }));
     }
     return { id: t.id, kind: t.tipo, data };

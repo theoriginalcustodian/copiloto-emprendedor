@@ -85,3 +85,25 @@ describe('FormularioCliente — rótulo del botón', () => {
     expect(boton).not.toHaveTextContent('Dar de alta');
   });
 });
+
+describe('FormularioCliente — cliente repetido en el alta a mano', () => {
+  it('(v) al cambiar el nombre, «Guardar» vuelve a pedir, sin forzar', async () => {
+    crearMock.mockReset();
+    crearMock
+      .mockResolvedValueOnce({ status: 'duplicado', duplicado: { por: 'nombre', dueno: null } } as never)
+      .mockResolvedValue({ status: 'ok', cliente: CLIENTE_CREADO });
+    await render(
+      <ThemeProvider>
+        <FormularioCliente onGuardado={() => {}} onDuplicado={() => {}} onAbrirCliente={() => {}} onCancelar={() => {}} />
+      </ThemeProvider>,
+    );
+    await fireEvent.changeText(screen.getByTestId('formulario-cliente-nombre-input'), 'Ana');
+    await fireEvent.press(screen.getByTestId('formulario-cliente-guardar'));
+    await screen.findByTestId('formulario-cliente-homonimo');
+    await fireEvent.changeText(screen.getByTestId('formulario-cliente-nombre-input'), 'Ana Gómez');
+    await fireEvent.press(screen.getByTestId('formulario-cliente-guardar'));
+    await waitFor(() => expect(crearMock).toHaveBeenCalledTimes(2));
+    expect(crearMock.mock.calls[1]![0].nombre).toBe('Ana Gómez');
+    expect(crearMock.mock.calls[1]![1]).not.toHaveProperty('forzar');
+  });
+});

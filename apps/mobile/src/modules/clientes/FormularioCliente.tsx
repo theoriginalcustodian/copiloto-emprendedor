@@ -262,7 +262,6 @@ export function FormularioCliente({
 
   async function guardar(forzar = false): Promise<Resultado> {
     if (candado.current) return { estado: 'en_curso' };
-    if (homonimo != null && !forzar) return { estado: 'pregunta', texto: textoHomonimo(homonimo) };
     if (!puedeGuardar) {
       const motivo = 'Falta el nombre.';
       setError(motivo);
