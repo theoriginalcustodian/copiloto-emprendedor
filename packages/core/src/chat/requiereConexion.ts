@@ -109,9 +109,11 @@ export interface ConexionPendiente {
  * último mensaje del usuario anterior a la card — el cliente ya lo tiene, el backend no lo devuelve.
  */
 export function conexionPendienteDelHilo(
-  messages: readonly ChatMessage[],
+  mensajes: readonly ChatMessage[],
   descartados: ReadonlySet<string>,
 ): ConexionPendiente | null {
+  // Lo que se contestó sin salir de la app no es un pedido ni corre la conversación.
+  const messages = mensajes.filter((m) => !m.soloLocal);
   const ultimo = messages[messages.length - 1];
   if (ultimo == null || ultimo.role !== 'assistant' || descartados.has(ultimo.id)) return null;
   const conexion = leerRequiereConexion(ultimo.card);

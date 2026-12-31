@@ -144,6 +144,25 @@ describe('conexionPendienteDelHilo', () => {
   });
 });
 
+describe('(q) conexionPendienteDelHilo no mira lo que se contestó sin salir de la app', () => {
+  const local = (id: string): ChatMessage => ({ ...user(id, 'sí'), soloLocal: true });
+
+  it('un «sí» local antes del «conectá X» no reemplaza al pedido', () => {
+    const p = conexionPendienteDelHilo([user('1', 'mandale un mail a Juan'), local('2'), asistente('3', CARD)], new Set());
+    expect(p?.textoOriginal).toBe('mandale un mail a Juan');
+  });
+
+  it('un «sí» local después no cierra la hoja ni pierde el pedido', () => {
+    const p = conexionPendienteDelHilo([user('1', 'mandale un mail a Juan'), asistente('2', CARD), local('3')], new Set());
+    expect(p?.mensajeId).toBe('2');
+    expect(p?.textoOriginal).toBe('mandale un mail a Juan');
+  });
+
+  it('si antes sólo hay locales, no hay texto que reenviar', () => {
+    expect(conexionPendienteDelHilo([local('1'), asistente('2', CARD)], new Set())?.textoOriginal).toBeNull();
+  });
+});
+
 describe('conexionEstablecida', () => {
   it('sólo es true si el catálogo re-consultado dice conectado; toda falla es false', async () => {
     const { vi } = await import('vitest');

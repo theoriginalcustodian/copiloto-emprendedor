@@ -6088,7 +6088,7 @@
       "falta_en": "web",
       "fecha": "2026-12-31",
       "id": "chat-nota",
-      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "motivo": "El aviso bajo la burbuja de lo que se contestó sin salir de la app. La web lo suma en E1.169, que saca esta entrada.",
       "pantalla": "modules/chat"
     },
     "modules/chat::chat-nota-opciones": {
@@ -6098,7 +6098,7 @@
       "falta_en": "web",
       "fecha": "2026-12-31",
       "id": "chat-nota-opciones",
-      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "motivo": "Los botones para elegir qué tarjeta se está contestando. La web lo suma en E1.169, que saca esta entrada.",
       "pantalla": "modules/chat"
     },
     "modules/chat::chat-sin-guardar": {
@@ -6108,7 +6108,7 @@
       "falta_en": "web",
       "fecha": "2026-12-31",
       "id": "chat-sin-guardar",
-      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "motivo": "La línea que recuerda, bajo una respuesta posterior, lo que sigue sin guardar. La web lo suma en E1.169, que saca esta entrada.",
       "pantalla": "modules/chat"
     },
     "modules/chat::tarjeta-bloqueada": {
@@ -6118,7 +6118,7 @@
       "falta_en": "web",
       "fecha": "2026-12-31",
       "id": "tarjeta-bloqueada",
-      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "motivo": "La tarjeta corregida que todavía no se puede usar. La web lo suma en E1.169, que saca esta entrada.",
       "pantalla": "modules/chat"
     },
     "modules/chat::tarjeta-corregida": {
@@ -6128,7 +6128,7 @@
       "falta_en": "web",
       "fecha": "2026-12-31",
       "id": "tarjeta-corregida",
-      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "motivo": "La tarjeta anterior, achicada porque otra la reemplazó. La web lo suma en E1.169, que saca esta entrada.",
       "pantalla": "modules/chat"
     },
     "modules/gastos::gasto-parecido-mismo": {
@@ -6138,7 +6138,7 @@
       "falta_en": "web",
       "fecha": "2026-12-31",
       "id": "gasto-parecido-mismo",
-      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "motivo": "El botón «Es el mismo» de la pregunta por un gasto parecido. La web lo suma en E1.169, que saca esta entrada.",
       "pantalla": "modules/gastos"
     },
     "modules/gastos::gasto-parecido-otro": {
@@ -6148,7 +6148,7 @@
       "falta_en": "web",
       "fecha": "2026-12-31",
       "id": "gasto-parecido-otro",
-      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "motivo": "El botón «Es otro» de la pregunta por un gasto parecido. La web lo suma en E1.169, que saca esta entrada.",
       "pantalla": "modules/gastos"
     },
     "modules/gastos::gasto-parecido-pregunta": {
@@ -6158,7 +6158,7 @@
       "falta_en": "web",
       "fecha": "2026-12-31",
       "id": "gasto-parecido-pregunta",
-      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "motivo": "La pregunta de si un gasto parecido es otro o el mismo. La web lo suma en E1.169, que saca esta entrada.",
       "pantalla": "modules/gastos"
     }
   }
