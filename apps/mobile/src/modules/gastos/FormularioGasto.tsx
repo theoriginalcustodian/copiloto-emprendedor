@@ -16,6 +16,7 @@ import {
   esDecimal,
   esDecimalPositivo,
   esResultadoIncierto,
+  fechaParaConfirmar,
   formatearFechaLarga,
   formatearImporte,
   hoyArgentinaISO,
@@ -42,6 +43,7 @@ import {
   useCamposAbiertos,
 } from '../../theme/ResumenTarjeta';
 import { useTema } from '../../theme/ThemeProvider';
+import { ACOMODAR_MS, useRevelarCampo } from '../../theme/glass/campos/ScrollFormulario';
 import { LoLeidoDelTicket } from './LoLeidoDelTicket';
 
 /**
@@ -146,6 +148,52 @@ function Aviso({ texto, testID, alerta = false }: { texto: string; testID: strin
   );
 }
 
+/** La pregunta por una fecha dudosa, en el lugar de los botones. Esperan a que termine de acomodarse. */
+function PreguntaFecha({
+  texto,
+  deshabilitado,
+  onSi,
+  onCambiar,
+}: {
+  texto: string;
+  deshabilitado: boolean;
+  onSi: () => void;
+  onCambiar: () => void;
+}) {
+  const tema = useTema();
+  const revelar = useRevelarCampo();
+  const caja = useRef<View>(null);
+  const [quieta, setQuieta] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <View
+      ref={caja}
+      testID="gasto-fecha-pregunta"
+      onLayout={() => caja.current != null && revelar(caja.current)}
+      style={{ gap: tema.espacio.md, paddingVertical: tema.espacio.md }}
+    >
+      <Text accessibilityRole="alert" style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+        {texto}
+      </Text>
+      <FilaBotones
+        botones={[
+          { etiqueta: 'Cambiarla', onPress: onCambiar, deshabilitado: !quieta, testID: 'gasto-fecha-cambiarla' },
+          {
+            etiqueta: 'Sí, es esa',
+            onPress: onSi,
+            variante: 'primario',
+            deshabilitado: !quieta || deshabilitado,
+            testID: 'gasto-fecha-si',
+          },
+        ]}
+      />
+    </View>
+  );
+}
+
 export function FormularioGasto({
   origen,
   iniciales,
@@ -210,6 +258,15 @@ export function FormularioGasto({
       : null;
 
   const puedeGuardar = esDecimalPositivo(monto) && !guardando && (!conFecha || fecha !== '');
+
+  // La fecha que trajo la propuesta y nadie cambió se pregunta antes de guardar si es dudosa.
+  const [preguntada, setPreguntada] = useState<string | null>(null);
+  const confirmada = useRef<string | null>(null);
+  const dudaDeFecha = () =>
+    fechaPropuesta && fecha === iniciales?.fecha && confirmada.current !== fecha
+      ? fechaParaConfirmar(fecha, hoyArgentinaISO(Date.now()))
+      : null;
+  const pregunta = preguntada === fecha ? dudaDeFecha() : null;
 
   function liberar(mensaje: string | null) {
     candado.current = false;
@@ -318,6 +375,10 @@ export function FormularioGasto({
 
   async function guardar() {
     if (candado.current) return;
+    if (dudaDeFecha() != null) {
+      setPreguntada(fecha);
+      return;
+    }
     candado.current = true;
     setGuardando(true);
     setError(null);
@@ -373,6 +434,12 @@ export function FormularioGasto({
         if (!vivo.current) onReleer?.();
       }
     }
+  }
+
+  function confirmarFecha() {
+    confirmada.current = fecha;
+    setPreguntada(null);
+    void guardar();
   }
 
   if (resumido) {
@@ -503,15 +570,27 @@ export function FormularioGasto({
           </Text>
         )}
 
-        <AccionesResumen
-          testID="gasto-acciones"
-          testIDGuardar="gasto-guardar"
-          testIDCancelar="gasto-cancelar"
-          etiquetaGuardar={guardando ? 'Guardando…' : 'Guardar el gasto'}
-          deshabilitado={!puedeGuardar}
-          onGuardar={() => void guardar()}
-          onCancelar={cancelar}
-        />
+        {pregunta != null ? (
+          <PreguntaFecha
+            texto={pregunta}
+            deshabilitado={!puedeGuardar}
+            onSi={confirmarFecha}
+            onCambiar={() => {
+              setPreguntada(null);
+              abrir('fecha');
+            }}
+          />
+        ) : (
+          <AccionesResumen
+            testID="gasto-acciones"
+            testIDGuardar="gasto-guardar"
+            testIDCancelar="gasto-cancelar"
+            etiquetaGuardar={guardando ? 'Guardando…' : 'Guardar el gasto'}
+            deshabilitado={!puedeGuardar}
+            onGuardar={() => void guardar()}
+            onCancelar={cancelar}
+          />
+        )}
       </ResumenTarjeta>
     );
   }
@@ -589,19 +668,28 @@ export function FormularioGasto({
         </Text>
       )}
 
-      <FilaBotones
-        testID="gasto-acciones"
-        botones={[
-          { etiqueta: 'Cancelar', onPress: cancelar, testID: 'gasto-cancelar' },
-          {
-            etiqueta: guardando ? 'Guardando…' : corrige != null ? 'Guardar los cambios' : 'Guardar el gasto',
-            onPress: () => void guardar(),
-            variante: 'primario',
-            deshabilitado: !puedeGuardar,
-            testID: 'gasto-guardar',
-          },
-        ]}
-      />
+      {pregunta != null ? (
+        <PreguntaFecha
+          texto={pregunta}
+          deshabilitado={!puedeGuardar}
+          onSi={confirmarFecha}
+          onCambiar={() => setPreguntada(null)}
+        />
+      ) : (
+        <FilaBotones
+          testID="gasto-acciones"
+          botones={[
+            { etiqueta: 'Cancelar', onPress: cancelar, testID: 'gasto-cancelar' },
+            {
+              etiqueta: guardando ? 'Guardando…' : corrige != null ? 'Guardar los cambios' : 'Guardar el gasto',
+              onPress: () => void guardar(),
+              variante: 'primario',
+              deshabilitado: !puedeGuardar,
+              testID: 'gasto-guardar',
+            },
+          ]}
+        />
+      )}
     </View>
   );
 }

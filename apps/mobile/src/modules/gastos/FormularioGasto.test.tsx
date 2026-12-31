@@ -735,3 +735,90 @@ describe('FormularioGasto — el gasto que sale de la foto (E1.158)', () => {
     expect(screen.getByTestId('gasto-monto-input').props.placeholder).toBe('Ej.: 15.000,50');
   });
 });
+
+describe('FormularioGasto — una fecha dudosa se pregunta antes de guardar (E1.170)', () => {
+  const PREGUNTA = 'La fecha es 22 de septiembre de 2025. ¿Está bien?';
+  const VIEJA = { monto: '1500.00', fecha: '2025-09-22' };
+  const GUARDADO = { id: 7, monto: '1500.00', categoria: 'otros', origen: 'foto', fecha: '2025-09-22' } as unknown as Gasto;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers({ now: new Date('2026-12-31T12:00:00-03:00') });
+    crearMock.mockResolvedValue({ status: 'ok', gasto: GUARDADO });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  async function montar(props: Partial<ComponentProps<typeof FormularioGasto>> = {}) {
+    await render(
+      <ThemeProvider>
+        <FormularioGasto origen="foto" iniciales={VIEJA} onCreado={jest.fn()} onCancelar={jest.fn()} {...props} />
+      </ThemeProvider>,
+    );
+  }
+  const tocar = (id: string) => act(async () => { fireEvent.press(screen.getByTestId(id)); });
+  const escribir = (id: string, v: string) => act(async () => { fireEvent.changeText(screen.getByTestId(id), v); });
+  const acomodar = () => act(async () => { jest.advanceTimersByTime(600); });
+
+  describe.each([
+    ['foto', false],
+    ['foto', true],
+    ['voz', false],
+    ['voz', true],
+  ] as const)('origen=%s resumido=%s', (origen, resumido) => {
+    it('Guardar no manda nada y pregunta', async () => {
+      await montar({ origen, resumido });
+      await tocar('gasto-guardar');
+      expect(crearMock).not.toHaveBeenCalled();
+      expect(screen.getByText(PREGUNTA)).toBeTruthy();
+      expect(screen.queryByTestId('gasto-guardar')).toBeNull();
+    });
+
+    it('«Sí, es esa» guarda una sola vez con esa fecha, aun con doble toque', async () => {
+      await montar({ origen, resumido });
+      await tocar('gasto-guardar');
+      await tocar('gasto-fecha-si');
+      expect(crearMock).not.toHaveBeenCalled();
+      await acomodar();
+      const si = screen.getByTestId('gasto-fecha-si');
+      await act(async () => {
+        fireEvent.press(si);
+        fireEvent.press(si);
+      });
+      expect(crearMock).toHaveBeenCalledTimes(1);
+      expect(crearMock.mock.calls[0]![0]).toMatchObject({ fecha: '2025-09-22' });
+    });
+
+    it('«Cambiarla» y una fecha escrita a mano guardan sin volver a preguntar', async () => {
+      await montar({ origen, resumido });
+      await tocar('gasto-guardar');
+      await acomodar();
+      await tocar('gasto-fecha-cambiarla');
+      expect(crearMock).not.toHaveBeenCalled();
+      await escribir('gasto-fecha-anio', '2026');
+      await tocar('gasto-guardar');
+      expect(crearMock).toHaveBeenCalledTimes(1);
+      expect(crearMock.mock.calls[0]![0]).toMatchObject({ fecha: '2026-09-22' });
+    });
+  });
+
+  it.each([false, true])('una fecha vieja escrita a mano no pregunta (resumido=%s)', async (resumido) => {
+    await montar({ iniciales: { monto: '1500.00', fecha: '2026-12-30' }, resumido });
+    if (resumido) await tocar('gasto-fecha-cambiar');
+    await escribir('gasto-fecha-anio', '2025');
+    await tocar('gasto-guardar');
+    expect(crearMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('el alta a mano no pregunta', async () => {
+    await montar({ origen: 'manual', iniciales: undefined });
+    await escribir('gasto-monto-input', '1500');
+    await tocar('gasto-guardar');
+    expect(crearMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('corregir un gasto viejo no pregunta', async () => {
+    await montar({ origen: 'manual', iniciales: undefined, corrige: { ...GUARDADO, fecha: '2025-09-22' } });
+    await tocar('gasto-guardar');
+    expect(screen.queryByTestId('gasto-fecha-pregunta')).toBeNull();
+  });
+});

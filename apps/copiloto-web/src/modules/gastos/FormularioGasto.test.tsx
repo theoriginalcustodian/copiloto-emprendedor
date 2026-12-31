@@ -622,3 +622,76 @@ describe('FormularioGasto — el gasto que sale de la foto (E1.158)', () => {
     expect(screen.getByTestId('gasto-monto')).toHaveAttribute('placeholder', 'Ej.: 15.000,50');
   });
 });
+
+describe('FormularioGasto — una fecha dudosa se pregunta antes de guardar (E1.170)', () => {
+  const PREGUNTA = 'La fecha es 22 de septiembre de 2025. ¿Está bien?';
+  const VIEJA = { monto: '1500.00', fecha: '2025-09-22' };
+  const GUARDADO = { id: 7, monto: '1500.00', categoria: 'otros', origen: 'foto', fecha: '2025-09-22' } as unknown as Gasto;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ now: new Date('2026-12-31T12:00:00-03:00') });
+    mockCrear.mockResolvedValue({ status: 'ok', gasto: GUARDADO });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function montar(props: Partial<ComponentProps<typeof FormularioGasto>> = {}) {
+    render(<FormularioGasto origen="foto" iniciales={VIEJA} onCreado={vi.fn()} onCancelar={vi.fn()} {...props} />);
+  }
+  const escribir = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+  const tocar = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)); });
+  const acomodar = () => act(async () => { vi.advanceTimersByTime(600); });
+
+  it.each(['foto', 'voz'] as const)('Guardar no manda nada y pregunta (%s)', async (origen) => {
+    montar({ origen });
+    await tocar('gasto-guardar');
+    expect(mockCrear).not.toHaveBeenCalled();
+    expect(screen.getByText(PREGUNTA)).toBeInTheDocument();
+    expect(screen.queryByTestId('gasto-guardar')).toBeNull();
+  });
+
+  it('«Sí, es esa» guarda una sola vez con esa fecha, aun con doble toque', async () => {
+    montar();
+    await tocar('gasto-guardar');
+    expect(screen.getByTestId('gasto-fecha-si')).toBeDisabled();
+    await acomodar();
+    const si = screen.getByTestId('gasto-fecha-si');
+    await act(async () => {
+      fireEvent.click(si);
+      fireEvent.click(si);
+    });
+    expect(mockCrear).toHaveBeenCalledTimes(1);
+    expect(mockCrear.mock.calls[0]![0]).toMatchObject({ fecha: '2025-09-22' });
+  });
+
+  it('«Cambiarla» y una fecha escrita a mano guardan sin volver a preguntar', async () => {
+    montar();
+    await tocar('gasto-guardar');
+    await acomodar();
+    await tocar('gasto-fecha-cambiarla');
+    escribir('gasto-fecha', '2026-09-22');
+    await tocar('gasto-guardar');
+    expect(mockCrear).toHaveBeenCalledTimes(1);
+    expect(mockCrear.mock.calls[0]![0]).toMatchObject({ fecha: '2026-09-22' });
+  });
+
+  it('una fecha vieja escrita a mano no pregunta', async () => {
+    montar({ iniciales: { monto: '1500.00', fecha: '2026-12-30' } });
+    escribir('gasto-fecha', '2025-09-22');
+    await tocar('gasto-guardar');
+    expect(mockCrear).toHaveBeenCalledTimes(1);
+  });
+
+  it('el alta a mano no pregunta', async () => {
+    montar({ origen: 'manual', iniciales: undefined });
+    escribir('gasto-monto', '1500');
+    await tocar('gasto-guardar');
+    expect(mockCrear).toHaveBeenCalledTimes(1);
+  });
+
+  it('corregir un gasto viejo no pregunta', async () => {
+    montar({ origen: 'manual', iniciales: undefined, corrige: GUARDADO });
+    await tocar('gasto-guardar');
+    expect(screen.queryByTestId('gasto-fecha-pregunta')).toBeNull();
+  });
+});

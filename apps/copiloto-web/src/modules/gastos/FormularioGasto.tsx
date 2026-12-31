@@ -15,6 +15,7 @@ import {
   esDecimal,
   esDecimalPositivo,
   esResultadoIncierto,
+  fechaParaConfirmar,
   hoyArgentinaISO,
   normalizarDecimal,
   type CambiosGasto,
@@ -25,6 +26,7 @@ import {
 
 import { Button, useFocoAlMontar } from '../../design-system';
 import { generarId } from '../../util/id';
+import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
 import { LoLeidoDelTicket } from './LoLeidoDelTicket';
 
 /**
@@ -88,6 +90,42 @@ export interface FormularioGastoProps {
 /** Se dice al salir del campo: el botón queda deshabilitado y sin esto no se sabría por qué. */
 const AVISO_MONTO = 'Revisá el monto: escribilo como 1.500,50.';
 
+/** La pregunta por una fecha dudosa, en el lugar de los botones. Esperan a que termine de acomodarse. */
+function PreguntaFecha({
+  texto,
+  deshabilitado,
+  onSi,
+  onCambiar,
+}: {
+  texto: string;
+  deshabilitado: boolean;
+  onSi: () => void;
+  onCambiar: () => void;
+}) {
+  const caja = useRef<HTMLDivElement>(null);
+  const [quieta, setQuieta] = useState(false);
+  useEffect(() => {
+    caja.current?.scrollIntoView?.({ block: 'nearest' });
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div ref={caja} data-testid="gasto-fecha-pregunta">
+      <p className="formulario-gasto__pregunta" role="alert">
+        {texto}
+      </p>
+      <div className="formulario-gasto__acciones">
+        <Button type="button" variant="cancel" onClick={onCambiar} disabled={!quieta} data-testid="gasto-fecha-cambiarla">
+          Cambiarla
+        </Button>
+        <Button type="button" onClick={onSi} disabled={!quieta || deshabilitado} data-testid="gasto-fecha-si">
+          Sí, es esa
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function FormularioGasto({
   origen,
   iniciales,
@@ -143,6 +181,15 @@ export function FormularioGasto({
       : null;
 
   const puedeGuardar = esDecimalPositivo(monto) && !guardando && (!conFecha || fecha !== '');
+
+  // La fecha que trajo la propuesta y nadie cambió se pregunta antes de guardar si es dudosa.
+  const [preguntada, setPreguntada] = useState<string | null>(null);
+  const confirmada = useRef<string | null>(null);
+  const dudaDeFecha = () =>
+    fechaPropuesta && fecha === iniciales?.fecha && confirmada.current !== fecha
+      ? fechaParaConfirmar(fecha, hoyArgentinaISO(Date.now()))
+      : null;
+  const pregunta = preguntada === fecha ? dudaDeFecha() : null;
 
   function liberar(mensaje: string | null) {
     candado.current = false;
@@ -227,9 +274,23 @@ export function FormularioGasto({
     }
   }
 
-  async function guardar(event: FormEvent) {
+  function alEnviar(event: FormEvent) {
     event.preventDefault();
+    void guardar();
+  }
+
+  function confirmarFecha() {
+    confirmada.current = fecha;
+    setPreguntada(null);
+    void guardar();
+  }
+
+  async function guardar() {
     if (!puedeGuardar || candado.current) return;
+    if (dudaDeFecha() != null) {
+      setPreguntada(fecha);
+      return;
+    }
     candado.current = true;
     setGuardando(true);
     setError(null);
@@ -278,7 +339,7 @@ export function FormularioGasto({
   }
 
   return (
-    <form ref={foco} className="formulario-gasto" data-testid="formulario-gasto" onSubmit={(e) => void guardar(e)}>
+    <form ref={foco} className="formulario-gasto" data-testid="formulario-gasto" onSubmit={alEnviar}>
       {/* BL-C4: de dónde salió lo que se está confirmando. Es lo que le dice al usuario cuánto
           confiar en los valores precargados (una lectura de foto o de voz vs. algo que tipeó él). */}
       {corrige != null ? (
@@ -388,14 +449,23 @@ export function FormularioGasto({
         </p>
       )}
 
-      <div className="formulario-gasto__acciones" data-testid="gasto-acciones">
-        <Button type="button" variant="cancel" onClick={cancelar} data-testid="gasto-cancelar">
-          Cancelar
-        </Button>
-        <Button type="submit" disabled={!puedeGuardar} data-testid="gasto-guardar">
-          {guardando ? 'Guardando…' : corrige != null ? 'Guardar los cambios' : 'Guardar el gasto'}
-        </Button>
-      </div>
+      {pregunta != null ? (
+        <PreguntaFecha
+          texto={pregunta}
+          deshabilitado={!puedeGuardar}
+          onSi={confirmarFecha}
+          onCambiar={() => setPreguntada(null)}
+        />
+      ) : (
+        <div className="formulario-gasto__acciones" data-testid="gasto-acciones">
+          <Button type="button" variant="cancel" onClick={cancelar} data-testid="gasto-cancelar">
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={!puedeGuardar} data-testid="gasto-guardar">
+            {guardando ? 'Guardando…' : corrige != null ? 'Guardar los cambios' : 'Guardar el gasto'}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }
