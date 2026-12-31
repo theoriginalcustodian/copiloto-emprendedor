@@ -49,6 +49,8 @@ export interface GastoPropuesto {
    * la fecha equivocada — y en los días 30 y 31 eso lo mueve de MES, o sea del resumen.
    */
   fecha: string;
+  /** Sólo foto. `false`: la fecha no se leyó y `fecha` es la del día del envío. Ausente: no se sabe. */
+  fechaLeida?: boolean;
   categoria: CategoriaGasto;
   proveedor: string | null;
   medioPago: string | null;
@@ -60,14 +62,15 @@ export interface GastoPropuesto {
 /** Tope de renglones que la app muestra, aunque lleguen más. */
 export const MAX_RENGLONES_TICKET = 60;
 
-/** `renglones` y `monto_visto` de la lectura de un ticket. Vacío o mal formado es igual que no venir. */
-function datosDelTicket(d: Record<string, unknown>): Pick<GastoPropuesto, 'renglones' | 'montoVisto'> {
+/** `renglones`, `monto_visto` y `fecha_leida` de la lectura de un ticket. Vacío o mal formado es igual que no venir. */
+function datosDelTicket(d: Record<string, unknown>): Pick<GastoPropuesto, 'renglones' | 'montoVisto' | 'fechaLeida'> {
   const renglones = Array.isArray(d.renglones)
     ? d.renglones.filter((r): r is string => texto(r) != null).slice(0, MAX_RENGLONES_TICKET)
     : [];
   return {
     ...(renglones.length > 0 ? { renglones } : {}),
     ...(typeof d.monto_visto === 'boolean' ? { montoVisto: d.monto_visto } : {}),
+    ...(typeof d.fecha_leida === 'boolean' ? { fechaLeida: d.fecha_leida } : {}),
   };
 }
 
@@ -77,6 +80,9 @@ export function avisoMontoLeido(montoVisto: boolean | null | undefined): string 
     ? 'No encontramos ese total entre los renglones: revisalo.'
     : 'Leído de la foto: revisalo antes de guardar.';
 }
+
+/** Lo que se dice mientras el campo tiene una fecha que no salió del ticket. No frena guardar. */
+export const AVISO_FECHA_NO_LEIDA = 'No leímos la fecha: pusimos la del día en que mandaste la foto.';
 
 /**
  * Aviso de la fecha que se va a guardar (`YYYY-MM-DD`): un mes pasado dice en cuál va a contar y una fecha

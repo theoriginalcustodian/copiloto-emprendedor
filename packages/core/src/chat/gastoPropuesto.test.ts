@@ -164,6 +164,14 @@ describe('gasto_propuesto — lo leído del ticket y los avisos (E1.158)', () =>
     },
   );
 
+  it.each([true, false])('lee `fecha_leida` (%s)', (v) => {
+    expect(foto({ fecha: '2026-12-30', fecha_leida: v }).fechaLeida).toBe(v);
+  });
+
+  it.each([undefined, null, 'no', 0])('`fecha_leida` %s: no se sabe, no se afirma', (v) => {
+    expect(foto({ fecha_leida: v })).not.toHaveProperty('fechaLeida');
+  });
+
   it('corta en 60 renglones', () => {
     expect(foto({ renglones: Array.from({ length: 80 }, () => 'x') }).renglones).toHaveLength(60);
   });
