@@ -572,8 +572,12 @@ class ConversationWorkflow:
     def _react_idem_key(self, turn_ix: int, step: int) -> str:
         """idem_key único por (sesión, turno, paso) y ESTABLE para el retry at-least-once del MISMO activity
         (B1). workflow_id es constante en la sesión; turn_ix es global/monótono (sobrevive CAN) → dos cobros
-        en turnos distintos NUNCA colisionan; el retry del mismo cobro reusa la misma key → dedup correcto."""
-        return f"{workflow.info().workflow_id}-{turn_ix}-{step}"
+        en turnos distintos NUNCA colisionan; el retry del mismo cobro reusa la misma key → dedup correcto.
+        Una sesión que venció (idle) y se retoma repite workflow_id y arranca en el turno 0: la separa
+        `first_execution_run_id`, que es otro en cada arranque y el mismo a través de los CAN. No lleva `patched`:
+        el replay no compara los argumentos de una activity."""
+        info = workflow.info()
+        return f"{info.workflow_id}-{info.first_execution_run_id}-{turn_ix}-{step}"
 
     async def _react_recall(self, config: dict, domain: str, cliente_id: str, channel_ref: str,
                             user_text: str) -> None:
