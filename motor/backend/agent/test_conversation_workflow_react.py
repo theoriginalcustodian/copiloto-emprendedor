@@ -1013,6 +1013,7 @@ async def test_turn_ix_sobrevive_continue_as_new_contra_temporal_real():
     assert idem_1.startswith("can1-") and idem_2.startswith("can1-")   # workflow_id constante a través del CAN
     assert run_id_final != run_id_inicial, "el CAN nunca ocurrió -- el test no está probando lo que dice probar"
     assert turn_ix_2 > turn_ix_1          # monótono A TRAVÉS del CAN -- nunca resetea
+    assert idem_1.rsplit("-", 2)[0] == idem_2.rsplit("-", 2)[0]   # un CAN no es otro arranque: mismo prefijo
     assert idem_1 != idem_2               # dos "facturas" dictadas en turnos distintos NUNCA comparten id
 
 

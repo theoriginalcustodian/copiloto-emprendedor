@@ -1667,7 +1667,7 @@ _NS_DICTADO = uuid.UUID("6f0d2a3c-9b1e-4c57-8a44-2d7e5f1b9c10")
 def factura_id_del_dictado(idem_key: str) -> str:
     """El `factura_id` del borrador que nace de UN DICTADO — DETERMINÍSTICO, no un `uuid4()`.
 
-    Deriva de `idem_key` (`{workflow_id}-{turn_ix}-{step}`, ya armado por el motor react): `turn_ix`
+    Deriva de `idem_key` (`{workflow_id}-{arranque}-{turn_ix}-{step}`, ya armado por el motor react): `turn_ix`
     es global/monótono y sobrevive un continue-as-new real, verificado contra Temporal real (no
     deducido) por `test_turn_ix_sobrevive_continue_as_new_contra_temporal_real` — el spike bloqueante
     del contrato §4. Mismo criterio que `factura_id_de_presupuesto` (`presupuesto_store.py:82-99`):

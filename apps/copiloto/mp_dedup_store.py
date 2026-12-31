@@ -1,7 +1,7 @@
 """Dedup app-side de links de cobro MercadoPago (capa CLIENTE, multi-tenant). Spike C (2026-07-04) probó que
 MP /checkout/preferences NO deduplica (ni external_reference ni X-Idempotency-Key): un retry at-least-once de
-Temporal crearia un 2do link. Keyed por (cliente_id, idem_key) donde idem_key = f"{workflow_id}-{turn_ix}-{step}"
-(turn_ix global y monotono, sobrevive continue-as-new): SELECT-then-INSERT ON CONFLICT.
+Temporal crearia un 2do link. Keyed por (cliente_id, idem_key) donde idem_key = f"{workflow_id}-{arranque}-{turn_ix}-{step}"
+(`_react_idem_key`; turn_ix global y monotono, sobrevive continue-as-new): SELECT-then-INSERT ON CONFLICT.
 Aislamiento por filtro cliente_id explicito (el worker owner bypassa RLS)."""
 from __future__ import annotations
 
