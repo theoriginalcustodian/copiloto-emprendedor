@@ -116,10 +116,12 @@ function recordatorios(messages: readonly ChatMessage[]): ReadonlyMap<string, st
   return textos;
 }
 
+const notasDe = (messages: readonly ChatMessage[]): ReadonlyMap<string, string> =>
+  new Map(messages.flatMap((m) => (m.nota ? [[m.id, m.nota.texto] as const] : [])));
+
 function Recordatorio({ texto }: { texto: string }) {
-  const caja = useALaVista<HTMLParagraphElement>(texto);
   return (
-    <p ref={caja} className="chat-sin-guardar" data-testid="chat-sin-guardar">
+    <p className="chat-sin-guardar" data-testid="chat-sin-guardar">
       {texto}
     </p>
   );
@@ -128,14 +130,16 @@ function Recordatorio({ texto }: { texto: string }) {
 /** Lo que la app contesta bajo un mensaje. Los botones esperan a que la pantalla se acomode. */
 function NotaDeRespuesta({
   nota,
+  aparece,
   onElegir,
 }: {
   nota: NonNullable<ChatMessage['nota']>;
+  aparece: () => boolean;
   onElegir: (tarjetaId: string) => void;
 }) {
   const [quieta, setQuieta] = useState(false);
   const hayOpciones = (nota.opciones?.length ?? 0) > 0;
-  const caja = useALaVista<HTMLDivElement>(nota.texto);
+  const caja = useALaVista<HTMLDivElement>(nota.texto, aparece);
   useEffect(() => {
     if (!hayOpciones) return;
     const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
@@ -237,6 +241,13 @@ export function MessageList({
       mostrarRef.current = null;
     };
   }, [messages, virtualizer, mostrarRef]);
+
+  // Las notas que ya estaban: volver a montar su fila no las trae a la vista. Este efecto corre después de los de
+  // las filas, así que la nota recién llegada todavía no figura cuando su fila pregunta.
+  const notasVistas = useRef(notasDe(messages));
+  useEffect(() => {
+    notasVistas.current = notasDe(messages);
+  }, [messages]);
 
   useEffect(() => {
     // Con la lista virtualizada ya no hay un sentinela al fondo que `scrollIntoView` — el propio
@@ -340,6 +351,7 @@ export function MessageList({
               )}
               <FilaMensaje
                 message={message}
+                notaAparece={() => notasVistas.current.get(message.id) !== message.nota?.texto}
                 sinConfirmar={message.id === idSinConfirmar}
                 aviso={avisos.get(message.id)}
                 onChoice={onChoice}
@@ -363,6 +375,8 @@ export function MessageList({
 
 interface FilaMensajeProps {
   message: ChatMessage;
+  /** Su nota acaba de llegar, y no es que la fila se volvió a montar. */
+  notaAparece: () => boolean;
   sinConfirmar: boolean;
   aviso?: AvisoDeEnvio;
   onChoice: (value: string, label: string, messageId?: string) => void;
@@ -379,6 +393,7 @@ interface FilaMensajeProps {
  * mida exactamente el contenido de ESTA fila (no el scroller entero). */
 function FilaMensaje({
   message,
+  notaAparece,
   sinConfirmar,
   aviso,
   onChoice,
@@ -399,7 +414,7 @@ function FilaMensaje({
           aviso={aviso}
           recibido={!sinConfirmar && !message.noEnviado && !message.sinAcuse && !message.soloLocal}
         />
-        {message.nota && <NotaDeRespuesta nota={message.nota} onElegir={(id) => onResponder?.(message.id, id)} />}
+        {message.nota && <NotaDeRespuesta nota={message.nota} aparece={notaAparece} onElegir={(id) => onResponder?.(message.id, id)} />}
       </>
     );
   }

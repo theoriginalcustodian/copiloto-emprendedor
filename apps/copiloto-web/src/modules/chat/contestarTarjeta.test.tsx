@@ -19,6 +19,20 @@ vi.mock('./tarjetasMontadas', async (importOriginal) => {
   return { ...original, tarjetaMontada: vi.fn(original.tarjetaMontada) };
 });
 
+// Como la de `test/setup.ts`, con filas que se pueden desmontar y el salto a la vista.
+const lista = vi.hoisted(() => ({ sinMontar: new Set<unknown>(), saltos: [] as unknown[][] }));
+vi.mock('@tanstack/react-virtual', () => ({
+  useVirtualizer: (o: { count: number; getItemKey: (i: number) => unknown }) => ({
+    getVirtualItems: () =>
+      Array.from({ length: o.count }, (_, index) => ({ index, key: o.getItemKey(index), start: index * 88, size: 88 })).filter(
+        (f) => !lista.sinMontar.has(f.key),
+      ),
+    getTotalSize: () => o.count * 88,
+    scrollToIndex: (...a: unknown[]) => void lista.saltos.push(a),
+    measureElement: () => {},
+  }),
+}));
+
 vi.mock('../../lib/api', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../lib/api')>();
   return {
@@ -48,6 +62,7 @@ import '../../design-system/themes.css';
 import { ThemeProvider } from '../../design-system/ThemeProvider';
 import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
 import { ChatScreen } from './ChatScreen';
+import { MessageList } from './MessageList';
 import { reiniciarTarjetas, tarjetaMontada } from './tarjetasMontadas';
 
 const SESION = 'sesion-de-prueba';
@@ -163,6 +178,8 @@ beforeEach(() => {
   window.localStorage.clear();
   window.localStorage.setItem('copiloto-chat-session-id', SESION);
   reiniciarTarjetas();
+  lista.sinMontar.clear();
+  lista.saltos.length = 0;
   vi.mocked(api.getReply).mockReset();
   vi.mocked(api.sendChat).mockReset().mockResolvedValue({ wf_id: 'wf', accepted: true });
   vi.mocked(crearGasto).mockReset().mockResolvedValue(GASTO_OK);
@@ -371,6 +388,54 @@ describe('contestar una tarjeta es tocar su botón (#523)', () => {
     await decir('sí');
     await pasar(500);
     expect(traer).toHaveBeenCalledWith('chat-nota');
+  });
+
+  it('(x) volver a montar una fila no mueve la pantalla; una nota nueva sí se trae', async () => {
+    const traer = vi.fn();
+    HTMLElement.prototype.scrollIntoView = traer;
+    const conNota = (texto: string): ChatMessage[] => [
+      { id: 'a1', role: 'assistant', text: 'Entendí esto.', card: gasto(1).card as never },
+      { id: 'u1', role: 'user', text: 'sí', nota: { texto } },
+      { id: 'a2', role: 'assistant', text: 'Otra cosa.' },
+    ];
+    const ver = (m: ChatMessage[]) => (
+      <ThemeProvider>
+        <MessageList messages={m} onChoice={() => {}} />
+      </ThemeProvider>
+    );
+    const m = conNota('No se guardó.');
+    const vista = render(ver(m));
+    await pasar(150);
+    for (const id of ['u1', 'a2']) lista.sinMontar.add(id);
+    vista.rerender(ver(m));
+    expect(screen.queryByTestId('chat-nota')).not.toBeInTheDocument();
+    lista.sinMontar.clear();
+    vista.rerender(ver(m));
+    expect(screen.getByTestId('chat-nota')).toBeInTheDocument();
+    expect(screen.getByTestId('chat-sin-guardar')).toBeInTheDocument();
+    await pasar(150);
+    expect(traer).not.toHaveBeenCalled();
+    const otra = conNota('No sabemos si se guardó.');
+    vista.rerender(ver(otra));
+    await pasar(150);
+    expect(traer).toHaveBeenCalledTimes(1);
+    lista.sinMontar.add('u1');
+    vista.rerender(ver(otra));
+    lista.sinMontar.clear();
+    vista.rerender(ver(otra));
+    await pasar(150);
+    expect(traer).toHaveBeenCalledTimes(1);
+  });
+
+  it('(y) contestar una tarjeta sin montar lleva la lista hasta ella y la guarda', async () => {
+    await montar([gasto(1), { id: 2, text: 'Otra cosa.' }]);
+    vi.mocked(tarjetaMontada).mockReturnValueOnce(undefined);
+    await decir('sí');
+    await pasar(ACOMODAR_MS + 50);
+    await tocar('chat-nota-opcion-assistant-1');
+    await pasar(500);
+    expect(lista.saltos).toContainEqual([0, { align: 'center' }]);
+    expect(crearGasto).toHaveBeenCalledTimes(1);
   });
 
   it('(o) al irse una pregunta, el segundo toque no cae en «Cancelar»', async () => {

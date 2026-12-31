@@ -125,9 +125,12 @@ const ESPERA_A_LA_MEDIDA_MS = 100;
  * Trae a la vista lo que aparece debajo de un mensaje ya pintado, que la lista no sigue sola. El margen
  * para que el campo de texto no lo tape lo pone el CSS (`scroll-margin-bottom`).
  */
-export function useALaVista<T extends HTMLElement>(cambio: unknown): RefObject<T> {
+export function useALaVista<T extends HTMLElement>(cambio: unknown, aparece?: () => boolean): RefObject<T> {
   const ref = useRef<T>(null);
+  const preguntar = useRef(aparece);
+  preguntar.current = aparece;
   useEffect(() => {
+    if (preguntar.current?.() === false) return;
     const t = setTimeout(() => ref.current?.scrollIntoView?.({ block: 'nearest' }), ESPERA_A_LA_MEDIDA_MS);
     return () => clearTimeout(t);
   }, [cambio]);
