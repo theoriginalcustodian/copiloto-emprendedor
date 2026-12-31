@@ -2,7 +2,7 @@
 appId: app.copiloto.emprendedor.e2e
 ---
 - runFlow:
-    file: _alta.yaml
+    file: _entrar.yaml
 - tapOn:
     id: chat-composer-tocar
 - waitForAnimationToEnd

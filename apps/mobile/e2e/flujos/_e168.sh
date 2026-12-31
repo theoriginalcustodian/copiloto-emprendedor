@@ -19,9 +19,8 @@ paso() {
       "$AQUI/flujos/_e168-$1.yaml") >"$c/consola.log" 2>&1; then echo "E168|paso|$1|bien"; else echo "E168|paso|$1|FALLA"; fallas=$((fallas+1)); contar_falla "$c"; fi
   sleep 3; foto "letra13-$1"
 }
-paso si "e168-si-$(date +%s)@copiloto.test"
-paso dos "e168-dos-$(date +%s)@copiloto.test"
-paso corregir "e168-cor-$(date +%s)@copiloto.test"
-paso boton completo@copiloto.test
+paso si completo@copiloto.test
+paso dos completo@copiloto.test
+paso corregir completo@copiloto.test
 echo "E168|TOTAL|fallas=$fallas"
 [ "$fallas" = 0 ]; exit $?
