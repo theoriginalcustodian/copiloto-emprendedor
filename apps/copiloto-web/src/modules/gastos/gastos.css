@@ -387,6 +387,13 @@
   margin: 0;
 }
 
+.formulario-gasto__pregunta {
+  margin: 0 0 10px;
+  color: var(--heading);
+  font-family: var(--font-body);
+  font-size: 15px;
+}
+
 .formulario-gasto__acciones {
   display: flex;
   gap: 10px;

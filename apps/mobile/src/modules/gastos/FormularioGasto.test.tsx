@@ -9,6 +9,9 @@ import type { ComponentProps } from 'react';
 import { ApiError, corregirGasto, crearGasto, ETIQUETA_ORIGEN_GASTO, type Gasto, type OrigenGasto } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
+import { leerGastoPropuesto } from '@copiloto/core';
+
+import { TarjetaGastoPropuesto } from '../chat/TarjetaGastoPropuesto';
 import { FormularioGasto } from './FormularioGasto';
 
 const ORIGENES: OrigenGasto[] = ['voz', 'foto', 'manual'];
@@ -733,5 +736,181 @@ describe('FormularioGasto — el gasto que sale de la foto (E1.158)', () => {
   it('el ejemplo del campo vacío no se confunde con un importe', async () => {
     await montar({ origen: 'manual', iniciales: undefined });
     expect(screen.getByTestId('gasto-monto-input').props.placeholder).toBe('Ej.: 15.000,50');
+  });
+});
+
+describe('FormularioGasto — una fecha dudosa se pregunta antes de guardar (E1.170)', () => {
+  const PREGUNTA = 'La fecha es 22 de septiembre de 2025. ¿Está bien?';
+  const VIEJA = { monto: '1500.00', fecha: '2025-09-22' };
+  const GUARDADO = { id: 7, monto: '1500.00', categoria: 'otros', origen: 'foto', fecha: '2025-09-22' } as unknown as Gasto;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers({ now: new Date('2026-12-31T12:00:00-03:00') });
+    crearMock.mockResolvedValue({ status: 'ok', gasto: GUARDADO });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  async function montar(props: Partial<ComponentProps<typeof FormularioGasto>> = {}) {
+    await render(
+      <ThemeProvider>
+        <FormularioGasto origen="foto" iniciales={VIEJA} onCreado={jest.fn()} onCancelar={jest.fn()} {...props} />
+      </ThemeProvider>,
+    );
+  }
+  const tocar = (id: string) => act(async () => { fireEvent.press(screen.getByTestId(id)); });
+  const escribir = (id: string, v: string) => act(async () => { fireEvent.changeText(screen.getByTestId(id), v); });
+  const acomodar = () => act(async () => { jest.advanceTimersByTime(600); });
+
+  describe.each([
+    ['foto', false],
+    ['foto', true],
+    ['voz', false],
+    ['voz', true],
+  ] as const)('origen=%s resumido=%s', (origen, resumido) => {
+    it('Guardar no manda nada y pregunta', async () => {
+      await montar({ origen, resumido });
+      await tocar('gasto-guardar');
+      expect(crearMock).not.toHaveBeenCalled();
+      expect(screen.getByText(PREGUNTA)).toBeTruthy();
+      expect(screen.queryByTestId('gasto-guardar')).toBeNull();
+    });
+
+    it('«Sí, es esa» guarda una sola vez con esa fecha, aun con doble toque', async () => {
+      await montar({ origen, resumido });
+      await tocar('gasto-guardar');
+      await tocar('gasto-fecha-si');
+      expect(crearMock).not.toHaveBeenCalled();
+      await acomodar();
+      const si = screen.getByTestId('gasto-fecha-si');
+      await act(async () => {
+        fireEvent.press(si);
+        fireEvent.press(si);
+      });
+      expect(crearMock).toHaveBeenCalledTimes(1);
+      expect(crearMock.mock.calls[0]![0]).toMatchObject({ fecha: '2025-09-22' });
+    });
+
+    it('«Cambiarla» y una fecha escrita a mano guardan sin volver a preguntar', async () => {
+      await montar({ origen, resumido });
+      await tocar('gasto-guardar');
+      await acomodar();
+      await tocar('gasto-fecha-cambiarla');
+      expect(crearMock).not.toHaveBeenCalled();
+      await escribir('gasto-fecha-anio', '2026');
+      await tocar('gasto-guardar');
+      expect(crearMock).toHaveBeenCalledTimes(1);
+      expect(crearMock.mock.calls[0]![0]).toMatchObject({ fecha: '2026-09-22' });
+    });
+  });
+
+  it.each([false, true])('una fecha vieja escrita a mano no pregunta (resumido=%s)', async (resumido) => {
+    await montar({ iniciales: { monto: '1500.00', fecha: '2026-12-30' }, resumido });
+    if (resumido) await tocar('gasto-fecha-cambiar');
+    await escribir('gasto-fecha-anio', '2025');
+    await tocar('gasto-guardar');
+    expect(crearMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('el alta a mano no pregunta', async () => {
+    await montar({ origen: 'manual', iniciales: undefined });
+    await escribir('gasto-monto-input', '1500');
+    await tocar('gasto-guardar');
+    expect(crearMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('corregir un gasto viejo no pregunta', async () => {
+    await montar({ origen: 'manual', iniciales: undefined, corrige: { ...GUARDADO, fecha: '2025-09-22' } });
+    await tocar('gasto-guardar');
+    expect(screen.queryByTestId('gasto-fecha-pregunta')).toBeNull();
+  });
+});
+
+describe('FormularioGasto — al irse la pregunta de la fecha, «Cancelar» espera (E1.170)', () => {
+  const PROPUESTA = leerGastoPropuesto({
+    kind: 'gasto_propuesto',
+    data: { monto: '1500.00', fecha: '2025-09-22', categoria: 'otros', origen: 'voz' },
+  })!;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers({ now: new Date('2026-12-31T12:00:00-03:00') });
+    crearMock.mockReturnValue(new Promise(() => {}));
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const tocar = (id: string) => act(async () => { fireEvent.press(screen.getByTestId(id)); });
+  const acomodar = () => act(async () => { jest.advanceTimersByTime(600); });
+
+  describe.each(['chat', 'gastos'] as const)('en %s', (donde) => {
+    const onCancelar = jest.fn();
+    const cancelado = () =>
+      donde === 'chat' ? screen.queryByText('No lo anotamos.') != null : onCancelar.mock.calls.length > 0;
+
+    async function preguntar() {
+      await render(
+        <ThemeProvider>
+          {donde === 'chat' ? (
+            <TarjetaGastoPropuesto propuesta={PROPUESTA} />
+          ) : (
+            <FormularioGasto origen="voz" iniciales={{ monto: '1500.00', fecha: '2025-09-22' }} onCreado={jest.fn()} onCancelar={onCancelar} />
+          )}
+        </ThemeProvider>,
+      );
+      await tocar('gasto-guardar');
+      await acomodar();
+    }
+
+    it('(j) «Sí, es esa» y enseguida «Cancelar»: no cancela, un solo pedido y se ve que no se pudo confirmar', async () => {
+      let cortar: (e: Error) => void = () => {};
+      crearMock.mockReturnValue(new Promise((_r, reject) => { cortar = reject; }));
+      await preguntar();
+      await tocar('gasto-fecha-si');
+      await tocar('gasto-cancelar');
+      await act(async () => { cortar(new TypeError('Network request failed')); });
+      expect(cancelado()).toBe(false);
+      expect(crearMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('gasto-error')).toHaveTextContent('No pudimos confirmar si se guardó. Probá de nuevo.');
+    });
+
+    it('(k) «Cambiarla» y enseguida «Cancelar»: sigue abierto con lo leído', async () => {
+      await preguntar();
+      await tocar('gasto-fecha-cambiarla');
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(false);
+      expect(screen.getByTestId('gasto-guardar')).toBeTruthy();
+    });
+
+    it('(l) pasada la espera, «Cancelar» cancela', async () => {
+      await preguntar();
+      await tocar('gasto-fecha-cambiarla');
+      await acomodar();
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(true);
+    });
+
+    it('(m) sin pregunta, «Cancelar» responde al primer toque', async () => {
+      await render(
+        <ThemeProvider>
+          {donde === 'chat' ? (
+            <TarjetaGastoPropuesto propuesta={PROPUESTA} />
+          ) : (
+            <FormularioGasto origen="voz" iniciales={{ monto: '1500.00', fecha: '2025-09-22' }} onCreado={jest.fn()} onCancelar={onCancelar} />
+          )}
+        </ThemeProvider>,
+      );
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(true);
+    });
+
+    it('(n) con el reloj atrasado después de la pregunta, «Cancelar» responde', async () => {
+      await preguntar();
+      await tocar('gasto-fecha-cambiarla');
+      jest.setSystemTime(Date.now() - 3_600_000);
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(true);
+    });
+
+    beforeEach(() => onCancelar.mockClear());
   });
 });

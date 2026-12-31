@@ -100,6 +100,21 @@ export function avisoFechaGasto(fecha: string, hoy: string): string | null {
     : 'Esa fecha todavía no llegó.';
 }
 
+/** Días hacia atrás que una fecha propuesta puede tener y guardarse sin preguntar. */
+export const DIAS_FECHA_SIN_PREGUNTAR = 180;
+
+/**
+ * La pregunta que se contesta antes de guardar una fecha (`YYYY-MM-DD`) futura o de hace más de
+ * `DIAS_FECHA_SIN_PREGUNTAR` días, o `null` si no hace falta. Sólo para la fecha que la persona no escribió.
+ */
+export function fechaParaConfirmar(fecha: string, hoy: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return null;
+  const dias = (Date.parse(hoy) - Date.parse(fecha)) / 86_400_000;
+  if (dias >= 0 && dias <= DIAS_FECHA_SIN_PREGUNTAR) return null;
+  const mes = formatearMesDePeriodo(fecha.slice(0, 7)).toLowerCase();
+  return `La fecha es ${Number(fecha.slice(8))} de ${mes} de ${fecha.slice(0, 4)}. ¿Está bien?`;
+}
+
 function texto(v: unknown): string | null {
   return typeof v === 'string' && v.trim() !== '' ? v : null;
 }

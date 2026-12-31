@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { avisoFechaGasto, datosGastoPropuesto, leerGastoPropuesto } from './gastoPropuesto';
+import { avisoFechaGasto, fechaParaConfirmar, datosGastoPropuesto, leerGastoPropuesto } from './gastoPropuesto';
 
 /** La forma EXACTA que manda el motor (`avance_backend..._gastos-hito-4`, verificada por su E2E). */
 function card(over: Record<string, unknown> = {}) {
@@ -191,5 +191,25 @@ describe('gasto_propuesto — lo leído del ticket y los avisos (E1.158)', () =>
     ['', '2026-12-30', null],
   ])('fecha %s con hoy %s', (fecha, hoy, aviso) => {
     expect(avisoFechaGasto(fecha, hoy)).toBe(aviso);
+  });
+});
+
+describe('fechaParaConfirmar (E1.170)', () => {
+  it.each([
+    ['2026-12-31', '2026-12-31'],
+    ['2026-07-04', '2026-12-31'],
+    ['2028-02-29', '2028-08-27'],
+    ['', '2026-12-31'],
+  ])('%s con hoy %s no pregunta', (fecha, hoy) => {
+    expect(fechaParaConfirmar(fecha, hoy)).toBeNull();
+  });
+
+  it.each([
+    ['2026-07-03', '2026-12-31', 'La fecha es 3 de julio de 2026. ¿Está bien?'],
+    ['2025-09-22', '2026-12-31', 'La fecha es 22 de septiembre de 2025. ¿Está bien?'],
+    ['2027-01-01', '2026-12-31', 'La fecha es 1 de enero de 2027. ¿Está bien?'],
+    ['2028-02-29', '2028-08-28', 'La fecha es 29 de febrero de 2028. ¿Está bien?'],
+  ])('%s con hoy %s pregunta', (fecha, hoy, pregunta) => {
+    expect(fechaParaConfirmar(fecha, hoy)).toBe(pregunta);
   });
 });
