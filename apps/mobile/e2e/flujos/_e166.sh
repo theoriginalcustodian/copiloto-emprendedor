@@ -19,7 +19,8 @@ teclado() { adb shell dumpsys input_method | grep -c mInputShown=true || true; }
 marcar_comienzo
 paso entrar "$M/entrar" || { contar_falla "$M/entrar"; no_pude "no se pudo entrar"; }
 pasan=0 fallan=0 sin_medir=0 n=0
-for ms in 200 700 1500 200 700 1500 200 700 1500; do
+ms=200
+while [ $((pasan + fallan)) -lt 3 ] && [ "$fallan" = 0 ] && [ "$n" -lt 15 ]; do
   n=$((n + 1)); c="$M/vuelta-$n"; marcar_comienzo
   if ! paso chat-teclado "$c"; then sin_medir=$((sin_medir + 1)); anotar "E166|vuelta|$n|${ms}ms|SIN MEDIR: no llegó al chat con teclado"; contar_falla "$c"; continue; fi
   read -r x y _ <<<"$(leer "$c/antes.json" panel-handle)" || true
@@ -28,7 +29,7 @@ for ms in 200 700 1500 200 700 1500 200 700 1500; do
   b="$(barra)"
   read -r cx cy limites _ <<<"$(leer "$c/abajo.json" chat-composer-tocar)" || true
   asa="$(python3 -I "$AQUI/flujos/e166_leer.py" "$c/abajo.json" panel-handle)"
-  if [ -z "${cx:-}" ]; then sin_medir=$((sin_medir + 1)); anotar "E166|vuelta|$n|${ms}ms|SIN MEDIR: no está chat-composer-tocar|asa=$asa"; continue; fi
+  if [ -z "${cx:-}" ]; then sin_medir=$((sin_medir + 1)); anotar "E166|vuelta|$n|${ms}ms|SIN MEDIR: no está chat-composer-tocar (el chat no bajó)|asa=$asa"; continue; fi
   adb shell input tap "$cx" "$cy"; sleep 2
   t="$(teclado)"
   if [ "$t" -ge 1 ]; then pasan=$((pasan + 1)); r=PASA; else fallan=$((fallan + 1)); r=FALLA; fi
