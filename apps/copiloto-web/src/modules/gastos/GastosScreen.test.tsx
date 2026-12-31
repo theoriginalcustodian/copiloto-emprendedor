@@ -160,6 +160,16 @@ describe('GastosScreen — BL-J7 3er ítem del DoD (foto del ticket sin chat, co
     expect(mockCrear).not.toHaveBeenCalled();
   });
 
+  it('fecha que no se leyó: el alta que abre la foto lo dice', async () => {
+    mockLeerFoto.mockResolvedValue({ gasto: dataFotoGasto({ fecha_leida: false }) });
+
+    render(<GastosScreen />);
+    await screen.findByTestId('gastos-nuevo');
+    await elegirFoto();
+
+    expect(await screen.findByTestId('gasto-fecha-futura')).toHaveTextContent('No leímos la fecha: pusimos la del día en que mandaste la foto.');
+  });
+
   it('422 → mensaje del mic-error de foto Y el alta se abre igual, en blanco (nunca bloquea la carga manual)', async () => {
     mockLeerFoto.mockRejectedValue(new ApiError(422, 'no se reconoció un ticket en la imagen'));
 

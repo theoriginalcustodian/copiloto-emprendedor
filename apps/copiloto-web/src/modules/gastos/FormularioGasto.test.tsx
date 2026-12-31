@@ -542,6 +542,33 @@ describe('FormularioGasto — el gasto que sale de la foto (E1.158)', () => {
     expect(detalle.querySelector('input, textarea, select')).toBeNull();
   });
 
+  it('fecha que no se leyó: se dice en el detalle y en el campo hasta que se cambia', () => {
+    montar({ iniciales: { ...FOTO, fechaLeida: false } });
+    expect(screen.getByTestId('gasto-fecha-futura')).toHaveTextContent('No leímos la fecha: pusimos la del día en que mandaste la foto.');
+    expect(screen.getByTestId('gasto-guardar')).toBeEnabled();
+    tocar('gasto-ticket-ver');
+    expect(screen.getByTestId('gasto-ticket-detalle')).toHaveTextContent('no la leímos');
+    expect(screen.getByTestId('gasto-ticket-detalle')).not.toHaveTextContent('2 dic 2026');
+  });
+
+  it('fecha que no se leyó: al cambiarla se va el aviso', () => {
+    montar({ iniciales: { ...FOTO, fechaLeida: false } });
+    escribir('gasto-fecha', '2026-12-05');
+    expect(screen.queryByText(/No leímos la fecha/)).toBeNull();
+  });
+
+  it('fecha que no se leyó y de otro mes: se leen los dos avisos', () => {
+    montar({ iniciales: { ...FOTO, fecha: '2026-11-30', fechaLeida: false } });
+    expect(screen.getByTestId('gasto-fecha-futura')).toHaveTextContent('No leímos la fecha: pusimos la del día en que mandaste la foto. Va a contar en noviembre de 2026.');
+  });
+
+  it.each([true, undefined])('fechaLeida=%s: queda como hoy', (fechaLeida) => {
+    montar({ iniciales: { ...FOTO, fechaLeida } });
+    expect(screen.queryByText(/No leímos la fecha/)).toBeNull();
+    tocar('gasto-ticket-ver');
+    expect(screen.getByTestId('gasto-ticket-detalle')).toHaveTextContent('2 dic 2026');
+  });
+
   it('sin renglones muestra el resto', () => {
     montar({ iniciales: { ...FOTO, renglones: undefined } });
     tocar('gasto-ticket-ver');

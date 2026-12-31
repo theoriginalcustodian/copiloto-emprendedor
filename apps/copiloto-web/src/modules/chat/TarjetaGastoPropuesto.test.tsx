@@ -94,6 +94,17 @@ describe('TarjetaGastoPropuesto', () => {
     expect(mockCrear).not.toHaveBeenCalled();
   });
 
+  it('origen foto con fecha que no se leyó: la tarjeta lo dice', async () => {
+    render(
+      <TarjetaGastoPropuesto
+        propuesta={propuesta({ monto: '', monto_sugerido: '8500', origen: 'foto', fecha_leida: false })}
+        mensajeId={MENSAJE_ID}
+      />,
+    );
+
+    expect(await screen.findByTestId('gasto-fecha-futura')).toHaveTextContent('No leímos la fecha: pusimos la del día en que mandaste la foto.');
+  });
+
   it('al guardar se convierte en confirmación — no persiste en automático', async () => {
     mockCrear.mockResolvedValue({ status: 'ok', gasto: gastoGuardado('15000.00') });
     render(<TarjetaGastoPropuesto propuesta={propuesta()} mensajeId={MENSAJE_ID} />);

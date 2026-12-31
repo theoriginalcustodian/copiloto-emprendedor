@@ -4,6 +4,7 @@ import { formatearImporte, type GastoPropuesto } from '@copiloto/core';
 
 import { Recibo, Surface } from '../../design-system';
 import { FormularioGasto } from '../gastos/FormularioGasto';
+import { inicialesDeGasto } from '../voz/inicialesDePropuesta';
 import {
   claveResolucionCard,
   guardarResolucionCard,
@@ -82,17 +83,7 @@ export function TarjetaGastoPropuesto({ propuesta, mensajeId }: TarjetaGastoProp
         <FormularioGasto
           origen={propuesta.origen}
           mensajeId={mensajeId}
-          iniciales={{
-            monto: propuesta.monto,
-            categoria: propuesta.categoria,
-            proveedor: propuesta.proveedor ?? undefined,
-            medioPago: propuesta.medioPago ?? undefined,
-            descripcion: propuesta.descripcion ?? undefined,
-            montoSugerido: propuesta.montoSugerido ?? undefined,
-            renglones: propuesta.renglones,
-            montoVisto: propuesta.montoVisto,
-            fecha: propuesta.fecha !== '' ? propuesta.fecha : undefined,
-          }}
+          iniciales={inicialesDeGasto(propuesta)}
           onCreado={(g) => {
             guardarResolucion(mensajeId, { estado: 'guardado', monto: g.monto });
             setMonto(g.monto);

@@ -18,7 +18,7 @@ export function LoLeidoDelTicket({ leido }: { leido: ValoresInicialesGasto }) {
   const renglones = (leido.renglones ?? []).slice(0, MAX_RENGLONES_TICKET);
   const datos = [
     ['Comercio', leido.proveedor ?? ''],
-    ['Fecha', formatearFechaLarga(leido.fecha ?? '')],
+    ['Fecha', leido.fechaLeida === false ? 'no la leímos' : formatearFechaLarga(leido.fecha ?? '')],
     ['Total', leido.montoSugerido != null ? formatearImporte(leido.montoSugerido) : ''],
   ].filter(([, valor]) => valor !== '');
 

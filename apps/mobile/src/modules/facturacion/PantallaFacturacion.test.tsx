@@ -920,14 +920,14 @@ describe('PantallaFacturacion (mobile) — idem_key en "Nueva factura" (FACTID)'
    * tenant contra la primera.
    */
   it('después de un éxito, el intento siguiente manda una clave DISTINTA', async () => {
+    jest.mocked(esperarEstadoEstable).mockResolvedValueOnce({ convergio: true, estado: estadoMock({ estado: 'cancelada', terminado: true }) });
     await irAlWizard();
     await waitFor(() => expect(crearFactura).toHaveBeenCalledTimes(1));
     const claveInicial = jest.mocked(crearFactura).mock.calls[0]![1];
 
     jest.mocked(crearFactura).mockResolvedValueOnce({ status: 'ok', ok: true, facturaId: 'factura-2' });
     jest.mocked(esperarEstadoEstable).mockResolvedValueOnce({ convergio: true, estado: estadoMock() });
-    // "Nueva factura" es fila FIJA (no sólo del listado): abandona el borrador recién creado y arranca
-    // otro -- ver el docstring del componente.
+    // Con la factura terminada vuelve a estar «Nueva factura».
     await waitFor(() => expect(screen.getByTestId('facturacion-nueva-factura-pill')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('facturacion-nueva-factura-pill'));
 
@@ -1257,33 +1257,50 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
     aviso(MOTIVO_EN_DUDA);
   });
 
-  it('(l) en duda y «Nueva factura»: ninguna consulta más, de la anterior ni de la nueva', async () => {
+  it('(l) con la emisión en duda no se ofrece otra factura', async () => {
     jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
     await montarEnResumen();
     await confirmar();
-    await tocar('facturacion-nueva-factura-pill');
-    await avanzar(20_000);
 
     esta('facturacion-paso-resumen');
-    expect(mockLeer).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('facturacion-nueva-factura-pill')).toBeNull();
+    expect(screen.getByTestId('dock-funcion', { includeHiddenElements: true })).not.toBeVisible();
   });
 
-  it('(l2) «Nueva factura» con la confirmación sin contestar: la respuesta no toca la nueva', async () => {
+  it('(l2) con la confirmación sin contestar no se ofrece otra factura', async () => {
     let contestar!: () => void;
     jest.mocked(confirmarConTokenFresco).mockReturnValue(
       new Promise((ok) => (contestar = () => ok({ emitida: true }))),
     );
-    jest.mocked(esperarEstadoEstable)
-      .mockResolvedValueOnce({ convergio: true, estado: enResumen() })
-      .mockResolvedValue({ convergio: true, estado: estadoMock() });
     await montarEnResumen();
     await confirmar();
-    await tocar('facturacion-nueva-factura-pill');
-    await avanzar();
+
+    expect(screen.queryByTestId('facturacion-nueva-factura-pill')).toBeNull();
+    expect(screen.getByTestId('dock-funcion', { includeHiddenElements: true })).not.toBeVisible();
     await act(async () => contestar());
+  });
+
+  it('la respuesta de un paso que llega cuando ya hay otra factura no la toca', async () => {
+    jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    await montarEnResumen();
+    await confirmar();
+    await tocar('facturacion-paso-resumen-editar');
+    await tocar('facturacion-paso-resumen-editar-items');
+    let contestar!: () => void;
+    jest.mocked(quitarItemYLeer).mockReturnValue(new Promise((ok) => (contestar = () => ok(enResumen()))));
+    await tocar('facturacion-paso-items-eliminar-0');
+    // El seguimiento de la emisión en duda descubre que salió: la factura termina con el pedido todavía en vuelo.
+    mockLeer.mockResolvedValue(conCae());
+    await avanzar(60_000);
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ convergio: true, estado: estadoMock() });
+    jest.mocked(crearFactura).mockResolvedValueOnce({ status: 'ok', ok: true, facturaId: 'factura-2' });
+    await tocar('facturacion-nueva-factura-pill');
+    await act(async () => contestar());
+    await avanzar();
 
     esta('facturacion-paso-datos-venta');
-    expect(screen.queryByTestId('facturacion-paso-emitiendo')).toBeNull();
+    expect(screen.queryByTestId('facturacion-paso-items')).toBeNull();
+    expect(screen.queryByTestId('facturacion-paso-resumen')).toBeNull();
   });
 });
 
@@ -1656,11 +1673,13 @@ describe('PantallaFacturacion — las listas tras emitir (E1.107)', () => {
   it('relee al salir y otra vez al terminar, y después no pregunta más', async () => {
     await emitir();
     await avanzar(1500);
-    expect(listarComprobantes).toHaveBeenCalledTimes(1);
+    // Emitiendo, las listas no están.
+    expect(listarComprobantes).not.toHaveBeenCalled();
 
     salioLaFactura();
     mockLeer.mockResolvedValue(conCae('entregada', false));
     await avanzar(1500);
+    // Una al volver a montarse la lista y otra al salir la factura.
     expect(listarComprobantes).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId(FILA)).toBeTruthy();
 
@@ -1814,12 +1833,12 @@ describe('PantallaFacturacion (mobile) — ningún botón sin efecto (E1.113)', 
     expect(jest.mocked(crearFactura).mock.calls[1]![1]).toBe(jest.mocked(crearFactura).mock.calls[0]![1]);
   });
 
-  it('sin error, tocar «Nueva factura» dos veces no manda un pedido de más', async () => {
+  it('mientras se crea el borrador no está «Nueva factura»: no hay cómo mandar un pedido de más', async () => {
     jest.mocked(crearFactura).mockReturnValue(new Promise(() => {}));
     await montar();
     await tocarNueva();
     await waitFor(() => expect(crearFactura).toHaveBeenCalledTimes(1));
-    await tocarNueva();
+    expect(screen.queryByTestId('facturacion-nueva-factura-pill')).toBeNull();
     await act(async () => {});
     expect(crearFactura).toHaveBeenCalledTimes(1);
   });
