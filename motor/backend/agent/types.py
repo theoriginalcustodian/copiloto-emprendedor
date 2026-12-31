@@ -35,6 +35,7 @@ class NormalizedMessage:
     channel_ref: str      # id estable del interlocutor en ese canal (chat_id de Telegram, msisdn, ...)
     text: str             # texto del mensaje (de una nota de voz: el transcript; de un botón: el value)
     kind: str = "text"    # 'text' | 'voice' | 'needs_stt' | 'callback' (botón tocado -> text = value, determinístico)
+    tarjetas: list | None = None   # tarjetas en pantalla sin guardar; valen SÓLO para el turno de este mensaje
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -42,7 +43,8 @@ class NormalizedMessage:
     @staticmethod
     def from_dict(d: dict) -> "NormalizedMessage":
         return NormalizedMessage(channel=d["channel"], channel_ref=d["channel_ref"],
-                                 text=d.get("text", ""), kind=d.get("kind", "text"))
+                                 text=d.get("text", ""), kind=d.get("kind", "text"),
+                                 tarjetas=d.get("tarjetas"))
 
 
 @dataclass

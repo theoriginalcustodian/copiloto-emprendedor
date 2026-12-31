@@ -67,6 +67,12 @@ class _FakeGastoStore:
         mios[g["id"]] = g
         return g, False
 
+    def posible_duplicado(self, *, monto, proveedor="", fecha=None, dias=5, idem_key=None):
+        mios = list(self._b.get(self._cid, {}).values())
+        if idem_key and any(g.get("_idem_key") == idem_key for g in mios):
+            return None
+        return next((g for g in mios if Decimal(g["monto"]) == monto), None)
+
     def listar(self, *, limit=50):
         mios = list(self._b.get(self._cid, {}).values())
         return mios[:limit], len(mios)
@@ -399,3 +405,17 @@ def test_el_cursor_de_gastos_llega_al_store(monkeypatch):
     r = cli.get("/gastos", params={"cursor": formatear_cursor(*par)})
     assert r.status_code == 200, r.text
     assert recibido == [par]
+
+
+# --- E1.167: el freno a anotar dos veces (sólo si la app lo pide) ---
+
+def test_gasto_parecido_409_con_el_flag_y_201_sin_el_o_confirmando():
+    cliente, _ = _app()
+    assert cliente.post("/gastos", json={**_BODY, "idem_key": "k1"}).status_code == 201
+    r = cliente.post("/gastos", json={**_BODY, "avisar_parecido": True, "idem_key": "k2"})
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "gasto_duplicado_probable"
+    assert r.json()["detail"]["reintentar_con"] == {"confirmar_duplicado": True}
+    assert r.json()["detail"]["candidato"]["monto"] == "15000.00"
+    for cuerpo in ({"idem_key": "k3"}, {"avisar_parecido": True, "confirmar_duplicado": True, "idem_key": "k4"},
+                   {"avisar_parecido": True, "idem_key": "k1"}):
+        assert cliente.post("/gastos", json={**_BODY, **cuerpo}).status_code == 201, cuerpo

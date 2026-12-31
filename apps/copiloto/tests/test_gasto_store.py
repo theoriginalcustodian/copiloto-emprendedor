@@ -324,3 +324,35 @@ def test_ADVERSARIAL_el_cursor_de_A_no_le_muestra_a_B_nada_de_A(conn_de_tenant, 
     # aislarlas con su propio `WHERE cliente_id`.
     cruzado = GastoStore(conn_de_tenant(a), b).pagina(limit=7)
     assert cruzado["gastos"] == [] and cruzado["total"] == 0
+
+
+# --- E1.167: gasto parecido ---
+
+@necesita_pg
+def test_posible_duplicado_por_proveedor_fecha_y_reintento(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = _store(conn_de_tenant, a)
+    hoy = gasto_store.hoy_del_negocio()
+    antes = hoy - datetime.timedelta(days=30)
+    g, _rep = _crear(store, proveedor="Sur", fecha=hoy, idem_key="k-dup")
+
+    def busca(**kw):
+        kw = {"monto": Decimal("1500.00"), "proveedor": "", "fecha": antes, **kw}
+        r = store.posible_duplicado(**kw)
+        return r and r["id"]
+
+    assert busca() == g["id"]                                  # sin proveedor en uno
+    assert busca(proveedor="SUR") == g["id"]                   # mismo proveedor
+    assert busca(proveedor="Norte", fecha=hoy) == g["id"]      # misma fecha
+    assert busca(proveedor="Norte") is None
+    assert busca(monto=Decimal("1500.01")) is None
+    assert busca(idem_key="k-dup") is None                     # reintento: no se frena a sí mismo
+
+
+@necesita_pg
+def test_ADVERSARIAL_el_parecido_no_mira_otra_cuenta_ni_sin_RLS(conn_de_tenant, tenants):
+    """La conexión declara el tenant de A y el store dice ser B: sólo lo frena el `cliente_id = %s`."""
+    a, b = tenants
+    _crear(_store(conn_de_tenant, a))
+    cruzado = GastoStore(conn_de_tenant(a), b)
+    assert cruzado.posible_duplicado(monto=Decimal("1500.00")) is None

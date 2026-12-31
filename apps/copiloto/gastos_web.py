@@ -16,6 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from actividad_al_hilo import SESSION_ID_MAX
+from errores_web import GASTO_DUPLICADO_PROBABLE, conflicto
 from gasto_store import CATEGORIAS, LIMITES, ORIGENES
 from importes import ImporteInvalido, leer_monto
 from paginado import leer_cursor
@@ -49,6 +50,9 @@ class NuevoGastoBody(BaseModel):
     # SM-P19 B: el hilo donde se guardó. Si viene, el guardado aparece como turno en ese chat
     # (`actividad_al_hilo`). Opcional: sin él, todo exactamente como antes.
     session_id: str | None = Field(default=None, max_length=SESSION_ID_MAX)
+    # Freno a anotar dos veces. Se pide explícito: una app anterior no sabría qué hacer con el 409.
+    avisar_parecido: bool = False
+    confirmar_duplicado: bool = False
 
 
 def _monto_o_400(valor, campo: str = "monto") -> Decimal:
@@ -174,6 +178,15 @@ def create_gastos_app(*, require_tenant: Callable, gasto_store_factory: Callable
     async def crear_gasto(body: NuevoGastoBody,
                           cliente_id: str = Depends(require_tenant)) -> dict:
         datos = _validar(body)      # 400 ANTES de tocar la base: la sonda manda `{}` y no debe escribir
+        if body.avisar_parecido and not body.confirmar_duplicado:
+            candidato = await asyncio.to_thread(
+                lambda: gasto_store_factory(cliente_id).posible_duplicado(
+                    monto=datos["monto"], proveedor=datos["proveedor"], fecha=datos["fecha"],
+                    idem_key=body.idem_key))
+            if candidato:
+                raise conflicto(GASTO_DUPLICADO_PROBABLE,
+                                "hay un gasto parecido de estos días — ¿es otro o el mismo?",
+                                candidato=candidato, reintentar_con={"confirmar_duplicado": True})
         gasto, repetido = await asyncio.to_thread(
             lambda: gasto_store_factory(cliente_id).crear_idem(**datos, idem_key=body.idem_key))
         # Se aplana en vez de anidar (a diferencia de `{"presupuesto": ...}`): `POST /gastos` ya

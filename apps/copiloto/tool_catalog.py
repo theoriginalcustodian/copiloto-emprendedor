@@ -79,6 +79,7 @@ from graphity_structured_client import GrafoIngestError  # noqa: E402
 from datos_card import (CONSULTAS as CONSULTAS_NEGOCIO, KIND as KIND_DATOS_NEGOCIO,  # noqa: E402
                         cuando_usar as _cuando_usar_negocio, datos_de, plata as _plata, plata_corta as _plata_corta,
                         texto_para_el_llm)
+from tarjetas_abiertas import CORREGIR_TARJETA_SCHEMA  # noqa: E402
 import respuesta_directa  # noqa: E402 -- la 2ª llamada al LLM, por código (flag COPILOTO_RESPUESTA_DIRECTA)
 
 
@@ -571,6 +572,8 @@ def build_tool_catalog() -> list[dict]:
 # consultar_actividad NO va en WRITE_TOOLS a propósito: es read puro (recall + resumen) → sin gate HITL.
 TOOL_INDEX = {**_service_index(), "calendar_book": ("calendar",), "mp_charge": ("mp",),
               "consultar_actividad": ("activity",), "registrar_gasto": ("gasto",),
+              # Sólo se le ofrece al modelo cuando la app manda tarjetas (`tool_schemas_con_tarjetas`).
+              CORREGIR_TARJETA_SCHEMA["function"]["name"]: ("corregir_tarjeta",),
               # Ninguna de las dos va en WRITE_TOOLS: `registrar_cliente` PROPONE (el POST lo dispara
               # el emprendedor al tocar Guardar) y `consultar_cliente` es read puro.
               "registrar_cliente": ("cliente",), "consultar_cliente": ("cliente_consulta",),
@@ -1098,6 +1101,150 @@ def _run_registrar_presupuesto(arguments, ctx, idem_key):
                                f"{cliente_nombre}, revisalo y confirmalo cuando quieras.\"{aviso}"},
         artifact=Artifact(kind="presupuesto_propuesto",
                           data={"concepto": concepto, "receptor": receptor, "items": items}))
+
+
+def _run_corregir_tarjeta(arguments, ctx, idem_key, now_iso_provider):
+    """Propone de nuevo una tarjeta que la app tiene sin guardar, cambiando SÓLO lo pedido. **No persiste.**
+
+    Las validaciones son las de proponer (`_run_registrar_*`): se corren sobre original + cambios y de su
+    resultado se copian únicamente los campos pedidos; el resto sale intacto de la tarjeta.
+    """
+    def preguntar(texto: str):
+        return ToolResult(tool_call_id=idem_key, is_write=False, status="ok", observation={"result": texto})
+
+    tarjeta = next((t for t in arguments.get("_tarjetas") or [] if t.get("id") == arguments.get("id")), None)
+    cambios = arguments.get("cambios")
+    if tarjeta is None:
+        return preguntar("No encontré esa tarjeta entre las que están sin guardar. No cambié nada: preguntale "
+                         "cuál quiere corregir.")
+    cambios = {k: v for k, v in (cambios if isinstance(cambios, dict) else {}).items() if v not in (None, "", [])}
+    kind, data = tarjeta["kind"], dict(tarjeta["data"])
+    nueva, avisos, tocado = dict(data), [], False
+
+    def fecha():
+        nonlocal tocado
+        if "fecha_raw" not in cambios:
+            return
+        dia, entendida = _fecha_dictada(cambios["fecha_raw"], now_iso_provider)
+        if not entendida:                   # no se pisa la fecha que había por una que no se entendió
+            avisos.append(f"No entendí la fecha «{str(cambios['fecha_raw'])[:40]}»: quedó como estaba.")
+            return
+        nueva.update(fecha=dia.isoformat(), fecha_entendida=True, fecha_dictada="")
+        tocado = True
+
+    def copiar(propuesta: dict, claves: dict):
+        nonlocal tocado
+        for cambio, campo in claves.items():
+            if cambio in cambios:
+                nueva[campo] = propuesta.get(campo)
+                tocado = True
+
+    if "monto" in cambios and kind in ("gasto_propuesto", "ingreso_propuesto"):
+        if _monto_dictado(cambios["monto"]) is None:
+            return preguntar("No entendí el monto nuevo. No cambié nada: preguntale cuánto fue.")
+
+    if kind == "gasto_propuesto":
+        if "categoria" in cambios and str(cambios["categoria"]).strip().lower() not in CATEGORIAS:
+            avisos.append("No reconocí esa categoría: quedó como estaba.")
+            cambios.pop("categoria")
+        base = {k: data.get(k) for k in ("categoria", "proveedor", "medio_pago", "descripcion")}
+        base["monto"] = data.get("monto") or "1"      # sin monto leído: relleno que NO se copia
+        propuesta = _run_registrar_gasto({**base, **cambios, "fecha_raw": None}, ctx, idem_key,
+                                         now_iso_provider).artifact.data
+        copiar(propuesta, {k: k for k in ("monto", "categoria", "proveedor", "medio_pago", "descripcion")})
+        fecha()
+        nueva.setdefault("origen", "voz" if nueva.get("monto") else "foto")
+    elif kind == "ingreso_propuesto":
+        base = {"monto": data.get("monto") or "1", "medio_pago": data.get("medio"),
+                "cliente": data.get("cliente_nombre"), "concepto": data.get("concepto")}
+        propuesta = _run_registrar_ingreso(
+            {**base, **cambios, "fecha_raw": None, "confirmar_duplicado": True}, ctx, idem_key,
+            now_iso_provider, lambda _cid: None).artifact.data
+        copiar(propuesta, {"monto": "monto", "medio_pago": "medio", "cliente": "cliente_nombre",
+                           "concepto": "concepto"})
+        fecha()
+        nueva.setdefault("origen", "voz")
+    elif kind == "cliente_propuesto":
+        base = {k: data.get(k) for k in ("nombre", "doc_nro", "domicilio", "email", "telefono", "notas")}
+        base["nombre"] = base["nombre"] or "-"
+        if "tipo_doc" not in cambios and "doc_nro" not in cambios:
+            base["doc_nro"] = None
+        propuesta = _run_registrar_cliente({**base, **cambios}, ctx, idem_key).artifact.data
+        copiar(propuesta, {k: k for k in ("nombre", "domicilio", "email", "telefono", "notas")})
+        if "doc_nro" in cambios or "tipo_doc" in cambios:
+            nueva.update(doc_tipo=propuesta["doc_tipo"], doc_nro=propuesta["doc_nro"])
+            tocado = True
+            if propuesta["doc_nro"] and propuesta["doc_tipo"] is None:
+                avisos.append("Revisá el documento: ese número no cierra con el tipo.")
+    elif kind == "presupuesto_propuesto":
+        receptor = dict(data.get("receptor") or {})
+        args = {"concepto": cambios.get("concepto") or data.get("concepto") or "-",
+                "cliente_nombre": cambios.get("cliente_nombre") or receptor.get("nombre") or "-",
+                "cliente_documento": cambios.get("cliente_documento") or receptor.get("doc_nro"),
+                "cliente_tipo_doc": cambios.get("cliente_tipo_doc"), "contacto": cambios.get("contacto"),
+                "items": [{}]}
+        propuesta = _run_registrar_presupuesto(args, ctx, idem_key).artifact.data
+        if "concepto" in cambios:
+            nueva["concepto"], tocado = propuesta["concepto"], True
+        for cambio, campo in (("cliente_nombre", "nombre"), ("contacto", "contacto")):
+            if cambio in cambios:
+                receptor[campo], tocado = propuesta["receptor"][campo], True
+        if "cliente_documento" in cambios or "cliente_tipo_doc" in cambios:
+            receptor.update(doc_tipo=propuesta["receptor"]["doc_tipo"], doc_nro=propuesta["receptor"]["doc_nro"])
+            tocado = True
+            if receptor["doc_nro"] and receptor["doc_tipo"] is None:
+                avisos.append("Revisá el documento: ese número no cierra con el tipo.")
+        items = [dict(it) for it in data.get("items") or []]
+        quitar = []
+        for cambio in cambios.get("items") or []:
+            if not isinstance(cambio, dict):
+                continue
+            renglon = cambio.get("renglon")
+            if isinstance(renglon, str) and renglon.isdigit():
+                renglon = int(renglon)
+            if renglon is None:
+                item = {"descripcion": "", "cantidad": "1", "precio_unitario": ""}
+                items.append(item)
+            elif isinstance(renglon, int) and 1 <= renglon <= len(items):
+                item = items[renglon - 1]
+                if cambio.get("quitar") is True:
+                    quitar.append(renglon - 1)
+                    tocado = True
+                    continue
+            else:
+                avisos.append(f"No hay un renglón {renglon}: no lo cambié.")
+                continue
+            if cambio.get("descripcion"):
+                item["descripcion"], tocado = str(cambio["descripcion"]).strip()[:200], True
+            if cambio.get("cantidad") is not None:
+                item["cantidad"], tocado = decimal_exacto(_cantidad_dictada(cambio["cantidad"])), True
+            if cambio.get("precio_unitario") is not None:
+                precio = _monto_dictado(cambio["precio_unitario"])
+                if precio is None:
+                    avisos.append("No entendí un precio: quedó como estaba.")
+                else:
+                    item["precio_unitario"], tocado = dos_decimales(precio), True
+        nueva["items"] = [it for i, it in enumerate(items) if i not in quitar]
+        nueva["receptor"] = receptor
+
+    if not tocado:
+        return preguntar(" ".join(avisos + ["No cambié nada. Preguntale qué quiere corregir."]))
+    nueva["reemplaza"] = tarjeta["id"]
+    texto = " ".join([f"Corregí la tarjeta: {_resumen_de_tarjeta(kind, nueva)}.", *avisos,
+                      "Todavía no está guardado: contestá «sí» o tocá Guardar."])
+    return ToolResult(tool_call_id=idem_key, is_write=False, status="ok",
+                      observation={"result": "tarjeta corregida, sin guardar", "reply_literal": texto},
+                      artifact=Artifact(kind=kind, data=nueva))
+
+
+def _resumen_de_tarjeta(kind: str, data: dict) -> str:
+    """Lo que el usuario lee de la tarjeta corregida: qué es y el dato que la distingue."""
+    if kind == "cliente_propuesto":
+        return f"cliente «{data.get('nombre')}»"
+    if kind == "presupuesto_propuesto":
+        return f"presupuesto para {(data.get('receptor') or {}).get('nombre')}"
+    monto = f" de {_plata_corta(data['monto'])}" if data.get("monto") else ""
+    return f"{'gasto' if kind == 'gasto_propuesto' else 'ingreso'}{monto}"
 
 
 def _run_consultar_cliente(arguments, ctx, idem_key, cliente_store_factory):
@@ -2118,6 +2265,8 @@ def make_tool_executor(gateway, *, now_iso_provider, mp_dedup_factory=None, llm=
             # ── 1ra clase: registrar_gasto (PROPONE, no persiste → sin gate; ver _FIRST_CLASS_WRITES) ─
             if kind == "gasto":
                 return _run_registrar_gasto(arguments, ctx, idem_key, now_iso_provider)
+            if kind == "corregir_tarjeta":
+                return _run_corregir_tarjeta(arguments, ctx, idem_key, now_iso_provider)
             # ── 1ra clase: clientes por voz (PROPONE / READ puro → sin gate, hito 5) ──────────────
             if kind == "cliente":
                 return _run_registrar_cliente(arguments, ctx, idem_key)

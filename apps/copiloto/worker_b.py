@@ -40,6 +40,7 @@ from clients.agent.providers.mp_refresh_activities import refresh_credential, se
 from clients.agent.providers.mp_refresh_workflow import MpRefreshWorkflow
 
 import respuesta_directa
+from tarjetas_abiertas import CORREGIR_TARJETA_SCHEMA
 import services
 import tool_catalog
 from capacidad_worker import aplicar_capacidad
@@ -339,6 +340,7 @@ def build_worker_config(env: Mapping[str, str], conn_factory: Callable, client=N
                     # La frase final de las consultas de datos la arma el código (flag
                     # COPILOTO_RESPUESTA_DIRECTA); el hook decide y, si devuelve None, redacta el LLM.
                     respuesta_directa=respuesta_directa.elegir,
+                    tool_schemas_con_tarjetas=[CORREGIR_TARJETA_SCHEMA],
                     # Perfil del negocio + soul: el bloque ESTABLE que se antepone al system prompt en
                     # cada llamada al LLM. Se lee por llamada y NO se cachea, a propósito: la sesión es
                     # permanente vía continue-as-new, así que cualquier cosa cacheada del lado del
