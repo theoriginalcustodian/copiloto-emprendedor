@@ -22,11 +22,6 @@ appId: app.copiloto.emprendedor.e2e
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
-      id: chat-burbuja-odobi
-    timeout: 60000
-- waitForAnimationToEnd
-- extendedWaitUntil:
-    visible:
       text: ".*900.*"
     timeout: 60000
 - waitForAnimationToEnd

@@ -22,6 +22,10 @@ appId: app.copiloto.emprendedor.e2e
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
-      id: tarjeta-corregida
+      text: ".*3\\.000,00.*"
     timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: tarjeta-corregida
+    direction: UP
 - waitForAnimationToEnd
