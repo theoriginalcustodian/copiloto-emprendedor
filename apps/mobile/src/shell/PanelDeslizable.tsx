@@ -530,12 +530,21 @@ export function PanelDeslizable({
    * volver" que decía arreglar no existía: `PanelDeslizable` NO se desmonta cuando se abre un glass
    * (el glass se monta encima), así que `panelY` conserva su valor y el panel queda donde se dejó.
    *
-   * 🔴 **Invariante: `panelY` tiene exactamente dos dueños — el gesto y las señales externas
-   * (`senalSubir`, y su gemela `senalBajar`: el mismo canal, la otra dirección).** Cualquier
-   * tercer writer (foco, layout, un efecto de sincronización) reintroduce la carrera. Si vuelve a
-   * aparecer un desajuste real al navegar, se instrumenta y se busca la causa; NO se agrega otro
-   * writer sobre este shared value.
+   * 🔴 **Invariante: a `panelY` la mueven el gesto y las señales externas (`senalSubir`, y su gemela
+   * `senalBajar`: el mismo canal, la otra dirección).** Aparte sólo escriben la posición inicial y la reacción al
+   * cambio de techo (`recorrido`). Un writer nuevo (foco, efecto de sincronización) reintroduce la carrera. Si vuelve
+   * a aparecer un desajuste real al navegar, se instrumenta y se busca la causa; NO se agrega otro writer.
+   *
+   * 🔴 E1.166: el que escribe `panelY` corta la animación en curso y su aviso de fin llega con `finished = false`.
+   * Por eso la reacción avisa ella misma el estado, que decide quién recibe los toques (`pointerEvents`).
    */
+
+  const asentarAbajo = useCallback(() => {
+    'worklet';
+    // El techo pudo cambiar durante la bajada (la barra de Android se oculta al cerrar el teclado).
+    if (panelY.value !== recorrido.value) panelY.value = recorrido.value;
+    runOnJS(setPanelAbajo)(true);
+  }, [panelY, recorrido, setPanelAbajo]);
 
   // Sube el panel cuando llega la señal. Se ignora el primer render (`senalSubir` inicial): montar
   // la pantalla no es un pedido de subir, y el panel ya arranca arriba.
@@ -564,9 +573,9 @@ export function PanelDeslizable({
     soltarTeclado();
     avisarBajada();
     panelY.value = withTiming(max, CONFIG_SNAP, (finished) => {
-      if (finished) runOnJS(setPanelAbajo)(true);
+      if (finished) asentarAbajo();
     });
-  }, [senalBajar, panelY, recorrido, avisarBajada, soltarTeclado, setPanelAbajo]);
+  }, [senalBajar, panelY, recorrido, avisarBajada, soltarTeclado, asentarAbajo]);
 
   // 🔴 **El `useMemo` no es una optimización: Gesture Handler v2 lo exige.** Sin él se construye un
   // objeto de gesto NUEVO en cada render y `GestureDetector` re-adjunta el recognizer, que pierde su
@@ -591,13 +600,14 @@ export function PanelDeslizable({
       // 🔴 `setPanelAbajo` va en el CALLBACK de la animación, no al lado. Llamarlo acá al lado
       // dispara un render de React en pleno snap, y un render es un commit del shadow tree: la vista
       // se re-aplica desde el árbol de React, donde `styles.panel` no tiene transform — el panel
-      // salta arriba por un cuadro. `finished` es false si otra animación interrumpió a esta: ahí el
-      // estado lo fija quien interrumpió, y pisarlo dejaría el espejo mintiendo sobre dónde está el
-      // panel.
+      // salta arriba por un cuadro. `finished` es false si otra escritura cortó a esta (otra animación, el dedo o
+      // la reacción al cambio de techo): el estado lo fija quien cortó, y pisarlo dejaría el espejo mintiendo.
       runOnJS(soltarTeclado)();
       if (destino === max) runOnJS(avisarBajada)();
       panelY.value = withTiming(destino, CONFIG_SNAP, (finished) => {
-        if (finished) runOnJS(setPanelAbajo)(destino === max);
+        if (!finished) return;
+        if (destino === max) asentarAbajo();
+        else runOnJS(setPanelAbajo)(false);
       });
     };
 
@@ -650,7 +660,9 @@ export function PanelDeslizable({
           destino,
           { ...CONFIG_SNAP_GESTO, velocity: e.velocityY },
           (finished) => {
-            if (finished) runOnJS(setPanelAbajo)(destino === max);
+            if (!finished) return;
+            if (destino === max) asentarAbajo();
+            else runOnJS(setPanelAbajo)(false);
           }
         );
       });
@@ -700,7 +712,7 @@ export function PanelDeslizable({
           } else if (decision === 'fallar') estado.fail();
         }),
     };
-  }, [panelY, inicio, recorrido, setPanelAbajo, avisarBajada, soltarTeclado, insetTop, cuerpoY0, cuerpoActivo, enTope, refGestoCuerpo, capturaViva]);
+  }, [panelY, inicio, recorrido, setPanelAbajo, asentarAbajo, avisarBajada, soltarTeclado, insetTop, cuerpoY0, cuerpoActivo, enTope, refGestoCuerpo, capturaViva]);
   const { gestoAsa, gestoPie, gestoPestana, gestoCuerpo } = gestos;
 
   // SM-P5: el techo del recorrido cambia cuando entra/sale el teclado; `panelY` lo sigue si estaba abajo. En el hilo
@@ -710,7 +722,10 @@ export function PanelDeslizable({
     (actual, previo) => {
       if (previo == null) return;
       const y = panelYAlCambiarRecorrido(panelY.value, previo, actual);
-      if (y !== panelY.value) panelY.value = y;
+      if (y === panelY.value) return;
+      // Escribir `panelY` corta la animación en curso y su aviso de fin no llega. Acá el panel siempre quedó en el techo.
+      panelY.value = y;
+      runOnJS(setPanelAbajo)(true);
     },
   );
 
