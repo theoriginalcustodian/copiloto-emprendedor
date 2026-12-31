@@ -675,6 +675,21 @@ describe('FormularioGasto — una fecha dudosa se pregunta antes de guardar (E1.
     expect(mockCrear.mock.calls[0]![0]).toMatchObject({ fecha: '2026-09-22' });
   });
 
+  it.each(['gasto-fecha-si', 'gasto-fecha-cambiarla'])('tras «%s», «Cancelar» no toma el segundo toque', async (boton) => {
+    // Sin respuesta: el formulario sigue abierto después de «Sí».
+    mockCrear.mockReturnValue(new Promise(() => {}));
+    const onCancelar = vi.fn();
+    montar({ onCancelar });
+    await tocar('gasto-guardar');
+    await acomodar();
+    await tocar(boton);
+    await tocar('gasto-cancelar');
+    expect(onCancelar).not.toHaveBeenCalled();
+    await acomodar();
+    await tocar('gasto-cancelar');
+    expect(onCancelar).toHaveBeenCalledTimes(1);
+  });
+
   it('una fecha vieja escrita a mano no pregunta', async () => {
     montar({ iniciales: { monto: '1500.00', fecha: '2026-12-30' } });
     escribir('gasto-fecha', '2025-09-22');

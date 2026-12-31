@@ -190,6 +190,12 @@ export function FormularioGasto({
       ? fechaParaConfirmar(fecha, hoyArgentinaISO(Date.now()))
       : null;
   const pregunta = preguntada === fecha ? dudaDeFecha() : null;
+  // Al irse la pregunta, «Cancelar» queda debajo del dedo: no toma el segundo toque.
+  const finPregunta = useRef(0);
+  const cerrarPregunta = () => {
+    finPregunta.current = Date.now();
+    setPreguntada(null);
+  };
 
   function liberar(mensaje: string | null) {
     candado.current = false;
@@ -200,6 +206,10 @@ export function FormularioGasto({
   function salirDelMonto() {
     if (normalizarDecimal(monto) !== '' && !esDecimal(monto)) setError(AVISO_MONTO);
     else setError((actual) => (actual === AVISO_MONTO ? null : actual));
+  }
+
+  function tocarCancelar() {
+    if (Date.now() - finPregunta.current >= ACOMODAR_MS) cancelar();
   }
 
   function cancelar() {
@@ -281,7 +291,7 @@ export function FormularioGasto({
 
   function confirmarFecha() {
     confirmada.current = fecha;
-    setPreguntada(null);
+    cerrarPregunta();
     void guardar();
   }
 
@@ -454,11 +464,11 @@ export function FormularioGasto({
           texto={pregunta}
           deshabilitado={!puedeGuardar}
           onSi={confirmarFecha}
-          onCambiar={() => setPreguntada(null)}
+          onCambiar={cerrarPregunta}
         />
       ) : (
         <div className="formulario-gasto__acciones" data-testid="gasto-acciones">
-          <Button type="button" variant="cancel" onClick={cancelar} data-testid="gasto-cancelar">
+          <Button type="button" variant="cancel" onClick={tocarCancelar} data-testid="gasto-cancelar">
             Cancelar
           </Button>
           <Button type="submit" disabled={!puedeGuardar} data-testid="gasto-guardar">

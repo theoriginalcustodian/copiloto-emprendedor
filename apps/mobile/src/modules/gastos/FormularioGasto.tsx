@@ -267,6 +267,12 @@ export function FormularioGasto({
       ? fechaParaConfirmar(fecha, hoyArgentinaISO(Date.now()))
       : null;
   const pregunta = preguntada === fecha ? dudaDeFecha() : null;
+  // Al irse la pregunta, «Cancelar» queda debajo del dedo: no toma el segundo toque.
+  const finPregunta = useRef(0);
+  const cerrarPregunta = () => {
+    finPregunta.current = Date.now();
+    setPreguntada(null);
+  };
 
   function liberar(mensaje: string | null) {
     candado.current = false;
@@ -277,6 +283,10 @@ export function FormularioGasto({
   function salirDelMonto() {
     if (normalizarDecimal(monto) !== '' && !esDecimal(monto)) setError(AVISO_MONTO);
     else setError((actual) => (actual === AVISO_MONTO ? null : actual));
+  }
+
+  function tocarCancelar() {
+    if (Date.now() - finPregunta.current >= ACOMODAR_MS) cancelar();
   }
 
   function cancelar() {
@@ -438,7 +448,7 @@ export function FormularioGasto({
 
   function confirmarFecha() {
     confirmada.current = fecha;
-    setPreguntada(null);
+    cerrarPregunta();
     void guardar();
   }
 
@@ -576,7 +586,7 @@ export function FormularioGasto({
             deshabilitado={!puedeGuardar}
             onSi={confirmarFecha}
             onCambiar={() => {
-              setPreguntada(null);
+              cerrarPregunta();
               abrir('fecha');
             }}
           />
@@ -588,7 +598,7 @@ export function FormularioGasto({
             etiquetaGuardar={guardando ? 'Guardando…' : 'Guardar el gasto'}
             deshabilitado={!puedeGuardar}
             onGuardar={() => void guardar()}
-            onCancelar={cancelar}
+            onCancelar={tocarCancelar}
           />
         )}
       </ResumenTarjeta>
@@ -673,13 +683,13 @@ export function FormularioGasto({
           texto={pregunta}
           deshabilitado={!puedeGuardar}
           onSi={confirmarFecha}
-          onCambiar={() => setPreguntada(null)}
+          onCambiar={cerrarPregunta}
         />
       ) : (
         <FilaBotones
           testID="gasto-acciones"
           botones={[
-            { etiqueta: 'Cancelar', onPress: cancelar, testID: 'gasto-cancelar' },
+            { etiqueta: 'Cancelar', onPress: tocarCancelar, testID: 'gasto-cancelar' },
             {
               etiqueta: guardando ? 'Guardando…' : corrige != null ? 'Guardar los cambios' : 'Guardar el gasto',
               onPress: () => void guardar(),

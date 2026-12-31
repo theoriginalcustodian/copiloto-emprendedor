@@ -801,6 +801,26 @@ describe('FormularioGasto — una fecha dudosa se pregunta antes de guardar (E1.
     });
   });
 
+  it.each([
+    ['gasto-fecha-si', false],
+    ['gasto-fecha-si', true],
+    ['gasto-fecha-cambiarla', false],
+    ['gasto-fecha-cambiarla', true],
+  ])('tras «%s», «Cancelar» no toma el segundo toque (resumido=%s)', async (boton, resumido) => {
+    // Sin respuesta: el formulario sigue abierto después de «Sí».
+    crearMock.mockReturnValue(new Promise(() => {}));
+    const onCancelar = jest.fn();
+    await montar({ resumido, onCancelar });
+    await tocar('gasto-guardar');
+    await acomodar();
+    await tocar(boton);
+    await tocar('gasto-cancelar');
+    expect(onCancelar).not.toHaveBeenCalled();
+    await acomodar();
+    await tocar('gasto-cancelar');
+    expect(onCancelar).toHaveBeenCalledTimes(1);
+  });
+
   it.each([false, true])('una fecha vieja escrita a mano no pregunta (resumido=%s)', async (resumido) => {
     await montar({ iniciales: { monto: '1500.00', fecha: '2026-12-30' }, resumido });
     if (resumido) await tocar('gasto-fecha-cambiar');
