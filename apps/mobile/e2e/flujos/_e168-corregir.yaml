@@ -1,0 +1,27 @@
+# PRUEBA E1.168 (no se mergea).
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    file: _alta.yaml
+- tapOn:
+    id: chat-composer-tocar
+- waitForAnimationToEnd
+- inputText: gasté 2750 en nafta
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: gasto-guardar
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: chat-composer
+- inputText: no, eran 3000
+- tapOn:
+    id: chat-enviar
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: tarjeta-corregida
+    timeout: 60000
+- waitForAnimationToEnd

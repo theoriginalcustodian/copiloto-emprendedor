@@ -1,0 +1,27 @@
+# PRUEBA E1.168 (no se mergea).
+appId: app.copiloto.emprendedor.e2e
+---
+- runFlow:
+    file: _entrar.yaml
+- tapOn:
+    id: chat-composer-tocar
+- waitForAnimationToEnd
+- inputText: facturá 1500 a Juan Prueba
+- tapOn:
+    id: chat-enviar
+- extendedWaitUntil:
+    visible:
+      id: factura-propuesta.*
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: chat-composer
+- inputText: si
+- tapOn:
+    id: chat-enviar
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: chat-nota
+    timeout: 60000
+- waitForAnimationToEnd

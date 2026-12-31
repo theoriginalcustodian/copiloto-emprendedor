@@ -75,6 +75,10 @@ def modelo(*_a, **_k):
                 time.sleep(8)
             nombres = {t["function"]["name"] for t in p.get("tools") or []}
             tool = elegir(texto, nombres) if ult["role"] == "user" else None
+            # PRUEBA E1.168 (no se mergea): «eran N» corrige la última tarjeta en pantalla.
+            ids = re.findall(r"assistant-[0-9]+", json.dumps(p))
+            if ult["role"] == "user" and "eran" in texto.lower() and "corregir_tarjeta" in nombres and ids:
+                tool = ("corregir_tarjeta", {"id": ids[-1], "cambios": {"monto": _num(texto.lower())}})
             if tool:
                 msg = {"content": None, "tool_calls": [{"id": f"call_{uuid.uuid4().hex[:12]}", "type": "function",
                        "function": {"name": tool[0], "arguments": json.dumps(tool[1])}}]}
