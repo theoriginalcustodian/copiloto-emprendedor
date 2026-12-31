@@ -205,6 +205,28 @@ class GastoStore:
             fila = cur.fetchone()
         return self.detalle(fila[0]) if fila else None
 
+    def posible_duplicado(self, *, monto, proveedor: str = "", fecha: datetime.date | None = None,
+                          dias: int = 5, idem_key: str | None = None) -> dict | None:
+        """¿Ya hay un gasto parecido anotado en los últimos días? El candidato, o `None`.
+
+        Parecido = mismo importe, cargado (`created_at`) en los últimos `dias`, y con el mismo proveedor, sin
+        proveedor en alguno, o con la misma fecha. Con una `idem_key` ya guardada es un reintento: `None`
+        (en la MISMA consulta, para que el primer intento no aparezca como candidato de sí mismo)."""
+        proveedor = (proveedor or "").strip()
+        with self._conn_factory() as conn, conn.cursor() as cur:
+            cur.execute(f"""
+                SELECT {', '.join(_COLS)} FROM {_TABLE}
+                 WHERE cliente_id = %s
+                   AND created_at >= now() - make_interval(days => %s)
+                   AND monto = %s
+                   AND (%s = '' OR proveedor = '' OR lower(proveedor) = lower(%s) OR fecha = %s)
+                   AND NOT EXISTS (SELECT 1 FROM {_TABLE} r WHERE r.cliente_id = %s AND r.idem_key = %s)
+                 ORDER BY created_at DESC, id DESC LIMIT 1
+            """, (self._cliente_id, int(dias), monto, proveedor, proveedor, fecha or hoy_del_negocio(),
+                  self._cliente_id, (idem_key or "").strip() or None))
+            fila = cur.fetchone()
+        return self._fila(fila) if fila else None
+
     def _insertar(self, *, monto: Decimal, fecha: datetime.date | None, categoria: str,
                   proveedor: str, medio_pago: str, descripcion: str, origen: str,
                   monto_sugerido: Decimal | None, idem_key: str | None) -> dict:

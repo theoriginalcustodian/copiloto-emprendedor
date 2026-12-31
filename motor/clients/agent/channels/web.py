@@ -30,7 +30,9 @@ class WebChannelAdapter:
         kind = raw.get("kind") or "text"
         if kind not in ("text", "callback"):
             kind = "text"
-        return NormalizedMessage(channel=CHANNEL, channel_ref=str(session_id), text=text, kind=kind)
+        tarjetas = raw.get("tarjetas") if kind == "text" else None
+        return NormalizedMessage(channel=CHANNEL, channel_ref=str(session_id), text=text, kind=kind,
+                                 tarjetas=tarjetas or None)
 
     def send(self, channel_ref: str, text: str, choices: list | None = None, *,
              cliente_id: str | None = None, card: dict | None = None,

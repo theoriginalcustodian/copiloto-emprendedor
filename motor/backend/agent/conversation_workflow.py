@@ -96,6 +96,7 @@ class ConversationWorkflow:
         self._staff_decision: dict | None = None
         self._closed: bool = False
         self._awaiting_staff: bool = False
+        self._sin_efecto: str = ""            # acción que esperaba Confirmar y este turno dejó sin efecto
         self._remembered_upto: int = 0        # cursor de memoria: hasta dónde se persistió self._history en Graphity
         self._turns_before: int = 0           # turnos acumulados en corridas anteriores (continue-as-new) — para la query
 
@@ -308,7 +309,8 @@ class ConversationWorkflow:
             await workflow.execute_activity(
                 "send_channel_message",
                 {"channel": channel, "channel_ref": channel_ref, "cliente_id": cliente_id,
-                 "text": "Uf, algo se me trabó procesando ese mensaje 😖. ¿Me lo repetís?",
+                 "text": self._con_aviso_de_sin_efecto(
+                     "Uf, algo se me trabó procesando ese mensaje 😖. ¿Me lo repetís?"),
                  "choices": []},
                 start_to_close_timeout=ACTIVITY_TIMEOUT, retry_policy=LOOP_RETRY)
         except Exception as exc:  # noqa: BLE001
@@ -430,6 +432,8 @@ class ConversationWorkflow:
             kind = "text"
 
         parked = self._state.get("react")
+        self._sin_efecto = ""
+        tarjetas = msg.get("tarjetas") if msg.get("kind", "text") == "text" else None
         conv = {"cliente_id": cliente_id, "channel": channel, "channel_ref": channel_ref}
 
         # ── callback STALE sin gate parqueado (FIX LOW, review final): el gate que lo emitió ya se resolvió
@@ -543,6 +547,11 @@ class ConversationWorkflow:
         #    (nunca sobrevive a un turno nuevo → una card stale ya no puede re-disparar el write abandonado).
         if parked and kind != "callback":
             self._state.pop("react", None)   # cancel implícito; la card vieja queda inerte (spike B S4: replanifica)
+            descartada = parked["pending"]["tool_call"]
+            self._sin_efecto = _servicio_de(descartada["name"])
+            # La propuesta queda en la conversación interna: así se puede rehacer corregida.
+            self._react_transcript.append(_assistant_tool_call_msg(descartada))
+            self._react_transcript.append(_tool_result_msg(descartada["id"], {"status": "cancelled_not_executed"}))
 
         # ── turno normal: recall de memoria 1×/turno (major #3), luego arranca el scratchpad ──────────
         turn_ix = self._turns_before + self._cursor            # global y monótono (base del idem_key, B1)
@@ -567,7 +576,8 @@ class ConversationWorkflow:
         else:
             messages = list(self._history[-HISTORY_TAIL:])
         return await self._react_loop(config, domain, conv, channel, channel_ref, cliente_id,
-                                      messages, start_turn_ix=turn_ix, start_step=0, last_artifact=None)
+                                      messages, start_turn_ix=turn_ix, start_step=0, last_artifact=None,
+                                      tarjetas=tarjetas)
 
     def _react_idem_key(self, turn_ix: int, step: int) -> str:
         """idem_key único por (sesión, turno, paso) y ESTABLE para el retry at-least-once del MISMO activity
@@ -600,7 +610,8 @@ class ConversationWorkflow:
                           cliente_id: str, messages: list, *, start_turn_ix: int, start_step: int,
                           last_artifact, tool_trace: list | None = None,
                           initial_gate_card: dict | None = None,
-                          confirmed_tool: dict | None = None) -> bool:
+                          confirmed_tool: dict | None = None, tarjetas: list | None = None) -> bool:
+        extra = {"tarjetas": tarjetas} if tarjetas else {}
         step = start_step
         last_sig = None                                          # detección de no-progreso (major #7)
         # tools YA ejecutadas de este turno (fix narra-sin-hacer): sembrado con lo que ejecutó el reingreso de
@@ -619,7 +630,7 @@ class ConversationWorkflow:
                  # `cliente_id` para que la activity cargue el perfil del negocio del tenant. Va en el
                  # PAYLOAD y no como comando nuevo: agregar un execute_activity acá rompería el replay
                  # de las sesiones en vuelo, que al ser permanentes son todas.
-                 "cliente_id": cliente_id, "session_id": channel_ref},
+                 "cliente_id": cliente_id, "session_id": channel_ref, **extra},
                 start_to_close_timeout=ACTIVITY_TIMEOUT, retry_policy=LOOP_RETRY)
             tool_calls = resp.get("tool_calls") or []
             if not tool_calls:                                   # el modelo cerró con texto
@@ -673,7 +684,7 @@ class ConversationWorkflow:
                         "call_llm_tools",
                         {"domain": domain, "messages": messages, "tool_choice": "required",
                          "system_extra": self._state.get("react_mem_ctx", ""), "cliente_id": cliente_id,
-                         "session_id": channel_ref},
+                         "session_id": channel_ref, **extra},
                         start_to_close_timeout=ACTIVITY_TIMEOUT, retry_policy=LOOP_RETRY)
                     tool_calls = resp.get("tool_calls") or []
                     content = resp.get("content") or content
@@ -692,7 +703,7 @@ class ConversationWorkflow:
             tr = await workflow.execute_activity(
                 "execute_tool",
                 {"domain": domain, "name": tc["name"], "arguments": tc["arguments"], "conv": conv,
-                 "confirmed": False, "idem_key": self._react_idem_key(start_turn_ix, step)},
+                 "confirmed": False, "idem_key": self._react_idem_key(start_turn_ix, step), **extra},
                 start_to_close_timeout=ACTIVITY_TIMEOUT, retry_policy=LOOP_RETRY)
             if tr.get("status") == "needs_confirmation":         # GATE: parquear + card + salir del turno
                 self._state["react"] = {"messages": messages,
@@ -710,6 +721,9 @@ class ConversationWorkflow:
                 # clave a la card del MISMO Command `send_channel_message` — sin Command nuevo ni `patched`.
                 if isinstance(obs.get("detalle"), dict):
                     card["detalle"] = obs["detalle"]
+                if self._sin_efecto == _servicio_de(tc["name"]):
+                    self._sin_efecto = ""                        # se volvió a proponer: no hay nada que avisar
+                preview = self._con_aviso_de_sin_efecto(preview)
                 await self._react_send(channel, channel_ref, cliente_id, preview, tr.get("artifact"),
                                        choices=_confirm_choices(start_turn_ix, step),  # token por gate (HIGH)
                                        card=card)
@@ -800,6 +814,7 @@ class ConversationWorkflow:
         entrar al loop, sin importar cuántos pasos más corra. Se mergea en `card` -- igual que `gate_card`
         (K-11) es el motor re-empaquetando algo que ya pasó, por eso no requiere `workflow.patched()` nuevo
         (mismo Command `send_channel_message`, sin decisión determinista nueva)."""
+        text = self._con_aviso_de_sin_efecto(text)
         content = text
         if tool_trace and workflow.patched("history-tool-trace-marker"):
             content = f"{text}\n{_tool_trace_marker(tool_trace)}"
@@ -811,6 +826,12 @@ class ConversationWorkflow:
         self._react_transcript.append({"role": "assistant", "content": text})
         await self._react_send(channel, channel_ref, cliente_id, text, artifact, card=card,
                                confirmed_tool=confirmed_tool)
+
+    def _con_aviso_de_sin_efecto(self, texto: str) -> str:
+        """Si este turno dejó sin efecto algo que esperaba Confirmar y no lo volvió a proponer, se dice SIEMPRE,
+        lo escribe el código. Sale de lo que había pendiente, no de si alguna tool anduvo."""
+        aviso, self._sin_efecto = _AVISOS_SIN_EFECTO.get(self._sin_efecto), ""
+        return f"{texto}\n\n{aviso}" if aviso else texto
 
     async def _react_send(self, channel: str, channel_ref: str, cliente_id: str, text: str, artifact, *,
                           choices=None, card=None, confirmed_tool: dict | None = None) -> None:
@@ -837,6 +858,23 @@ class ConversationWorkflow:
 
 
 # ── helpers module-level (fuera de la clase, deterministas, sin I/O) ─────────────────────────────────
+_PEDILO = "quedó cancelado. Si lo querés, pedímelo de nuevo."
+_AVISOS_SIN_EFECTO = {
+    "correo": f"No mandé el correo: {_PEDILO}",
+    "agenda": f"No agendé el evento: {_PEDILO}",
+    "cobro": f"No generé el link de cobro: {_PEDILO}",
+    "otra": "No hice la acción que esperaba tu confirmación: quedó cancelada. Si la querés, pedímela de nuevo.",
+}
+
+
+def _servicio_de(tool_name: str) -> str:
+    if tool_name.startswith("gmail"):
+        return "correo"
+    if tool_name.startswith(("calendar", "googlecalendar")):
+        return "agenda"
+    return "cobro" if tool_name == "mp_charge" else "otra"
+
+
 def _confirm_choices(turn_ix: int, step: int) -> list[dict]:
     """Choices Confirmar/Cancelar con el token del gate (`turn_ix:step`) embebido en el `value` (HIGH, bug de
     dinero): ata el callback al gate ESPECÍFICO que lo emitió. Sin esto, un doble-click, una card vieja, o un
