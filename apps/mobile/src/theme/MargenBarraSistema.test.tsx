@@ -1,7 +1,8 @@
-import { act, render, screen } from '@testing-library/react-native';
+import { useRef } from 'react';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Dimensions, Keyboard, Platform, StyleSheet, Text } from 'react-native';
+import { AccessibilityInfo, Dimensions, Keyboard, Platform, StyleSheet, Text } from 'react-native';
 import * as Reanimated from 'react-native-reanimated';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,7 +15,7 @@ import { MargenBarraSistema, useMargenBarraSistema } from './MargenBarraSistema'
 import { ThemeProvider } from './ThemeProvider';
 import { SKINS, type NombreSkin } from './tokens';
 
-// E1.119 — la barra del sistema queda a la vista y la raíz le reserva lugar.
+// E1.119 — la raíz le reserva lugar a la barra del sistema. E1.157 — y la barra se oculta según el ajuste.
 
 const mockBarra = jest.fn((_props: { style?: string; hidden?: boolean }) => null);
 jest.mock('expo-navigation-bar', () => ({ NavigationBar: (props: { style?: string; hidden?: boolean }) => mockBarra(props) }));
@@ -41,8 +42,13 @@ function Sonda() {
 
 // Jest corre como iPhone, y el margen es sólo de Android.
 const plataforma = Platform.OS;
+const leerAjuste = jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled');
+const escucharAjuste = jest.spyOn(AccessibilityInfo, 'addEventListener');
 beforeEach(() => {
   Platform.OS = 'android';
+  mockBarra.mockClear();
+  leerAjuste.mockReset().mockResolvedValue(false);
+  escucharAjuste.mockReset().mockReturnValue({ remove: jest.fn() } as never);
 });
 afterEach(() => {
   Platform.OS = plataforma;
@@ -84,7 +90,7 @@ describe('MargenBarraSistema', () => {
     expect(screen.getByTestId('margen-real')).toHaveTextContent('0');
   });
 
-  it('el layout raíz lo monta: reserva el margen y pide la barra a la vista', async () => {
+  it('el layout raíz lo monta: reserva el margen y oculta la barra con las animaciones prendidas', async () => {
     const lib = require('react-native-safe-area-context').default ?? require('react-native-safe-area-context');
     const antes = lib.initialWindowMetrics.insets.bottom;
     lib.initialWindowMetrics.insets.bottom = 48;
@@ -93,7 +99,7 @@ describe('MargenBarraSistema', () => {
       await act(async () => new Promise((r) => setImmediate(r)));
       expect(reservas(screen.toJSON())).toContain(48);
       expect(screen.getByTestId('inset-adentro')).toHaveTextContent('0');
-      expect(mockBarra).toHaveBeenLastCalledWith({ style: 'dark', hidden: false });
+      expect(mockBarra).toHaveBeenLastCalledWith({ style: 'dark', hidden: true });
     } finally {
       lib.initialWindowMetrics.insets.bottom = antes;
     }
@@ -104,7 +110,7 @@ describe('BarraNavegacion', () => {
   it.each<[NombreSkin, string]>([
     ['claro', 'dark'],
     ['oscuro', 'light'],
-  ])('en la piel %s: visible, botones %s y fondo del color de la piel', async (skin, style) => {
+  ])('en la piel %s: botones %s y fondo del color de la piel', async (skin, style) => {
     await render(
       <ThemeProvider skinForzado={skin}>
         <MargenBarraSistema>
@@ -112,23 +118,79 @@ describe('BarraNavegacion', () => {
         </MargenBarraSistema>
       </ThemeProvider>,
     );
-    expect(mockBarra).toHaveBeenLastCalledWith({ style, hidden: false });
+    expect(mockBarra).toHaveBeenLastCalledWith({ style, hidden: true });
     const raiz = screen.toJSON() as unknown as Nodo;
     expect(StyleSheet.flatten(raiz.props.style as never)).toMatchObject({ backgroundColor: SKINS[skin].color.fondo });
   });
 
-  it('🔴 nadie vuelve a pedir que se oculte la barra (E1.112: la oculta queda «fantasma» y come toques)', () => {
+  const barra = () => (
+    <ThemeProvider skinForzado="claro">
+      <BarraNavegacion />
+    </ThemeProvider>
+  );
+  const oculta = () => mockBarra.mock.lastCall?.[0].hidden;
+
+  it('mientras Android no contesta queda visible', async () => {
+    leerAjuste.mockReturnValue(new Promise(() => {}));
+    await render(barra());
+    expect(oculta()).toBe(false);
+  });
+
+  it('si la lectura del ajuste falla queda visible', async () => {
+    leerAjuste.mockRejectedValue(new Error('sin soporte'));
+    await render(barra());
+    expect(leerAjuste).toHaveBeenCalled();
+    expect(oculta()).toBe(false);
+  });
+
+  it.each([
+    [true, false],
+    [false, true],
+  ])('con las animaciones apagadas = %s, oculta = %s', async (apagadas, esperada) => {
+    leerAjuste.mockResolvedValue(apagadas);
+    await render(barra());
+    expect(oculta()).toBe(esperada);
+  });
+
+  const cambiarAjuste = (apagadas: boolean) =>
+    act(async () => {
+      for (const [evento, fn] of escucharAjuste.mock.calls as unknown as [string, (v: boolean) => void][]) {
+        if (evento === 'reduceMotionChanged') fn(apagadas);
+      }
+    });
+
+  it('cambia en vivo: apagar las animaciones la muestra y prenderlas la oculta', async () => {
+    await render(barra());
+    expect(oculta()).toBe(true);
+    await cambiarAjuste(true);
+    expect(oculta()).toBe(false);
+    await cambiarAjuste(false);
+    expect(oculta()).toBe(true);
+  });
+
+  it('un cambio en vivo no lo pisa la lectura inicial que llega tarde', async () => {
+    let contestar: (v: boolean) => void = () => {};
+    leerAjuste.mockReturnValue(new Promise<boolean>((r) => (contestar = r)));
+    await render(barra());
+    await cambiarAjuste(true);
+    await act(async () => contestar(false));
+    expect(oculta()).toBe(false);
+  });
+
+  it('🔴 un solo archivo toca la barra y la oculta sólo según el ajuste (E1.112: oculta puede comer toques)', () => {
     const raiz = join(__dirname, '..', '..');
     const fuentes = ['app', 'src', 'plugins'].flatMap((dir) =>
       (readdirSync(join(raiz, dir), { recursive: true }) as string[])
         .filter((f) => /\.[jt]sx?$/.test(f) && !/\.test\./.test(f))
         .map((f) => join(dir, f)),
     );
-    // Un solo archivo toca la librería, con cualquier forma de importarla, y es el que la pide a la vista.
+    // Un solo archivo toca la librería, con cualquier forma de importarla, y es el que decide según el ajuste.
     const importan = fuentes.filter((f) => /['"`]expo-navigation-bar(\/[^'"`]*)?['"`]/.test(readFileSync(join(raiz, f), 'utf8')));
     expect(importan).toEqual([join('src', 'theme', 'BarraNavegacion.tsx')]);
     const unico = readFileSync(join(raiz, importan[0]!), 'utf8');
-    expect(unico).not.toMatch(/\shidden(?!=\{false\})[\s=/>]|\.setHidden\(|setVisibilityAsync\(/);
+    expect(unico.match(/\shidden=\{[^}]*\}|\shidden[\s/>]/g)).toEqual([' hidden={reducido === false}']);
+    expect(unico).toContain('const reducido = useMovimientoReducidoConocido();');
+    expect(unico).not.toMatch(/\.setHidden\(|setVisibilityAsync\(/);
 
     // La configuración nativa tampoco: ni el plugin con `hidden` ni la clave vieja de Expo.
     const { expo } = JSON.parse(readFileSync(join(raiz, 'app.json'), 'utf8'));
@@ -141,7 +203,8 @@ describe('BarraNavegacion', () => {
 });
 
 describe('quien mide contra la ventana descuenta el margen', () => {
-  it.each([48, 24, 0])('Mi día: con %i de barra, el campo queda justo sobre el teclado', async (margen) => {
+  // La barra oculta reaparece con el teclado: el margen que vale es el de ahora, no el de cuando se abrió.
+  it.each([[48, 48], [24, 24], [0, 0], [0, 48], [48, 0]])('Mi día: barra de %i al abrir el teclado y de %i después, el campo queda justo encima', async (alAbrir, despues) => {
     const ventana = Dimensions.get('window').height;
     const screenY = Math.round(ventana * 0.6);
     const manejadores: Record<string, (e?: unknown) => void> = {};
@@ -149,30 +212,40 @@ describe('quien mide contra la ventana descuenta el margen', () => {
       manejadores[evento] = fn;
       return { remove: jest.fn() };
     }) as never);
-    const compartidos: { value: unknown }[] = [];
-    const sv = jest.spyOn(Reanimated, 'useSharedValue').mockImplementation(((inicial: unknown) => {
-      const { useRef } = require('react');
-      const ref = useRef(null);
-      if (ref.current == null) {
-        ref.current = { value: inicial };
-        compartidos.push(ref.current);
-      }
-      return ref.current;
-    }) as never);
+    const sv = jest.spyOn(Reanimated, 'useSharedValue').mockImplementation(((inicial: unknown) => useRef({ value: inicial }).current) as never);
+    const estilo = jest.spyOn(Reanimated, 'useAnimatedStyle').mockImplementation(((f: () => object) => f()) as never);
+    const panel = (
+      <PanelDeslizable testID="panel" arrancaAbajo fondo={<Text>fondo</Text>} pieAbajo={<Text>campo</Text>} altoPieAbajo={60}>
+        <Text>chat</Text>
+      </PanelDeslizable>
+    );
+    const arbol = (bottom: number) => (
+      <SafeAreaInsetsContext.Provider value={insets(bottom)}>
+        <ThemeProvider skinForzado="claro">
+          <MargenBarraSistema>{panel}</MargenBarraSistema>
+        </ThemeProvider>
+      </SafeAreaInsetsContext.Provider>
+    );
+    const y = () => (StyleSheet.flatten(screen.getByTestId('panel-capa').props.style) as { transform: { translateY: number }[] }).transform[0]!.translateY;
     try {
-      await montar(
-        margen,
-        <PanelDeslizable fondo={<Text>fondo</Text>} pieAbajo={<Text>campo</Text>} altoPieAbajo={60}>
-          <Text>chat</Text>
-        </PanelDeslizable>,
-      );
+      const { rerender } = await render(arbol(alAbrir));
+      await fireEvent(screen.getByTestId('panel'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: ventana } } });
+      await rerender(arbol(alAbrir + 1));
+      await rerender(arbol(alAbrir));
+      const reposo = y();
+      expect(reposo).toBeGreaterThan(0);
       manejadores.keyboardDidShow?.({ endCoordinates: { screenY } });
-      const teclado = ventana - screenY - margen;
-      // Lo que guarda el panel es lo que después levanta: la altura del teclado menos lo que ya reservó la raíz.
-      expect(compartidos.map((c) => c.value)).toContain(teclado);
+      await rerender(arbol(despues + 1));
+      await rerender(arbol(despues));
+      expect(reposo - y()).toBe(ventana - screenY - despues);
+      manejadores.keyboardDidHide?.();
+      await rerender(arbol(despues + 1));
+      await rerender(arbol(despues));
+      expect(y()).toBe(reposo);
     } finally {
       alta.mockRestore();
       sv.mockRestore();
+      estilo.mockRestore();
     }
   });
 

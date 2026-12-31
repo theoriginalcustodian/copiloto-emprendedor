@@ -472,8 +472,7 @@ export function PanelDeslizable({
   const margenBarra = useMargenBarraSistema();
   useEffect(() => {
     const abre = Keyboard.addListener('keyboardDidShow', (e) => {
-      const alto = alturaDeTecladoPlausible(Dimensions.get('window').height, e.endCoordinates.screenY);
-      teclado.value = Math.max(alto - margenBarra, 0);
+      teclado.value = alturaDeTecladoPlausible(Dimensions.get('window').height, e.endCoordinates.screenY);
     });
     const cierra = Keyboard.addListener('keyboardDidHide', () => {
       teclado.value = 0;
@@ -492,7 +491,7 @@ export function PanelDeslizable({
       cierra.remove();
       clearInterval(reconciliador);
     };
-  }, [teclado, margenBarra]);
+  }, [teclado]);
   /**
    * Recorrido real, medido con `onLayout` de la raíz. Vive en un shared value porque lo leen los
    * worklets del gesto (hilo de UI), no React.
@@ -760,7 +759,7 @@ export function PanelDeslizable({
       {
         translateY:
           translacionPanel(panelY.value, recorrido.value, ocultarTira?.value ?? 0, altoTira) -
-          levantarPorTeclado(panelY.value, recorrido.value, teclado.value),
+          levantarPorTeclado(panelY.value, recorrido.value, teclado.value - margenBarra),
       },
     ],
   }));
