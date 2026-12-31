@@ -23,7 +23,8 @@ _STT_PROVIDER = {"provider": None}    # transcripción de voz (agnóstica del do
 def register_domain(name: str, *, system_prompt: str, llm_provider, dispatcher, context_factory=None,
                     memory_provider=None, engine_mode: str = "dispatch",
                     tool_schemas=None, tool_executor=None, perfil_provider=None,
-                    metering_sink=None, session_scope=None, respuesta_directa=None) -> None:
+                    metering_sink=None, session_scope=None, respuesta_directa=None,
+                    tool_schemas_con_tarjetas=None) -> None:
     """`memory_provider` (opcional): boundary de memoria de largo plazo (recall/remember/warm). None = el
     dominio no tiene memoria (default; clinic no lo pasa) → las activities de memoria son no-op para él.
 
@@ -51,6 +52,9 @@ def register_domain(name: str, *, system_prompt: str, llm_provider, dispatcher, 
     devuelve texto, ése es el cierre del turno (sin LLM). El motor no sabe cuándo conviene: lo decide el
     dominio. `None` (default, o el hook devuelve None/falla) = redacta el LLM como siempre.
 
+    `tool_schemas_con_tarjetas` (opcional): tools que `call_llm_tools` suma SÓLO en un turno cuyo payload trae
+    `tarjetas` (lo que el usuario tiene en pantalla sin guardar). `None` (default) = no se suma ninguna.
+
     `engine_mode`: 'dispatch' (default, intent->1 accion, byte-identical) | 'react' (loop tool-calling).
     En 'react' el dominio DEBE pasar `tool_schemas` (catalogo OpenAI function-calling) y `tool_executor`
     (name, arguments, ctx, *, confirmed, idem_key) -> ToolResult. En 'dispatch' se ignoran (None)."""
@@ -59,7 +63,8 @@ def register_domain(name: str, *, system_prompt: str, llm_provider, dispatcher, 
                       "memory_provider": memory_provider, "engine_mode": engine_mode,
                       "tool_schemas": tool_schemas, "tool_executor": tool_executor,
                       "perfil_provider": perfil_provider, "metering_sink": metering_sink,
-                      "session_scope": session_scope, "respuesta_directa": respuesta_directa}
+                      "session_scope": session_scope, "respuesta_directa": respuesta_directa,
+                      "tool_schemas_con_tarjetas": tool_schemas_con_tarjetas}
 
 
 def get_domain(name: str) -> dict:

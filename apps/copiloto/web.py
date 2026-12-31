@@ -28,7 +28,7 @@ import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Literal
+from typing import Any, Callable, Literal
 
 from _paths import ensure_paths
 ensure_paths()
@@ -84,6 +84,7 @@ from soporte_store import MAX_ADJUNTOS_POR_TICKET, TicketStore
 
 import audio_sin_voz
 import dictado_destinos
+import tarjetas_abiertas
 import services
 from calendar_policy import CALENDAR_POLICY
 
@@ -679,6 +680,9 @@ class ChatIn(BaseModel):
     session_id: str
     text: str
     kind: str = "text"
+    # Tarjetas en pantalla sin guardar. `Any` a propósito: un extra roto NUNCA rechaza el mensaje; lo valida
+    # `tarjetas_abiertas.limpiar`.
+    tarjetas: Any = None
 
 
 class ChatSoporteIn(BaseModel):
@@ -1057,10 +1061,13 @@ def create_web_app(*, temporal_client, adapter, conn_factory: Callable, require_
         elif dictado_destinos.es_session_reservada(session_id):
             # El namespace angosta las tools del turno: sólo lo abre `kind="dictado:*"`, nunca un chat.
             raise HTTPException(status_code=422, detail="session_id reservado para dictado")
+        raw_update = {"session_id": session_id, "text": msg.text, "kind": kind}
+        tarjetas = tarjetas_abiertas.limpiar(msg.tarjetas) if msg.kind == "text" else []
+        if tarjetas:
+            raw_update["tarjetas"] = tarjetas
         wf_id = await route_inbound(
             temporal_client, adapter=adapter, cliente_id=cliente_id, domain=DOMAIN,
-            task_queue=AGENT_B_TASK_QUEUE, extra_config=extra_config,
-            raw_update={"session_id": session_id, "text": msg.text, "kind": kind})
+            task_queue=AGENT_B_TASK_QUEUE, extra_config=extra_config, raw_update=raw_update)
         return {"wf_id": wf_id, "accepted": wf_id is not None, "session_id": session_id}
 
     async def _transcribir_audio(audio: UploadFile) -> str:

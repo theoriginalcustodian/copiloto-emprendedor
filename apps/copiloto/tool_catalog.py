@@ -79,6 +79,7 @@ from graphity_structured_client import GrafoIngestError  # noqa: E402
 from datos_card import (CONSULTAS as CONSULTAS_NEGOCIO, KIND as KIND_DATOS_NEGOCIO,  # noqa: E402
                         cuando_usar as _cuando_usar_negocio, datos_de, plata as _plata, plata_corta as _plata_corta,
                         texto_para_el_llm)
+from tarjetas_abiertas import CORREGIR_TARJETA_SCHEMA, MAX_DESCRIPCION_ITEM  # noqa: E402
 import respuesta_directa  # noqa: E402 -- la 2ª llamada al LLM, por código (flag COPILOTO_RESPUESTA_DIRECTA)
 
 
@@ -571,6 +572,8 @@ def build_tool_catalog() -> list[dict]:
 # consultar_actividad NO va en WRITE_TOOLS a propósito: es read puro (recall + resumen) → sin gate HITL.
 TOOL_INDEX = {**_service_index(), "calendar_book": ("calendar",), "mp_charge": ("mp",),
               "consultar_actividad": ("activity",), "registrar_gasto": ("gasto",),
+              # Sólo se le ofrece al modelo cuando la app manda tarjetas (`tool_schemas_con_tarjetas`).
+              CORREGIR_TARJETA_SCHEMA["function"]["name"]: ("corregir_tarjeta",),
               # Ninguna de las dos va en WRITE_TOOLS: `registrar_cliente` PROPONE (el POST lo dispara
               # el emprendedor al tocar Guardar) y `consultar_cliente` es read puro.
               "registrar_cliente": ("cliente",), "consultar_cliente": ("cliente_consulta",),
@@ -1098,6 +1101,305 @@ def _run_registrar_presupuesto(arguments, ctx, idem_key):
                                f"{cliente_nombre}, revisalo y confirmalo cuando quieras.\"{aviso}"},
         artifact=Artifact(kind="presupuesto_propuesto",
                           data={"concepto": concepto, "receptor": receptor, "items": items}))
+
+
+# ── corregir una tarjeta sin guardar (E1.167) ────────────────────────────────────────────────────
+# Regla única: cada cosa que trae `cambios` se aplica tal como se pidió, o queda lo que había y se dice.
+# Por eso acá se lee sin valores por defecto: cada lector devuelve None cuando no entendió.
+_CAMBIA_LA_CANTIDAD = re.compile(
+    r"\b(docenas?|decenas?|centenas?|par(es)?|medi[oa]s?|cuartos?|tercios?)\b|\by\b\s+\S")
+
+_CAMBIOS_POR_TARJETA = {
+    "gasto_propuesto": ("monto", "fecha_raw", "categoria", "proveedor", "medio_pago", "descripcion"),
+    "ingreso_propuesto": ("monto", "fecha_raw", "medio_pago", "cliente", "concepto"),
+    "cliente_propuesto": ("nombre", "tipo_doc", "doc_nro", "domicilio", "email", "telefono", "notas"),
+    "presupuesto_propuesto": ("concepto", "cliente_nombre", "cliente_documento", "cliente_tipo_doc", "contacto",
+                              "items"),
+}
+_NOMBRE_DE_CAMBIO = {"fecha_raw": "fecha", "categoria": "categoría", "medio_pago": "medio de pago",
+                     "doc_nro": "documento", "tipo_doc": "tipo de documento", "cliente_nombre": "cliente",
+                     "cliente_documento": "documento", "cliente_tipo_doc": "tipo de documento",
+                     "items": "renglones", "telefono": "teléfono", "descripcion": "descripción",
+                     "precio_unitario": "precio"}
+# Campo de `cambios` -> (campo de `data`, tope) para lo que es texto tal cual.
+_TEXTOS = {
+    "gasto_propuesto": {k: (k, LIMITES[k]) for k in ("proveedor", "medio_pago", "descripcion")},
+    "ingreso_propuesto": {"medio_pago": ("medio", 40), "cliente": ("cliente_nombre", 120),
+                          "concepto": ("concepto", 500)},
+    "cliente_propuesto": {k: (k, LIMITES_CLIENTE[k]) for k in
+                          ("nombre", "domicilio", "email", "telefono", "notas")},
+    "presupuesto_propuesto": {"concepto": ("concepto", 120)},
+}
+_CAMPOS_DE_RENGLON = ("descripcion", "cantidad", "precio_unitario")
+
+
+def _nombre_de(campo) -> str:
+    return _NOMBRE_DE_CAMBIO.get(campo, str(campo)[:30])
+
+
+def _vacio(valor) -> bool:
+    return valor is None or (isinstance(valor, str) and not valor.strip()) or valor in ([], {})
+
+
+def _texto_pedido(valor, tope: int) -> "str | None":
+    if isinstance(valor, bool) or not isinstance(valor, (str, int, float)):
+        return None
+    texto = str(valor).strip()
+    return texto if texto and len(texto) <= tope else None
+
+
+def _cantidad_al_corregir(valor) -> "Decimal | None":
+    """Como `_cantidad_dictada`, pero sin el 1 de relleno y sin quedarse con el número de «2 docenas» o
+    «10 y media»."""
+    texto = _texto_pedido(valor, 40)
+    leido = _leer_dictado(texto) if texto else None
+    if leido is None or re.search(r"(?<!m)\d", leido[2]) or _CAMBIA_LA_CANTIDAD.search(leido[2]):
+        return None
+    return leido[0] if 0 < leido[0] <= CANTIDAD_MAXIMA else None
+
+
+def _precio_al_corregir(valor) -> "Decimal | None":
+    texto = _texto_pedido(valor, 40)
+    return _monto_dictado(texto) if texto else None
+
+
+def _cuanto(cantidad: str) -> str:
+    """«2.50» -> «2,5»: la cantidad como se lee, no como se guarda."""
+    numero = _leer_dictado(cantidad)
+    return cantidad if numero is None else f"{numero[0].normalize():f}".replace(".", ",")
+
+
+def _pesos(valor) -> str:
+    return _plata_corta(dos_decimales(valor))
+
+
+def _corregir_documento(data: dict, pedido: dict, claves: tuple, ctx, idem_key,
+                        hechos: list, avisos: list) -> None:
+    """Número y tipo de documento, sobre `data` (la tarjeta del cliente o el receptor del presupuesto). La
+    inferencia del tipo es la de proponer (`_run_registrar_cliente`)."""
+    clave_nro, clave_tipo = claves
+    numero = tipo = None
+    if clave_nro in pedido:
+        texto = _texto_pedido(pedido[clave_nro], LIMITES_CLIENTE["doc_nro"])
+        numero = texto if texto and normalizar_documento(texto) else None
+        if numero is None:
+            avisos.append("No cambié «documento»: no lo entendí.")
+    if clave_tipo in pedido:
+        texto = str(pedido[clave_tipo]).strip().upper()
+        tipo = texto if texto in ("CUIT", "DNI") else None
+        if tipo is None:
+            avisos.append("No cambié «tipo de documento»: no lo entendí.")
+    if numero is None and tipo is None:
+        return
+    propuesta = _run_registrar_cliente({"nombre": "-", "doc_nro": numero or data.get("doc_nro"), "tipo_doc": tipo},
+                                       ctx, idem_key).artifact.data
+    if numero is not None and not propuesta["doc_nro"]:
+        avisos.append("No cambié «documento»: no lo entendí.")
+        return
+    data.update(doc_tipo=propuesta["doc_tipo"], doc_nro=propuesta["doc_nro"] or data.get("doc_nro"))
+    if numero is not None:
+        hechos.append(f"documento {data['doc_nro']}")
+    if tipo is not None:
+        hechos.append(f"tipo de documento {tipo}")
+    if data.get("doc_nro") and data["doc_tipo"] is None:
+        avisos.append("Revisá el documento: ese número no cierra con el tipo.")
+
+
+def _corregir_renglones(originales: list, pedidos, hechos: list, avisos: list) -> list:
+    if not isinstance(pedidos, list):
+        avisos.append("No cambié «renglones»: no lo entendí.")
+        return originales
+    items = [dict(it) for it in originales]
+    quitar: dict = {}
+    for cambio in pedidos:
+        if not isinstance(cambio, dict) or not cambio:
+            avisos.append("No apliqué un cambio de «renglones»: no lo entendí.")
+            continue
+        renglon = cambio.get("renglon")
+        if isinstance(renglon, str) and renglon.strip().isascii() and renglon.strip().isdigit():
+            renglon = int(renglon)
+        nuevo = _vacio(renglon)
+        valido = isinstance(renglon, int) and not isinstance(renglon, bool) and 1 <= renglon <= len(originales)
+        quita = cambio.get("quitar")
+        if not _vacio(quita) and quita not in (True, False):
+            avisos.append("No apliqué «quitar»: no lo entendí.")
+            continue
+        if quita is True:
+            if valido:
+                quitar[renglon - 1] = renglon
+            else:
+                avisos.append("No apliqué «quitar»: no hay un renglón que coincida.")
+            continue
+        if not nuevo and not valido:
+            avisos.append(f"No cambié el renglón {str(renglon)[:10]}: no existe.")
+            continue
+        donde = "el renglón nuevo" if nuevo else f"el renglón {renglon}"
+        item = {"descripcion": "", "cantidad": "1", "precio_unitario": ""} if nuevo else items[renglon - 1]
+        puestos, dudas = [], []
+        for campo, valor in cambio.items():
+            if campo in ("renglon", "quitar"):
+                continue
+            nombre = _nombre_de(campo)
+            if _vacio(valor):
+                if not nuevo and campo in _CAMPOS_DE_RENGLON and item.get(campo):
+                    avisos.append(f"No borré «{nombre}» d{donde}: se borra en la tarjeta.")
+                continue
+            if campo == "descripcion":
+                leido = _texto_pedido(valor, MAX_DESCRIPCION_ITEM)
+                final = f"descripción «{leido}»"
+            elif campo == "cantidad":
+                numero = _cantidad_al_corregir(valor)
+                leido = None if numero is None else decimal_exacto(numero)
+                final = None if leido is None else f"cantidad {_cuanto(leido)}"
+            elif campo == "precio_unitario":
+                numero = _precio_al_corregir(valor)
+                leido = None if numero is None else dos_decimales(numero)
+                final = None if leido is None else f"precio {_pesos(leido)}"
+            else:
+                dudas.append(f"No apliqué «{nombre}» en {donde}: un renglón no tiene ese dato.")
+                continue
+            if leido is None:
+                dudas.append(f"No cambié «{nombre}» d{donde}: no lo entendí.")
+            else:
+                item[campo] = leido
+                puestos.append(final)
+        if nuevo:
+            if not puestos:
+                avisos.extend(dudas or ["No agregué un renglón: no entendí qué poner."])
+                continue
+            items.append(item)
+            puestos = [f"descripción «{item['descripcion']}»" if item["descripcion"] else "sin descripción",
+                       f"cantidad {_cuanto(item['cantidad'])}",
+                       f"precio {_pesos(item['precio_unitario'])}" if item["precio_unitario"] else "sin precio"]
+            donde = "renglón nuevo"
+        avisos.extend(dudas)
+        if puestos:
+            hechos.append(f"{donde.removeprefix('el ')}: {', '.join(puestos)}")
+    if quitar and len(quitar) == len(items):
+        avisos.append("No quité los «renglones»: un presupuesto necesita al menos uno. Si no va, descartá la tarjeta.")
+        return items
+    hechos.extend(f"renglón {n} quitado" for n in quitar.values())
+    return [it for i, it in enumerate(items) if i not in quitar]
+
+
+def _lo_que_falta_para_mostrarse(kind: str, data: dict) -> "str | None":
+    """Lo mismo que exige la app para mostrar la tarjeta (`packages/core/src/chat/*Propuesto.ts`)."""
+    if kind == "cliente_propuesto":
+        return None if data.get("nombre") else "el nombre"
+    if kind == "presupuesto_propuesto":
+        if not data.get("concepto"):
+            return "el concepto"
+        if not (data.get("receptor") or {}).get("nombre"):
+            return "el cliente"
+        return None if data.get("items") else "al menos un renglón"
+    if data.get("monto") or (kind == "gasto_propuesto" and data.get("origen") == "foto"):
+        return None
+    return "el monto"
+
+
+def _run_corregir_tarjeta(arguments, ctx, idem_key, now_iso_provider):
+    """Propone de nuevo una tarjeta que la app tiene sin guardar, cambiando SÓLO lo pedido. **No persiste.**
+
+    El texto que ve el usuario lo escribe el código (`reply_literal`): qué quedó aplicado, con su valor, y qué
+    no. La única respuesta que vuelve al modelo es un `id` equivocado, para que reintente.
+    """
+    def responder(observacion: dict, artifact=None):
+        return ToolResult(tool_call_id=idem_key, is_write=False, status="ok", observation=observacion,
+                          artifact=artifact)
+
+    tarjetas = arguments.get("_tarjetas") or []
+    tarjeta = next((t for t in tarjetas if t.get("id") == arguments.get("id")), None)
+    if tarjeta is None:
+        ids = ", ".join(f"{t['id']} ({t['kind'].removesuffix('_propuesto')})" for t in tarjetas) or "ninguna"
+        return responder({"result": f"No encontré esa tarjeta y no cambié nada. Sin guardar están: {ids}. "
+                                    "Volvé a llamar con el id correcto o preguntale cuál."})
+
+    def nada(motivos: list):
+        texto = " ".join(["No cambié nada.", *(motivos or ["No entendí qué cambiar."])])
+        return responder({"result": "no se cambió nada", "reply_literal": texto})
+
+    if tarjeta.get("solo_a_mano"):
+        return nada(["Esa tarjeta es muy larga para corregirla hablando: corregila tocándola."])
+
+    kind, data = tarjeta["kind"], tarjeta["data"]
+    nueva, hechos, avisos, pedido = dict(data), [], [], {}
+    receptor = dict(data.get("receptor") or {})
+    crudos = arguments.get("cambios") if isinstance(arguments.get("cambios"), dict) else {}
+    for campo, valor in crudos.items():
+        aplica = campo in _CAMBIOS_POR_TARJETA[kind]
+        if _vacio(valor):                          # el modelo suele rellenar: sólo se dice si había un dato
+            destino = {"fecha_raw": "fecha", "doc_nro": "doc_nro", "cliente_documento": "doc_nro",
+                       "cliente_nombre": "nombre"}.get(campo, _TEXTOS[kind].get(campo, (campo,))[0])
+            donde = receptor if campo in ("cliente_documento", "cliente_nombre", "contacto") else data
+            if aplica and donde.get(destino):
+                avisos.append(f"No borré «{_nombre_de(campo)}»: se borra en la tarjeta.")
+        elif not aplica:
+            avisos.append(f"No cambié «{_nombre_de(campo)}»: esa tarjeta no tiene ese dato.")
+        else:
+            pedido[campo] = valor
+
+    def poner(donde: dict, campo: str, destino: str, leido, mostrado):
+        if leido is None:
+            avisos.append(f"No cambié «{_nombre_de(campo)}»: no lo entendí.")
+        else:
+            donde[destino] = leido
+            hechos.append(f"{_nombre_de(campo)} {mostrado(leido)}")
+
+    for campo, (destino, tope) in _TEXTOS[kind].items():
+        if campo in pedido:
+            poner(nueva, campo, destino, _texto_pedido(pedido[campo], tope), "«{}»".format)
+    if "monto" in pedido:
+        numero = _precio_al_corregir(pedido["monto"])
+        poner(nueva, "monto", "monto", None if numero is None else dos_decimales(numero), _pesos)
+    if "categoria" in pedido:
+        texto = str(pedido["categoria"]).strip().lower()
+        poner(nueva, "categoria", "categoria", texto if texto in CATEGORIAS else None, str)
+    if "fecha_raw" in pedido:
+        texto = _texto_pedido(pedido["fecha_raw"], 100)
+        dia, entendida = _fecha_dictada(texto, now_iso_provider) if texto else (None, False)
+        poner(nueva, "fecha_raw", "fecha", dia.isoformat() if entendida else None,
+              lambda iso: "{2}/{1}/{0}".format(*iso.split("-")))
+        if entendida:
+            nueva.update(fecha_entendida=True, fecha_dictada="")
+    if kind == "cliente_propuesto":
+        _corregir_documento(nueva, pedido, ("doc_nro", "tipo_doc"), ctx, idem_key, hechos, avisos)
+    elif kind == "presupuesto_propuesto":
+        if "cliente_nombre" in pedido:
+            poner(receptor, "cliente_nombre", "nombre",
+                  _texto_pedido(pedido["cliente_nombre"], LIMITES_CLIENTE["nombre"]), "«{}»".format)
+        if "contacto" in pedido:
+            poner(receptor, "contacto", "contacto", _texto_pedido(pedido["contacto"], 120), "«{}»".format)
+        _corregir_documento(receptor, pedido, ("cliente_documento", "cliente_tipo_doc"), ctx, idem_key,
+                            hechos, avisos)
+        nueva["receptor"] = receptor
+        if "items" in pedido:
+            nueva["items"] = _corregir_renglones(data.get("items") or [], pedido["items"], hechos, avisos)
+
+    if not hechos:
+        return nada(avisos)
+    falta = _lo_que_falta_para_mostrarse(kind, nueva)
+    if falta:
+        return nada([f"A esa tarjeta le falta {falta}.", *avisos])
+    if kind in ("gasto_propuesto", "ingreso_propuesto"):
+        nueva.setdefault("origen", "voz")
+    nueva["reemplaza"] = tarjeta["id"]
+    partes = [f"Corregí la tarjeta: {_resumen_de_tarjeta(kind, nueva)}.", f"Cambié: {'; '.join(hechos)}.", *avisos]
+    if len(tarjetas) > 1:
+        partes.append("Las otras quedaron como estaban.")
+    partes.append("Todavía no está guardado: contestá «sí» o tocá Guardar.")
+    return responder({"result": "tarjeta corregida, sin guardar", "reply_literal": " ".join(partes)},
+                     Artifact(kind=kind, data=nueva))
+
+
+def _resumen_de_tarjeta(kind: str, data: dict) -> str:
+    """Lo que el usuario lee de la tarjeta corregida: qué es y el dato que la distingue."""
+    if kind == "cliente_propuesto":
+        return f"cliente «{data.get('nombre')}»"
+    if kind == "presupuesto_propuesto":
+        return f"presupuesto para {(data.get('receptor') or {}).get('nombre')}"
+    leido = _monto_dictado(data.get("monto"))          # un monto ilegible que ya estaba no se muestra mal
+    monto = f" de {_pesos(leido)}" if leido is not None else ""
+    return f"{'gasto' if kind == 'gasto_propuesto' else 'ingreso'}{monto}"
 
 
 def _run_consultar_cliente(arguments, ctx, idem_key, cliente_store_factory):
@@ -2118,6 +2420,8 @@ def make_tool_executor(gateway, *, now_iso_provider, mp_dedup_factory=None, llm=
             # ── 1ra clase: registrar_gasto (PROPONE, no persiste → sin gate; ver _FIRST_CLASS_WRITES) ─
             if kind == "gasto":
                 return _run_registrar_gasto(arguments, ctx, idem_key, now_iso_provider)
+            if kind == "corregir_tarjeta":
+                return _run_corregir_tarjeta(arguments, ctx, idem_key, now_iso_provider)
             # ── 1ra clase: clientes por voz (PROPONE / READ puro → sin gate, hito 5) ──────────────
             if kind == "cliente":
                 return _run_registrar_cliente(arguments, ctx, idem_key)
