@@ -5,9 +5,15 @@ de `test_audio.py`): NO hay `session_id`, NO hay `adapter.send`, la respuesta es
 con el mismo `data` que la card `gasto_propuesto`. TestClient con deps FAKE, sin infra real ni red."""
 from __future__ import annotations
 
+import threading
+import time
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 
+import pytest
 from fastapi.testclient import TestClient
+
+import web as web_module
 
 from test_chat_foto import (  # noqa: F401 -- _mp_fernet_key_env es autouse
     _JPEG_HEADER,
@@ -147,7 +153,6 @@ def test_leer_foto_transport_error_returns_502():
 # --- 413: imagen demasiado grande (cap de RAM del front-door compartido) -------------
 
 def test_leer_foto_oversized_returns_413(monkeypatch):
-    import web as web_module
     monkeypatch.setattr(web_module, "MAX_IMAGEN_BYTES", 5)
     called = {"n": 0}
 
@@ -189,3 +194,154 @@ def test_leer_foto_no_tiene_side_effects_control_positivo_contra_chat_foto():
     r2 = _post_foto(app2, session_id="s1", imagen_bytes=imagen_bytes)
     assert r2.status_code == 200
     assert len(adapter2.sent) == 1
+
+
+# --- E1.159: segunda lectura (renglones), que nunca rompe ni demora el gasto --------
+_TICKET = {"monto": 100, "fecha": "2026-08-01", "proveedor": "Comercio Inventado", "categoria": "otros"}
+
+
+def _app_con(renglones, *, ticket=None, cliente="cid-A"):
+    app, _ = _build_app(require_tenant=_require_tenant_fixed(cliente),
+                        extraer_ticket=ticket or (lambda b, ct: dict(_TICKET)),
+                        extraer_renglones=renglones)
+    return app
+
+
+def _falla(exc):
+    def _leer(imagen_bytes, content_type):
+        raise exc
+    return _leer
+
+
+def test_leer_foto_trae_renglones_y_total_visto():
+    pedidos = []
+
+    def _renglones(imagen_bytes, content_type):
+        pedidos.append((imagen_bytes, content_type))
+        return ["TOTAL 100,00"]
+
+    gasto = _post_leer_foto(_app_con(_renglones)).json()["gasto"]
+    assert gasto["renglones"] == ["TOTAL 100,00"]
+    assert gasto["monto_visto"] is True
+    assert gasto["monto"] == ""
+    assert pedidos == [(_JPEG_HEADER + b"fake-jpeg-bytes", "image/jpeg")]
+
+
+@pytest.mark.parametrize("renglones", [
+    _falla(RuntimeError("falta la clave")), _falla(urllib.error.URLError("x")), _falla(TimeoutError()),
+    _falla(KeyError("choices")), lambda b, ct: [], lambda b, ct: None])
+def test_leer_foto_si_la_segunda_falla_el_gasto_es_el_de_siempre(renglones):
+    r = _post_leer_foto(_app_con(renglones))
+    assert r.status_code == 200
+    gasto = r.json()["gasto"]
+    assert gasto["renglones"] == [] and gasto["monto_visto"] is None
+    assert gasto["monto_sugerido"] == "100.00"
+
+
+def test_leer_foto_sin_clave_con_el_lector_por_defecto():
+    r = _post_leer_foto(_app_con(None))
+    assert r.status_code == 200
+    assert r.json()["gasto"]["renglones"] == []
+
+
+@pytest.fixture
+def colgado(monkeypatch):
+    """Una segunda lectura que no vuelve hasta que el test la suelta."""
+    monkeypatch.setattr(web_module, "ESPERA_RENGLONES_S", 0.2)
+    soltar, llamadas = threading.Event(), []
+
+    def _leer(imagen_bytes, content_type):
+        llamadas.append(1)
+        soltar.wait(10)
+        return ["TOTAL 100,00"]
+
+    yield _leer, soltar, llamadas
+    soltar.set()
+    _esperar_lugares_libres()
+
+
+def _esperar_lugares_libres():
+    lugares = web_module._lugares_renglones
+    for _ in range(web_module.MAX_LECTURAS_RENGLONES):
+        assert lugares.acquire(timeout=5), "quedó un lugar sin liberar"
+    for _ in range(web_module.MAX_LECTURAS_RENGLONES):
+        lugares.release()
+
+
+def test_leer_foto_no_espera_a_la_segunda_mas_de_lo_permitido(colgado):
+    leer, _, _ = colgado
+    desde = time.monotonic()
+    r = _post_leer_foto(_app_con(leer))
+    assert r.status_code == 200 and r.json()["gasto"]["renglones"] == []
+    assert time.monotonic() - desde < 3
+
+
+def test_leer_foto_el_lugar_sigue_tomado_mientras_el_hilo_vive(colgado):
+    leer, soltar, llamadas = colgado
+    app = _app_con(leer)
+    for _ in range(web_module.MAX_LECTURAS_RENGLONES):
+        assert _post_leer_foto(app).status_code == 200
+    # Venció la espera de las tres, pero sus hilos siguen vivos: no hay lugar libre.
+    assert web_module._lugares_renglones.acquire(blocking=False) is False
+    assert _post_leer_foto(app).status_code == 200
+    assert len(llamadas) == web_module.MAX_LECTURAS_RENGLONES
+    soltar.set()
+    _esperar_lugares_libres()
+    assert _post_leer_foto(app).json()["gasto"]["renglones"] == ["TOTAL 100,00"]
+
+
+def test_leer_foto_los_errores_no_dejan_lugares_tomados():
+    app = _app_con(_falla(ValueError("x")))
+    for _ in range(web_module.MAX_LECTURAS_RENGLONES + 1):
+        assert _post_leer_foto(app).status_code == 200
+    _esperar_lugares_libres()
+
+
+@pytest.mark.parametrize("error,codigo", [
+    (RuntimeError("falta la clave"), 503), (urllib.error.URLError("x"), 502)])
+def test_leer_foto_si_la_primera_falla_no_espera_a_la_segunda(colgado, monkeypatch, error, codigo):
+    leer, _, _ = colgado
+    monkeypatch.setattr(web_module, "ESPERA_RENGLONES_S", 30)
+    desde = time.monotonic()
+    assert _post_leer_foto(_app_con(leer, ticket=_falla(error))).status_code == codigo
+    assert time.monotonic() - desde < 3
+
+
+def test_leer_foto_las_dos_lecturas_salen_juntas():
+    las_dos = threading.Barrier(2, timeout=3)
+
+    def _ticket(imagen_bytes, content_type):
+        las_dos.wait()
+        return dict(_TICKET)
+
+    def _renglones(imagen_bytes, content_type):
+        las_dos.wait()
+        return ["TOTAL 100,00"]
+
+    r = _post_leer_foto(_app_con(_renglones, ticket=_ticket))
+    assert r.json()["gasto"]["renglones"] == ["TOTAL 100,00"]
+
+
+def test_leer_foto_el_contenido_no_queda_en_los_registros(caplog):
+    caplog.set_level("DEBUG")
+    _post_leer_foto(_app_con(lambda b, ct: ["RENGLON-SECRETO 100,00"]))
+    _post_leer_foto(_app_con(_falla(ValueError("RENGLON-SECRETO"))))
+    _esperar_lugares_libres()
+    assert "RENGLON-SECRETO" not in caplog.text
+    assert "renglones del ticket: leídos 1 en" in caplog.text
+    assert "renglones del ticket: falló (ValueError)" in caplog.text
+
+
+def test_leer_foto_dos_cuentas_a_la_vez_reciben_lo_suyo():
+    juntas = threading.Barrier(2, timeout=3)
+
+    def _renglones(imagen_bytes, content_type):
+        juntas.wait()
+        return [imagen_bytes[len(_JPEG_HEADER):].decode()]
+
+    apps = {c: _app_con(_renglones, cliente=c) for c in ("cid-A", "cid-B")}
+    with ThreadPoolExecutor(2) as hilos:
+        pedidos = {c: hilos.submit(_post_leer_foto, a, imagen_bytes=_JPEG_HEADER + c.encode())
+                   for c, a in apps.items()}
+    for cliente, pedido in pedidos.items():
+        assert pedido.result().json()["gasto"]["renglones"] == [cliente]

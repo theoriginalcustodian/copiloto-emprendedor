@@ -110,6 +110,12 @@ def leer_ticket(imagen_bytes, content_type):
         "proveedor": "Ferretería de Prueba", "categoria": "herramientas", "legible": True})))
 
 
+def leer_renglones(imagen_bytes, content_type):
+    t = leer_ticket(imagen_bytes, content_type)
+    return [str(t.get("proveedor") or "Comercio de Prueba"), f"Fecha {t.get('fecha') or ''}",
+            f"TOTAL {t.get('monto')}"]
+
+
 # ── ARCA ──────────────────────────────────────────────────────────────────────────────────────────
 class _Libro:
     """Numeración y comprobantes «autorizados», en un archivo con candado: sobrevive a cada gateway y al worker."""
@@ -309,6 +315,7 @@ def instalar(rol: str) -> None:
         import web
         web.build_stt = lambda: VozDePrueba()
         web._default_extraer_ticket = leer_ticket
+        web._default_extraer_renglones = leer_renglones
         serve.create_web_app = _con_paginas(serve.create_web_app)
     elif rol == "worker":
         import worker_b

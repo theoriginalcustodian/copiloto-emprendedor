@@ -198,3 +198,36 @@ def test_vision_payload_segun_modelo(monkeypatch):
     visto.clear()
     vision.OpenAIVisionOCR(model="gpt-6-luna").leer_ticket(b"x")
     assert visto["max_completion_tokens"] == 300 and visto["reasoning_effort"] == "none" and "max_tokens" not in visto
+
+
+def _vision_que_responde(monkeypatch, contenido):
+    from clients.agent.providers import vision
+    visto = {}
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def fake(req, timeout=None):
+        visto.update(payload=json.loads(req.data), timeout=timeout)
+        return _Resp(json.dumps({"choices": [{"message": {"content": contenido}}]}).encode())
+
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    monkeypatch.setattr(vision.urllib.request, "urlopen", fake)
+    return vision.OpenAIVisionOCR(model="gpt-4o"), visto
+
+
+@pytest.mark.parametrize("contenido,esperado", [
+    ('{"renglones": ["A", "TOTAL 5"]}', ["A", "TOTAL 5"]),
+    ('```json\n{"renglones": ["A"]}\n```', ["A"]),
+    ('{"renglones": ["A", 3, null, {"b": 1}]}', ["A"]),
+    ('{"renglones": ["A", "TOT', []),          # respuesta cortada
+    ("no veo un ticket", []), ('["A"]', []), ('{"renglones": "A"}', []), (None, [])])
+def test_vision_leer_renglones(monkeypatch, contenido, esperado):
+    ocr, visto = _vision_que_responde(monkeypatch, contenido)
+    assert ocr.leer_renglones(b"x") == esperado
+    assert visto["timeout"] == 20
+    assert visto["payload"]["max_tokens"] == 1500
