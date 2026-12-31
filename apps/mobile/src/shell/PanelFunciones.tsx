@@ -153,6 +153,13 @@ export function PanelFunciones({
     onAbiertoChangeRef.current?.(v);
   }, []);
 
+  const asentarCerrada = useCallback(() => {
+    'worklet';
+    // El alto pudo cambiar mientras cerraba (la barra de Android). Mismo criterio que `PanelDeslizable.asentarAbajo`.
+    if (y.value !== -alto.value) y.value = -alto.value;
+    runOnJS(marcar)(false);
+  }, [y, alto, marcar]);
+
   /**
    * 🔴 **La capa llega al borde de la pantalla porque la tira ya no está ahí (SM-I4, D1).** Hasta #1084 la
    * capa terminaba arriba de la tira: con el escritorio abierto la pestaña vive en el borde inferior, justo
@@ -176,9 +183,9 @@ export function PanelFunciones({
     senalPrevia.current = senalCerrar;
     if (alto.value <= 0) return; // sin medir todavía: no hay nada abierto que cerrar
     y.value = withTiming(-alto.value, CONFIG_SNAP, (finished) => {
-      if (finished) runOnJS(marcar)(false);
+      if (finished) asentarCerrada();
     });
-  }, [senalCerrar, y, alto, marcar]);
+  }, [senalCerrar, y, alto, asentarCerrada]);
 
   const gesto = useMemo(() => {
     const alternar = () => {
@@ -187,7 +194,9 @@ export function PanelFunciones({
       if (max <= 0) return; // sin medir todavía: no inventamos un destino
       const destino = y.value < -max / 2 ? 0 : -max;
       y.value = withTiming(destino, CONFIG_SNAP, (finished) => {
-        if (finished) runOnJS(marcar)(destino === 0);
+        if (!finished) return;
+        if (destino === 0) runOnJS(marcar)(true);
+        else asentarCerrada();
       });
     };
 
@@ -234,12 +243,14 @@ export function PanelFunciones({
               ? 0
               : -max;
         y.value = withSpring(destino, { ...CONFIG_SNAP_GESTO, velocity: e.velocityY }, (finished) => {
-          if (finished) runOnJS(marcar)(destino === 0);
+          if (!finished) return;
+          if (destino === 0) runOnJS(marcar)(true);
+          else asentarCerrada();
         });
       });
 
     return Gesture.Race(arrastre, toque);
-  }, [y, inicio, alto, marcar, testID, capturaViva]);
+  }, [y, inicio, alto, marcar, asentarCerrada, testID, capturaViva]);
 
   /**
    * El recorrido es el alto REAL de la capa menos lo que queda asomando (la pestaña, con su aire de arriba).
@@ -255,6 +266,8 @@ export function PanelFunciones({
     alto.value = h;
     // Arranca CERRADO: la app abre en la base. Sin animación — no se "desliza" al abrir.
     if ((primeraMedida || estabaCerrada) && h > 0) y.value = -h;
+    // Escribir `y` corta el cierre en curso y su aviso de fin no llega: se dice acá.
+    if (!primeraMedida && estabaCerrada) marcar(false);
   };
   // Los insets pueden llegar después del primer layout: el layout de la capa no cambia, pero la pestaña sí.
   useEffect(aplicarMedida, [altoPestana]);
