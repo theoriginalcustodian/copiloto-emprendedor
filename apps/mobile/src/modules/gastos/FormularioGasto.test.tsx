@@ -616,6 +616,34 @@ describe('FormularioGasto — el gasto que sale de la foto (E1.158)', () => {
     expect(within(detalle).queryByTestId(/-input$/)).toBeNull();
   });
 
+  it.each([false, true])('fecha que no se leyó: se dice en el detalle y en el campo hasta que se cambia (resumido=%s)', async (resumido) => {
+    await montar({ iniciales: { ...FOTO, fechaLeida: false }, resumido });
+    expect(screen.getByTestId('gasto-fecha-futura')).toHaveTextContent('No leímos la fecha: pusimos la del día en que mandaste la foto.', { exact: false });
+    expect(screen.getByTestId('gasto-guardar').props.accessibilityState?.disabled).toBeFalsy();
+    await tocar('gasto-ticket-ver');
+    expect(screen.getByTestId('gasto-ticket-detalle')).toHaveTextContent('Fecha: no la leímos', { exact: false });
+    expect(screen.getByTestId('gasto-ticket-detalle')).not.toHaveTextContent('2 dic 2026', { exact: false });
+  });
+
+  it.each([false, true])('fecha que no se leyó: al cambiarla se va el aviso (resumido=%s)', async (resumido) => {
+    await montar({ iniciales: { ...FOTO, fechaLeida: false }, resumido });
+    if (resumido) await tocar('gasto-fecha-cambiar');
+    await escribir('gasto-fecha-dia', '05');
+    expect(screen.queryByText(/No leímos la fecha/)).toBeNull();
+  });
+
+  it('fecha que no se leyó y de otro mes: se leen los dos avisos', async () => {
+    await montar({ iniciales: { ...FOTO, fecha: '2026-11-30', fechaLeida: false } });
+    expect(screen.getByTestId('gasto-fecha-futura')).toHaveTextContent('No leímos la fecha: pusimos la del día en que mandaste la foto. Va a contar en noviembre de 2026.', { exact: false });
+  });
+
+  it.each([true, undefined])('fechaLeida=%s: queda como hoy', async (fechaLeida) => {
+    await montar({ iniciales: { ...FOTO, fechaLeida } });
+    expect(screen.queryByText(/No leímos la fecha/)).toBeNull();
+    await tocar('gasto-ticket-ver');
+    expect(screen.getByTestId('gasto-ticket-detalle')).toHaveTextContent('2 dic 2026', { exact: false });
+  });
+
   it('sin renglones muestra el resto', async () => {
     await montar({ iniciales: { ...FOTO, renglones: undefined } });
     await tocar('gasto-ticket-ver');

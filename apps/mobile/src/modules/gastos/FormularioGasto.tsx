@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 
 import {
   ApiError,
+  AVISO_FECHA_NO_LEIDA,
   avisoFechaGasto,
   avisoMontoLeido,
   cambiosDeGasto,
@@ -75,6 +76,8 @@ export interface ValoresInicialesGasto {
   renglones?: string[];
   /** `false`: el total leído no aparece entre los renglones. */
   montoVisto?: boolean | null;
+  /** `false`: `fecha` no salió del ticket. */
+  fechaLeida?: boolean;
 }
 
 export interface FormularioGastoProps {
@@ -194,7 +197,12 @@ export function FormularioGasto({
   // El backend rechaza monto ausente, cero, negativo o no numérico con 400 (medido). Esta condición
   // es la MISMA, no una más estricta: si divergen, la app traba altas que el backend aceptaría.
   // Se avisa y se deja guardar: puede ser un pago ya agendado o un ticket del mes pasado.
-  const avisoFecha = conFecha ? avisoFechaGasto(fecha, hoyArgentinaISO(Date.now())) : null;
+  const fechaSinLeer = corrige == null && iniciales?.fechaLeida === false && fecha === iniciales.fecha;
+  const avisoFecha = conFecha
+    ? [fechaSinLeer ? AVISO_FECHA_NO_LEIDA : null, avisoFechaGasto(fecha, hoyArgentinaISO(Date.now()))]
+        .filter(Boolean)
+        .join(' ') || null
+    : null;
   // El aviso del total leído vale mientras el campo tiene lo que salió de la foto.
   const avisoMonto =
     corrige == null && iniciales?.montoSugerido != null && monto === decimalParaEditar(iniciales.montoSugerido)

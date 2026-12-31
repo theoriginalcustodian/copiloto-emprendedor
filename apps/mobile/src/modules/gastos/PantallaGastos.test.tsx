@@ -690,6 +690,20 @@ describe('PantallaGastos — BL-J7 3er ítem del DoD (foto del ticket sin chat, 
     expect(mockCrear).not.toHaveBeenCalled();
   });
 
+  it('fecha que no se leyó: el alta que abre la foto lo dice', async () => {
+    mockElegirFoto.mockResolvedValue({ nombre: 'ticket.jpg', mime: 'image/jpeg', datos: 'file:///cache/ticket.jpg' });
+    mockLeerFoto.mockResolvedValue({ gasto: dataFotoGasto({ fecha_leida: false }) });
+
+    await montar();
+    await waitFor(() => expect(screen.getByTestId('gastos-nuevo')).toBeTruthy());
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('foto-funcion-boton'));
+    });
+
+    await waitFor(() => expect(screen.getByTestId('gasto-fecha-futura')).toBeTruthy());
+    expect(screen.getByTestId('gasto-fecha-futura')).toHaveTextContent('No leímos la fecha: pusimos la del día en que mandaste la foto.', { exact: false });
+  });
+
   it('archivo null (canceló el picker o sin permiso) es un no-op — no llama a `leerFotoGasto`', async () => {
     mockElegirFoto.mockResolvedValue(null);
 

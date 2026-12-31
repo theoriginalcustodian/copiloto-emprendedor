@@ -193,6 +193,12 @@ describe('TarjetaGastoPropuesto', () => {
       );
     });
 
+    it('fecha que no se leyó: la tarjeta lo dice', async () => {
+      await montar(propuesta({ origen: 'foto', monto: '', monto_sugerido: '1076.21', fecha_leida: false }));
+
+      expect(screen.getByTestId('gasto-fecha-futura')).toHaveTextContent('No leímos la fecha: pusimos la del día en que mandaste la foto.', { exact: false });
+    });
+
     it('sin `monto_sugerido` (el OCR no pudo leer nada) no muestra ninguna sugerencia', async () => {
       const p = propuesta({ origen: 'foto', monto: '' });
       await montar(p);

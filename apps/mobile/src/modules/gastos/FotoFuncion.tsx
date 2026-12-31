@@ -7,6 +7,7 @@ import { avisoErrorLecturaFoto, datosGastoPropuesto, leerFotoGasto } from '@copi
 import { useCapturaFoto } from '../chat/useCapturaFoto';
 import { useTema } from '../../theme/ThemeProvider';
 import { BotonAcceso } from '../../theme/BotonAcceso';
+import { inicialesDeGasto } from '../voz/inicialesDePropuesta';
 import type { ValoresInicialesGasto } from './FormularioGasto';
 
 export interface FotoFuncionProps {
@@ -60,17 +61,7 @@ export function FotoFuncion({ onLectura, onError, disabled }: FotoFuncionProps) 
         onError('No pude leer el ticket. Probá con otra foto o cargalo a mano.');
         return;
       }
-      onLectura({
-        monto: '', // BL-J7 §2/§3: `monto` SIEMPRE vacío — el formulario carga `montoSugerido`.
-        montoSugerido: propuesta.montoSugerido ?? undefined,
-        renglones: propuesta.renglones,
-        montoVisto: propuesta.montoVisto,
-        categoria: propuesta.categoria,
-        proveedor: propuesta.proveedor ?? undefined,
-        medioPago: propuesta.medioPago ?? undefined,
-        descripcion: propuesta.descripcion ?? undefined,
-        fecha: propuesta.fecha !== '' ? propuesta.fecha : undefined,
-      });
+      onLectura({ ...inicialesDeGasto(propuesta), monto: '' }); // BL-J7 §2/§3: el formulario carga `montoSugerido`.
     } catch (err) {
       onError(avisoErrorLecturaFoto(err));
     } finally {
