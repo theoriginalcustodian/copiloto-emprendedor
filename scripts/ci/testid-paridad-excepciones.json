@@ -6080,6 +6080,86 @@
       "id": "facturacion-borrador-perdido-nueva",
       "motivo": "E1.120: salida de la web cuando el borrador frenado ya no existe; la app sale con su flecha de volver. Disparador para sacarla: que la app muestre el mismo aviso.",
       "pantalla": "modules/facturacion"
+    },
+    "modules/chat::chat-nota": {
+      "en": [
+        "apps/mobile/src/modules/chat/ListaMensajes.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-31",
+      "id": "chat-nota",
+      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "pantalla": "modules/chat"
+    },
+    "modules/chat::chat-nota-opciones": {
+      "en": [
+        "apps/mobile/src/modules/chat/ListaMensajes.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-31",
+      "id": "chat-nota-opciones",
+      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "pantalla": "modules/chat"
+    },
+    "modules/chat::chat-sin-guardar": {
+      "en": [
+        "apps/mobile/src/modules/chat/ListaMensajes.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-31",
+      "id": "chat-sin-guardar",
+      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "pantalla": "modules/chat"
+    },
+    "modules/chat::tarjeta-bloqueada": {
+      "en": [
+        "apps/mobile/src/modules/chat/ListaMensajes.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-31",
+      "id": "tarjeta-bloqueada",
+      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "pantalla": "modules/chat"
+    },
+    "modules/chat::tarjeta-corregida": {
+      "en": [
+        "apps/mobile/src/modules/chat/ListaMensajes.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-31",
+      "id": "tarjeta-corregida",
+      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "pantalla": "modules/chat"
+    },
+    "modules/gastos::gasto-parecido-mismo": {
+      "en": [
+        "apps/mobile/src/modules/gastos/FormularioGasto.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-31",
+      "id": "gasto-parecido-mismo",
+      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "pantalla": "modules/gastos"
+    },
+    "modules/gastos::gasto-parecido-otro": {
+      "en": [
+        "apps/mobile/src/modules/gastos/FormularioGasto.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-31",
+      "id": "gasto-parecido-otro",
+      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "pantalla": "modules/gastos"
+    },
+    "modules/gastos::gasto-parecido-pregunta": {
+      "en": [
+        "apps/mobile/src/modules/gastos/FormularioGasto.tsx"
+      ],
+      "falta_en": "web",
+      "fecha": "2026-12-31",
+      "id": "gasto-parecido-pregunta",
+      "motivo": "E1.168: contestar escribiendo o por voz una tarjeta del chat llega primero a la app; la web queda fuera de este encargo. Disparador para sacarla: que la web haga lo mismo.",
+      "pantalla": "modules/gastos"
     }
   }
 }
