@@ -157,7 +157,7 @@ describe('tarjetasParaEnviar', () => {
   it('manda las 3 más nuevas, cuántas hay, y los números canónicos sin renglones', () => {
     const mensajes = [1, 2, 3].map((n) => gasto(n));
     mensajes.push(gasto(4, {}, { monto: '186.000,50', renglones: ['pan'] }));
-    const enviadas = tarjetasParaEnviar(tarjetasAbiertas(mensajes))!;
+    const enviadas = tarjetasParaEnviar(tarjetasAbiertas(mensajes), () => ({}))!;
     expect(enviadas.total).toBe(4);
     expect(enviadas.lista.map((t) => t.id)).toEqual(['assistant-2', 'assistant-3', 'assistant-4']);
     expect(enviadas.lista[2]!.data).toEqual({ monto: '186000.50' });
@@ -166,12 +166,14 @@ describe('tarjetasParaEnviar', () => {
   it('cantidad y precio de un renglón, también; las de confirmar no viajan', () => {
     const presupuesto: ChatMessage = {
       ...gasto(1),
-      card: { kind: 'presupuesto_propuesto', data: { items: [{ descripcion: 'x', cantidad: '1,5', precio_unitario: '1.200' }] } },
+      card: { kind: 'presupuesto_propuesto', data: { items: [{ descripcion: 'x', cantidad: '1', precio_unitario: '1000' }] } },
     };
-    expect(tarjetasParaEnviar(tarjetasAbiertas([presupuesto]))!.lista[0]!.data.items).toEqual([
+    // Con coma y punto de miles escribe la persona; lo que manda el servidor usa punto decimal.
+    const aMano = () => ({ items: [{ descripcion: 'x', cantidad: '1,5', precio_unitario: '1.200' }] });
+    expect(tarjetasParaEnviar(tarjetasAbiertas([presupuesto]), aMano)!.lista[0]!.data.items).toEqual([
       { descripcion: 'x', cantidad: '1.5', precio_unitario: '1200' },
     ]);
-    expect(tarjetasParaEnviar(tarjetasAbiertas([deConfirmar(2, 'gmail')]))).toBeUndefined();
+    expect(tarjetasParaEnviar(tarjetasAbiertas([deConfirmar(2, 'gmail')]), () => ({}))).toBeUndefined();
   });
 });
 
@@ -199,5 +201,41 @@ describe('corrección (reemplaza)', () => {
     const mensajes = base().map((m) => (m.id === 'assistant-1' ? { ...m, ...extra } : m));
     expect(bloqueoDeCorreccion(mensajes, 'assistant-2')).toMatch(texto);
     expect(tarjetasAbiertas(mensajes)).toEqual([]);
+  });
+});
+
+describe('lo que viaja es lo que muestra la tarjeta', () => {
+  const abierta = (tipo: string, data: Record<string, unknown>) => ({ id: 'assistant-1', tipo, data }) as never;
+  const viaja = (tipo: string, data: Record<string, unknown>, aMano: Record<string, unknown> = {}) =>
+    tarjetasParaEnviar([abierta(tipo, data)], () => aMano)!.lista[0]!.data;
+
+  it('la foto viaja con el total leído y su origen; borrado a mano, vacío', () => {
+    const foto = { monto: '', monto_sugerido: '900.00', origen: 'foto' };
+    expect(viaja('gasto_propuesto', foto)).toEqual({ monto: '900.00', origen: 'foto' });
+    expect(viaja('gasto_propuesto', foto, { monto: '' })).toEqual({ monto: '', origen: 'foto' });
+  });
+
+  it('un número del servidor con tres decimales no se vuelve mil veces mayor', () => {
+    const data = { concepto: 'Pintura', items: [{ descripcion: 'x', cantidad: '1.125', precio_unitario: '1000' }] };
+    expect(viaja('presupuesto_propuesto', data).items).toEqual([{ descripcion: 'x', cantidad: '1.125', precio_unitario: '1000' }]);
+  });
+
+  it('lo escrito a mano se normaliza como se escribe', () => {
+    expect(viaja('ingreso_propuesto', { monto: '1.500' }).monto).toBe('1.500');
+    expect(viaja('ingreso_propuesto', { monto: '500.00' }, { monto: '1.500' }).monto).toBe('1500');
+  });
+});
+
+describe('la corregida y la fecha que no se leyó', () => {
+  const corregida = (data: Record<string, unknown>) =>
+    reducirChat(hidratarEstado('s', [gasto(1, {}, { fecha: '2026-12-31', fecha_leida: false })]), {
+      tipo: 'respuestas_recibidas',
+      replies: [{ id: 2, text: 'Corregido.', card: { kind: 'gasto_propuesto', data: { monto: '80', reemplaza: 'assistant-1', ...data } } }],
+      nextId: 2,
+    }).messages.at(-1)!.card!.data as Record<string, unknown>;
+
+  it('con otra fecha ya no dice que no se leyó; con la misma, sigue', () => {
+    expect(corregida({ fecha: '2026-12-30' }).fecha_leida).toBeUndefined();
+    expect(corregida({ fecha: '2026-12-31' }).fecha_leida).toBe(false);
   });
 });

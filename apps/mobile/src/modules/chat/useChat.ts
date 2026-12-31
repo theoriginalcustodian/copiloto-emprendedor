@@ -641,9 +641,7 @@ export function useChat(clienteId: string, mostrarTarjeta?: (mensajeId: string) 
       const contestacion = (opts?.kind ?? 'text') === 'text' && !opts?.hitlMessageId && opts?.displayText == null;
       if (contestacion && contestar(trimmed, opts)) return;
       const tarjetas = contestacion
-        ? tarjetasParaEnviar(
-            tarjetasAbiertas(actual.messages).map((t) => ({ ...t, data: { ...t.data, ...borradorDe(t.id) } })),
-          )
+        ? tarjetasParaEnviar(tarjetasAbiertas(actual.messages), borradorDe)
         : undefined;
 
       detenerPolling();

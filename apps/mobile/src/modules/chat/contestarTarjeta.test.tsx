@@ -80,11 +80,12 @@ const factura: ReplyMessage = {
 const GASTO_OK = { status: 'ok', gasto: { id: 9, monto: '186000.00', categoria: 'alquiler' } } as never;
 
 let chat: UseChatResult;
+let conLista = true;
 function Arnes() {
   chat = useChat('cli-test');
   return (
     <ListaMensajes
-      messages={chat.estado?.messages ?? []}
+      messages={conLista ? (chat.estado?.messages ?? []) : []}
       onChoice={() => {}}
       onResolverTarjeta={chat.marcarCardResuelta}
       onResponder={chat.responderPregunta}
@@ -123,6 +124,7 @@ const ultimo = () => chat.estado!.messages.at(-1)!;
 
 beforeEach(() => {
   reiniciarTarjetas();
+  conLista = true;
   jest.clearAllMocks();
   jest.mocked(api.getReply).mockReset();
   jest.mocked(api.sendChat).mockReset().mockResolvedValue({ wf_id: 'wf', accepted: true });
@@ -378,6 +380,149 @@ describe('contestar una tarjeta es tocar su botón (#523)', () => {
       await decir('sí');
       await decir('no');
       expect(screen.getByTestId(`${kind}-propuesto-en-duda`)).toHaveTextContent(`No sabemos si se guardó: mirá en ${funcion}.`);
+    });
+  });
+
+  describe('(r) lo que viaja para corregir es lo que muestra la tarjeta', () => {
+    const viajado = () => jest.mocked(api.sendChat).mock.calls.at(-1)![0].tarjetas!.lista[0]!.data;
+    const foto = () => gasto(1, { monto: '', monto_sugerido: '900.00' });
+
+    it('foto sin tocar: viaja el total leído y el origen', async () => {
+      await montar([foto()]);
+      await decir('es alquiler');
+      expect(viajado()).toMatchObject({ monto: '900.00', origen: 'foto' });
+    });
+
+    it('si la persona borró el importe, viaja vacío', async () => {
+      await montar([foto()]);
+      await tocar('gasto-monto-cambiar');
+      await act(async () => fireEvent.changeText(screen.getByTestId('gasto-monto-input'), ''));
+      await decir('es alquiler');
+      expect(viajado()).toMatchObject({ monto: '' });
+    });
+
+    it('(s) y la corregida que vuelve sin importe no revive el leído', async () => {
+      await montar([foto(), gasto(2, { monto: '', reemplaza: 'assistant-1' })]);
+      expect(chat.estado!.messages[1]!.card!.data).not.toHaveProperty('monto_sugerido');
+    });
+
+    it.each([['montado', true], ['sin montar', false]])('(t) la cantidad 1.125 del servidor viaja igual (%s)', async (_c, visible) => {
+      conLista = visible;
+      const items = [{ descripcion: 'Queso', cantidad: '1.125', precio_unitario: '1000.00' }];
+      await montar([{ ...tarjeta('presupuesto'), card: { kind: 'presupuesto_propuesto', data: { concepto: 'Queso', receptor: { nombre: 'Ana' }, items } } }]);
+      await decir('es para Juan');
+      expect((viajado().items as { cantidad: string }[])[0]!.cantidad).toBe('1.125');
+    });
+  });
+
+  describe('(u) la fecha que no se leyó', () => {
+    const vieja = () => gasto(1, { fecha: '2026-12-31', fecha_leida: false });
+    it.each([
+      ['otra fecha', { fecha: '2026-12-30' }, false],
+      ['dictada, el mismo día', { fecha: '2026-12-31', fecha_entendida: true }, false],
+      ['otro dato', { fecha: '2026-12-31', categoria: 'otros' }, true],
+    ])('%s', async (_c, data, sigue) => {
+      await montar([vieja(), gasto(2, { ...data, reemplaza: 'assistant-1' })]);
+      expect(screen.queryByText(/No leímos la fecha/) != null).toBe(sigue);
+    });
+  });
+
+  it('(v) cliente repetido: al cambiar el nombre, el botón vuelve a guardar', async () => {
+    const repetido = { status: 'duplicado', duplicado: { por: 'nombre', dueno: { id: 5, nombre: 'Ana' } } } as never;
+    jest
+      .mocked(crearCliente)
+      .mockResolvedValueOnce(repetido)
+      .mockResolvedValueOnce({ status: 'duplicado', duplicado: { por: 'nombre', dueno: { id: 5, nombre: 'Ana' } } } as never)
+      .mockResolvedValue({ status: 'ok', cliente: { id: 6, nombre: 'Ana Gómez' } } as never);
+    await montar([tarjeta('cliente')]);
+    const f = 'cliente-propuesto-formulario';
+    await tocar(`${f}-guardar`);
+    // Sin cambiar nada, «sí» vuelve a pedir y el servidor repite la pregunta.
+    await decir('sí');
+    expect(crearCliente).toHaveBeenCalledTimes(2);
+    expect(ultimo().nota?.texto).toBe('Ya tenés un cliente que se llama Ana.');
+    await tocar(`${f}-nombre-cambiar`);
+    await act(async () => fireEvent.changeText(screen.getByTestId(`${f}-nombre-input`), 'Ana Gómez'));
+    await tocar(`${f}-guardar`);
+    expect(crearCliente).toHaveBeenCalledTimes(3);
+    expect(chat.estado!.messages[0]).toHaveProperty('clienteResuelto.estado', 'guardado');
+    expect(jest.mocked(crearCliente).mock.calls[2]![1]).not.toHaveProperty('forzar');
+  });
+
+  it('(w) «sí» sin cambiar nada repite la pregunta y no fuerza', async () => {
+    jest.mocked(crearCliente).mockResolvedValue({ status: 'duplicado', duplicado: { por: 'nombre', dueno: null } } as never);
+    await montar([tarjeta('cliente')]);
+    await decir('sí');
+    await decir('sí');
+    expect(ultimo().nota?.texto).toBe('Ya tenés un cliente con ese nombre.');
+    expect(screen.getByTestId('cliente-propuesto-formulario-homonimo')).toBeTruthy();
+    for (const [, opciones] of jest.mocked(crearCliente).mock.calls) expect(opciones).not.toHaveProperty('forzar');
+  });
+
+  const CUATRO = [
+    ['gasto', () => gasto(1), crearGasto, 'gasto-guardar', 'gasto-cancelar', 'Gastos'],
+    ['ingreso', () => tarjeta('ingreso'), registrarIngreso, 'ingreso-propuesto-formulario-guardar', 'ingreso-propuesto-formulario-cancelar', 'Ingresos'],
+    ['cliente', () => tarjeta('cliente'), crearCliente, 'cliente-propuesto-formulario-guardar', 'cliente-propuesto-formulario-cancelar', 'Clientes'],
+    ['presupuesto', () => tarjeta('presupuesto'), crearPresupuesto, 'presupuesto-propuesto-formulario-guardar', 'presupuesto-propuesto-formulario-cancelar', 'Presupuestos'],
+  ] as const;
+
+  describe.each(CUATRO)('en la tarjeta de %s', (kind, propuesta, alta, guardar, cancelar, funcion) => {
+    it('(d) «sí» dos veces y el botón en el mismo instante: un solo pedido', async () => {
+      jest.mocked(alta).mockReturnValue(new Promise(() => {}) as never);
+      await montar([propuesta()]);
+      await act(async () => {
+        empezarEntrada();
+        void chat.send('sí');
+        empezarEntrada();
+        void chat.send('sí');
+        fireEvent.press(screen.getByTestId(guardar));
+      });
+      expect(alta).toHaveBeenCalledTimes(1);
+    });
+
+    it('(k) la corrección usa la clave de la primera', async () => {
+      jest.mocked(alta).mockReturnValue(new Promise(() => {}) as never);
+      const vieja = propuesta();
+      const nueva = { ...vieja, id: 2, card: { ...vieja.card!, data: { ...vieja.card!.data as object, reemplaza: 'assistant-1' } } };
+      await montar([vieja, nueva as ReplyMessage]);
+      await tocar(guardar);
+      expect(JSON.stringify(jest.mocked(alta).mock.calls[0])).toContain(`${kind}:assistant-1`);
+    });
+
+    it('(p) mientras se guarda, «Cancelar» y «no» no descartan', async () => {
+      jest.mocked(alta).mockReturnValue(new Promise(() => {}) as never);
+      await montar([propuesta()]);
+      await tocar(guardar);
+      await tocar(cancelar);
+      await decir('no');
+      expect(screen.getByText('Esperá: se está guardando.')).toBeTruthy();
+      expect(screen.queryByTestId(`${kind}-propuesto-descartado`)).toBeNull();
+    });
+
+    it('(p) tras un corte y un rechazo claro, «Cancelar» queda en duda', async () => {
+      jest.mocked(alta).mockRejectedValueOnce(new TypeError('sin red') as never).mockRejectedValue(new ApiError(400, 'x', 'no') as never);
+      await montar([propuesta()]);
+      await tocar(guardar);
+      await tocar(guardar);
+      expect(chat.estado!.messages[0]!.altaSinConfirmar).toBe(true);
+      await tocar(cancelar);
+      expect(screen.getByTestId(`${kind}-propuesto-en-duda`)).toHaveTextContent(`No sabemos si se guardó: mirá en ${funcion}.`);
+    });
+
+    it('(p) con no_disponible queda en duda', async () => {
+      jest.mocked(alta).mockResolvedValue({ status: 'no_disponible' } as never);
+      await montar([propuesta()]);
+      await tocar(guardar);
+      await tocar(cancelar);
+      expect(screen.getByTestId(`${kind}-propuesto-en-duda`)).toBeTruthy();
+    });
+
+    it('(p) con un rechazo claro y sin duda previa, «no» descarta', async () => {
+      jest.mocked(alta).mockRejectedValue(new ApiError(400, 'x', 'no') as never);
+      await montar([propuesta()]);
+      await tocar(guardar);
+      await decir('no');
+      expect(screen.getByTestId(`${kind}-propuesto-descartado`)).toBeTruthy();
     });
   });
 

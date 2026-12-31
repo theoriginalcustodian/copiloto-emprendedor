@@ -451,7 +451,12 @@ function aplicarCorrecciones(mensajes: ChatMessage[], nuevos: readonly ChatMessa
     const anterior = lista.find((m) => m.id === data?.reemplaza && m.card?.kind === nuevo.card?.kind);
     if (!data || !anterior || anterior.id === nuevo.id) continue;
     const previa = (anterior.card?.data ?? {}) as Record<string, unknown>;
-    const heredado = Object.fromEntries(HEREDADOS.filter((k) => previa[k] !== undefined).map((k) => [k, previa[k]]));
+    const sirve = (k: string) => {
+      if (k === 'fecha_leida') return data.fecha === previa.fecha && data.fecha_entendida !== true;
+      if (k === 'monto_sugerido' || k === 'monto_visto') return !!data.monto;
+      return true;
+    };
+    const heredado = Object.fromEntries(HEREDADOS.filter((k) => previa[k] !== undefined && sirve(k)).map((k) => [k, previa[k]]));
     lista = lista.map((m) => {
       if (m.id === anterior.id) return { ...m, reemplazadaPor: nuevo.id };
       return m.id === nuevo.id ? { ...m, card: { ...m.card, data: { ...heredado, ...data } } } : m;
