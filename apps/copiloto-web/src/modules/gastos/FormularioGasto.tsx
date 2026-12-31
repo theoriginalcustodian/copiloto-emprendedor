@@ -209,7 +209,9 @@ export function FormularioGasto({
   }
 
   function tocarCancelar() {
-    if (Date.now() - finPregunta.current >= ACOMODAR_MS) cancelar();
+    const paso = Date.now() - finPregunta.current;
+    // Negativo: la hora del aparato se atrasó; no puede quedar trabado.
+    if (paso < 0 || paso >= ACOMODAR_MS) cancelar();
   }
 
   function cancelar() {

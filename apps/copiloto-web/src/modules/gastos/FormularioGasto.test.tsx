@@ -22,6 +22,8 @@ import {
 } from '@copiloto/core';
 
 import '../../design-system/themes.css';
+import { leerGastoPropuesto } from '@copiloto/core';
+import { TarjetaGastoPropuesto } from '../chat/TarjetaGastoPropuesto';
 import { FormularioGasto } from './FormularioGasto';
 
 const ORIGENES: OrigenGasto[] = ['voz', 'foto', 'manual'];
@@ -675,21 +677,6 @@ describe('FormularioGasto — una fecha dudosa se pregunta antes de guardar (E1.
     expect(mockCrear.mock.calls[0]![0]).toMatchObject({ fecha: '2026-09-22' });
   });
 
-  it.each(['gasto-fecha-si', 'gasto-fecha-cambiarla'])('tras «%s», «Cancelar» no toma el segundo toque', async (boton) => {
-    // Sin respuesta: el formulario sigue abierto después de «Sí».
-    mockCrear.mockReturnValue(new Promise(() => {}));
-    const onCancelar = vi.fn();
-    montar({ onCancelar });
-    await tocar('gasto-guardar');
-    await acomodar();
-    await tocar(boton);
-    await tocar('gasto-cancelar');
-    expect(onCancelar).not.toHaveBeenCalled();
-    await acomodar();
-    await tocar('gasto-cancelar');
-    expect(onCancelar).toHaveBeenCalledTimes(1);
-  });
-
   it('una fecha vieja escrita a mano no pregunta', async () => {
     montar({ iniciales: { monto: '1500.00', fecha: '2026-12-30' } });
     escribir('gasto-fecha', '2025-09-22');
@@ -708,5 +695,86 @@ describe('FormularioGasto — una fecha dudosa se pregunta antes de guardar (E1.
     montar({ origen: 'manual', iniciales: undefined, corrige: GUARDADO });
     await tocar('gasto-guardar');
     expect(screen.queryByTestId('gasto-fecha-pregunta')).toBeNull();
+  });
+});
+
+describe('FormularioGasto — al irse la pregunta de la fecha, «Cancelar» espera (E1.170)', () => {
+  const PROPUESTA = leerGastoPropuesto({
+    kind: 'gasto_propuesto',
+    data: { monto: '1500.00', fecha: '2025-09-22', categoria: 'otros', origen: 'voz' },
+  })!;
+  const onCancelar = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    vi.useFakeTimers({ now: new Date('2026-12-31T12:00:00-03:00') });
+    mockCrear.mockReturnValue(new Promise(() => {}));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const tocar = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)); });
+  const acomodar = () => act(async () => { vi.advanceTimersByTime(600); });
+
+  describe.each(['chat', 'gastos'] as const)('en %s', (donde) => {
+    const cancelado = () =>
+      donde === 'chat' ? screen.queryByText(/No lo anotamos/) != null : onCancelar.mock.calls.length > 0;
+
+    function montar() {
+      render(
+        donde === 'chat' ? (
+          <TarjetaGastoPropuesto propuesta={PROPUESTA} mensajeId="m-1" />
+        ) : (
+          <FormularioGasto origen="voz" iniciales={{ monto: '1500.00', fecha: '2025-09-22' }} onCreado={vi.fn()} onCancelar={onCancelar} />
+        ),
+      );
+    }
+    async function preguntar() {
+      montar();
+      await tocar('gasto-guardar');
+      await acomodar();
+    }
+
+    it('(j) «Sí, es esa» y enseguida «Cancelar»: no cancela, un solo pedido y se ve que no se pudo confirmar', async () => {
+      let cortar: (e: Error) => void = () => {};
+      mockCrear.mockReturnValue(new Promise((_r, reject) => { cortar = reject; }));
+      await preguntar();
+      await tocar('gasto-fecha-si');
+      await tocar('gasto-cancelar');
+      await act(async () => { cortar(new TypeError('Failed to fetch')); });
+      expect(cancelado()).toBe(false);
+      expect(mockCrear).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('gasto-error')).toHaveTextContent('No pudimos confirmar si se guardó. Probá de nuevo.');
+    });
+
+    it('(k) «Cambiarla» y enseguida «Cancelar»: sigue abierto con lo leído', async () => {
+      await preguntar();
+      await tocar('gasto-fecha-cambiarla');
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(false);
+      expect(screen.getByTestId('gasto-fecha')).toHaveValue('2025-09-22');
+    });
+
+    it('(l) pasada la espera, «Cancelar» cancela', async () => {
+      await preguntar();
+      await tocar('gasto-fecha-cambiarla');
+      await acomodar();
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(true);
+    });
+
+    it('(m) sin pregunta, «Cancelar» responde al primer toque', async () => {
+      montar();
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(true);
+    });
+
+    it('(n) con el reloj atrasado después de la pregunta, «Cancelar» responde', async () => {
+      await preguntar();
+      await tocar('gasto-fecha-cambiarla');
+      vi.setSystemTime(Date.now() - 3_600_000);
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(true);
+    });
   });
 });

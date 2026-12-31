@@ -9,6 +9,9 @@ import type { ComponentProps } from 'react';
 import { ApiError, corregirGasto, crearGasto, ETIQUETA_ORIGEN_GASTO, type Gasto, type OrigenGasto } from '@copiloto/core';
 
 import { ThemeProvider } from '../../theme/ThemeProvider';
+import { leerGastoPropuesto } from '@copiloto/core';
+
+import { TarjetaGastoPropuesto } from '../chat/TarjetaGastoPropuesto';
 import { FormularioGasto } from './FormularioGasto';
 
 const ORIGENES: OrigenGasto[] = ['voz', 'foto', 'manual'];
@@ -801,26 +804,6 @@ describe('FormularioGasto — una fecha dudosa se pregunta antes de guardar (E1.
     });
   });
 
-  it.each([
-    ['gasto-fecha-si', false],
-    ['gasto-fecha-si', true],
-    ['gasto-fecha-cambiarla', false],
-    ['gasto-fecha-cambiarla', true],
-  ])('tras «%s», «Cancelar» no toma el segundo toque (resumido=%s)', async (boton, resumido) => {
-    // Sin respuesta: el formulario sigue abierto después de «Sí».
-    crearMock.mockReturnValue(new Promise(() => {}));
-    const onCancelar = jest.fn();
-    await montar({ resumido, onCancelar });
-    await tocar('gasto-guardar');
-    await acomodar();
-    await tocar(boton);
-    await tocar('gasto-cancelar');
-    expect(onCancelar).not.toHaveBeenCalled();
-    await acomodar();
-    await tocar('gasto-cancelar');
-    expect(onCancelar).toHaveBeenCalledTimes(1);
-  });
-
   it.each([false, true])('una fecha vieja escrita a mano no pregunta (resumido=%s)', async (resumido) => {
     await montar({ iniciales: { monto: '1500.00', fecha: '2026-12-30' }, resumido });
     if (resumido) await tocar('gasto-fecha-cambiar');
@@ -840,5 +823,94 @@ describe('FormularioGasto — una fecha dudosa se pregunta antes de guardar (E1.
     await montar({ origen: 'manual', iniciales: undefined, corrige: { ...GUARDADO, fecha: '2025-09-22' } });
     await tocar('gasto-guardar');
     expect(screen.queryByTestId('gasto-fecha-pregunta')).toBeNull();
+  });
+});
+
+describe('FormularioGasto — al irse la pregunta de la fecha, «Cancelar» espera (E1.170)', () => {
+  const PROPUESTA = leerGastoPropuesto({
+    kind: 'gasto_propuesto',
+    data: { monto: '1500.00', fecha: '2025-09-22', categoria: 'otros', origen: 'voz' },
+  })!;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers({ now: new Date('2026-12-31T12:00:00-03:00') });
+    crearMock.mockReturnValue(new Promise(() => {}));
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const tocar = (id: string) => act(async () => { fireEvent.press(screen.getByTestId(id)); });
+  const acomodar = () => act(async () => { jest.advanceTimersByTime(600); });
+
+  describe.each(['chat', 'gastos'] as const)('en %s', (donde) => {
+    const onCancelar = jest.fn();
+    const cancelado = () =>
+      donde === 'chat' ? screen.queryByText('No lo anotamos.') != null : onCancelar.mock.calls.length > 0;
+
+    async function preguntar() {
+      await render(
+        <ThemeProvider>
+          {donde === 'chat' ? (
+            <TarjetaGastoPropuesto propuesta={PROPUESTA} />
+          ) : (
+            <FormularioGasto origen="voz" iniciales={{ monto: '1500.00', fecha: '2025-09-22' }} onCreado={jest.fn()} onCancelar={onCancelar} />
+          )}
+        </ThemeProvider>,
+      );
+      await tocar('gasto-guardar');
+      await acomodar();
+    }
+
+    it('(j) «Sí, es esa» y enseguida «Cancelar»: no cancela, un solo pedido y se ve que no se pudo confirmar', async () => {
+      let cortar: (e: Error) => void = () => {};
+      crearMock.mockReturnValue(new Promise((_r, reject) => { cortar = reject; }));
+      await preguntar();
+      await tocar('gasto-fecha-si');
+      await tocar('gasto-cancelar');
+      await act(async () => { cortar(new TypeError('Network request failed')); });
+      expect(cancelado()).toBe(false);
+      expect(crearMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('gasto-error')).toHaveTextContent('No pudimos confirmar si se guardó. Probá de nuevo.');
+    });
+
+    it('(k) «Cambiarla» y enseguida «Cancelar»: sigue abierto con lo leído', async () => {
+      await preguntar();
+      await tocar('gasto-fecha-cambiarla');
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(false);
+      expect(screen.getByTestId('gasto-guardar')).toBeTruthy();
+    });
+
+    it('(l) pasada la espera, «Cancelar» cancela', async () => {
+      await preguntar();
+      await tocar('gasto-fecha-cambiarla');
+      await acomodar();
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(true);
+    });
+
+    it('(m) sin pregunta, «Cancelar» responde al primer toque', async () => {
+      await render(
+        <ThemeProvider>
+          {donde === 'chat' ? (
+            <TarjetaGastoPropuesto propuesta={PROPUESTA} />
+          ) : (
+            <FormularioGasto origen="voz" iniciales={{ monto: '1500.00', fecha: '2025-09-22' }} onCreado={jest.fn()} onCancelar={onCancelar} />
+          )}
+        </ThemeProvider>,
+      );
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(true);
+    });
+
+    it('(n) con el reloj atrasado después de la pregunta, «Cancelar» responde', async () => {
+      await preguntar();
+      await tocar('gasto-fecha-cambiarla');
+      jest.setSystemTime(Date.now() - 3_600_000);
+      await tocar('gasto-cancelar');
+      expect(cancelado()).toBe(true);
+    });
+
+    beforeEach(() => onCancelar.mockClear());
   });
 });
