@@ -362,6 +362,17 @@ describe('contestar una tarjeta es tocar su botón (#523)', () => {
     expect(ultimo().escrito).toBe(true);
   });
 
+  it('la respuesta de la app se trae a la vista: el campo de texto no la tapa', async () => {
+    const traer = vi.fn();
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      traer(this.getAttribute('data-testid'));
+    };
+    await montar([gasto(1, { monto: '' })]);
+    await decir('sí');
+    await pasar(500);
+    expect(traer).toHaveBeenCalledWith('chat-nota');
+  });
+
   it('(o) al irse una pregunta, el segundo toque no cae en «Cancelar»', async () => {
     vi.mocked(crearGasto)
       .mockReturnValue(new Promise(() => {}))

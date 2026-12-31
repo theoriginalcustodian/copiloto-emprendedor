@@ -33,6 +33,7 @@ import {
   useBorrador,
   useTarjetaMontada,
   type Resultado,
+  useALaVista,
 } from '../chat/tarjetasMontadas';
 import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
 import { LoLeidoDelTicket } from './LoLeidoDelTicket';
@@ -107,15 +108,14 @@ const AVISO_MONTO = 'Revisá el monto: escribilo como 1.500,50.';
 
 /** Una pregunta antes de guardar, en el lugar de los botones. Esperan a que termine de acomodarse. */
 function PreguntaEnBotones({ texto, botones }: { texto: string; botones: (quieta: boolean) => ReactNode }) {
-  const caja = useRef<HTMLDivElement>(null);
+  const caja = useALaVista<HTMLDivElement>(texto);
   const [quieta, setQuieta] = useState(false);
   useEffect(() => {
-    caja.current?.scrollIntoView?.({ block: 'nearest' });
     const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
     return () => clearTimeout(t);
   }, []);
   return (
-    <div ref={caja}>
+    <div ref={caja} className="formulario-gasto__pregunta-caja">
       <p className="formulario-gasto__pregunta" role="alert">
         {texto}
       </p>

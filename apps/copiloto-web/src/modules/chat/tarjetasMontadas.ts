@@ -6,7 +6,7 @@
  *
  * Vive en el módulo y no en la fila de la lista: la fila se desmonta al alejarse y al salir de la pantalla.
  */
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 
 import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
 
@@ -116,4 +116,20 @@ export function reiniciarTarjetas(): void {
 /** Para lo que el formulario guarda con otra forma que la de `card.data`. */
 export function anotarBorrador(id: string | undefined, datos: Record<string, unknown>): void {
   if (id !== undefined) borradores.set(id, { ...borradores.get(id), ...datos });
+}
+
+/** La lista mide la fila un instante después de pintarla: antes, el desplazamiento se queda corto. */
+const ESPERA_A_LA_MEDIDA_MS = 100;
+
+/**
+ * Trae a la vista lo que aparece debajo de un mensaje ya pintado, que la lista no sigue sola. El margen
+ * para que el campo de texto no lo tape lo pone el CSS (`scroll-margin-bottom`).
+ */
+export function useALaVista<T extends HTMLElement>(cambio: unknown): RefObject<T> {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const t = setTimeout(() => ref.current?.scrollIntoView?.({ block: 'nearest' }), ESPERA_A_LA_MEDIDA_MS);
+    return () => clearTimeout(t);
+  }, [cambio]);
+  return ref;
 }

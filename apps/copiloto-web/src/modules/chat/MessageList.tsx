@@ -43,7 +43,7 @@ import { TarjetaGastoPropuesto } from './TarjetaGastoPropuesto';
 import { TarjetaIngresoPropuesto } from './TarjetaIngresoPropuesto';
 import { TarjetaPresupuestoPropuesto } from './TarjetaPresupuestoPropuesto';
 import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
-import { anotarPreguntaCerrada, borradorDe } from './tarjetasMontadas';
+import { anotarPreguntaCerrada, borradorDe, useALaVista } from './tarjetasMontadas';
 import type { ChatMessage, SendStatus } from './useChat';
 import './chat.css';
 
@@ -116,6 +116,15 @@ function recordatorios(messages: readonly ChatMessage[]): ReadonlyMap<string, st
   return textos;
 }
 
+function Recordatorio({ texto }: { texto: string }) {
+  const caja = useALaVista<HTMLParagraphElement>(texto);
+  return (
+    <p ref={caja} className="chat-sin-guardar" data-testid="chat-sin-guardar">
+      {texto}
+    </p>
+  );
+}
+
 /** Lo que la app contesta bajo un mensaje. Los botones esperan a que la pantalla se acomode. */
 function NotaDeRespuesta({
   nota,
@@ -126,6 +135,7 @@ function NotaDeRespuesta({
 }) {
   const [quieta, setQuieta] = useState(false);
   const hayOpciones = (nota.opciones?.length ?? 0) > 0;
+  const caja = useALaVista<HTMLDivElement>(nota.texto);
   useEffect(() => {
     if (!hayOpciones) return;
     const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
@@ -135,7 +145,7 @@ function NotaDeRespuesta({
     };
   }, [hayOpciones]);
   return (
-    <div className="chat-nota" data-testid="chat-nota">
+    <div ref={caja} className="chat-nota" data-testid="chat-nota">
       <p className="chat-nota__texto" role="alert">
         {nota.texto}
       </p>
@@ -341,9 +351,7 @@ export function MessageList({
                 bloqueo={message.role === 'assistant' ? bloqueoDeCorreccion(messages, message.id) : null}
               />
               {sinGuardar.has(message.id) && (
-                <p className="chat-sin-guardar" data-testid="chat-sin-guardar">
-                  {sinGuardar.get(message.id)}
-                </p>
+                <Recordatorio texto={sinGuardar.get(message.id)!} />
               )}
             </div>
           );
