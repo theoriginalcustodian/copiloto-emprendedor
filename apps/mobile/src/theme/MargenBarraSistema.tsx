@@ -15,8 +15,8 @@ export function useMargenBarraSistema(): number {
 }
 
 /**
- * E1.119 — toda la app le reserva lugar acá, una sola vez, a la barra del sistema (botones o gestos), según el margen
- * real: con la barra oculta (`BarraNavegacion`) es 0. Adentro `insets.bottom` vale 0, para que nadie lo cuente dos veces.
+ * E1.119 — la barra del sistema (botones o gestos) queda siempre a la vista y toda la app le reserva lugar acá, una
+ * sola vez. Adentro `insets.bottom` vale 0, para que nadie lo cuente dos veces.
  *
  * Sólo Android: en iPhone y web no reserva nada y el contexto de áreas seguras pasa intacto.
  */
