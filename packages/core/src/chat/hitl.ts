@@ -241,7 +241,7 @@ function cardsEjecutadas(mensajes: readonly ChatMessage[]): ReadonlySet<string> 
  */
 function descartaLoPendiente(mensaje: ChatMessage): boolean {
   if (mensaje.role === 'assistant') return clasificarChoices(mensaje.choices) === 'hitl';
-  return mensaje.role === 'user' && !mensaje.noLlego && !mensaje.esFoto;
+  return mensaje.role === 'user' && !mensaje.noLlego && !mensaje.esFoto && !mensaje.soloLocal;
 }
 
 /** El choice que nombra `texto`, por su `value` o por su `label` exactos; el token legacy, por su tipo. */

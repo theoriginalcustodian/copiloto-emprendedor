@@ -81,6 +81,7 @@ export type CodigoConflicto =
   | 'transicion_invalida'
   | 'concepto_duplicado'
   | 'ingreso_duplicado_probable'
+  | 'gasto_duplicado_probable'
   | 'documento_de_otro_cliente'
   | 'sin_certificado_afip'
   | 'ambiente_no_vinculado'

@@ -10,6 +10,7 @@ import { pressableStyle } from '../../theme/glass/presion';
 import { useMovimientoReducido } from '../../theme/movimientoReducido';
 import { useTema } from '../../theme/ThemeProvider';
 import { tonoBotonEntrada, tonoBotonFoto } from './tonoBotonEntrada';
+import { empezarEntrada, terminarEntrada } from './tarjetasMontadas';
 
 /** Fork del composer de DocuMed (`_staging/documed/apps/mobile/src/modules/chat/Composer.tsx`): el
  *  avión de papel como botón de envío = ícono, no la palabra "Enviar". */
@@ -265,7 +266,12 @@ export function Composer({
             placeholder={placeholder}
             placeholderTextColor={tema.color.textoTenue}
             value={borrador}
-            onChangeText={setBorrador}
+            onChangeText={(texto) => {
+              // Lo que llegue después de la primera letra no cuenta como contestado (#523).
+              if (borrador.trim() === '' && texto.trim() !== '') empezarEntrada();
+              else if (texto.trim() === '') terminarEntrada();
+              setBorrador(texto);
+            }}
             editable={!disabled && onTocarCampo == null}
             multiline
           />

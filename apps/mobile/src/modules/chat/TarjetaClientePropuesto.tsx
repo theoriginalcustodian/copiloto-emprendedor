@@ -44,7 +44,8 @@ type Estado =
   | { fase: 'editando' }
   | { fase: 'guardado'; cliente: Cliente }
   | { fase: 'ya_existe'; duplicado: DuplicadoCliente }
-  | { fase: 'descartado' };
+  | { fase: 'descartado' }
+  | { fase: 'en_duda' };
 
 export interface TarjetaClientePropuestoProps {
   propuesta: DatosCliente;
@@ -69,6 +70,10 @@ export interface TarjetaClientePropuestoProps {
   onResolver?: (patch: NonNullable<ChatMessage['clienteResuelto']>) => void;
   /** IDEMINGCLI — `mensaje.id`. Se reenvía a `FormularioCliente`, que deriva de él la `idemKey` del alta. */
   mensajeId?: string;
+  /** Guardado sin confirmar, guardado en el mensaje. */
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  idClave?: string;
   testID?: string;
 }
 
@@ -83,6 +88,9 @@ export function TarjetaClientePropuesto({
   resuelto,
   onResolver,
   mensajeId,
+  altaSinConfirmar,
+  onAltaSinConfirmar,
+  idClave,
   testID = 'cliente-propuesto',
 }: TarjetaClientePropuestoProps) {
   const tema = useTema();
@@ -95,7 +103,9 @@ export function TarjetaClientePropuesto({
       ? { fase: 'editando' }
       : resuelto.estado === 'guardado'
         ? { fase: 'guardado', cliente: resuelto.cliente }
-        : resuelto.estado === 'ya_existe'
+        : resuelto.estado === 'en_duda'
+          ? { fase: 'en_duda' }
+          : resuelto.estado === 'ya_existe'
           ? { fase: 'ya_existe', duplicado: resuelto.duplicado }
           : { fase: 'descartado' },
   );
@@ -146,6 +156,12 @@ export function TarjetaClientePropuesto({
     );
   }
 
+  if (estado.fase === 'en_duda') {
+    return (
+      <TarjetaPropuestaTerminal testID={`${testID}-en-duda`} tono="tenue" texto="No sabemos si se guardó: mirá en Clientes." />
+    );
+  }
+
   if (estado.fase === 'descartado') {
     return <TarjetaPropuestaTerminal testID={`${testID}-descartado`} tono="tenue" texto="No lo agregamos." />;
   }
@@ -169,6 +185,13 @@ export function TarjetaClientePropuesto({
         iniciales={propuesta}
         resumido
         mensajeId={mensajeId}
+        altaSinConfirmar={altaSinConfirmar}
+        onAltaSinConfirmar={onAltaSinConfirmar}
+        onEnDuda={() => {
+          setEstado({ fase: 'en_duda' });
+          onResolver?.({ estado: 'en_duda' });
+        }}
+        idClave={idClave}
         onGuardado={(cliente) => {
           setEstado({ fase: 'guardado', cliente });
           onResolver?.({ estado: 'guardado', cliente });

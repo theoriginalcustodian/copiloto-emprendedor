@@ -7,6 +7,11 @@ import { deleteAsync } from 'expo-file-system/legacy';
 import {
   alGuardarActividad,
   apiReal as api,
+  decidirRespuesta,
+  mapearGate,
+  tarjetasAbiertas,
+  tarjetasParaEnviar,
+  transcribir,
   fijarSessionIdActividad,
   hidratarEstado,
   marcarNoEnviado,
@@ -22,12 +27,14 @@ import {
   type ChatMessage,
   type ChatMessageKind,
   type EstadoChat,
+  type PatchTarjeta,
 } from '@copiloto/core';
 
 import { almacenClave } from '../../adapters/almacen';
 // `generarId` vivía privado acá. Se movió a `util/id` cuando apareció el segundo consumidor (la
 // `idem_key` de un cobro): un helper encerrado en un módulo se duplica en vez de reusarse.
 import { generarId } from '../../util/id';
+import { anotarEnPantalla, borradorDe, tarjetaMontada, terminarEntrada, vistaAlEmpezar, type Resultado } from './tarjetasMontadas';
 
 /**
  * Hook de EFECTOS del chat mobile — fork del `useChat` de DocuMed
@@ -239,9 +246,17 @@ export interface SendOptions {
    * ESE mensaje `hitlRespondido` (atómico, ver `reducirChat`) para que quede deshabilitado aun
    * después de un reload. Ausente en cualquier otro `send` (texto libre, voz, foto). */
   hitlMessageId?: string;
+  porVoz?: { duracionSeg: number };
+  /** Las tarjetas que estaban en pantalla al empezar a grabar. */
+  vista?: readonly string[] | null;
 }
 
+/** Cuánto se espera a que la lista monte una tarjeta a la que se acaba de desplazar. */
+const ESPERA_AL_DESPLAZAR_MS = 400;
+
 export interface UseChatResult {
+  /** El botón de una pregunta de la app («¿Cuál guardo?»). */
+  responderPregunta: (mensajeId: string, tarjetaId: string) => void;
   /** `null` mientras la sesión/historial todavía no terminaron de hidratarse desde `AlmacenClave`
    * (async — ver docstring del módulo). La vista deshabilita el composer mientras tanto. */
   estado: EstadoChat | null;
@@ -264,15 +279,7 @@ export interface UseChatResult {
    * pisar un campo del mensaje ya existente sin tocar el resto del estado. La transición vive en
    * `reducirChat` (evento `tarjeta_resuelta`) — este hook sólo dispara el evento y persiste, mismo
    * criterio que el resto de las acciones del módulo. */
-  marcarCardResuelta: (
-    mensajeId: string,
-    patch: Partial<
-      Pick<
-        ChatMessage,
-        'gastoResuelto' | 'ingresoResuelto' | 'clienteResuelto' | 'facturaResuelta' | 'presupuestoResuelto'
-      >
-    >,
-  ) => void;
+  marcarCardResuelta: (mensajeId: string, patch: PatchTarjeta) => void;
 }
 
 /**
@@ -299,7 +306,7 @@ async function borrarArchivoLocal(archivo: ArchivoSubida): Promise<void> {
  * cliente activo" del docstring de arriba (ese es otro eje, todavía inexistente). Scopea DÓNDE se
  * persiste el chat, no QUÉ cliente-del-emprendedor está seleccionado.
  */
-export function useChat(clienteId: string): UseChatResult {
+export function useChat(clienteId: string, mostrarTarjeta?: (mensajeId: string) => void): UseChatResult {
   const [estado, setEstado] = useState<EstadoChat | null>(null);
   // Espejo síncrono de `estado` para que los callbacks de polling/envío (estables vía `useCallback`)
   // siempre lean el valor más reciente sin encadenar todo a las dependencias de React.
@@ -309,6 +316,15 @@ export function useChat(clienteId: string): UseChatResult {
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const waitTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollingRef = useRef(false);
+
+  const mostrarRef = useRef(mostrarTarjeta);
+  mostrarRef.current = mostrarTarjeta;
+  // `send` se define más abajo y lo necesita quien contesta una tarjeta de confirmar.
+  const enviarRef = useRef<(text: string, opts?: SendOptions) => Promise<void>>(async () => {});
+
+  useEffect(() => {
+    anotarEnPantalla(tarjetasAbiertas(estado?.messages ?? []).map((t) => t.id));
+  }, [estado?.messages]);
 
   const actualizarEstado = useCallback((next: EstadoChat) => {
     estadoRef.current = next;
@@ -494,6 +510,115 @@ export function useChat(clienteId: string): UseChatResult {
     };
   }, [poll]);
 
+  const marcarCardResuelta = useCallback(
+    (mensajeId: string, patch: PatchTarjeta) => {
+      const actual = estadoRef.current;
+      if (!actual) return;
+      const siguiente = reducirChat(actual, { tipo: 'tarjeta_resuelta', mensajeId, patch });
+      persistirMensajes(clienteId, siguiente.sessionId, siguiente.messages);
+      actualizarEstado(siguiente);
+    },
+    [actualizarEstado, clienteId],
+  );
+
+  /** La burbuja de algo que se contestó sin salir de la app. */
+  const agregarLocal = useCallback(
+    (mensaje: Pick<ChatMessage, 'text' | 'porVoz' | 'nota'>): string => {
+      const actual = estadoRef.current;
+      if (!actual) return '';
+      const id = `user-${generarId()}`;
+      const siguiente = reducirChat(actual, {
+        tipo: 'mensaje_usuario_agregado',
+        mensaje: { id, role: 'user', creadoEn: Date.now(), soloLocal: true, ...mensaje },
+      });
+      persistirMensajes(clienteId, siguiente.sessionId, siguiente.messages);
+      actualizarEstado(siguiente);
+      return id;
+    },
+    [actualizarEstado, clienteId],
+  );
+
+  /** Hace con la tarjeta lo que hace su botón. Lo que no se pudo se dice bajo la burbuja. */
+  const aplicar = useCallback(
+    async (tarjetaId: string, que: 'si' | 'no', burbujaId: string | null, dicho?: SendOptions & { text: string }) => {
+      const card = estadoRef.current?.messages.find((m) => m.id === tarjetaId);
+      if (!card) return;
+      const anotar = (texto: string, id = burbujaId) => {
+        if (id != null) marcarCardResuelta(id, { nota: { texto } });
+        else agregarLocal({ text: dicho!.text, porVoz: dicho!.porVoz, nota: { texto } });
+      };
+      const gate = mapearGate(card);
+      if (gate) {
+        if (estadoRef.current?.sendStatus === 'sending') {
+          anotar('Todavía se está mandando otra cosa. Probá de nuevo.');
+          return;
+        }
+        const value = que === 'si' ? gate.confirmValue : gate.cancelValue;
+        const label = que === 'si' ? gate.confirmLabel : gate.cancelLabel;
+        await enviarRef.current(value, {
+          kind: 'callback',
+          displayText: dicho?.text ?? label,
+          porVoz: dicho?.porVoz,
+          hitlMessageId: tarjetaId,
+        });
+        return;
+      }
+      const id = burbujaId ?? agregarLocal({ text: dicho!.text, porVoz: dicho!.porVoz });
+      let tarjeta = tarjetaMontada(tarjetaId);
+      if (!tarjeta) {
+        mostrarRef.current?.(tarjetaId);
+        await new Promise((listo) => setTimeout(listo, ESPERA_AL_DESPLAZAR_MS));
+        tarjeta = tarjetaMontada(tarjetaId);
+      }
+      if (!tarjeta) {
+        anotar(que === 'si' ? 'No se guardó: tocá Guardar en la tarjeta.' : 'No la descarté: tocá Cancelar en la tarjeta.', id);
+        return;
+      }
+      if (que === 'no') {
+        tarjeta.descartar();
+        return;
+      }
+      const resultado: Resultado = await tarjeta.guardar();
+      if (resultado.estado === 'fallo') anotar(`No se guardó: ${resultado.motivo}`, id);
+      else if (resultado.estado === 'en_duda') anotar('No sabemos si se guardó: mirá la tarjeta.', id);
+      else if (resultado.estado === 'pregunta') {
+        anotar(resultado.texto, id);
+        mostrarRef.current?.(tarjetaId);
+      }
+    },
+    [agregarLocal, marcarCardResuelta],
+  );
+
+  const responderPregunta = useCallback(
+    (mensajeId: string, tarjetaId: string) => {
+      const actual = estadoRef.current;
+      const que = actual?.messages.find((m) => m.id === mensajeId)?.nota?.que;
+      // El primer toque se lleva la pregunta: el segundo ya no la encuentra.
+      if (!actual || !que || !tarjetasAbiertas(actual.messages).some((t) => t.id === tarjetaId)) return;
+      marcarCardResuelta(mensajeId, { nota: undefined });
+      void aplicar(tarjetaId, que, mensajeId);
+    },
+    [aplicar, marcarCardResuelta],
+  );
+
+  /** `true`: el mensaje contestaba una tarjeta y no sale de la app. */
+  const contestar = useCallback(
+    (texto: string, opts: SendOptions | undefined): boolean => {
+      const vista = opts?.vista !== undefined ? opts.vista : vistaAlEmpezar();
+      terminarEntrada();
+      const actual = estadoRef.current;
+      if (!actual) return false;
+      const d = decidirRespuesta({ texto, mensajes: actual.messages, vistaAlEmpezar: vista, ahora: Date.now() });
+      if (d.accion === 'servidor') return false;
+      const porVoz = opts?.porVoz;
+      if (d.accion === 'disparar') void aplicar(d.id, d.que, null, { text: texto, porVoz });
+      else if (d.accion === 'solo_boton') agregarLocal({ text: texto, porVoz, nota: { texto: d.aviso } });
+      else agregarLocal({ text: texto, porVoz, nota: { texto: d.pregunta, que: d.que, opciones: d.opciones } });
+      return true;
+    },
+    [agregarLocal, aplicar],
+  );
+
   const send = useCallback(
     async (text: string, opts?: SendOptions) => {
       const trimmed = text.trim();
@@ -512,6 +637,13 @@ export function useChat(clienteId: string): UseChatResult {
         if (card?.hitlRespondido) return;
       }
 
+      // Contestar una tarjeta abierta es tocar su botón: no sale de la app (#523).
+      const contestacion = (opts?.kind ?? 'text') === 'text' && !opts?.hitlMessageId && opts?.displayText == null;
+      if (contestacion && contestar(trimmed, opts)) return;
+      const tarjetas = contestacion
+        ? tarjetasParaEnviar(tarjetasAbiertas(actual.messages), borradorDe)
+        : undefined;
+
       detenerPolling();
 
       // BL-D4: `opts.displayText` es lo que el usuario vio y "eligió" (p. ej. "Cancelar") — se pinta
@@ -521,7 +653,8 @@ export function useChat(clienteId: string): UseChatResult {
         role: 'user',
         text: opts?.displayText ?? trimmed,
         creadoEn: Date.now(),
-        ...(opts?.displayText == null && !opts?.hitlMessageId ? { escrito: true as const } : {}),
+        ...(opts?.porVoz ? { porVoz: opts.porVoz } : {}),
+        ...(opts?.displayText == null && !opts?.hitlMessageId && !opts?.porVoz ? { escrito: true as const } : {}),
       };
       // Dos eventos separados: agregar el mensaje NO toca `sendStatus` — ese cambio es explícito vía
       // `envio_iniciado`, así el mensaje aparece OPTIMISTA (antes de que la red responda).
@@ -547,6 +680,7 @@ export function useChat(clienteId: string): UseChatResult {
           text: trimmed,
           kind: opts?.kind ?? 'text',
           payload: opts?.payload ?? null,
+          ...(tarjetas ? { tarjetas } : {}),
         });
       } catch (e) {
         const noLlego = noLlegoAlServidor(e);
@@ -580,8 +714,9 @@ export function useChat(clienteId: string): UseChatResult {
       actualizarEstado(reducirChat(enviado, { tipo: 'envio_ok' }));
       iniciarEsperaDeRespuesta();
     },
-    [detenerPolling, actualizarEstado, iniciarEsperaDeRespuesta, retomarEspera, clienteId],
+    [detenerPolling, actualizarEstado, iniciarEsperaDeRespuesta, retomarEspera, contestar, clienteId],
   );
+  enviarRef.current = send;
 
   /**
    * VOZ-COMANDO. El usuario habla, el servidor transcribe y el copiloto responde.
@@ -602,6 +737,10 @@ export function useChat(clienteId: string): UseChatResult {
       const actual = estadoRef.current;
       if (!actual) return;
 
+      const vista = vistaAlEmpezar();
+      terminarEntrada();
+      // Con una tarjeta abierta primero se transcribe: puede ser un «sí», que no sale de la app.
+      const hayTarjetas = tarjetasAbiertas(actual.messages).length > 0;
       detenerPolling();
       actualizarEstado(reducirChat(actual, { tipo: 'envio_iniciado' }));
 
@@ -609,7 +748,9 @@ export function useChat(clienteId: string): UseChatResult {
       try {
         try {
           // `cliente_id` se manda SIEMPRE, aunque venga vacío -- ver el docstring del módulo.
-          const respuesta = await api.sendAudio(actual.sessionId, audio, '');
+          const respuesta = hayTarjetas
+            ? { transcript: (await transcribir(audio)).transcript }
+            : await api.sendAudio(actual.sessionId, audio, '');
           transcript = respuesta.transcript.trim();
         } finally {
           await borrarArchivoLocal(audio);
@@ -628,6 +769,14 @@ export function useChat(clienteId: string): UseChatResult {
         const vacio = estadoRef.current ?? actual;
         actualizarEstado(reducirChat(vacio, { tipo: 'envio_fallo', motivo: 'audio_no_entendido' }));
         retomarEspera();
+        return;
+      }
+
+      if (hayTarjetas) {
+        const transcripto = estadoRef.current ?? actual;
+        actualizarEstado(reducirChat(transcripto, { tipo: 'envio_descartado', ahora: Date.now() }));
+        retomarEspera();
+        await enviarRef.current(transcript, { kind: 'text', porVoz: { duracionSeg }, vista });
         return;
       }
 
@@ -720,31 +869,5 @@ export function useChat(clienteId: string): UseChatResult {
     [actualizarEstado, clienteId],
   );
 
-  /**
-   * GUARDM parte 2 — mismo mecanismo exacto que `descartarConexion` (sin red, sin ciclo `envio_*`),
-   * genérico entre las 5 cards de propuesta: el evento `tarjeta_resuelta` (`reducirChat`) decide QUÉ
-   * campo pisar, este hook sólo dispara y persiste. Lee `estadoRef.current` (no un `estado` cerrado
-   * por closure) por el mismo motivo que el resto del módulo: evitar el closure stale si la card llama
-   * esto después de que algún otro evento (un poll, un envío) ya actualizó el estado.
-   */
-  const marcarCardResuelta = useCallback(
-    (
-      mensajeId: string,
-      patch: Partial<
-        Pick<
-          ChatMessage,
-          'gastoResuelto' | 'ingresoResuelto' | 'clienteResuelto' | 'facturaResuelta' | 'presupuestoResuelto'
-        >
-      >,
-    ) => {
-      const actual = estadoRef.current;
-      if (!actual) return;
-      const siguiente = reducirChat(actual, { tipo: 'tarjeta_resuelta', mensajeId, patch });
-      persistirMensajes(clienteId, siguiente.sessionId, siguiente.messages);
-      actualizarEstado(siguiente);
-    },
-    [actualizarEstado, clienteId],
-  );
-
-  return { estado, send, enviarAudio, enviarFoto, descartarConexion, marcarCardResuelta };
+  return { estado, send, enviarAudio, enviarFoto, descartarConexion, marcarCardResuelta, responderPregunta };
 }

@@ -8,6 +8,7 @@ import {
 
 import type { ArchivoSubida } from '@copiloto/core';
 
+import { empezarEntrada } from './tarjetasMontadas';
 import { registrarCaptura } from '../../navegacion/capturaEnCurso';
 
 /** Fase de la grabación del copiloto. `listo` = ya se detuvo y espera Enviar o Descartar. */
@@ -239,6 +240,8 @@ export function useVozComando(): UseVozComandoResult {
     if (permisoRef.current !== true) return false;
 
     grabador.record();
+    // Lo que llegue mientras se graba no cuenta como contestado (#523).
+    empezarEntrada();
     vivoRef.current = true;
     // Se consumió el prepare de este ciclo: el próximo `iniciar()` necesita uno nuevo, que arranca
     // en background apenas termine este `detener()`/`descartar()` (nunca acá, en el camino caliente).

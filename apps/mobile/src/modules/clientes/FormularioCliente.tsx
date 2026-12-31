@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import {
@@ -10,6 +10,7 @@ import {
   type DuplicadoCliente,
   sufijoArchivado,
   textoDeFalloAlGuardar,
+  esResultadoIncierto,
 } from '@copiloto/core';
 
 import { useSalidaCuidada, useSinGuardar } from '../../navegacion/useSinGuardar';
@@ -27,6 +28,7 @@ import {
   useCamposAbiertos,
 } from '../../theme/ResumenTarjeta';
 import { useTema } from '../../theme/ThemeProvider';
+import { anotarBorrador, recienCerradaUnaPregunta, useBorrador, useTarjetaMontada, type Resultado } from '../chat/tarjetasMontadas';
 import { generarId } from '../../util/id';
 
 /**
@@ -110,6 +112,13 @@ export interface FormularioClienteProps {
    * `PantallaClientes`) la clave nace por gesto, como antes.
    */
   mensajeId?: string;
+  /** Sólo en la card del chat: el guardado sin confirmar vive en el mensaje, para que sobreviva a recargar. */
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  /** «Cancelar» con un guardado sin confirmar: no se puede decir que no se anotó. */
+  onEnDuda?: () => void;
+  /** La card que la corrigió hereda la clave de reintento de la primera. */
+  idClave?: string;
   /**
    * La card del chat (Martin 14/11): el MISMO formulario presentado como resumen —el nombre, una fila por dato
    * con valor y los opcionales vacíos detrás de «Agregar…»—. Ver `theme/ResumenTarjeta`. Es presentación: el
@@ -122,6 +131,10 @@ export interface FormularioClienteProps {
 type CampoResumen = 'nombre' | 'doc' | 'domicilio' | 'email' | 'telefono' | 'notas';
 
 export function FormularioCliente({
+  altaSinConfirmar = false,
+  onAltaSinConfirmar,
+  onEnDuda,
+  idClave,
   edita = null,
   iniciales = null,
   onGuardado,
@@ -136,13 +149,13 @@ export function FormularioCliente({
   const salir = useSalidaCuidada();
   // `edita` manda si está; si no, los `iniciales` del dictado; si no, vacío.
   const base = edita ?? iniciales;
-  const [nombre, setNombre] = useState(base?.nombre ?? '');
-  const [docTipo, setDocTipo] = useState(base?.docTipo != null ? String(base.docTipo) : '');
-  const [docNro, setDocNro] = useState(base?.docNro ?? '');
-  const [domicilio, setDomicilio] = useState(base?.domicilio ?? '');
-  const [email, setEmail] = useState(base?.email ?? '');
-  const [telefono, setTelefono] = useState(base?.telefono ?? '');
-  const [notas, setNotas] = useState(base?.notas ?? '');
+  const [nombre, setNombre] = useBorrador(mensajeId, 'nombre', base?.nombre ?? '');
+  const [docTipo, setDocTipo] = useBorrador(mensajeId, 'doc_tipo_texto', base?.docTipo != null ? String(base.docTipo) : '');
+  const [docNro, setDocNro] = useBorrador(mensajeId, 'doc_nro', base?.docNro ?? '');
+  const [domicilio, setDomicilio] = useBorrador(mensajeId, 'domicilio', base?.domicilio ?? '');
+  const [email, setEmail] = useBorrador(mensajeId, 'email', base?.email ?? '');
+  const [telefono, setTelefono] = useBorrador(mensajeId, 'telefono', base?.telefono ?? '');
+  const [notas, setNotas] = useBorrador(mensajeId, 'notas', base?.notas ?? '');
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Choque por NOMBRE sin resolver: se queda acá, con lo tipeado, hasta que el humano decida. */
@@ -158,6 +171,8 @@ export function FormularioCliente({
    * reintentar el mismo diff ya es seguro sin ella.
    */
   const claveAlta = useRef<string | null>(null);
+  const candado = useRef(false);
+  const incierto = useRef(altaSinConfirmar);
   // Sólo en `resumido`. El nombre arranca abierto si no vino: es el único dato obligatorio.
   const { abiertos, abrir, cerrar } = useCamposAbiertos<CampoResumen>((base?.nombre ?? '').trim() !== '' ? [] : ['nombre']);
 
@@ -233,9 +248,37 @@ export function FormularioCliente({
   /** ⛔ Exactamente lo que exige el backend, ni un campo más. Ver el docstring del módulo. */
   const puedeGuardar = nombre.trim() !== '';
 
-  async function guardar(forzar = false) {
+  function cancelar() {
+    if (onEnDuda != null && candado.current) {
+      setError('Esperá: se está guardando.');
+      return;
+    }
+    if (onEnDuda != null && incierto.current) {
+      onEnDuda();
+      return;
+    }
+    onCancelar();
+  }
+
+  async function guardar(forzar = false): Promise<Resultado> {
+    if (candado.current) return { estado: 'en_curso' };
+    if (!puedeGuardar) {
+      const motivo = 'Falta el nombre.';
+      setError(motivo);
+      return { estado: 'fallo', motivo };
+    }
+    candado.current = true;
     setEnviando(true);
     setError(null);
+    const fallo = (motivo: string): Resultado => {
+      setError(motivo);
+      return { estado: 'fallo', motivo };
+    };
+    /** El servidor dijo que no: la marca se borra sólo si no había una duda de antes. */
+    const rechazado = () => {
+      if (!incierto.current) onAltaSinConfirmar?.(false);
+    };
+    if (edita == null) onAltaSinConfirmar?.(true);
     try {
       const datos = loTipeado();
       let res;
@@ -246,41 +289,60 @@ export function FormularioCliente({
         // reintento, o el paso "forzar" tras el 409), se reusa la misma.
         // La derivación va en la línea del uso (no en el inicializador): tras un 409 la clave se tira y
         // el siguiente intento vuelve a derivarse del card, no cae a `generarId()`.
-        if (claveAlta.current === null) claveAlta.current = mensajeId != null ? `cliente:${mensajeId}` : generarId();
+        if (claveAlta.current === null) claveAlta.current = mensajeId != null ? `cliente:${idClave ?? mensajeId}` : generarId();
         res = await crearCliente(datos, { ...(forzar ? { forzar: true } : {}), idemKey: claveAlta.current });
       }
 
       if (res.status === 'no_disponible') {
+        // Después de un alta puede ser una respuesta que no se entendió: queda en duda.
+        if (edita == null) incierto.current = true;
         setError(
           edita != null
             ? 'Todavía no podemos guardar cambios de clientes en tu copiloto.'
             : 'Todavía no podemos dar de alta clientes en tu copiloto.',
         );
-        return;
+        return { estado: 'en_duda' };
       }
       if (res.status === 'duplicado') {
+        rechazado();
         // El choque por nombre NO sale de acá: es una pregunta, y cerrar el formulario le borraría al
         // emprendedor lo que escribió sin darle ninguna salida. La clave NO se tira: "crear igual" es
         // el mismo gesto, no uno nuevo.
         if (res.duplicado.por !== 'documento') {
           setHomonimo(res.duplicado);
-          return;
+          return { estado: 'pregunta', texto: textoHomonimo(res.duplicado) };
         }
         // Terminal: el gesto de alta termina acá (se redirige al dueño), la clave ya cumplió su rol.
         claveAlta.current = null;
         onDuplicado(res.duplicado);
-        return;
+        return { estado: 'fallo', motivo: 'Ese cliente ya está en tu cartera.' };
       }
       claveAlta.current = null;
       setHomonimo(null);
       onGuardado(res.cliente);
+      return { estado: 'guardado' };
     } catch (e) {
       // El `detail` del backend explica qué campo falló mejor que cualquier texto nuestro.
-      setError(textoDeFalloAlGuardar(e));
+      if (esResultadoIncierto(e)) {
+        incierto.current = true;
+        setError(textoDeFalloAlGuardar(e));
+        return { estado: 'en_duda' };
+      }
+      rechazado();
+      return fallo(textoDeFalloAlGuardar(e) ?? '');
     } finally {
+      candado.current = false;
       setEnviando(false);
     }
   }
+
+  useTarjetaMontada(mensajeId, { guardar: () => guardar(), descartar: cancelar });
+  useEffect(() => {
+    anotarBorrador(mensajeId, { doc_tipo: docTipo === '' ? null : Number(docTipo) });
+  }, [mensajeId, docTipo]);
+  const tocarCancelar = () => {
+    if (!recienCerradaUnaPregunta()) cancelar();
+  };
 
   // El documento son dos controles y un aviso: van juntos en el formulario abierto y en el resumen.
   const documento = (
@@ -467,7 +529,7 @@ export function FormularioCliente({
           etiquetaGuardar={enviando ? 'Guardando…' : 'Guardar el cliente'}
           deshabilitado={!puedeGuardar || enviando}
           onGuardar={() => void guardar()}
-          onCancelar={onCancelar}
+          onCancelar={tocarCancelar}
         />
       </ResumenTarjeta>
     );
@@ -547,7 +609,7 @@ export function FormularioCliente({
             deshabilitado: !puedeGuardar || enviando,
             testID: `${testID}-guardar`,
           },
-          { etiqueta: 'Cancelar', onPress: onCancelar, testID: `${testID}-cancelar` },
+          { etiqueta: 'Cancelar', onPress: tocarCancelar, testID: `${testID}-cancelar` },
         ]}
       />
     </View>

@@ -27,7 +27,7 @@ import { TarjetaPropuestaShell, TarjetaPropuestaTerminal } from './TarjetaPropue
  * sigue mostrando su confirmación y deja completar lo que faltó.
  */
 
-type Estado = 'editando' | 'guardado' | 'descartado';
+type Estado = 'editando' | 'guardado' | 'descartado' | 'en_duda';
 
 export interface TarjetaIngresoPropuestoProps {
   propuesta: IngresoPropuesto;
@@ -38,6 +38,10 @@ export interface TarjetaIngresoPropuestoProps {
   onResolver?: (patch: NonNullable<ChatMessage['ingresoResuelto']>) => void;
   /** IDEMINGCLI — `mensaje.id`. Se reenvía a `FormularioIngreso`, que deriva de él la `idemKey`. */
   mensajeId?: string;
+  /** Guardado sin confirmar, guardado en el mensaje. */
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  idClave?: string;
   testID?: string;
 }
 
@@ -46,6 +50,9 @@ export function TarjetaIngresoPropuesto({
   resuelto,
   onResolver,
   mensajeId,
+  altaSinConfirmar,
+  onAltaSinConfirmar,
+  idClave,
   testID = 'ingreso-propuesto',
 }: TarjetaIngresoPropuestoProps) {
   const [estado, setEstado] = useState<Estado>(resuelto?.estado ?? 'editando');
@@ -61,6 +68,12 @@ export function TarjetaIngresoPropuesto({
         tono="exito"
         texto={`Ingreso anotado${monto != null ? `: ${formatearImporte(monto)}` : ''}`}
       />
+    );
+  }
+
+  if (estado === 'en_duda') {
+    return (
+      <TarjetaPropuestaTerminal testID={`${testID}-en-duda`} tono="tenue" texto="No sabemos si se guardó: mirá en Ingresos." />
     );
   }
 
@@ -81,14 +94,19 @@ export function TarjetaIngresoPropuesto({
         origen="voz"
         resumido
         mensajeId={mensajeId}
+        altaSinConfirmar={altaSinConfirmar}
+        onAltaSinConfirmar={onAltaSinConfirmar}
+        onEnDuda={() => {
+          setEstado('en_duda');
+          onResolver?.({ estado: 'en_duda' });
+        }}
+        idClave={idClave}
         iniciales={inicialesDeIngreso(propuesta)}
         onGuardado={(ingreso) => {
           /* Sigue montado: FormularioIngreso muestra su propia confirmación (con "falta"/"completo")
              mientras se puede completar. El estado visible lo cambia `onListo`; lo que se persiste, acá. */
           setMonto(ingreso.monto);
           onResolver?.({ estado: 'guardado', monto: ingreso.monto ?? '' });
-          // Tocó «Cancelar» con el pedido en vuelo y el servidor lo anotó igual: manda lo que quedó guardado.
-          setEstado((actual) => (actual === 'descartado' ? 'guardado' : actual));
         }}
         onListo={() => {
           setEstado('guardado');

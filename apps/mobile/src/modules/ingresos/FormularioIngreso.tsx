@@ -51,6 +51,7 @@ import {
   useCamposAbiertos,
 } from '../../theme/ResumenTarjeta';
 import { useTema } from '../../theme/ThemeProvider';
+import { recienCerradaUnaPregunta, useBorrador, useTarjetaMontada, type Resultado } from '../chat/tarjetasMontadas';
 import { generarId } from '../../util/id';
 
 /** Cómo se le pide cada dato que faltó, en el idioma del emprendedor. */
@@ -106,6 +107,13 @@ export interface FormularioIngresoProps {
    * `PantallaIngresos`) se mantiene una clave por gesto, como antes.
    */
   mensajeId?: string;
+  /** Sólo en la card del chat: el guardado sin confirmar vive en el mensaje, para que sobreviva a recargar. */
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  /** «Cancelar» con un guardado sin confirmar: no se puede decir que no se anotó. */
+  onEnDuda?: () => void;
+  /** La card que la corrigió hereda la clave de reintento de la primera. */
+  idClave?: string;
   /**
    * La card del chat (Martin 14/11): el MISMO formulario presentado como resumen —la cifra, una fila por dato
    * con valor y los opcionales vacíos detrás de «Agregar…»—. Ver `theme/ResumenTarjeta`. Es presentación: el
@@ -118,6 +126,10 @@ export interface FormularioIngresoProps {
 type CampoResumen = 'monto' | 'cliente' | 'medio' | 'concepto';
 
 export function FormularioIngreso({
+  altaSinConfirmar = false,
+  onAltaSinConfirmar,
+  onEnDuda,
+  idClave,
   iniciales,
   origen,
   onGuardado,
@@ -129,10 +141,10 @@ export function FormularioIngreso({
 }: FormularioIngresoProps) {
   const tema = useTema();
   const salir = useSalidaCuidada();
-  const [monto, setMonto] = useState(decimalParaEditar(iniciales?.monto ?? ''));
-  const [cliente, setCliente] = useState(iniciales?.cliente ?? '');
-  const [medio, setMedio] = useState(iniciales?.medio ?? '');
-  const [concepto, setConcepto] = useState(iniciales?.concepto ?? '');
+  const [monto, setMonto] = useBorrador(mensajeId, 'monto', decimalParaEditar(iniciales?.monto ?? ''));
+  const [cliente, setCliente] = useBorrador(mensajeId, 'cliente_nombre', iniciales?.cliente ?? '');
+  const [medio, setMedio] = useBorrador(mensajeId, 'medio', iniciales?.medio ?? '');
+  const [concepto, setConcepto] = useBorrador(mensajeId, 'concepto', iniciales?.concepto ?? '');
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** El 409: hay un ingreso parecido. Se muestra y se deja decidir. */
@@ -182,7 +194,9 @@ export function FormularioIngreso({
    * E1.111 — tras un resultado incierto el reintento lleva la misma clave y el servidor devuelve la
    * fila del primer intento sin compararla: se corrige antes de decir que se anotó.
    */
-  const incierto = useRef(false);
+  const incierto = useRef(altaSinConfirmar);
+  // El estado `enviando` llega un redibujo tarde: el candado corta el segundo pedido del mismo turno.
+  const candado = useRef(false);
   /** Lo que se mandó con esta clave: si siempre fue lo mismo, no hay nada que comparar. */
   const mandados = useRef(new Set<string>());
   /** Campos de una corrección que salió y no se sabe cómo terminó. */
@@ -231,6 +245,14 @@ export function FormularioIngreso({
   async function cancelar() {
     const creado = yaCreado.current;
     if (creado == null) {
+      if (onEnDuda != null && candado.current) {
+        setError('Esperá: se está guardando.');
+        return;
+      }
+      if (onEnDuda != null && incierto.current) {
+        onEnDuda();
+        return;
+      }
       onCancelar();
       return;
     }
@@ -266,7 +288,7 @@ export function FormularioIngreso({
     (onListo ?? onCancelar)();
   }
 
-  async function corregirAlta(creado: Ingreso, cambios: CambiosIngreso) {
+  async function corregirAlta(creado: Ingreso, cambios: CambiosIngreso): Promise<Resultado> {
     yaCreado.current = creado;
     for (const campo of Object.keys(cambios)) dudas.current.add(campo as keyof CambiosIngreso);
     setDuplicado(null);
@@ -281,33 +303,51 @@ export function FormularioIngreso({
     }
     if (res.status === 'ok') {
       confirmado(res.ingreso);
-      return;
+      return { estado: 'guardado' };
     }
     if (res.status === 'no_encontrado') {
       yaCreado.current = null;
       setError('No pudimos anotarlo. Probá de nuevo.');
-      return;
+      return { estado: 'fallo', motivo: 'No pudimos anotarlo. Probá de nuevo.' };
     }
     setError('No pudimos confirmar si se guardó. Probá de nuevo.');
+    return { estado: 'en_duda' };
   }
 
-  async function guardar(confirmarDuplicado = false) {
-    if (enviando || releyendo.current) return;
+  async function guardar(confirmarDuplicado = false): Promise<Resultado> {
+    if (candado.current || enviando || releyendo.current) return { estado: 'en_curso' };
+    if (duplicado != null && !confirmarDuplicado) return { estado: 'pregunta', texto: duplicado.mensaje };
+    let resultado: Resultado = { estado: 'guardado' };
+    const fallo = (motivo: string) => {
+      setError(motivo);
+      resultado = { estado: 'fallo', motivo };
+      return resultado;
+    };
+    const dudoso = (motivo: string) => {
+      incierto.current = true;
+      setError(motivo);
+      resultado = { estado: 'en_duda' };
+      return resultado;
+    };
+    /** El servidor dijo que no: la marca se borra sólo si no había una duda de antes. */
+    const rechazado = () => {
+      if (!incierto.current) onAltaSinConfirmar?.(false);
+    };
     const crudo = monto.trim();
     // La ÚNICA validación, y es la del backend.
     if (crudo === '') {
-      setError('Escribí cuánto te pagaron.');
-      return;
+      return fallo('Escribí cuánto te pagaron.');
     }
     if (!esDecimal(crudo)) {
-      setError('Revisá el monto: escribilo como 1.500,50.');
-      return;
+      return fallo('Revisá el monto: escribilo como 1.500,50.');
     }
     // Mismo patrón que FormularioGasto: la coma decimal del teclado argentino no viaja cruda.
     const importe = normalizarDecimal(crudo);
+    candado.current = true;
     setEnviando(true);
     setError(null);
-    const clave = claveGesto.current ?? (mensajeId != null ? `ingreso:${mensajeId}` : generarId());
+    onAltaSinConfirmar?.(true);
+    const clave = claveGesto.current ?? (mensajeId != null ? `ingreso:${idClave ?? mensajeId}` : generarId());
     claveGesto.current = clave;
     const pedido = {
       monto: importe,
@@ -350,28 +390,37 @@ export function FormularioIngreso({
             mostrarLoGuardado(res.ingreso, decididos);
           }
           if (Object.keys(cambios).length > 0) {
-            await corregirAlta(res.ingreso, cambios);
-            return;
+            return await corregirAlta(res.ingreso, cambios);
           }
         }
         confirmado(res.ingreso);
-        return;
+        return resultado;
+      }
+      if (res.status === 'posible_duplicado') {
+        rechazado();
+        setDuplicado({ mensaje: res.mensaje, candidato: res.candidato });
+        return { estado: 'pregunta', texto: res.mensaje };
+      }
+      if (res.status === 'rechazado') {
+        rechazado();
+        return fallo(res.motivo);
       }
       // Tras un alta, `core` convierte en `no_disponible` una respuesta ilegible: pudo haber guardado.
-      if (res.status === 'no_disponible') incierto.current = true;
-      if (res.status === 'posible_duplicado') {
-        setDuplicado({ mensaje: res.mensaje, candidato: res.candidato });
-        return;
-      }
-      if (res.status === 'rechazado') setError(res.motivo);
-      else setError('No pudimos anotarlo. Probá de nuevo.');
+      return dudoso('No pudimos anotarlo. Probá de nuevo.');
     } catch (e) {
-      if (esResultadoIncierto(e)) incierto.current = true;
-      setError(textoDeFalloAlGuardar(e));
+      if (esResultadoIncierto(e)) return dudoso(textoDeFalloAlGuardar(e) ?? '');
+      rechazado();
+      return fallo(textoDeFalloAlGuardar(e) ?? '');
     } finally {
+      candado.current = false;
       setEnviando(false);
     }
   }
+
+  useTarjetaMontada(mensajeId, { guardar: () => guardar(), descartar: () => void cancelar() });
+  const tocarCancelar = () => {
+    if (!recienCerradaUnaPregunta()) void cancelar();
+  };
 
   /** Completar lo que faltó, sobre el mismo ingreso. */
   async function completar() {
@@ -556,7 +605,7 @@ export function FormularioIngreso({
             etiquetaGuardar={enviando ? 'Anotando…' : 'Anotar que me pagaron'}
             deshabilitado={enviando}
             onGuardar={() => void guardar()}
-            onCancelar={cancelar}
+            onCancelar={tocarCancelar}
           />
         )}
       </ResumenTarjeta>
@@ -616,7 +665,7 @@ export function FormularioIngreso({
               deshabilitado: enviando,
               testID: `${testID}-guardar`,
             },
-            { etiqueta: 'Cancelar', onPress: cancelar, variante: 'secundario', testID: `${testID}-cancelar` },
+            { etiqueta: 'Cancelar', onPress: tocarCancelar, variante: 'secundario', testID: `${testID}-cancelar` },
           ]}
         />
       )}
