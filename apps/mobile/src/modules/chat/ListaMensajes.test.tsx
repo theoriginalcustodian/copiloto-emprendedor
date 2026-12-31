@@ -253,6 +253,7 @@ describe('ListaMensajes', () => {
         ],
         hitlRespondido: { value: 'confirm', label: 'Cobrar' },
       },
+      { id: 'assistant-9', role: 'assistant', text: 'Listo', card: { confirmed_tool: { status: 'ok' } } },
     ];
     await envolver(mensajes);
 
@@ -293,8 +294,21 @@ describe('ListaMensajes', () => {
     });
 
     it('confirmada por el botón, al recargar: sigue diciendo «Confirmado» (control positivo)', async () => {
-      await envolver(sanitizarHitlRespondido([cardCalendar, { id: 'u1', role: 'user', text: 'Confirmar' }]));
+      await envolver(
+        sanitizarHitlRespondido([
+          cardCalendar,
+          { id: 'u1', role: 'user', text: 'Confirmar' },
+          { id: 'assistant-9', role: 'assistant', text: 'Listo', card: { confirmed_tool: { status: 'ok' } } },
+        ]),
+      );
       expect(screen.getByText('Confirmado')).toBeTruthy();
+    });
+
+    it('confirmada por el botón y sin aviso del servidor: ni «Confirmado» ni botones', async () => {
+      await envolver([{ ...cardCalendar, hitlRespondido: { value: 'confirm:2:0', label: 'Confirmar' } }, { id: 'u1', role: 'user', text: 'Confirmar' }]);
+      expect(screen.queryByText('Confirmado')).toBeNull();
+      expect(screen.getByText('Respondida en el chat')).toBeTruthy();
+      expect(screen.queryByTestId('tarjeta-confirmacion-confirmar')).toBeNull();
     });
 
     it('respondida con texto libre: no se afirma ni que se hizo ni que no', async () => {
@@ -318,6 +332,27 @@ describe('ListaMensajes', () => {
       );
       expect(screen.getByText('No lo hicimos')).toBeTruthy();
     });
+  });
+
+  it('contestó escribiendo y vino otra card: la vieja queda cerrada en el momento, sin reabrir el chat', async () => {
+    const card = (id: string, t: string): ChatMessage => ({
+      id,
+      role: 'assistant',
+      text: 'Mandar un mail',
+      choices: [
+        { label: 'Confirmar', value: `confirm:${t}` },
+        { label: 'Cancelar', value: `cancel:${t}` },
+      ],
+    });
+    const { onChoice } = await envolver([
+      card('assistant-1', '1:0'),
+      { id: 'u1', role: 'user', text: 'Confirmar', escrito: true },
+      card('assistant-2', '2:0'),
+    ]);
+    expect(screen.getByText('Respondida en el chat')).toBeTruthy();
+    expect(screen.queryByText('Confirmado')).toBeNull();
+    fireEvent.press(screen.getByTestId('tarjeta-confirmacion-confirmar'));
+    expect(onChoice).toHaveBeenCalledWith('confirm:2:0', { displayText: 'Confirmar', hitlMessageId: 'assistant-2' });
   });
 
   it('sin hitlRespondido (control negativo): la card sigue activa, press dispara onChoice', async () => {
@@ -737,7 +772,7 @@ describe('ListaMensajes', () => {
   // C-D3 (piloto Gmail): payloads con la forma que emite `apps/copiloto/hitl_card.py` (cierre_ de backend,
   // 2026-10-13), no armados a mano. `Para` es el EMAIL; `cita` es el cuerpo ENTERO.
   describe('C-D3 — `card.detalle` en el gate y `card.recibo` en la card final', () => {
-    // `confirmed_tool` viaja en el wire pero `ReplyCard` no lo tipa (la app no lo lee): va por spread.
+    // `confirmed_tool` viaja en el wire pero `ReplyCard` no tipa su forma: va por spread.
     const TOOL_OK = {
       confirmed_tool: { activity: 'gmail', name: 'GMAIL_SEND_EMAIL', confirmed: true, status: 'ok' },
     };

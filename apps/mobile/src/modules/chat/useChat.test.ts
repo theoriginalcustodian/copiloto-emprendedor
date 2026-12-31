@@ -33,7 +33,15 @@ jest.mock('expo-file-system/legacy', () => ({
   deleteAsync: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { ApiError, apiReal as api, avisosDeEnvio, conSessionIdActividad, fijarSessionIdActividad } from '@copiloto/core';
+import {
+  ApiError,
+  apiReal as api,
+  avisosDeEnvio,
+  conSessionIdActividad,
+  desenlaceGate,
+  fijarSessionIdActividad,
+  mapearGate,
+} from '@copiloto/core';
 import { deleteAsync } from 'expo-file-system/legacy';
 
 import { almacenClave } from '../../adapters/almacen';
@@ -274,6 +282,86 @@ describe('useChat (hook de efectos, fork mobile de DocuMed sin voz/cliente activ
     expect(result.current.estado?.messages[0].hitlRespondido).toMatchObject({ value: 'confirm:0:0' });
     expect(result.current.estado?.messages.filter((m) => m.role === 'user')).toHaveLength(1);
     unmount();
+  });
+
+  describe('una card que ya no vale no se puede contestar', () => {
+    const reply = {
+      id: 5,
+      text: 'Vas a mandar este mail. ¿Confirmás?',
+      choices: [
+        { label: 'Confirmar', value: 'confirm:0:0' },
+        { label: 'Cancelar', value: 'cancel:0:0' },
+      ],
+    };
+    const ARCHIVO_CARD = { nombre: 'x', mime: 'audio/m4a', datos: { uri: 'file:///x' } };
+    const tocar = { kind: 'callback' as const, displayText: 'Confirmar', hitlMessageId: 'assistant-5' };
+
+    async function conCard() {
+      jest.mocked(api.getReply).mockResolvedValueOnce({ replies: [reply], next_id: 5 }).mockResolvedValue({ replies: [], next_id: 5 });
+      jest.mocked(api.sendChat).mockClear().mockResolvedValue({ wf_id: 'wf', accepted: true });
+      const vista = await renderHook(() => useChat('cli-test'));
+      await waitFor(() => expect(vista.result.current.estado?.messages).toHaveLength(1));
+      return vista;
+    }
+
+    it('después de escribir, el toque no sale y lo escrito queda como escrito', async () => {
+      const { result, unmount } = await conCard();
+      await act(async () => void (await result.current.send('Confirmar')));
+      await act(async () => void (await result.current.send('confirm:0:0', tocar)));
+      expect(api.sendChat).toHaveBeenCalledTimes(1);
+      expect(result.current.estado?.messages[1]).toMatchObject({ text: 'Confirmar', escrito: true });
+      unmount();
+    });
+
+    it('con un audio saliendo, el toque no sale ni la marca', async () => {
+      const { result, unmount } = await conCard();
+      jest.mocked(api.sendAudio).mockReturnValue(new Promise(() => {}));
+      await act(async () => {
+        void result.current.enviarAudio(ARCHIVO_CARD, 1);
+        await result.current.send('confirm:0:0', tocar);
+      });
+      expect(api.sendChat).not.toHaveBeenCalled();
+      expect(result.current.estado?.messages[0].hitlRespondido).toBeUndefined();
+      unmount();
+    });
+
+    it('si lo escrito seguro no llegó, la tarjeta vuelve a valer y se confirma', async () => {
+      const { result, unmount } = await conCard();
+      jest.mocked(api.sendChat).mockRejectedValueOnce(new ApiError(422, 'x'));
+      await act(async () => void (await result.current.send('sí, dale')));
+      expect(result.current.estado?.messages[1]).toMatchObject({ noLlego: true });
+      await act(async () => void (await result.current.send('confirm:0:0', tocar)));
+      expect(api.sendChat).toHaveBeenCalledTimes(2);
+      expect(api.sendChat).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'confirm:0:0' }));
+      expect(result.current.estado?.messages[0].hitlRespondido).toMatchObject({ value: 'confirm:0:0' });
+      unmount();
+    });
+
+    it('dos mensajes seguidos y la tarjeta del primero llega tarde: tocarla no la deja en «Confirmado»', async () => {
+      jest.mocked(api.getReply).mockResolvedValue({ replies: [], next_id: 0 });
+      jest.mocked(api.sendChat).mockClear().mockResolvedValue({ wf_id: 'wf', accepted: true });
+      const { result, unmount } = await renderHook(() => useChat('cli-test'));
+      await waitFor(() => expect(result.current.estado).not.toBeNull());
+      await act(async () => void (await result.current.send('mandale un mail a Ana')));
+      jest.mocked(api.getReply).mockResolvedValue({ replies: [reply, { id: 6, text: '¿Qué asunto le pongo?' }], next_id: 6 });
+      await act(async () => void (await result.current.send('decile que voy mañana')));
+      await waitFor(() => expect(result.current.estado?.messages).toHaveLength(4));
+      jest.mocked(api.getReply).mockResolvedValue({ replies: [{ id: 7, text: 'Ese botón ya no sirve.' }], next_id: 7 });
+      await act(async () => void (await result.current.send('confirm:0:0', tocar)));
+      await waitFor(() => expect(result.current.estado?.messages).toHaveLength(6));
+      const tarjeta = result.current.estado!.messages.find((m) => m.id === 'assistant-5')!;
+      expect(desenlaceGate(mapearGate(tarjeta)!)).toBe('indeterminado');
+      unmount();
+    });
+
+    it('después de una foto sí se puede: la foto no pasa por la conversación', async () => {
+      const { result, unmount } = await conCard();
+      jest.mocked(api.sendFoto).mockResolvedValue({ wf_id: 'foto', accepted: true });
+      await act(async () => void (await result.current.enviarFoto(ARCHIVO_CARD)));
+      await act(async () => void (await result.current.send('confirm:0:0', tocar)));
+      expect(api.sendChat).toHaveBeenCalledTimes(1);
+      unmount();
+    });
   });
 
   it('no se puede enviar vacío o sólo espacios', async () => {

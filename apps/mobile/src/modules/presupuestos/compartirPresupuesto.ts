@@ -1,6 +1,6 @@
 import { Alert, Share } from 'react-native';
 
-import { textoPresupuesto, type Presupuesto } from '@copiloto/core';
+import { asuntoPresupuesto, textoPresupuesto, type Presupuesto } from '@copiloto/core';
 
 /**
  * Abre la hoja de compartir del teléfono (WhatsApp, mail, copiar…) con el presupuesto como texto, haya o no
@@ -9,7 +9,9 @@ import { textoPresupuesto, type Presupuesto } from '@copiloto/core';
  */
 export async function compartirPresupuesto(p: Presupuesto): Promise<boolean> {
   try {
-    await Share.share({ message: textoPresupuesto(p) });
+    const asunto = asuntoPresupuesto(p);
+    // `title` es el asunto del mail en Android; en iPhone es `subject`.
+    await Share.share({ message: textoPresupuesto(p), title: asunto }, { subject: asunto });
     return true;
   } catch {
     Alert.alert('No se pudo compartir el presupuesto', 'Probá de nuevo en un momento.');

@@ -265,6 +265,69 @@ describe('HITL ya respondida (H-A4-9)', () => {
       expect(desenlaceGate(mapearGate(m!)!)).toBe('indeterminado');
     });
 
+    it('contestó escribiendo y ya vino otra card: la vieja se cierra, la nueva sigue', () => {
+      const nueva = { ...card, id: 'assistant-6' };
+      const [vieja, , actual] = sanitizarHitlRespondido([card, { id: 'u', role: 'user', text: 'sí, dale' }, nueva]);
+      expect(desenlaceGate(mapearGate(vieja!)!)).toBe('indeterminado');
+      expect(desenlaceGate(mapearGate(actual!)!)).toBeNull();
+    });
+
+    it.each([{ escrito: true as const }, { porVoz: { duracionSeg: 1 } }])('escribir o decir «Confirmar» no es tocarlo, tampoco al recargar', (como) => {
+      const una = sanitizarHitlRespondido([card, { id: 'u', role: 'user', text: 'Confirmar', ...como }]);
+      expect(una[0]!.hitlRespondido).toEqual({ value: '', label: '' });
+      expect(desenlaceGate(mapearGate(una[0]!)!)).toBe('indeterminado');
+      expect(desenlaceGate(mapearGate(sanitizarHitlRespondido(una)[0]!)!)).toBe('indeterminado');
+    });
+
+    it('dos cards seguidas: la primera se cierra, y confirmar la segunda no la hace decir «Confirmado»', () => {
+      const nueva = { ...card, id: 'assistant-6', hitlRespondido: { value: 'confirm:0:0', label: 'Confirmar' } };
+      const [vieja] = sanitizarHitlRespondido([card, nueva, { id: 'u', role: 'user', text: 'Confirmar' }]);
+      expect(desenlaceGate(mapearGate(vieja!)!)).toBe('indeterminado');
+    });
+
+    it('un aviso en el medio no la deja abierta', () => {
+      const aviso: ChatMessage = { id: 'assistant-7', role: 'assistant', text: 'Anotaste un gasto', card: { kind: 'actividad_registrada' } };
+      const [m] = sanitizarHitlRespondido([card, aviso, { id: 'u', role: 'user', text: 'sí, dale' }]);
+      expect(desenlaceGate(mapearGate(m!)!)).toBe('indeterminado');
+    });
+
+    it('un mensaje que no llegó, o una foto, no la cierran', () => {
+      const noLlego: ChatMessage = { id: 'u', role: 'user', text: 'sí', noEnviado: true, noLlego: true };
+      const foto: ChatMessage = { id: 'f', role: 'user', text: 'Foto', esFoto: true };
+      expect(sanitizarHitlRespondido([card, noLlego, foto])[0]).toBe(card);
+    });
+
+    describe('«Confirmado» sale del aviso del servidor, no del toque', () => {
+      const con = (id: string, value?: string): ChatMessage => ({ ...card, id, ...(value ? { hitlRespondido: { value, label: 'x' } } : {}) });
+      const dice = (texto: string, status?: string): ChatMessage => ({ id: `r-${texto}`, role: 'assistant', text: texto, ...(status ? { card: { confirmed_tool: { status } } } : {}) });
+      const persona = (texto: string, escrito?: true): ChatMessage => ({ id: `u-${texto}`, role: 'user', text: texto, ...(escrito && { escrito }) });
+      const desenlaces = (...mensajes: ChatMessage[]) =>
+        sanitizarHitlRespondido(sanitizarHitlRespondido(mensajes)).map(mapearGate).filter((g) => g !== null).map(desenlaceGate);
+      const TOCO = 'confirm:0:0';
+
+      it('dos mensajes seguidos: la tarjeta del primero llegó tarde y tocarla no la da por hecha', () => {
+        const antes = [persona('mandale un mail', true), persona('decile que voy', true), con('a', TOCO)];
+        expect(desenlaces(...antes, persona('Confirmar'))).toEqual(['indeterminado']);
+        expect(desenlaces(...antes, dice('¿Qué asunto?'), persona('Confirmar'), dice('Ese botón ya no sirve'))).toEqual(['indeterminado']);
+      });
+
+      it('la segunda respuesta es otra tarjeta: sigue abierta, y sólo ella queda confirmada', () => {
+        const antes = [persona('uno', true), persona('dos', true), con('a', TOCO), persona('Confirmar')];
+        expect(desenlaces(...antes, con('b'))).toEqual(['indeterminado', null]);
+        expect(desenlaces(con('a'), con('b'))).toEqual(['indeterminado', null]);
+        expect(desenlaces(...antes, con('b', TOCO), persona('Confirmar'), dice('Listo', 'ok'))).toEqual(['indeterminado', 'confirmado']);
+      });
+
+      it('sin aviso o con falla no se afirma nada; con el aviso, sí', () => {
+        expect(desenlaces(con('a', TOCO), persona('Confirmar'), dice('Se trabó', 'error'))).toEqual(['indeterminado']);
+        expect(desenlaces(con('a', TOCO), persona('Confirmar'), dice('Listo', 'ok'))).toEqual(['confirmado']);
+      });
+
+      it('el toque se dio por perdido y el servidor lo hizo: la tarjeta lo dice y no ofrece repetirlo', () => {
+        expect(desenlaces(con('a'), dice('Listo', 'ok'))).toEqual(['confirmado']);
+      });
+    });
+
     it('sin marca no hay desenlace', () => {
       expect(desenlaceGate(mapearGate(card)!)).toBeNull();
     });

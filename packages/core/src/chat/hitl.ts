@@ -68,7 +68,7 @@ export interface Gate {
   riesgo?: { badge: string; tono: 'warning' | 'danger'; irreversible: boolean };
   /** H-A4-9 — si esta card ya fue respondida (`mensaje.hitlRespondido`). Presente => la vista debe
    * renderizar la card DESHABILITADA (sin `onPress`/`onClick` activo), nunca ocultarla. */
-  respondido?: { value: string; label: string };
+  respondido?: ChatMessage['hitlRespondido'];
 }
 
 const BOLD_NAME_RE = /\*\*(.+?)\*\*/;
@@ -140,18 +140,18 @@ export function mapearGate(mensaje: ChatMessage): Gate | null {
   };
 }
 
-/** Qué pasó con un gate ya respondido. `indeterminado` = respondió con texto libre: lo que haya pasado
- * lo dice el hilo, no la card. */
+/** Qué pasó con un gate ya respondido. `indeterminado` = contestó escribiendo, o tocó Confirmar y el servidor
+ * no avisó que lo hizo: lo que haya pasado lo dice el hilo, no la card. */
 export type DesenlaceGate = 'confirmado' | 'cancelado' | 'indeterminado';
 
 /**
  * SM-H7 — el desenlace sale de comparar `value` contra los `value` del gate, nunca del texto del botón.
- * «Confirmado» exige igualdad con `confirmValue`: lo que no se reconoce no se presenta como hecho (la
- * vista comparaba sólo contra `cancelValue`, y todo lo demás se leía como confirmado).
+ * «Confirmado» exige además que el servidor haya avisado que lo hizo (`ejecutada`): tocar el botón no alcanza,
+ * porque la card pudo haber quedado sin efecto antes de que el toque llegara.
  */
 export function desenlaceGate(gate: Gate): DesenlaceGate | null {
   if (!gate.respondido) return null;
-  if (gate.respondido.value === gate.confirmValue) return 'confirmado';
+  if (gate.respondido.value === gate.confirmValue && gate.respondido.ejecutada) return 'confirmado';
   if (gate.respondido.value === gate.cancelValue) return 'cancelado';
   return 'indeterminado';
 }
@@ -169,9 +169,9 @@ const LEGACY_TOKEN_RE = /^(cancel|confirm):/i;
  * se haya resuelto (incluso con un "Listo 👍" falso, ver hallazgo).
  *
  * Heurística: un mensaje `assistant` clasificado `'hitl'` (`clasificarChoices`) SIN `hitlRespondido`
- * cuyo mensaje INMEDIATO SIGUIENTE es de `role: 'user'` ya fue respondido — el gate bloquea el turno
- * (el composer no deja escribir libre hasta resolverlo), así que cualquier mensaje de usuario
- * inmediatamente después es, por construcción, su respuesta. El texto de esa respuesta llega en dos
+ * con un mensaje POSTERIOR de la persona que el servidor pudo recibir ya no se puede contestar: cualquier
+ * turno nuevo descarta lo pendiente en el servidor (`conversation_workflow`, supersede), y tocar esa card
+ * no ejecuta nada. Por eso vale también con el chat abierto, no sólo al rehidratar. El texto de esa respuesta llega en dos
  * formatos posibles, según cuándo se generó:
  *  - el LABEL que el usuario tocó (post-#624, ej. "Cancelar"/"Confirmar" o el label real del choice).
  *  - el token TÉCNICO crudo LEGACY (pre-#624, `cancel:2:0`/`confirm:2:0` — `LEGACY_TOKEN_RE`).
@@ -187,20 +187,29 @@ const LEGACY_TOKEN_RE = /^(cancel|confirm):/i;
  * acá. Una marca cuyo `value` ya es el de un choice pasa de largo: la migración es idempotente.
  */
 export function sanitizarHitlRespondido(mensajes: readonly ChatMessage[]): ChatMessage[] {
+  const ejecutadas = cardsEjecutadas(mensajes);
   return mensajes.map((mensaje, index) => {
     if (mensaje.role !== 'assistant') return mensaje;
     if (clasificarChoices(mensaje.choices) !== 'hitl') return mensaje;
     const choices = mensaje.choices ?? [];
 
     const marca = mensaje.hitlRespondido;
+    if (ejecutadas.has(mensaje.id)) {
+      const confirmar = choices.find((choice) => CONFIRM_VALUE_RE.test(choice.value))!;
+      return { ...mensaje, hitlRespondido: { value: confirmar.value, label: confirmar.label, ejecutada: true } };
+    }
     if (marca) {
       if (choices.some((choice) => choice.value === marca.value)) return mensaje;
       const elegido = reconocerChoice(choices, marca.value) ?? reconocerChoice(choices, marca.label);
       return elegido ? { ...mensaje, hitlRespondido: { value: elegido.value, label: marca.label } } : mensaje;
     }
 
-    const siguiente = mensajes[index + 1];
-    if (!siguiente || siguiente.role !== 'user') return mensaje; // sin respuesta después -> sigue activa
+    const siguiente = mensajes.slice(index + 1).find(descartaLoPendiente);
+    if (!siguiente) return mensaje; // sin respuesta después -> sigue activa
+
+    // Otra card de confirmar reemplaza a ésta, y escribir o decir «Confirmar» no es tocar el botón: en los dos casos
+    // el servidor no hizo nada. Sin texto en la marca, la corrección de arriba tampoco la reconoce al recargar.
+    if (siguiente.role === 'assistant' || siguiente.escrito || siguiente.porVoz) return { ...mensaje, hitlRespondido: { value: '', label: '' } };
 
     const legacyMatch = LEGACY_TOKEN_RE.exec(siguiente.text);
     const legacyKind = legacyMatch?.[1]?.toLowerCase();
@@ -209,6 +218,30 @@ export function sanitizarHitlRespondido(mensajes: readonly ChatMessage[]): ChatM
 
     return { ...mensaje, hitlRespondido: { value: elegido?.value ?? siguiente.text, label } };
   });
+}
+
+/**
+ * Las cards que el servidor avisó que ejecutó. El aviso (`confirmed_tool`) llega en la respuesta a la confirmación
+ * y no dice de qué card es, pero el servidor guarda una sola y atiende en orden: es la última que hay arriba.
+ */
+function cardsEjecutadas(mensajes: readonly ChatMessage[]): ReadonlySet<string> {
+  const ejecutadas = new Set<string>();
+  let ultima: string | undefined;
+  for (const mensaje of mensajes) {
+    if (mensaje.role !== 'assistant') continue;
+    if (clasificarChoices(mensaje.choices) === 'hitl') ultima = mensaje.id;
+    else if (ultima && (mensaje.card?.confirmed_tool as { status?: unknown } | undefined)?.status === 'ok') ejecutadas.add(ultima);
+  }
+  return ejecutadas;
+}
+
+/**
+ * El servidor guarda una sola confirmación: otra card la reemplaza y un mensaje la descarta. Uno que seguro no
+ * llegó no descarta nada; una foto tampoco, porque no pasa por la conversación del servidor.
+ */
+function descartaLoPendiente(mensaje: ChatMessage): boolean {
+  if (mensaje.role === 'assistant') return clasificarChoices(mensaje.choices) === 'hitl';
+  return mensaje.role === 'user' && !mensaje.noLlego && !mensaje.esFoto;
 }
 
 /** El choice que nombra `texto`, por su `value` o por su `label` exactos; el token legacy, por su tipo. */

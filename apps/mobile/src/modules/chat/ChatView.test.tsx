@@ -398,6 +398,10 @@ describe('ChatView (integración lista+composer+useChat -- cáscara de texto, si
       expect(screen.queryByText('Confirmado')).toBeNull();
 
       jest.mocked(api.sendChat).mockResolvedValue({ wf_id: 'wf-2', accepted: true });
+      jest.mocked(api.getReply).mockResolvedValue({
+        replies: [{ id: 2, text: 'Listo', card: { confirmed_tool: { status: 'ok' } } }],
+        next_id: 2,
+      });
       await fireEvent.press(screen.getByTestId('tarjeta-confirmacion-confirmar'));
       await waitFor(() => expect(screen.getByText('Confirmado')).toBeTruthy());
       expect(jest.mocked(api.sendChat).mock.calls.filter(([r]) => r.text === 'confirm:2:0')).toHaveLength(2);

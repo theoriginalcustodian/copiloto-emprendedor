@@ -61,7 +61,12 @@ export interface ChatMessage {
    * reload. Historial viejo que no tiene este campo se migra al rehidratar con
    * `sanitizarHitlRespondido` (`hitl.ts`) — el caller (hook de cada plataforma) es quien la invoca
    * ANTES de sembrar el estado inicial. */
-  hitlRespondido?: { value: string; label: string };
+  hitlRespondido?: {
+    value: string;
+    label: string;
+    /** El servidor avisó que lo ejecutó. Sin esto, haber tocado Confirmar no se muestra como hecho. */
+    ejecutada?: true;
+  };
   /** K-11 / BL-J8 Parte 1 (mobile) — la card `requiere_conexion` de ESTE mensaje (assistant) fue
    * descartada con «Ahora no» (`useConexionRequerida.ts`). Ausente = la card sigue activa/evaluable
    * (mismo criterio que `hitlRespondido` ausente = sin responder). Se persiste DENTRO del mensaje —
@@ -100,6 +105,10 @@ export interface ChatMessage {
    * podó su propio patrón A), así que cada mensaje resuelto deja una clave que nunca se borra. Patrón
    * B no tiene nada que podar: la marca vive y muere con el mensaje persistido. */
   presupuestoResuelto?: { estado: 'guardado'; numero: number | null; id?: number } | { estado: 'descartado' };
+  /** Lo escribió la persona: no salió de tocar un botón, aunque diga lo mismo que uno. */
+  escrito?: true;
+  /** Foto de un ticket: no es un turno de la conversación, así que no contesta la card que estaba abierta. */
+  esFoto?: true;
   /** E1.51 — este mensaje de la persona no llegó a salir: no se le espera respuesta. */
   noEnviado?: true;
   /** Con `noEnviado`: hay certeza de que el servidor no lo aceptó. Sin esto, no se sabe. */
