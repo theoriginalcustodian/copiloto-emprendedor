@@ -61,7 +61,12 @@ export interface ChatMessage {
    * reload. Historial viejo que no tiene este campo se migra al rehidratar con
    * `sanitizarHitlRespondido` (`hitl.ts`) — el caller (hook de cada plataforma) es quien la invoca
    * ANTES de sembrar el estado inicial. */
-  hitlRespondido?: { value: string; label: string };
+  hitlRespondido?: {
+    value: string;
+    label: string;
+    /** El servidor avisó que lo ejecutó. Sin esto, haber tocado Confirmar no se muestra como hecho. */
+    ejecutada?: true;
+  };
   /** K-11 / BL-J8 Parte 1 (mobile) — la card `requiere_conexion` de ESTE mensaje (assistant) fue
    * descartada con «Ahora no» (`useConexionRequerida.ts`). Ausente = la card sigue activa/evaluable
    * (mismo criterio que `hitlRespondido` ausente = sin responder). Se persiste DENTRO del mensaje —

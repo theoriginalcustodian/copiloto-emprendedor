@@ -33,7 +33,15 @@ jest.mock('expo-file-system/legacy', () => ({
   deleteAsync: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { ApiError, apiReal as api, avisosDeEnvio, conSessionIdActividad, fijarSessionIdActividad } from '@copiloto/core';
+import {
+  ApiError,
+  apiReal as api,
+  avisosDeEnvio,
+  conSessionIdActividad,
+  desenlaceGate,
+  fijarSessionIdActividad,
+  mapearGate,
+} from '@copiloto/core';
 import { deleteAsync } from 'expo-file-system/legacy';
 
 import { almacenClave } from '../../adapters/almacen';
@@ -326,6 +334,23 @@ describe('useChat (hook de efectos, fork mobile de DocuMed sin voz/cliente activ
       expect(api.sendChat).toHaveBeenCalledTimes(2);
       expect(api.sendChat).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'confirm:0:0' }));
       expect(result.current.estado?.messages[0].hitlRespondido).toMatchObject({ value: 'confirm:0:0' });
+      unmount();
+    });
+
+    it('dos mensajes seguidos y la tarjeta del primero llega tarde: tocarla no la deja en «Confirmado»', async () => {
+      jest.mocked(api.getReply).mockResolvedValue({ replies: [], next_id: 0 });
+      jest.mocked(api.sendChat).mockClear().mockResolvedValue({ wf_id: 'wf', accepted: true });
+      const { result, unmount } = await renderHook(() => useChat('cli-test'));
+      await waitFor(() => expect(result.current.estado).not.toBeNull());
+      await act(async () => void (await result.current.send('mandale un mail a Ana')));
+      jest.mocked(api.getReply).mockResolvedValue({ replies: [reply, { id: 6, text: '¿Qué asunto le pongo?' }], next_id: 6 });
+      await act(async () => void (await result.current.send('decile que voy mañana')));
+      await waitFor(() => expect(result.current.estado?.messages).toHaveLength(4));
+      jest.mocked(api.getReply).mockResolvedValue({ replies: [{ id: 7, text: 'Ese botón ya no sirve.' }], next_id: 7 });
+      await act(async () => void (await result.current.send('confirm:0:0', tocar)));
+      await waitFor(() => expect(result.current.estado?.messages).toHaveLength(6));
+      const tarjeta = result.current.estado!.messages.find((m) => m.id === 'assistant-5')!;
+      expect(desenlaceGate(mapearGate(tarjeta)!)).toBe('indeterminado');
       unmount();
     });
 

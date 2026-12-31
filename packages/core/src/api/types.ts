@@ -523,6 +523,11 @@ export interface ReplyCard {
    * señal de que la acción corrió; la valida `leerRecibo` (`chat/reciboCard.ts`).
    */
   recibo?: unknown;
+  /**
+   * En el cierre de una acción confirmada: el servidor corrió la herramienta, con su `status` (`'ok'` si salió
+   * bien). `unknown` por lo mismo que `recibo`; lo lee sólo `cardsEjecutadas` (`chat/hitl.ts`).
+   */
+  confirmed_tool?: unknown;
   /** Sólo `kind==='start_recording'` con `accion==='nota'`: categoría que el copiloto ya infirió
    * al llamar la tool correspondiente — puramente informativo en el front, NUNCA contenido de
    * negocio. */
