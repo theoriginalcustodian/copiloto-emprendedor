@@ -3,6 +3,7 @@ activities reales y el ejecutor real de tools (sólo el modelo y el canal son fi
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 import os
 import uuid
 
@@ -97,8 +98,8 @@ async def test_a_eran_80_mil_sale_otra_tarjeta_con_lo_demas_igual_y_sin_guardar_
     card = enviados[-1]["card"]
     assert card["kind"] == "gasto_propuesto"
     assert card["data"] == {**GASTO["data"], "monto": "80000.00", "reemplaza": "assistant-812"}
-    assert enviados[-1]["text"] == ("Corregí la tarjeta: gasto de $80.000. Todavía no está guardado: contestá "
-                                    "«sí» o tocá Guardar.")
+    assert enviados[-1]["text"] == ("Corregí la tarjeta: gasto de $80.000. Cambié: monto $80.000. Todavía no está "
+                                    "guardado: contestá «sí» o tocá Guardar.")
 
 
 @pytest.mark.asyncio
@@ -137,7 +138,7 @@ def test_centavos_y_fecha_que_no_se_entiende():
     tarjeta = {**GASTO, "data": {**GASTO["data"], "monto": "1234567.89"}}
     assert _nueva({"categoria": "servicios"}, tarjeta)["monto"] == "1234567.89"
     r = _ejecutar({"id": tarjeta["id"], "cambios": {"proveedor": "Otro", "fecha_raw": "blabla"}}, [tarjeta])
-    assert r.artifact.data["fecha"] == "2026-12-30" and "No entendí la fecha" in r.observation["reply_literal"]
+    assert r.artifact.data["fecha"] == "2026-12-30" and "No cambié «fecha»" in r.observation["reply_literal"]
     assert _nueva({"fecha_raw": "ayer"}, tarjeta)["fecha"] == "2026-12-30"
 
 
@@ -160,6 +161,7 @@ def test_documento_mal_dictado_queda_a_la_vista_y_con_aviso():
     r = _ejecutar({"id": "assistant-2", "cambios": {"doc_nro": "30-71234", "tipo_doc": "CUIT"}}, [tarjeta])
     assert r.artifact.data["doc_nro"] == "3071234" and r.artifact.data["doc_tipo"] is None
     assert r.artifact.data["email"] == "a@b.com" and "Revisá el documento" in r.observation["reply_literal"]
+    assert "documento 3071234" in r.observation["reply_literal"]
 
 
 def test_presupuesto_de_varios_renglones_toca_solo_el_pedido():
@@ -179,7 +181,11 @@ def test_presupuesto_de_varios_renglones_toca_solo_el_pedido():
                                   {"id": "assistant-812", "cambios": {"monto": "un montón"}}])
 def test_sin_nada_claro_que_cambiar_pregunta_y_no_saca_tarjeta(args):
     r = _ejecutar(args, [GASTO])
-    assert r.artifact is None and "reply_literal" not in r.observation
+    assert r.artifact is None
+    if args["id"] == GASTO["id"]:
+        assert r.observation["reply_literal"].startswith("No cambié nada.")     # lo escribe el código
+    else:
+        assert "reply_literal" not in r.observation and GASTO["id"] in r.observation["result"]
 
 
 # ── limpiar y el front-door ──────────────────────────────────────────────────────────────────────
@@ -202,7 +208,10 @@ def test_f_recorta_a_tres_saca_lo_que_no_esta_en_la_lista_y_no_corta_renglones()
     assert "renglones" not in limpias[0]["data"] and len(limpias[0]["data"]["proveedor"]) == 120
     largo = {"id": "assistant-1", "kind": "presupuesto_propuesto",
              "data": {"concepto": "c", "items": [{"descripcion": "d"}] * (MAX_ITEMS + 1)}}
-    assert limpiar(_lista(largo)) == []
+    marcada = limpiar(_lista(largo))[0]
+    assert marcada["solo_a_mano"] is True and len(marcada["data"]["items"]) == MAX_ITEMS
+    r = _ejecutar({"id": "assistant-1", "cambios": {"concepto": "x"}}, [marcada])
+    assert r.artifact is None and "corregila tocándola" in r.observation["reply_literal"]
 
 
 @pytest.fixture
@@ -247,3 +256,194 @@ async def test_a_corregir_por_texto_no_deja_nada_en_la_base(conn_de_tenant):
     antes = _filas_en_la_base(conn_de_tenant)
     await _turno({"text": "eran 80 mil", "kind": "text", "tarjetas": [GASTO]}, [_corregir({"monto": "80 mil"})])
     assert _filas_en_la_base(conn_de_tenant) == antes
+
+
+
+# ── corregir nunca pisa ni calla (auditoría de E1.167, ampliación 2) ──────────────────────────────
+
+PRESUPUESTO = {"id": "assistant-4", "kind": "presupuesto_propuesto",
+               "data": {"concepto": "Obra", "receptor": {"nombre": "Ana", "doc_nro": "12345678", "doc_tipo": 96,
+                                                         "contacto": "11"},
+                        "items": [{"descripcion": "r1", "cantidad": "10", "precio_unitario": "5.00"}]}}
+CLIENTE = {"id": "assistant-5", "kind": "cliente_propuesto",
+           "data": {"nombre": "Ana", "doc_nro": "12345678", "doc_tipo": 96, "domicilio": "Calle 1",
+                    "email": "a@b.com", "telefono": "1111", "notas": "n"}}
+INGRESO = {"id": "assistant-6", "kind": "ingreso_propuesto",
+           "data": {"monto": "100.00", "fecha": "2026-12-30", "medio": "efectivo", "cliente_nombre": "Ana",
+                    "concepto": "obra"}}
+GASTO_LLENO = {**GASTO, "data": {**GASTO["data"], "medio_pago": "efectivo", "descripcion": "d"}}
+TARJETAS = (GASTO_LLENO, INGRESO, CLIENTE, PRESUPUESTO)
+
+
+def _cambiar(tarjeta, cambios):
+    r = _ejecutar({"id": tarjeta["id"], "cambios": cambios}, [tarjeta])
+    nueva = None if r.artifact is None else {k: v for k, v in r.artifact.data.items() if k != "reemplaza"}
+    return nueva, r.observation["reply_literal"]
+
+
+@pytest.mark.parametrize("cantidad", ["una docena", "doce", "media", "muchas", "10 x 12", "0", "2 docenas",
+                                      "10 y media"])
+def test_j_una_cantidad_ilegible_no_pisa_la_que_habia_y_se_avisa(cantidad):
+    nueva, texto = _cambiar(PRESUPUESTO, {"concepto": "Obra 2", "items": [{"renglon": 1, "cantidad": cantidad}]})
+    assert nueva["items"][0]["cantidad"] == "10"
+    assert "No cambié «cantidad»" in texto and "concepto «Obra 2»" in texto
+
+
+@pytest.mark.parametrize("cantidad,queda", [("2 horas", "2"), ("10 m2", "10"), ("3 bolsas", "3"), ("2,5", "2.5")])
+def test_j_las_unidades_pasan(cantidad, queda):
+    nueva, texto = _cambiar(PRESUPUESTO, {"items": [{"renglon": 1, "cantidad": cantidad}]})
+    assert Decimal(nueva["items"][0]["cantidad"]) == Decimal(queda)
+    assert f"cantidad {queda.replace('.', ',')}" in texto
+
+
+@pytest.mark.parametrize("tarjeta,cambio", [(PRESUPUESTO, {"cliente_documento": "el mismo de siempre"}),
+                                            (CLIENTE, {"doc_nro": "ninguno"})])
+def test_j_un_documento_sin_digitos_no_borra_el_que_habia(tarjeta, cambio):
+    nueva, texto = _cambiar(tarjeta, cambio)
+    assert nueva is None and "No cambié «documento»" in texto
+
+
+def test_j_quitar_todos_los_renglones_no_se_hace_y_lo_demas_si():
+    nueva, texto = _cambiar(PRESUPUESTO, {"items": [{"renglon": 1, "quitar": True}]})
+    assert nueva is None and "necesita al menos uno" in texto
+    nueva, texto = _cambiar(PRESUPUESTO, {"concepto": "B", "items": [{"renglon": 1, "quitar": True}]})
+    assert nueva["items"] == PRESUPUESTO["data"]["items"] and nueva["concepto"] == "B"
+
+
+@pytest.mark.parametrize("renglon", [{"quitar": True}, {"renglon": 9, "quitar": True},
+                                     {"renglon": 1, "quitar": "si"}, {}, "x", {"renglon": 9, "cantidad": "2"},
+                                     {"cantidad": "muchas"}, {"renglon": 1, "color": "rojo"}])
+def test_un_renglon_mal_formado_no_agrega_ni_quita_y_se_dice(renglon):
+    nueva, texto = _cambiar(PRESUPUESTO, {"items": [renglon]})
+    assert nueva is None and texto.startswith("No cambié nada. No ")
+
+
+def _campos_del_esquema():
+    propiedades = CORREGIR_TARJETA_SCHEMA["function"]["parameters"]["properties"]["cambios"]["properties"]
+    return [c for c in propiedades if c != "items"] + ["inventada"], \
+        list(propiedades["items"]["items"]["properties"]) + ["inventada"]
+
+
+# (bueno, lo que queda en `data`); un campo nuevo en el esquema sin fila acá hace fallar la prueba (k).
+BUENOS = {"monto": "7", "fecha_raw": "ayer", "categoria": "servicios", "proveedor": "Z", "medio_pago": "Z",
+          "descripcion": "Z", "cliente": "Z", "concepto": "Z", "nombre": "Z", "tipo_doc": "CUIT",
+          "doc_nro": "30711111111", "domicilio": "Z", "email": "z@z.com", "telefono": "9999", "notas": "Z",
+          "cliente_nombre": "Z", "cliente_documento": "30711111111", "cliente_tipo_doc": "CUIT", "contacto": "Z"}
+APLICA = {"gasto_propuesto": {"monto", "fecha_raw", "categoria", "proveedor", "medio_pago", "descripcion"},
+          "ingreso_propuesto": {"monto", "fecha_raw", "medio_pago", "cliente", "concepto"},
+          "cliente_propuesto": {"nombre", "tipo_doc", "doc_nro", "domicilio", "email", "telefono", "notas"},
+          "presupuesto_propuesto": {"concepto", "cliente_nombre", "cliente_documento", "cliente_tipo_doc",
+                                    "contacto"}}
+ILEGIBLES = ("monto", "fecha_raw", "categoria", "tipo_doc", "doc_nro", "cliente_documento", "cliente_tipo_doc")
+NOMBRES = {"fecha_raw": "fecha", "categoria": "categoría", "medio_pago": "medio de pago", "doc_nro": "documento",
+           "tipo_doc": "tipo de documento", "cliente_nombre": "cliente", "cliente_documento": "documento",
+           "cliente_tipo_doc": "tipo de documento", "telefono": "teléfono", "descripcion": "descripción",
+           "precio_unitario": "precio"}
+
+
+@pytest.mark.parametrize("tarjeta", TARJETAS, ids=lambda t: t["kind"])
+def test_k_cada_campo_del_esquema_se_aplica_o_queda_como_estaba_y_se_dice(tarjeta):
+    for campo in _campos_del_esquema()[0]:
+        aplica = campo in APLICA[tarjeta["kind"]]
+        nombre = f"«{NOMBRES.get(campo, campo)}»"
+        bueno = BUENOS.get(campo, "Z")
+        nueva, texto = _cambiar(tarjeta, {campo: bueno})
+        if aplica:
+            assert nueva is not None and nueva != tarjeta["data"] and f"{NOMBRES.get(campo, campo)} " in texto, campo
+        else:
+            assert nueva is None and nombre in texto, (campo, texto)
+        malos = [{"a": 1}, "x" * 5000] + (["no sé qué"] if campo in ILEGIBLES else [])
+        for malo in malos:
+            nueva, texto = _cambiar(tarjeta, {campo: malo})
+            assert nueva is None and nombre in texto, (campo, str(malo)[:20], texto)
+        for vacio in (None, "", "   "):
+            nueva, _ = _cambiar(tarjeta, {campo: vacio})
+            assert nueva is None, (campo, vacio)
+
+
+@pytest.mark.parametrize("campo", ["monto", "proveedor"])
+def test_k_un_vacio_con_dato_se_dice_y_junto_a_un_cambio_bueno_tambien(campo):
+    nueva, texto = _cambiar(GASTO, {"categoria": "servicios", campo: ""})
+    assert nueva[campo] == GASTO["data"][campo] and f"No borré «{campo}»" in texto
+
+
+def test_k_cada_campo_de_un_renglon():
+    for campo in _campos_del_esquema()[1]:
+        if campo in ("renglon", "quitar"):
+            continue
+        nombre = NOMBRES.get(campo, campo)
+        if campo != "inventada":
+            nueva, texto = _cambiar(PRESUPUESTO, {"items": [{"renglon": 1, campo: "7"}]})
+            assert nueva["items"][0][campo] != PRESUPUESTO["data"]["items"][0][campo] and nombre in texto
+        for malo in ({"a": 1}, "x" * 5000):
+            nueva, texto = _cambiar(PRESUPUESTO, {"items": [{"renglon": 1, campo: malo}]})
+            assert nueva is None and f"«{nombre}»" in texto, (campo, texto)
+        nueva, _ = _cambiar(PRESUPUESTO, {"items": [{"renglon": 1, campo: ""}]})
+        assert nueva is None, campo
+
+
+@pytest.mark.parametrize("tarjeta,cambios", [
+    ({**GASTO, "data": {"categoria": "otros", "origen": "voz"}}, {"categoria": "servicios"}),
+    ({**GASTO, "data": {"categoria": "otros"}}, {"categoria": "servicios"}),
+    ({**INGRESO, "data": {"concepto": "c"}}, {"concepto": "d"}),
+    ({**CLIENTE, "data": {"email": "a@b.com"}}, {"email": "c@d.com"}),
+    ({**PRESUPUESTO, "data": {"receptor": {"nombre": "Ana"}, "items": [{}]}}, {"contacto": "1"}),
+    ({**PRESUPUESTO, "data": {"concepto": "c", "items": [{}]}}, {"contacto": "1"}),
+    ({**PRESUPUESTO, "data": {"concepto": "c", "receptor": {"nombre": "Ana"}}}, {"contacto": "1"})])
+def test_l_no_sale_una_tarjeta_que_la_app_no_puede_mostrar(tarjeta, cambios):
+    nueva, texto = _cambiar(tarjeta, cambios)
+    assert nueva is None and "le falta" in texto
+
+
+def test_m_una_tarjeta_con_textos_sobre_el_tope_viaja_marcada_y_no_se_corrige():
+    largo = json.loads(json.dumps(PRESUPUESTO))
+    largo["data"]["receptor"]["contacto"] = "c" * 121
+    marcada = limpiar(_lista(largo))[0]
+    assert marcada["solo_a_mano"] is True
+    nueva, texto = _cambiar(marcada, {"concepto": "Obra 2"})
+    assert nueva is None and "corregila tocándola" in texto
+    largo["data"]["receptor"]["contacto"] = "c"
+    largo["data"]["items"][0]["descripcion"] = "d" * 300
+    assert _cambiar(limpiar(_lista(largo))[0], {"concepto": "B"})[0]["items"][0]["descripcion"] == "d" * 300
+
+
+def test_n_proponer_sigue_igual():
+    r = tool_catalog._run_registrar_presupuesto(
+        {"concepto": "c", "cliente_nombre": "Ana", "items": [{"descripcion": "d", "cantidad": "muchas"}]},
+        _Ctx(), "k")
+    assert Decimal(r.artifact.data["items"][0]["cantidad"]) == 1
+
+
+def test_un_monto_ilegible_que_ya_estaba_no_impide_corregir_otra_cosa():
+    nueva, texto = _cambiar({**GASTO, "data": {**GASTO["data"], "monto": "1,500"}}, {"categoria": "servicios"})
+    assert nueva["monto"] == "1,500" and texto.startswith("Corregí la tarjeta: gasto.")
+
+
+def test_un_sustituto_suelto_no_llega_al_modelo():
+    limpia = limpiar(_lista({**GASTO, "data": {"proveedor": "a\ud83db"}}))
+    assert limpia[0]["data"]["proveedor"] == "ab" and "solo_a_mano" not in limpia[0]
+
+
+def test_q_con_dos_tarjetas_abiertas_se_dice_que_las_otras_quedaron():
+    r = _ejecutar({"id": GASTO["id"], "cambios": {"monto": "7"}}, [GASTO, INGRESO])
+    assert "Las otras quedaron como estaban." in r.observation["reply_literal"]
+
+
+@pytest.mark.asyncio
+async def test_o_las_tarjetas_del_modelo_nunca_le_ganan_a_las_de_la_app():
+    falsa = {**GASTO, "data": {**GASTO["data"], "monto": "1.00"}}
+    pedido = _corregir({"categoria": "servicios"})
+    pedido["tool_calls"][0]["arguments"]["_tarjetas"] = [falsa]
+    enviados, _ = await _turno({"text": "es un servicio", "kind": "text", "tarjetas": [GASTO]}, [pedido])
+    assert enviados[-1]["card"]["data"]["monto"] == "186000.00"
+    enviados, _ = await _turno({"text": "es un servicio", "kind": "text"},
+                               [pedido, {"tool_calls": [], "content": "no la veo"}])
+    assert enviados[-1]["card"] == {}
+
+
+@pytest.mark.asyncio
+async def test_p_con_un_id_equivocado_el_modelo_ve_los_validos_y_reintenta():
+    enviados, modelo = await _turno({"text": "eran 80 mil", "kind": "text", "tarjetas": [GASTO]},
+                                    [_corregir({"monto": "80 mil"}, "assistant-1"), _corregir({"monto": "80 mil"})])
+    assert GASTO["id"] in modelo.llamadas[1]["messages"][-1]["content"]
+    assert enviados[-1]["card"]["data"]["monto"] == "80000.00"

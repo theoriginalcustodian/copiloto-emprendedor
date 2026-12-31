@@ -17,6 +17,7 @@ MAX_ITEMS = 50
 MAX_IMPORTE_TEXTO = 30
 MAX_TEXTO = 200
 MAX_CONCEPTO_INGRESO = 500
+MAX_DESCRIPCION_ITEM = 2000
 MAX_MEDIO = 40
 MAX_NOMBRE_INGRESO = 120
 MAX_CONTACTO = 120
@@ -38,7 +39,8 @@ _CAMPOS = {
 }
 _CAMPOS_RECEPTOR = {"nombre": LIMITES_CLIENTE["nombre"], "doc_tipo": 3, "doc_nro": LIMITES_CLIENTE["doc_nro"],
                     "condicion_iva": 3, "domicilio": LIMITES_CLIENTE["domicilio"], "contacto": MAX_CONTACTO}
-_CAMPOS_ITEM = {"descripcion": MAX_TEXTO, "cantidad": MAX_IMPORTE_TEXTO, "precio_unitario": MAX_IMPORTE_TEXTO}
+_CAMPOS_ITEM = {"descripcion": MAX_DESCRIPCION_ITEM, "cantidad": MAX_IMPORTE_TEXTO,
+                "precio_unitario": MAX_IMPORTE_TEXTO}
 _ENTEROS = ("doc_tipo", "condicion_iva")
 
 
@@ -60,24 +62,32 @@ def _campos(crudo, permitidos: dict) -> dict:
             if texto.isascii() and texto.isdigit() and len(texto) <= tope:
                 limpio[clave] = int(texto)
         else:
-            limpio[clave] = str(valor)[:tope]
+            # Un sustituto suelto (`\ud83d`) rompe al codificar el pedido al modelo.
+            limpio[clave] = str(valor).encode("utf-8", "ignore").decode("utf-8")[:tope]
     return limpio
 
 
-def _datos(kind: str, crudo) -> dict:
+def _se_cortaria(crudo, permitidos: dict) -> bool:
+    return isinstance(crudo, dict) and any(isinstance(crudo.get(k), str) and len(crudo[k]) > tope
+                                           for k, tope in permitidos.items())
+
+
+def _datos(kind: str, crudo) -> "tuple[dict, bool]":
+    """`(data, solo_a_mano)`. Con algo sobre el tope la tarjeta viaja igual, recortada y marcada: el asistente
+    tiene que saber que hay algo sin guardar, pero corregirla reemplazaría la entera por la recortada."""
     datos = _campos(crudo, _CAMPOS[kind])
+    cortada = _se_cortaria(crudo, _CAMPOS[kind])
     if kind != "presupuesto_propuesto" or not isinstance(crudo, dict):
-        return datos
+        return datos, cortada
     items = crudo.get("items")
     if isinstance(items, list):
-        # Cortar renglones perdería datos al corregir: un presupuesto más largo que el tope no viaja.
-        if len(items) > MAX_ITEMS:
-            return {}
-        datos["items"] = [_campos(it, _CAMPOS_ITEM) for it in items if isinstance(it, dict)]
+        usables = [it for it in items[:MAX_ITEMS] if isinstance(it, dict)]
+        cortada = cortada or len(usables) != len(items) or any(_se_cortaria(it, _CAMPOS_ITEM) for it in usables)
+        datos["items"] = [_campos(it, _CAMPOS_ITEM) for it in usables]
     receptor = _campos(crudo.get("receptor"), _CAMPOS_RECEPTOR)
     if receptor:
         datos["receptor"] = receptor
-    return datos
+    return datos, cortada or _se_cortaria(crudo.get("receptor"), _CAMPOS_RECEPTOR)
 
 
 def limpiar(crudo) -> list[dict]:
@@ -100,9 +110,10 @@ def limpiar(crudo) -> list[dict]:
             ident, kind = tarjeta.get("id"), tarjeta.get("kind")
             if not (isinstance(ident, str) and _ID.fullmatch(ident) and isinstance(kind, str) and kind in _CAMPOS):
                 continue
-            data = _datos(kind, tarjeta.get("data"))
+            data, solo_a_mano = _datos(kind, tarjeta.get("data"))
             if data:
-                limpias.append({"id": ident, "kind": kind, "data": data})
+                limpias.append({"id": ident, "kind": kind, "data": data,
+                                **({"solo_a_mano": True} if solo_a_mano else {})})
         if len(limpias) != len(lista):
             log_evento("TARJETAS_RECORTADAS", {"recibidas": len(lista), "usadas": len(limpias)})
         return limpias

@@ -356,3 +356,17 @@ def test_ADVERSARIAL_el_parecido_no_mira_otra_cuenta_ni_sin_RLS(conn_de_tenant, 
     _crear(_store(conn_de_tenant, a))
     cruzado = GastoStore(conn_de_tenant(a), b)
     assert cruzado.posible_duplicado(monto=Decimal("1500.00")) is None
+
+
+@necesita_pg
+def test_posible_duplicado_mira_solo_los_ultimos_5_dias(conn_de_tenant, tenants):
+    a, _ = tenants
+    store = _store(conn_de_tenant, a)
+    g, _rep = _crear(store)
+    conn = conn_de_tenant(a)()
+    with conn.cursor() as cur:
+        for dias, hay in ((4, True), (6, False)):
+            cur.execute("UPDATE uc_factory.copiloto_gastos SET created_at = now() - make_interval(days => %s) "
+                        "WHERE cliente_id = %s AND id = %s", (dias, a, g["id"]))
+            assert bool(store.posible_duplicado(monto=Decimal("1500.00"))) is hay, dias
+    conn.close()
