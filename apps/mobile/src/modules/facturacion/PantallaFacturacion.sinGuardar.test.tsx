@@ -33,13 +33,15 @@ jest.mock('@copiloto/core', () => ({
   confirmarConTokenFresco: jest.fn(),
   cancelarFactura: jest.fn(),
   listarComprobantes: jest.fn(),
+  obtenerComprobante: jest.fn(),
   listarImpagos: jest.fn().mockResolvedValue({ status: 'no_disponible' }),
   leerPortada: jest.fn().mockResolvedValue({ status: 'no_disponible' }),
 }));
 
 const mockDictar = jest.fn();
+let mockPregunta: string | null = null;
 jest.mock('./useDictadoFactura', () => ({
-  useDictadoFactura: () => ({ ocupado: false, pregunta: null, aviso: null, dictar: mockDictar }),
+  useDictadoFactura: () => ({ ocupado: false, pregunta: mockPregunta, aviso: null, dictar: mockDictar }),
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
@@ -55,12 +57,15 @@ import {
   estadoFactura,
   guardarItem,
   listarComprobantes,
+  obtenerComprobante,
   quitarItemYLeer,
   setCliente,
   setDatosVenta,
   type EstadoFacturaResp,
 } from '@copiloto/core';
+import { Alert } from 'react-native';
 
+import { registrarCaptura } from '../../navegacion/capturaEnCurso';
 import { atras, preguntas, responder, simularSalida } from '../../navegacion/pruebaSinGuardar';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { PantallaFacturacion } from './PantallaFacturacion';
@@ -98,6 +103,8 @@ beforeEach(() => {
   jest.mocked(confirmarConTokenFresco).mockReset();
   jest.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'no_disponible' });
   mockDictar.mockReset();
+  mockPregunta = null;
+  jest.mocked(obtenerComprobante).mockReset();
 });
 
 const ver = (id: string) => screen.queryByTestId(id);
@@ -151,7 +158,8 @@ it.each([
   await atras();
   expect(preguntas()).toHaveLength(1);
   await responder('Seguir cargando');
-  expect(ver('facturacion-nueva-factura-pill')).toBeTruthy();
+  expect(screen.getByTestId(`${campo}${sufijo}`)).toBeTruthy();
+  expect(ver('facturacion-nueva-factura-pill')).toBeNull();
   await atras();
   await responder('Descartar');
   enElListado();
@@ -206,7 +214,7 @@ it('la que trajo un presupuesto y se tocó: «Descartar» vuelve a donde se esta
 });
 
 it('después de «Nueva factura», la de afuera ya no cuenta: «atrás» deja el listado', async () => {
-  await adoptar(resumen());
+  await adoptar(estado({ estado: 'cancelada', terminado: true }));
   jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: estado(), convergio: true });
   await tocar('facturacion-nueva-factura-pill');
   await atras();
@@ -302,31 +310,21 @@ it('con el detalle de un comprobante abierto, «atrás» cierra el detalle y no 
       driveFileId: null, driveLink: null, receptorNombre: null, docTipo: null, docNro: null,
     }],
   });
-  let fallar!: (e: Error) => void;
-  jest.mocked(setCliente).mockReturnValue(new Promise((_r, reject) => (fallar = reject)));
-  await armar(estado({ estado: 'items_ok', items: [ITEM], receptor: resumen().receptor }));
-  await escribir(CAMPO_CLIENTE, 'Beto');
-  await tocar('facturacion-paso-cliente-continuar');
+  await armar(estado({ estado: 'rechazada', terminado: true }));
   await tocar('facturacion-mis-comprobantes-detalle-11-6-8');
-  // El paso se redibuja solo, con el detalle abierto: no puede quitarle el registro.
-  await act(async () => fallar(new Error('red')));
   await atras();
   expect(preguntas()).toHaveLength(0);
-  expect(ver('facturacion-paso-cliente')).toBeTruthy();
-  await atras();
-  expect(preguntas()).toHaveLength(1);
+  expect(ver('facturacion-rechazada')).toBeTruthy();
 });
 
-it('la lectura lenta del borrador adoptado no pisa a la «Nueva factura»', async () => {
+it('mientras se lee el borrador adoptado no se ofrece otra factura', async () => {
   let llegar!: (v: { estado: EstadoFacturaResp; convergio: boolean }) => void;
-  jest.mocked(esperarEstadoEstable)
-    .mockReturnValueOnce(new Promise((r) => (llegar = r)))
-    .mockResolvedValue({ estado: estado(), convergio: true });
+  jest.mocked(esperarEstadoEstable).mockReturnValueOnce(new Promise((r) => (llegar = r)));
   await montar('presu-12');
-  await tocar('facturacion-nueva-factura-pill');
+  expect(ver('facturacion-nueva-factura-pill')).toBeNull();
+  expect(screen.getByTestId('dock-funcion', { includeHiddenElements: true })).not.toBeVisible();
   await act(async () => llegar({ estado: resumen(), convergio: true }));
-  expect(ver('facturacion-paso-datos-venta')).toBeTruthy();
-  expect(ver('facturacion-paso-resumen')).toBeNull();
+  expect(ver('facturacion-paso-resumen')).toBeTruthy();
 });
 
 it('al volver a la pantalla sin poder facturar, se vuelve a preguntar', async () => {
@@ -388,18 +386,15 @@ it('emisión en duda: los pasos no atienden «atrás»; editando, sólo vuelve a
 });
 
 /** La respuesta de la anterior llega con la nueva ya en pantalla. */
-const nuevaEnElMedio = async () => {
-  jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: estado(), convergio: true });
-  jest.mocked(crearFactura).mockResolvedValue({ status: 'ok', ok: true, facturaId: 'factura-2' });
-  await tocar('facturacion-nueva-factura-pill');
-};
-const laNuevaIntacta = async () => {
-  expect(ver('facturacion-paso-datos-venta')).toBeTruthy();
-  for (const p of ['items', 'cliente', 'resumen']) expect(ver(`facturacion-paso-${p}`)).toBeNull();
-  expect(ver('facturacion-cancelada')).toBeNull();
-  // No nace «cargada».
+/** Con un pedido en vuelo no hay desde dónde reemplazar la factura: ni alta, ni dictado, ni «atrás». */
+const sinComoReemplazarla = async () => {
+  const creadas = jest.mocked(crearFactura).mock.calls.length;
+  expect(ver('facturacion-nueva-factura-pill')).toBeNull();
+  expect(screen.getByTestId('dock-funcion', { includeHiddenElements: true })).not.toBeVisible();
   await atras();
   expect(preguntas()).toHaveLength(0);
+  expect(ver('facturacion-nueva-factura-pill')).toBeNull();
+  expect(jest.mocked(crearFactura).mock.calls).toHaveLength(creadas);
 };
 const pendiente = <T,>() => {
   let contestar!: (v: T) => void;
@@ -410,20 +405,20 @@ const pendiente = <T,>() => {
 it.each([
   ['cliente', estado({ estado: 'items_ok', items: [ITEM], receptor: resumen().receptor }), setCliente],
   ['datos de venta', estado({ datosVenta: resumen().datosVenta }), setDatosVenta],
-] as const)('«Nueva factura» mientras se guarda %s: la respuesta no la toca', async (paso, inicial, guardar) => {
+] as const)('mientras se guarda %s: no se ofrece otra factura', async (paso, inicial, guardar) => {
   const pedido = pendiente<{ ok: true }>();
   jest.mocked(guardar).mockReturnValue(pedido.promesa);
   jest.mocked(esperarEcoDelSignal).mockResolvedValue({ estado: resumen(), cambio: true });
   await armar(inicial);
   if (paso === 'datos de venta') await fireEvent.changeText(screen.getByTestId('facturacion-paso-datos-venta-fecha-dia'), '01');
   await tocar(`facturacion-paso-${paso === 'cliente' ? 'cliente' : 'datos-venta'}-continuar`);
-  await nuevaEnElMedio();
   expect(guardar).toHaveBeenCalled();
+  await sinComoReemplazarla();
   await pedido.contestar({ ok: true });
-  await laNuevaIntacta();
+  expect(ver('facturacion-paso-resumen')).toBeTruthy();
 });
 
-it('«Nueva factura» mientras se agrega un ítem: la respuesta no la toca', async () => {
+it('mientras se agrega un ítem: no se ofrece otra factura', async () => {
   const pedido = pendiente<EstadoFacturaResp>();
   jest.mocked(guardarItem).mockReturnValue(pedido.promesa);
   await armar(estado({ estado: 'datos_venta_ok' }));
@@ -431,24 +426,24 @@ it('«Nueva factura» mientras se agrega un ítem: la respuesta no la toca', asy
   await escribir('facturacion-paso-items-cantidad', '1');
   await escribir('facturacion-paso-items-precio-unitario', '10');
   await tocar('facturacion-paso-items-agregar');
-  await nuevaEnElMedio();
+  await sinComoReemplazarla();
   await pedido.contestar(estado({ estado: 'items_ok', items: [ITEM] }));
-  await laNuevaIntacta();
+  expect(ver('facturacion-nueva-factura-pill')).toBeNull();
 });
 
-it('«Nueva factura» mientras se quita un ítem: la respuesta no la toca', async () => {
+it('mientras se quita un ítem: no se ofrece otra factura', async () => {
   const pedido = pendiente<EstadoFacturaResp>();
   jest.mocked(quitarItemYLeer).mockReturnValue(pedido.promesa);
-  await adoptar(resumen());
+  await armar(resumen());
   await tocar('facturacion-paso-resumen-editar');
   await tocar('facturacion-paso-resumen-editar-items');
   await tocar('facturacion-paso-items-eliminar-0');
-  await nuevaEnElMedio();
+  await sinComoReemplazarla();
   await pedido.contestar(resumen());
-  await laNuevaIntacta();
+  expect(ver('facturacion-nueva-factura-pill')).toBeNull();
 });
 
-it('«Nueva factura» mientras se relee tras un ítem en duda: la lectura no la toca', async () => {
+it('mientras se relee tras un ítem en duda: no se ofrece otra factura', async () => {
   const lectura = pendiente<EstadoFacturaResp>();
   jest.mocked(guardarItem).mockRejectedValue(new Error('red'));
   jest.mocked(estadoFactura).mockReturnValue(lectura.promesa);
@@ -458,19 +453,212 @@ it('«Nueva factura» mientras se relee tras un ítem en duda: la lectura no la 
   await escribir('facturacion-paso-items-precio-unitario', '10');
   await tocar('facturacion-paso-items-agregar');
   await tocar('facturacion-paso-items-actualizar');
-  await nuevaEnElMedio();
+  await sinComoReemplazarla();
   await lectura.contestar(estado({ estado: 'items_ok', items: [ITEM] }));
-  await laNuevaIntacta();
+  expect(ver('facturacion-nueva-factura-pill')).toBeNull();
 });
 
-it('«Nueva factura» mientras se cancela: no aparece «Factura cancelada» sobre la nueva', async () => {
+it('mientras se cancela: no se ofrece otra factura', async () => {
   const pedido = pendiente<{ ok: true }>();
   jest.mocked(cancelarFactura).mockReturnValue(pedido.promesa as never);
   jest.mocked(estadoFactura).mockResolvedValue(estado({ estado: 'cancelada', terminado: true }));
   await armar(resumen());
   await tocar('facturacion-paso-resumen-cancelar');
-  await nuevaEnElMedio();
+  await sinComoReemplazarla();
   await pedido.contestar({ ok: true });
   expect(estadoFactura).toHaveBeenCalled();
-  await laNuevaIntacta();
+  expect(ver('facturacion-cancelada')).toBeTruthy();
+});
+
+describe('E1.161: empezar otra factura no borra la que se está armando', () => {
+  it('el botón: con algo escrito, tocarlo no puede cambiar el borrador sin preguntar', async () => {
+    await armar(estado({ estado: 'datos_venta_ok' }));
+    await escribir(CAMPO_ITEMS, 'Mano de obra');
+    const n = jest.mocked(crearFactura).mock.calls.length;
+    if (ver('facturacion-nueva-factura-pill')) await tocar('facturacion-nueva-factura-pill');
+    expect(jest.mocked(crearFactura).mock.calls.length > n && preguntas().length === 0).toBe(false);
+    expect(screen.getByTestId(`${CAMPO_ITEMS}-input`).props.value).toBe('Mano de obra');
+  });
+  it('el dictado: con el asistente abierto no se puede dictar encima', async () => {
+    await armar(estado({ estado: 'datos_venta_ok' }));
+    expect(screen.getByTestId('dock-funcion', { includeHiddenElements: true })).not.toBeVisible();
+  });
+
+  it('dictado en vuelo: no reemplaza la factura que se abrió mientras tanto, y se dice', async () => {
+    let soltar: (v: unknown) => void = () => {};
+    mockDictar.mockReturnValue(new Promise((ok) => { soltar = ok; }));
+    await armar(estado({ estado: 'cancelada', terminado: true }));
+    await fireEvent.changeText(screen.getByTestId('chat-composer'), 'facturale a Ana');
+    await tocar('chat-enviar');
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: estado({ estado: 'datos_venta_ok' }), convergio: true });
+    await tocar('facturacion-cancelada-nueva');
+    await escribir(CAMPO_ITEMS, 'Mano de obra');
+    await act(async () => { soltar({ facturaId: 'fac-dictada' }); });
+    expect(screen.getByTestId(`${CAMPO_ITEMS}-input`).props.value).toBe('Mano de obra');
+    expect(ver('facturacion-mic-error')).toBeTruthy();
+  });
+  it('terminada la factura, se puede empezar otra y dictar', async () => {
+    await armar(estado({ estado: 'rechazada', terminado: true }));
+    expect(screen.getByTestId('dock-funcion')).toBeVisible();
+    expect(ver('facturacion-nueva-factura-pill')).toBeTruthy();
+  });
+
+  it('dictado en vuelo que vuelve con una pregunta: también se dice', async () => {
+    let soltar: (v: unknown) => void = () => {};
+    mockDictar.mockReturnValue(new Promise((ok) => { soltar = ok; }));
+    await armar(estado({ estado: 'cancelada', terminado: true }));
+    await fireEvent.changeText(screen.getByTestId('chat-composer'), 'facturale a Ana');
+    await tocar('chat-enviar');
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: estado({ estado: 'datos_venta_ok' }), convergio: true });
+    await tocar('facturacion-cancelada-nueva');
+    await act(async () => { soltar(null); });
+    expect(ver('facturacion-mic-error')).toBeTruthy();
+  });
+  it('lo escrito a medias en el dictado sigue ahí al terminar', async () => {
+    await montar();
+    await fireEvent.changeText(screen.getByTestId('chat-composer'), 'facturale a');
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: estado({ estado: 'rechazada', terminado: true }), convergio: true });
+    await tocar('facturacion-nueva-factura-pill');
+    expect(screen.getByTestId('chat-composer').props.value).toBe('facturale a');
+  });
+  it('con una grabación sin resolver no empieza otra factura', async () => {
+    await montar();
+    const soltar = registrarCaptura();
+    await tocar('facturacion-nueva-factura-pill');
+    expect(crearFactura).not.toHaveBeenCalled();
+    soltar();
+    await tocar('facturacion-nueva-factura-pill');
+    expect(crearFactura).toHaveBeenCalledTimes(1);
+  });
+  it('con una factura a medio armar no están las listas que abren un comprobante', async () => {
+    await montar();
+    expect(ver('facturacion-busqueda-input') ?? ver('facturacion-mis-comprobantes') ?? ver('facturacion-comprobantes')).not.toBeUndefined();
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: estado({ estado: 'datos_venta_ok' }), convergio: true });
+    await tocar('facturacion-nueva-factura-pill');
+    expect(screen.queryByTestId(/comprobantes|me-deben|busqueda/)).toBeNull();
+  });
+
+  it('con una grabación abierta el campo no se oculta, y mandarla no arma otra factura', async () => {
+    let fallar: (e: unknown) => void = () => {};
+    jest.mocked(crearFactura).mockReturnValueOnce(new Promise((_, no) => { fallar = no; }));
+    await montar();
+    await tocar('facturacion-nueva-factura-pill');
+    await act(async () => { fallar(new Error('red')); });
+    let soltar: () => void = () => {};
+    await act(async () => { soltar = registrarCaptura(); });
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: estado({ estado: 'datos_venta_ok' }), convergio: true });
+    await tocar('facturacion-error-borrador-reintentar');
+    expect(ver(`${CAMPO_ITEMS}-input`)).toBeTruthy();
+    expect(screen.getByTestId('dock-funcion')).toBeVisible();
+    await fireEvent.changeText(screen.getByTestId('chat-composer'), 'facturale a Ana');
+    await tocar('chat-enviar');
+    expect(mockDictar).not.toHaveBeenCalled();
+    expect(ver('facturacion-mic-error')).toBeTruthy();
+    await act(async () => soltar());
+    expect(screen.getByTestId('dock-funcion', { includeHiddenElements: true })).not.toBeVisible();
+  });
+
+  /** Botón de alta, campo para dictar y listas: los tres salen del mismo criterio. */
+  const seOfrece = (si: boolean) => {
+    const campo = screen.getByTestId('dock-funcion', { includeHiddenElements: true });
+    if (si) {
+      expect(ver('facturacion-nueva-factura-pill')).toBeTruthy();
+      expect(campo).toBeVisible();
+      expect(screen.queryAllByTestId(/comprobantes|me-deben|busqueda/).length).toBeGreaterThan(0);
+    } else {
+      expect(ver('facturacion-nueva-factura-pill')).toBeNull();
+      expect(campo).not.toBeVisible();
+      expect(screen.queryAllByTestId(/comprobantes|me-deben|busqueda/)).toHaveLength(0);
+    }
+  };
+
+  it.each([
+    ['datos de venta', estado(), false],
+    ['ítems', estado({ estado: 'datos_venta_ok' }), false],
+    ['cliente', estado({ estado: 'items_ok', items: [ITEM] }), false],
+    ['resumen', resumen(), false],
+    ['emitiendo', estado({ estado: 'emitiendo' }), false],
+    ['un estado desconocido', estado({ estado: 'algo_nuevo' }), false],
+    ['comprobante', estado({ estado: 'emitida', terminado: true }), true],
+    ['rechazada', estado({ estado: 'rechazada', terminado: true }), true],
+    ['rechazada por falta de certificado', estado({ estado: 'rechazada', motivoCodigo: 'sin_certificado_afip', terminado: true }), true],
+    ['cancelada', estado({ estado: 'cancelada', terminado: true }), true],
+  ] as const)('en %s', async (_paso, inicial, ofrece) => {
+    await armar(inicial);
+    seOfrece(ofrece);
+  });
+
+  it('en el listado se ofrece todo, y mientras se prepara el borrador, nada', async () => {
+    jest.mocked(crearFactura).mockReturnValue(new Promise(() => {}));
+    await montar();
+    seOfrece(true);
+    await tocar('facturacion-nueva-factura-pill');
+    seOfrece(false);
+  });
+
+  it('con la emisión en duda no se ofrece nada', async () => {
+    jest.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: false, enDuda: true, motivo: 'no sabemos' });
+    await armar(resumen());
+    await tocar('facturacion-paso-resumen-confirmar');
+    expect(ver('facturacion-paso-resumen')).toBeTruthy();
+    seOfrece(false);
+  });
+
+  it('si falló crear el borrador se ofrece todo', async () => {
+    jest.mocked(crearFactura).mockResolvedValue({ status: 'no_disponible' });
+    await montar();
+    await tocar('facturacion-nueva-factura-pill');
+    expect(ver('facturacion-error-borrador')).toBeTruthy();
+    seOfrece(true);
+  });
+
+  it('si falló abrir una factura dictada no se ofrece: esa factura sigue', async () => {
+    mockDictar.mockResolvedValue({ facturaId: 'fac-dictada' });
+    jest.mocked(esperarEstadoEstable).mockRejectedValue(new Error('red'));
+    await montar();
+    await fireEvent.changeText(screen.getByTestId('chat-composer'), 'facturale a Ana');
+    await tocar('chat-enviar');
+    expect(ver('facturacion-error-borrador')).toBeTruthy();
+    seOfrece(false);
+  });
+
+  it('el aviso del dictado que no se abrió se borra al volver al listado', async () => {
+    let soltar: (v: unknown) => void = () => {};
+    mockDictar.mockReturnValue(new Promise((ok) => { soltar = ok; }));
+    await montar();
+    await fireEvent.changeText(screen.getByTestId('chat-composer'), 'facturale a Ana');
+    await tocar('chat-enviar');
+    jest.mocked(esperarEstadoEstable).mockResolvedValue({ estado: estado(), convergio: true });
+    await tocar('facturacion-nueva-factura-pill');
+    await act(async () => soltar({ facturaId: 'fac-dictada' }));
+    expect(screen.getByTestId('facturacion-mic-error')).toHaveTextContent(
+      'Seguís con esta factura. La que dictaste no se abrió: terminá ésta y dictala de nuevo.',
+    );
+    await atras();
+    expect(ver('facturacion-mic-error')).toBeNull();
+  });
+
+  it('la pregunta del dictado no acompaña a la factura y vuelve a verse en el listado', async () => {
+    mockPregunta = '¿A quién le facturo?';
+    await montar();
+    expect(ver('facturacion-dictado-pregunta')).toBeTruthy();
+    await tocar('facturacion-nueva-factura-pill');
+    expect(ver('facturacion-dictado-pregunta')).toBeNull();
+    await atras();
+    expect(ver('facturacion-dictado-pregunta')).toBeTruthy();
+  });
+
+  it('un comprobante pedido por la ruta que llega tarde no se abre encima de la factura', async () => {
+    let llegar: (v: unknown) => void = () => {};
+    jest.mocked(obtenerComprobante).mockReturnValue(new Promise((ok) => { llegar = ok; }) as never);
+    await render(<ThemeProvider><PantallaFacturacion comprobanteIdInicial={99} /></ThemeProvider>);
+    await tocar('facturacion-nueva-factura-pill');
+    await act(async () => llegar({ status: 'ok', comprobante: {
+      cuit: '20111111112', tipoCbte: 11, puntoVenta: 6, nro: 18, cae: '8', caeVto: '2026-08-01',
+      fechaEmision: '2026-07-21T00:00:00Z', total: '1000.00', estado: 'emitida', pdfUrl: null, cbteAsocNro: null,
+      driveFileId: null, driveLink: null, receptorNombre: null, docTipo: null, docNro: null,
+    } }));
+    expect(ver('detalle-comprobante-numero')).toBeNull();
+    expect(ver('facturacion-paso-datos-venta')).toBeTruthy();
+  });
 });

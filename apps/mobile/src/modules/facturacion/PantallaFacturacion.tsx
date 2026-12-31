@@ -42,6 +42,7 @@ import {
 } from '@copiloto/core';
 
 import { almacenClave } from '../../adapters/almacen';
+import { hayCapturaEnCurso, useHayCapturaEnCurso } from '../../navegacion/capturaEnCurso';
 import { empujarUnaVez, reabrirNavegacion } from '../../navegacion/empujarUnaVez';
 import { BuscadorActividad } from '../actividad/BuscadorActividad';
 import { BotonAcceso, IconoLapiz } from '../../theme/BotonAcceso';
@@ -104,6 +105,9 @@ async function guardarClaveIdem(clave: string): Promise<void> {
 async function borrarClaveIdem(): Promise<void> {
   await almacenClave.borrar(CLAVE_IDEM_STORAGE_KEY);
 }
+
+const AVISO_DICTADO_SIN_ABRIR = 'Seguís con esta factura. La que dictaste no se abrió: terminá ésta y dictala de nuevo.';
+const PASOS_TERMINADOS: ReadonlySet<PasoVisible> = new Set<PasoVisible>(['comprobante', 'rechazada', 'cancelada', 'configurar_rechazo']);
 
 type PasoEditable = Extract<PasoVisible, 'datos_venta' | 'items' | 'cliente'>;
 
@@ -389,7 +393,8 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     let cancelado = false;
     void obtenerComprobante(comprobanteIdInicial).then((res) => {
       if (cancelado || !vivo.current) return;
-      if (res.status === 'ok') setDetalleComprobante(res.comprobante);
+      // Con una factura a medio armar no se abre encima: su «atrás» taparía la pregunta de salida.
+      if (res.status === 'ok' && puedeEmpezar.current) setDetalleComprobante(res.comprobante);
     });
     return () => { cancelado = true; };
   }, [comprobanteIdInicial]);
@@ -470,6 +475,12 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   };
 
   const pasoBackend = estadoFacturaActual ? derivarPasoVisible(estadoFacturaActual) : null;
+  /** No hay una factura a medio armar que otra pueda reemplazar: sólo ahí se ofrece empezar una. */
+  const sinFacturaEnCurso =
+    vista === 'listado' || (errorBorrador && facturaId === null) || (pasoBackend != null && PASOS_TERMINADOS.has(pasoBackend));
+  const [errorMic, setErrorMic] = useState<string | null>(null);
+  const puedeEmpezar = useRef(sinFacturaEnCurso);
+  puedeEmpezar.current = sinFacturaEnCurso;
 
   // 4. `pasoEdicion` sólo tiene sentido mientras el backend está en `resumen` -- apenas deja de estarlo
   // (p.ej. el usuario editó datos y ahora falta algo), se limpia solo. Ver el docstring del módulo.
@@ -676,7 +687,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       if (esSesionCambiada(error)) throw error;
       return { emitida: false, motivo: enDuda ? MOTIVO_EN_DUDA : 'No pudimos emitirla. Probá de nuevo.' };
     }
-    // «Nueva factura» está a la vista mientras se confirma: si ya se muestra otra, no se toca nada.
+    // Se puede salir con «‹ Volver» y empezar otra mientras se confirma: si ya se muestra otra, no se toca nada.
     if (!vivo.current || facturaALaVista.current !== facturaId) return resultado;
     if (resultado.enDuda) setFacturaEnDuda(facturaId);
     if (resultado.estado) {
@@ -728,8 +739,11 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     // Si lo que falló fue crear el borrador, nada de lo de arriba vuelve a disparar el efecto 3.
     if (errorBorrador) setReintentoBorrador((t) => t + 1);
     setErrorBorrador(false);
+    setErrorMic(null);
   }, [errorBorrador]);
   const nuevaFactura = useCallback(() => {
+    // Una grabación sin resolver bloquea todo lo demás: el campo que la muestra se oculta al empezar.
+    if (hayCapturaEnCurso()) return;
     reiniciarAsistente();
     setVista('wizard');
   }, [reiniciarAsistente]);
@@ -743,12 +757,23 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   // su `facturaId`; adoptarlo abre el wizard sobre ESE borrador, igual que `facturaIdInicial`. Emitir sigue detrás de la
   // confirmación del wizard (`FacturaWorkflow.confirmar`, token atado al contenido): dictar nunca la dispara.
   const dictado = useDictadoFactura();
-  const [errorMic, setErrorMic] = useState<string | null>(null);
+  const hayCaptura = useHayCapturaEnCurso();
+  // El aviso de un dictado anterior no acompaña a la factura que se está armando.
+  const avisoMic = errorMic ?? (sinFacturaEnCurso ? dictado.aviso : null);
   const alDictarFactura = useCallback(
     async (texto: string) => {
+      if (!puedeEmpezar.current) {
+        setErrorMic(AVISO_DICTADO_SIN_ABRIR);
+        return;
+      }
       setErrorMic(null);
       refMeDeben.current?.olvidarApertura();
       const propuesta = await dictado.dictar(texto);
+      // Con o sin propuesta: si volvió con una pregunta, también queda para después y se dice.
+      if (!puedeEmpezar.current) {
+        setErrorMic(AVISO_DICTADO_SIN_ABRIR);
+        return;
+      }
       if (propuesta !== null) {
         // La fila pudo tocarse mientras el dictado se resolvía.
         refMeDeben.current?.olvidarApertura();
@@ -872,14 +897,12 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
             {/* `factura` (mapeo 2026-10-12): el resumen del mes abre la pantalla, como en el prototipo.
                 La cifra viene del backend (`portada.mes.facturado`) — ver `ResumenFacturado.tsx`. */}
             <ResumenFacturado ref={refResumen} />
-            {/* H-A4-5: la fila no depende de `vista` (igual que web) -- reusa `nuevaFactura`, el mismo handler
-                que ya resetea el wizard desde los estados terminales: abandona una factura a medio hacer y
-                arranca otra. Sólo está si se puede facturar: con la cuenta bloqueada no haría nada (las listas
-                sí quedan, muestran lo ya emitido). Mismo testID que web (`facturacion-nueva-factura-pill`)
-                para la paridad que audita `scripts/ci/testid-paridad-excepciones.json`. */}
+            {/* Sólo sin una factura a medio armar, como el alta de Gastos o Presupuestos: empezar otra la
+                reemplazaría. Para eso se sale con «atrás», que pregunta. Tampoco está con la cuenta bloqueada: no
+                haría nada. Mismo testID que web (`scripts/ci/testid-paridad-excepciones.json`). */}
             {/* Mismo criterio que Gastos (Martin 14/11, ver `BotonAcceso`): la vía manual va callada, en tarjeta
                 blanca; la terracota queda para el micrófono del dock. */}
-            {gate.tipo === 'listo' && (
+            {gate.tipo === 'listo' && sinFacturaEnCurso && (
               <View testID="facturacion-nueva-factura-fila">
                 <BotonAcceso
                   testID="facturacion-nueva-factura-pill"
@@ -889,46 +912,51 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
                 />
               </View>
             )}
-            {/* Martin 15/11: «Nueva factura» subió y queda pegada a la cifra, como las vías de alta de Gastos. */}
-            {/* «Te deben» ANTES del listado completo: es la pregunta que se hace primero al abrir
-                Facturación. Sección de esta misma pantalla y no destino aparte — lo que se debe SON
-                las facturas emitidas, y separarlas obligaría a preguntarse en cuál de los dos
-                lugares está una factura concreta. */}
-            <SeccionMeDeben ref={refMeDeben} onVerDetalle={abrirDetalle} />
-            {/* 🔴 Decisión C: el buscador envuelve SÓLO «Mis comprobantes» —no «Te deben» (otra
-                pregunta) ni el wizard—. Sin query, la sección rica (con anular, PDF, CAE) se muestra
-                intacta; con query pega a `/actividad?funcion=facturacion&q=` (cruza factura +
-                nota_credito) y muestra el card uniforme. Ubicación mía por default; si planificación
-                prefiere otra, es un solo movimiento. */}
-            <BuscadorActividad
-              funcion="facturacion"
-              testIDBase="facturacion-busqueda"
-              placeholder="Buscar un comprobante"
-              sinEtiqueta
-              ocultarCampo={sinComprobantes}
-            >
-              <SeccionMisComprobantes
-                ref={refComprobantes}
-                cuit={cuitConocido}
-                onVerDetalle={abrirDetalle}
-                onAnulacion={alAnular}
-                onVacio={setSinComprobantes}
-              />
-            </BuscadorActividad>
+            {/* Las listas tampoco están con una factura a medio armar: el detalle que abren tapa la pregunta de salida. */}
+            {(sinFacturaEnCurso || gate.tipo !== 'listo') && (
+              <>
+                {/* Martin 15/11: «Nueva factura» subió y queda pegada a la cifra, como las vías de alta de Gastos. */}
+                {/* «Te deben» ANTES del listado completo: es la pregunta que se hace primero al abrir
+                    Facturación. Sección de esta misma pantalla y no destino aparte — lo que se debe SON
+                    las facturas emitidas, y separarlas obligaría a preguntarse en cuál de los dos
+                    lugares está una factura concreta. */}
+                <SeccionMeDeben ref={refMeDeben} onVerDetalle={abrirDetalle} />
+                {/* 🔴 Decisión C: el buscador envuelve SÓLO «Mis comprobantes» —no «Te deben» (otra
+                    pregunta) ni el wizard—. Sin query, la sección rica (con anular, PDF, CAE) se muestra
+                    intacta; con query pega a `/actividad?funcion=facturacion&q=` (cruza factura +
+                    nota_credito) y muestra el card uniforme. Ubicación mía por default; si planificación
+                    prefiere otra, es un solo movimiento. */}
+                <BuscadorActividad
+                  funcion="facturacion"
+                  testIDBase="facturacion-busqueda"
+                  placeholder="Buscar un comprobante"
+                  sinEtiqueta
+                  ocultarCampo={sinComprobantes}
+                >
+                  <SeccionMisComprobantes
+                    ref={refComprobantes}
+                    cuit={cuitConocido}
+                    onVerDetalle={abrirDetalle}
+                    onAnulacion={alAnular}
+                    onVacio={setSinComprobantes}
+                  />
+                </BuscadorActividad>
+              </>
+            )}
           </>
         )}
       </ScrollFormulario>
 
       {/* SM-J1 + SM-P14: el dock al pie, fuera del scroll. Lo escrito o dictado se MANDA al chat y recién después se
           vuelve a él (orden del operador): la card HITL del chat es el único gate de una emisión; mandar no emite. */}
-      {dictado.pregunta != null && (
+      {sinFacturaEnCurso && dictado.pregunta != null && (
         <Text testID="facturacion-dictado-pregunta" accessibilityLiveRegion="polite" style={{ color: tema.color.texto, fontSize: tema.tipo.chico, paddingHorizontal: 18, paddingBottom: 4 }}>
           {dictado.pregunta}
         </Text>
       )}
-      {(errorMic ?? dictado.aviso) != null && (
+      {avisoMic != null && (
         <Text testID="facturacion-mic-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico, paddingHorizontal: 18 }}>
-          {errorMic ?? dictado.aviso}
+          {avisoMic}
         </Text>
       )}
       <AvisoDictado testID="facturacion-dictado" ocupado={dictado.ocupado} aviso={null} />
@@ -938,6 +966,8 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
         onTexto={(t) => void alDictarFactura(t)}
         onError={setErrorMic}
         disabled={dictado.ocupado}
+        // Con una grabación abierta no se oculta: sus controles son la única forma de cerrarla.
+        oculto={!sinFacturaEnCurso && !hayCaptura}
       />
 
       {/* 🔴 FUERA del `ScrollFormulario`, a propósito. Un overlay absoluto montado DENTRO del scroll
