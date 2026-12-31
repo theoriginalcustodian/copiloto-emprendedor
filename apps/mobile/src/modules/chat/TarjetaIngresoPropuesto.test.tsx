@@ -245,7 +245,8 @@ describe('TarjetaIngresoPropuesto', () => {
 
       await act(async () => responder({ status: 'ok', ingreso: ingresoGuardado() }));
 
-      expect(screen.getByTestId('ingreso-propuesto-guardado')).toHaveTextContent('Ingreso anotado: $85.000,00');
+      // Como cualquier alta que anda: se ve lo anotado y lo que queda guardado en el mensaje es eso.
+      expect(screen.getByTestId('ingreso-propuesto-aviso')).toHaveTextContent('Ya está anotado.');
       expect(onResolver).toHaveBeenLastCalledWith({ estado: 'guardado', monto: '85000.00' });
     });
 

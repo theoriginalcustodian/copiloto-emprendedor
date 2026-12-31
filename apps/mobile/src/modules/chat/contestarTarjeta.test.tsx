@@ -169,7 +169,7 @@ describe('contestar una tarjeta es tocar su botón (#523)', () => {
   it('(c) lo corregido a mano se guarda, también después de desmontar la lista', async () => {
     const vista = await montar([gasto(1)]);
     await tocar('gasto-monto-cambiar');
-    await act(async () => fireEvent.changeText(screen.getByTestId('gasto-monto'), '186.000,50'));
+    await act(async () => fireEvent.changeText(screen.getByTestId('gasto-monto-input'), '186.000,50'));
     const mensajes = chat.estado!.messages;
     await vista.rerender(
       <ThemeProvider>
