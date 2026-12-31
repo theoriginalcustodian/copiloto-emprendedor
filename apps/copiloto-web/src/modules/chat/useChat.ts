@@ -1,21 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-// `clasificarChoices` (no `hitlMapping.ts`, ver H-A4-9 abajo): evita un import circular entre este
-// módulo y `hitlMapping.ts` (que ya importa `type ChatMessage` de acá) — `@copiloto/core` es la
-// fuente canónica de la clasificación de todos modos.
 import {
   MAX_MENSAJES_HISTORIAL,
-  clasificarChoices,
+  decidirRespuesta,
   estadoTrasConsulta,
+  hidratarEstado,
+  mapearGate,
   marcarNoEnviado,
   noLlegoAlServidor,
   quedaRespuestaPendiente,
   quitarAcuse,
   quitarAcuseContestado,
+  reducirChat,
+  sanitizarHitlRespondido,
+  tarjetasAbiertas,
+  tarjetasParaEnviar,
+  type ChatMessage,
+  type ChatRole,
+  type PatchTarjeta,
 } from '@copiloto/core';
-import { api, type ChatMessageKind, type ReplyCard, type ReplyChoice } from '../../lib/api';
+import { api, type ChatMessageKind } from '../../lib/api';
 import { generarId as generateId } from '../../util/id';
-import { podarResolucionesCard } from './resolucionCardPropuesta';
+import { migrarMarcasViejas, podarResolucionesCard } from './resolucionCardPropuesta';
+import {
+  anotarEnPantalla,
+  borradorDe,
+  reiniciarTarjetas,
+  tarjetaMontada,
+  terminarEntrada,
+  vistaAlEmpezar,
+  type Resultado,
+} from './tarjetasMontadas';
 
 /**
  * Hook reusable de lógica del chat (Task 8) — agnóstico de presentación, consumible por ambos
@@ -84,47 +99,6 @@ function messagesStorageKey(sessionId: string): string {
   return `${MESSAGES_STORAGE_PREFIX}:${sessionId}`;
 }
 
-/** Token técnico LEGACY (pre-#624/BL-D4): antes de ese fix la burbuja optimista del usuario pintaba
- * el `value` crudo del choice elegido (`cancel:<turn>:<step>`/`confirm:<turn>:<step>`) en vez del
- * label que vio y tocó. Sólo sirve para RECONOCER ese formato viejo al rehidratar. */
-const LEGACY_HITL_TOKEN_RE = /^(cancel|confirm):/i;
-
-/**
- * H-A4-9 — migra un historial rehidratado para que una card HITL ya respondida quede marcada
- * `hitlRespondido`: sin esto, `HitlCard` la vuelve a mostrar activa en cada reload, y un click
- * tardío reenvía confirm/cancel aunque el turno ya se haya resuelto. Copia hermana de
- * `sanitizarHitlRespondido` en `packages/core/src/chat/hitl.ts` (la usa `apps/mobile`) — este hook
- * ya es una reimplementación standalone (ver docstring del módulo) sobre un `ChatMessage` propio,
- * así que se duplica la heurística en vez de importar el tipo cruzado; SI algún día converge a
- * `reducirChat`/`hidratarEstado` de `@copiloto/core`, esta copia se elimina con esa migración.
- *
- * Heurística (idéntica a la de core): un `assistant` clasificado `'hitl'` (par confirmar/cancelar,
- * `hitlMapping.classifyChoices`) SIN `hitlRespondido` cuyo mensaje INMEDIATO SIGUIENTE es de
- * `role: 'user'` ya fue respondido — el gate bloquea el turno, así que ese mensaje es su respuesta.
- * El texto de esa respuesta llega en dos formatos posibles: el LABEL (post-#624) o el token técnico
- * crudo LEGACY (pre-#624, `LEGACY_HITL_TOKEN_RE`); en cualquiera de los dos alcanza con saber QUE
- * fue respondida — el legacy se normaliza a "Cancelar"/"Confirmar" en vez de mostrar `cancel:2:0`.
- */
-function sanitizeLegacyHitlTokens(messages: ChatMessage[]): ChatMessage[] {
-  return messages.map((message, index) => {
-    if (message.role !== 'assistant') return message;
-    if (message.hitlRespondido) return message;
-    if (clasificarChoices(message.choices) !== 'hitl') return message;
-
-    const next = messages[index + 1];
-    if (!next || next.role !== 'user') return message; // sin respuesta después -> sigue activa
-
-    const legacyMatch = LEGACY_HITL_TOKEN_RE.exec(next.text);
-    const label = legacyMatch
-      ? legacyMatch[1].toLowerCase() === 'cancel'
-        ? 'Cancelar'
-        : 'Confirmar'
-      : next.text;
-
-    return { ...message, hitlRespondido: { value: next.text, label } };
-  });
-}
-
 /** Rehidrata los mensajes persistidos de este `session_id` — best-effort (localStorage puede
  * fallar en modo privado/cuota llena, o traer basura si otro código escribió la key) y NUNCA debe
  * romper el mount: cualquier problema degrada a "sin historial", igual que `getToken` en
@@ -138,7 +112,7 @@ function loadPersistedMessages(sessionId: string): ChatMessage[] {
     const messages = Array.isArray(parsed) ? (parsed as ChatMessage[]) : [];
     // H-A4-9 — sanitizar ANTES de derivar `nextIdRef`/`seenIdsRef` (más abajo en `useChat`): la
     // migración sólo agrega el campo `hitlRespondido`, nunca cambia ids ni cantidad de mensajes.
-    return quitarAcuseContestado(sanitizeLegacyHitlTokens(messages));
+    return quitarAcuseContestado(sanitizarHitlRespondido(migrarMarcasViejas(messages)));
   } catch {
     return [];
   }
@@ -182,18 +156,7 @@ function highestSeenReplyId(messages: ChatMessage[]): number {
   return collectSeenReplyIds(messages).reduce((max, id) => Math.max(max, id), 0);
 }
 
-/**
- * Cota de historial (C6) — copia puente de `acotarHistorial` de `packages/core/src/chat/chatMachine.ts`
- * mientras este hook no converge al reducer de ahí (ver `decision_` en el buzón de coordinación:
- * `apps/copiloto-web/.../useChat.ts` es hoy una reimplementación standalone, no importa
- * `reducirChat`/`hidratarEstado`). Usa la MISMA constante importada (`MAX_MENSAJES_HISTORIAL`) para
- * que las dos copias no puedan desalinearse en el número, aunque sigan desalineadas en el código.
- *
- * `seenIds` se recorta por orden de inserción (los IDS vistos MÁS RECIENTES), independiente de qué
- * mensajes queden visibles en `messages` — igual que en `chatMachine.ts`: alinear la poda 1:1 a
- * `messages` reintroduciría un duplicado si el servidor reenvía un reply viejo por una carrera de
- * polling y ese reply ya salió de la ventana visible.
- */
+/** Copia puente de la cota del núcleo, con su misma constante. */
 function acotarMensajes(messages: ChatMessage[]): ChatMessage[] {
   return messages.slice(-MAX_MENSAJES_HISTORIAL);
 }
@@ -203,38 +166,7 @@ function acotarSeenIds(seenIds: Set<number>): Set<number> {
   return new Set([...seenIds].slice(-MAX_MENSAJES_HISTORIAL));
 }
 
-export type ChatRole = 'user' | 'assistant';
-
-export interface ChatMessage {
-  id: string;
-  role: ChatRole;
-  text: string;
-  choices?: ReplyChoice[];
-  /** Metadata de presentación del reply (gate HITL o artefacto terminal, Task 17) — la usa
-   * `hitlMapping`/`HitlCard` (kind='confirm') o `Bubble`/`ArtifactView` (otros kinds). */
-  card?: ReplyCard;
-  /** Instante del mensaje (ms epoch) — separadores de día (BL-C3). Ausente en historial viejo. */
-  creadoEn?: number;
-  /** BL-J7 (H-A3-7) — el mensaje llegó por dictado (`sendAudio`): alimenta el chip «Por voz · m:ss»
-   * en `Bubble`. Ausente en mensajes escritos o en historial viejo (no se persiste todavía). */
-  porVoz?: { duracionSeg: number };
-  /** H-A4-9 — si ESTA card HITL (mensaje `assistant` con `choices` clasificados `'hitl'`) ya fue
-   * respondida, y con qué. Ausente = todavía activa/clickeable. Se persiste con `messages` (mismo
-   * efecto de la línea 225) así sobrevive a un reload; el historial viejo sin este campo se migra al
-   * rehidratar con `sanitizeLegacyHitlTokens` (arriba). */
-  hitlRespondido?: { value: string; label: string };
-  /** HOJA — si ESTA card `requiere_conexion` (mensaje `assistant`) ya fue descartada con «Ahora
-   * no», mismo patrón que `hitlRespondido`: la marca vive DENTRO del mensaje persistido, no en un
-   * `useState<Set>` en memoria (`useConexionRequerida.ts`, versión previa) que se perdía al
-   * recargar y reabría la hoja. Ausente = sigue vigente/clickeable. */
-  conexionDescartada?: true;
-  /** E1.51 — este mensaje de la persona no llegó a salir: no se le espera respuesta. */
-  noEnviado?: true;
-  /** Con `noEnviado`: el servidor no lo aceptó, seguro. Sin esto, no se sabe. */
-  noLlego?: true;
-  /** Guardado mientras salía y sin saber cómo terminó: no se da por recibido. */
-  sinAcuse?: true;
-}
+export type { ChatMessage, ChatRole };
 
 export type SendStatus = 'idle' | 'sending' | 'waiting' | 'timeout' | 'error';
 
@@ -251,7 +183,12 @@ export interface SendOptions {
    * respuesta, marca ESE mensaje `hitlRespondido` (atómico con la burbuja nueva, ver `send` abajo)
    * para que quede deshabilitado aun después de un reload. Ausente en cualquier otro `send`. */
   hitlMessageId?: string;
+  /** El rótulo del botón que contestó la card, cuando la burbuja dice otra cosa («sí»). */
+  hitlLabel?: string;
 }
+
+/** Cuánto se espera a que la lista monte una tarjeta a la que se acaba de desplazar. */
+const ESPERA_AL_DESPLAZAR_MS = 400;
 
 export interface UseChatResult {
   messages: ChatMessage[];
@@ -270,9 +207,13 @@ export interface UseChatResult {
    * que «Ahora no» (`useConexionRequerida.ts`) sobreviva a un reload. Atómico vía `setMessages`,
    * mismo mecanismo que la marca `hitlRespondido` de `send`. */
   marcarConexionDescartada: (mensajeId: string) => void;
+  /** Guarda en el mensaje cómo terminó su tarjeta. */
+  marcarCardResuelta: (mensajeId: string, patch: PatchTarjeta) => void;
+  /** El botón de una pregunta de la app («¿Cuál guardo?»). */
+  responderPregunta: (mensajeId: string, tarjetaId: string) => void;
 }
 
-export function useChat(): UseChatResult {
+export function useChat(mostrarTarjeta?: (mensajeId: string) => void): UseChatResult {
   const sessionIdRef = useRef<string>(readOrCreateSessionId());
   // Rehidratación (fix de review): mensajes persistidos de este `session_id`, leídos una vez para
   // sembrar el estado inicial — mismo criterio "eager pero idempotente" que `readOrCreateSessionId`
@@ -298,11 +239,20 @@ export function useChat(): UseChatResult {
     setMessages(mensajesRef.current);
   }, []);
   const montadoRef = useRef(true);
+  const mostrarRef = useRef(mostrarTarjeta);
+  mostrarRef.current = mostrarTarjeta;
+  // `send` se define más abajo y lo necesita quien contesta una card de confirmar.
+  const enviarRef = useRef<(text: string, opts?: SendOptions) => Promise<void>>(async () => {});
+  const enviandoRef = useRef(false);
   const [sendStatus, setSendStatus] = useState<SendStatus>('idle');
   // `sessionId` es estado (no solo el ref) para que el header de escritorio re-renderice al
   // arrancar una conversación nueva; el ref sigue siendo la fuente de verdad de los callbacks
   // de polling (identidad estable), y `startNewSession` mantiene ambos en sync.
   const [sessionId, setSessionId] = useState<string>(sessionIdRef.current);
+
+  useEffect(() => {
+    anotarEnPantalla(tarjetasAbiertas(messages).map((t) => t.id));
+  }, [messages]);
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current !== null) {
@@ -351,16 +301,21 @@ export function useChat(): UseChatResult {
       if (!montadoRef.current || sessionIdRef.current !== sesion) return;
       nextIdRef.current = response.next_id;
 
-      const additions: ChatMessage[] = [];
-      for (const reply of response.replies) {
-        if (seenIdsRef.current.has(reply.id)) continue; // dedupe defensivo además del cursor next_id
-        seenIdsRef.current.add(reply.id);
-        additions.push({ id: `assistant-${reply.id}`, role: 'assistant', text: reply.text,
-                         choices: reply.choices, card: reply.card, creadoEn: reply.createdAt });
-      }
-      if (additions.length > 0) {
+      // dedupe defensivo además del cursor next_id
+      const nuevas = response.replies.filter((reply) => !seenIdsRef.current.has(reply.id));
+      for (const reply of nuevas) seenIdsRef.current.add(reply.id);
+      if (nuevas.length > 0) {
         seenIdsRef.current = acotarSeenIds(seenIdsRef.current);
-        actualizarMensajes((prev) => quitarAcuseContestado(acotarMensajes([...prev, ...additions])));
+        // Por el núcleo: una respuesta puede corregir una tarjeta anterior.
+        actualizarMensajes(
+          (prev) =>
+            reducirChat(hidratarEstado(sesion, prev), {
+              tipo: 'respuestas_recibidas',
+              replies: nuevas,
+              nextId: response.next_id,
+              ahora: Date.now(),
+            }).messages,
+        );
       }
       const pendiente = quedaRespuestaPendiente(mensajesRef.current, Date.now());
       if (!pendiente) stopPolling();
@@ -425,10 +380,114 @@ export function useChat(): UseChatResult {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
+  const marcarCardResuelta = useCallback(
+    (mensajeId: string, patch: PatchTarjeta) => {
+      const sesion = sessionIdRef.current;
+      const cambio = (lista: ChatMessage[]) => lista.map((m) => (m.id === mensajeId ? { ...m, ...patch } : m));
+      // En el acto y también con el chat cerrado: la respuesta de un guardado puede llegar tarde.
+      if (!montadoRef.current) return persistMessages(sesion, cambio(loadPersistedMessages(sesion)));
+      actualizarMensajes(cambio);
+      persistMessages(sesion, mensajesRef.current);
+    },
+    [actualizarMensajes],
+  );
+
+  /** La burbuja de algo que se contestó sin salir de la app. */
+  const agregarLocal = useCallback(
+    (mensaje: Pick<ChatMessage, 'text' | 'nota'>): string => {
+      const id = `user-${generateId()}`;
+      actualizarMensajes((prev) =>
+        acotarMensajes([...prev, { id, role: 'user', creadoEn: Date.now(), soloLocal: true, ...mensaje }]),
+      );
+      return id;
+    },
+    [actualizarMensajes],
+  );
+
+  /** Hace con la tarjeta lo que hace su botón. Lo que no se pudo se dice bajo la burbuja. */
+  const aplicar = useCallback(
+    async (tarjetaId: string, que: 'si' | 'no', burbujaId: string | null, dicho?: string) => {
+      const card = mensajesRef.current.find((m) => m.id === tarjetaId);
+      if (!card) return;
+      const anotar = (texto: string, id = burbujaId) => {
+        if (id != null) marcarCardResuelta(id, { nota: { texto } });
+        else agregarLocal({ text: dicho!, nota: { texto } });
+      };
+      const gate = mapearGate(card);
+      if (gate) {
+        if (enviandoRef.current) return anotar('Todavía se está mandando otra cosa. Probá de nuevo.');
+        const value = que === 'si' ? gate.confirmValue : gate.cancelValue;
+        const label = que === 'si' ? gate.confirmLabel : gate.cancelLabel;
+        await enviarRef.current(value, {
+          kind: 'callback',
+          displayText: dicho ?? label,
+          hitlMessageId: tarjetaId,
+          hitlLabel: label,
+        });
+        return;
+      }
+      const id = burbujaId ?? agregarLocal({ text: dicho! });
+      let tarjeta = tarjetaMontada(tarjetaId);
+      if (!tarjeta) {
+        mostrarRef.current?.(tarjetaId);
+        await new Promise((listo) => setTimeout(listo, ESPERA_AL_DESPLAZAR_MS));
+        tarjeta = tarjetaMontada(tarjetaId);
+      }
+      if (!tarjeta) {
+        return anotar(que === 'si' ? 'No se guardó: tocá Guardar en la tarjeta.' : 'No la descarté: tocá Cancelar en la tarjeta.', id);
+      }
+      if (que === 'no') return tarjeta.descartar();
+      const resultado: Resultado = await tarjeta.guardar();
+      if (resultado.estado === 'fallo') anotar(`No se guardó: ${resultado.motivo}`, id);
+      else if (resultado.estado === 'en_duda') anotar('No sabemos si se guardó: mirá la tarjeta.', id);
+      else if (resultado.estado === 'pregunta') {
+        anotar(resultado.texto, id);
+        mostrarRef.current?.(tarjetaId);
+      }
+    },
+    [agregarLocal, marcarCardResuelta],
+  );
+
+  const responderPregunta = useCallback(
+    (mensajeId: string, tarjetaId: string) => {
+      const que = mensajesRef.current.find((m) => m.id === mensajeId)?.nota?.que;
+      // El primer toque se lleva la pregunta: el segundo ya no la encuentra.
+      if (!que || !tarjetasAbiertas(mensajesRef.current).some((t) => t.id === tarjetaId)) return;
+      marcarCardResuelta(mensajeId, { nota: undefined });
+      void aplicar(tarjetaId, que, mensajeId);
+    },
+    [aplicar, marcarCardResuelta],
+  );
+
+  /** `true`: el mensaje contestaba una tarjeta y no sale de la app. */
+  const contestar = useCallback(
+    (texto: string): boolean => {
+      const vista = vistaAlEmpezar();
+      terminarEntrada();
+      const d = decidirRespuesta({ texto, mensajes: mensajesRef.current, vistaAlEmpezar: vista, ahora: Date.now() });
+      if (d.accion === 'servidor') return false;
+      if (d.accion === 'disparar') void aplicar(d.id, d.que, null, texto);
+      else if (d.accion === 'solo_boton') agregarLocal({ text: texto, nota: { texto: d.aviso } });
+      else agregarLocal({ text: texto, nota: { texto: d.pregunta, que: d.que, opciones: d.opciones } });
+      return true;
+    },
+    [agregarLocal, aplicar],
+  );
+
   const send = useCallback(
     async (text: string, opts?: SendOptions) => {
       const trimmed = text.trim();
       if (!trimmed) return;
+
+      // Una card de confirmar se contesta una sola vez, venga del botón o de un «sí».
+      if (opts?.hitlMessageId) {
+        const card = sanitizarHitlRespondido(mensajesRef.current).find((m) => m.id === opts.hitlMessageId);
+        if (card?.hitlRespondido) return;
+      }
+      // Contestar una tarjeta abierta es tocar su botón: no sale de la app.
+      const contestacion = (opts?.kind ?? 'text') === 'text' && !opts?.hitlMessageId && opts?.displayText == null;
+      if (contestacion && contestar(trimmed)) return;
+      const tarjetas = contestacion ? tarjetasParaEnviar(tarjetasAbiertas(mensajesRef.current), borradorDe) : undefined;
 
       stopPolling();
       const userMessage: ChatMessage = {
@@ -437,6 +496,7 @@ export function useChat(): UseChatResult {
         text: opts?.displayText ?? trimmed,
         creadoEn: Date.now(),
         sinAcuse: true,
+        ...(contestacion ? { escrito: true as const } : {}),
       };
       // H-A4-9 — si `opts.hitlMessageId` está presente, marcar ESA card `hitlRespondido` en la
       // MISMA actualización que agrega la burbuja nueva: atómico, nunca hay un render intermedio
@@ -445,13 +505,14 @@ export function useChat(): UseChatResult {
         const marked = opts?.hitlMessageId
           ? prev.map((m) =>
               m.id === opts.hitlMessageId
-                ? { ...m, hitlRespondido: { value: trimmed, label: userMessage.text } }
+                ? { ...m, hitlRespondido: { value: trimmed, label: opts.hitlLabel ?? userMessage.text } }
                 : m,
             )
           : prev;
         return acotarMensajes([...marked, userMessage]);
       });
       setSendStatus('sending');
+      enviandoRef.current = true;
 
       const sesion = sessionIdRef.current;
       try {
@@ -459,8 +520,10 @@ export function useChat(): UseChatResult {
           session_id: sesion,
           text: trimmed,
           kind: opts?.kind ?? 'text',
+          ...(tarjetas ? { tarjetas } : {}),
         });
       } catch (e) {
+        enviandoRef.current = false;
         // La web no quita la burbuja (tampoco la de una card): se marca para no esperarla.
         const noLlego = noLlegoAlServidor(e);
         enviosFallidos.set(userMessage.id, noLlego);
@@ -471,14 +534,16 @@ export function useChat(): UseChatResult {
         return;
       }
 
+      enviandoRef.current = false;
       enviosAceptados.add(userMessage.id);
       const guardados = loadPersistedMessages(sesion);
       if (guardados.length > 0) persistMessages(sesion, conAcuses(guardados));
       actualizarMensajes(conAcuses);
       startWaitingForReply();
     },
-    [startWaitingForReply, retomarEspera, stopPolling, actualizarMensajes],
+    [startWaitingForReply, retomarEspera, stopPolling, actualizarMensajes, contestar],
   );
+  enviarRef.current = send;
 
   /**
    * Sube una nota de voz grabada (Task 19, FASE 4). A diferencia de `send`, el mensaje de usuario
@@ -531,6 +596,7 @@ export function useChat(): UseChatResult {
         // best-effort — si localStorage falla, igual reseteamos el estado en memoria.
       }
     }
+    reiniciarTarjetas(); // lo corregido a mano era de la conversación que se descarta
     // PODA (BL-V32): el guard A (`resolucionCardPropuesta.ts`) nunca borraba — sin esto, las
     // marcas de resolución de los mensajes de la sesión que se descarta quedaban huérfanas para
     // siempre. `prev` (no una dependencia de closure) para no arrastrar un `messages` desactualizado.
@@ -546,5 +612,15 @@ export function useChat(): UseChatResult {
     actualizarMensajes((prev) => prev.map((m) => (m.id === mensajeId ? { ...m, conexionDescartada: true } : m)));
   }, [actualizarMensajes]);
 
-  return { messages, sendStatus, send, sendAudio, sessionId, startNewSession, marcarConexionDescartada };
+  return {
+    messages,
+    sendStatus,
+    send,
+    sendAudio,
+    sessionId,
+    startNewSession,
+    marcarConexionDescartada,
+    marcarCardResuelta,
+    responderPregunta,
+  };
 }

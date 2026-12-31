@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import type { PresupuestoPropuesto } from '@copiloto/core';
+import type { ChatMessage, PresupuestoPropuesto } from '@copiloto/core';
 
 import { Recibo, Surface } from '../../design-system';
 import { FormularioPresupuesto } from '../presupuestos/FormularioPresupuesto';
@@ -38,7 +38,7 @@ import './chat.css';
  * conocida y aceptada: no cruza dispositivos (si el emprendedor guarda en el celu y abre la PWA en la
  * PC, ve la card editable de nuevo ahí) — el propio contrato la da por buena para este alcance.
  */
-type Estado = 'editando' | 'guardado' | 'descartado';
+type Estado = 'editando' | 'guardado' | 'descartado' | 'en_duda';
 
 type Resolucion = { estado: 'guardado'; numero: number | null } | { estado: 'descartado' };
 
@@ -64,14 +64,36 @@ export interface TarjetaPresupuestoPropuestoProps {
   /** El `id` del `ChatMessage` que trae esta card (`assistant-<reply.id>`, ver `useChat.ts`) — clave
    *  del guard cross-reload de arriba. Estable entre reload/rehidratación; distinto por cada dictado. */
   mensajeId: string;
+  /** `mensaje.presupuestoResuelto`. Ausente = sigue abierta. */
+  resuelto?: ChatMessage['presupuestoResuelto'];
+  /** Guarda la resolución en el mensaje. */
+  onResolver?: (resuelto: NonNullable<ChatMessage['presupuestoResuelto']>) => void;
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  idClave?: string;
 }
 
-export function TarjetaPresupuestoPropuesto({ propuesta, mensajeId }: TarjetaPresupuestoPropuestoProps) {
-  const [estado, setEstado] = useState<Estado>(() => leerResolucion(mensajeId)?.estado ?? 'editando');
-  const [numero, setNumero] = useState<number | null>(() => {
+export function TarjetaPresupuestoPropuesto({
+  propuesta,
+  mensajeId,
+  resuelto,
+  onResolver,
+  altaSinConfirmar,
+  onAltaSinConfirmar,
+  idClave,
+}: TarjetaPresupuestoPropuestoProps) {
+  const [local, setEstado] = useState<Estado>(() => leerResolucion(mensajeId)?.estado ?? 'editando');
+  const [numeroLocal, setNumero] = useState<number | null>(() => {
     const previa = leerResolucion(mensajeId);
     return previa?.estado === 'guardado' ? previa.numero : null;
   });
+  // Manda lo que dice el mensaje.
+  const estado = resuelto?.estado ?? local;
+  const numero = resuelto?.estado === 'guardado' ? resuelto.numero : numeroLocal;
+
+  if (estado === 'en_duda') {
+    return <Recibo testId="presupuesto-propuesto-en-duda" titulo="No sabemos si se guardó: mirá en Presupuestos." />;
+  }
 
   if (estado === 'guardado') {
     return (
@@ -97,6 +119,13 @@ export function TarjetaPresupuestoPropuesto({ propuesta, mensajeId }: TarjetaPre
         </p>
         <FormularioPresupuesto
           mensajeId={mensajeId}
+          altaSinConfirmar={altaSinConfirmar}
+          onAltaSinConfirmar={onAltaSinConfirmar}
+          idClave={idClave}
+          onEnDuda={() => {
+            setEstado('en_duda');
+            onResolver?.({ estado: 'en_duda' });
+          }}
           iniciales={{
             concepto: propuesta.concepto,
             receptor: {
@@ -111,10 +140,12 @@ export function TarjetaPresupuestoPropuesto({ propuesta, mensajeId }: TarjetaPre
             guardarResolucion(mensajeId, { estado: 'guardado', numero: p.numero });
             setNumero(p.numero);
             setEstado('guardado');
+            onResolver?.({ estado: 'guardado', numero: p.numero, id: p.id });
           }}
           onCancelar={() => {
             guardarResolucion(mensajeId, { estado: 'descartado' });
             setEstado('descartado');
+            onResolver?.({ estado: 'descartado' });
           }}
         />
       </Surface>

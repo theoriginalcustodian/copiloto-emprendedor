@@ -1,10 +1,11 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef, type FormEvent, type PointerEvent } from 'react';
 
 import { tomarPendiente } from '@copiloto/core';
 
 import { Composer } from './Composer';
 import { MessageList } from './MessageList';
 import { SheetRequiereConexion } from './SheetRequiereConexion';
+import { empezarEntrada, terminarEntrada } from './tarjetasMontadas';
 import { useChat } from './useChat';
 import { useConexionRequerida } from './useConexionRequerida';
 import './chat.css';
@@ -57,9 +58,12 @@ export function ChatScreen({
   onAbrirCliente,
   onFacturar,
 }: ChatScreenProps = {}) {
-  const { messages, sendStatus, send, marcarConexionDescartada } = useChat();
+  const mostrarRef = useRef<((mensajeId: string) => void) | null>(null);
+  const mostrarTarjeta = useCallback((mensajeId: string) => mostrarRef.current?.(mensajeId), []);
+  const { messages, sendStatus, send, marcarConexionDescartada, marcarCardResuelta, responderPregunta } =
+    useChat(mostrarTarjeta);
   const isDesktop = variant === 'desktop';
-  const ultimoPropio = messages.filter((m) => m.role === 'user').pop();
+  const ultimoPropio = messages.filter((m) => m.role === 'user' && !m.soloLocal).pop();
   // Por la marca y no por `avisosDeEnvio`: cuando llega la respuesta, el envío sigue en `error` y no debe invitar a repetir.
   const envioEnDuda = ultimoPropio?.noEnviado === true && !ultimoPropio.noLlego;
   // K-11 / BL-J8: gate `requiere_conexion` → sheet en contexto; al volver de conectar se reenvía el
@@ -85,8 +89,19 @@ export function ChatScreen({
     [send],
   );
 
+  // Lo que estaba en pantalla al empezar a escribir o a grabar es lo único que un «sí» puede contestar.
+  function alEscribir(event: FormEvent<HTMLDivElement>) {
+    const campo = event.target as HTMLTextAreaElement;
+    if (!campo.classList.contains('composer__input')) return;
+    if (campo.value === '') terminarEntrada();
+    else empezarEntrada();
+  }
+  function alTocar(event: PointerEvent<HTMLDivElement>) {
+    if ((event.target as HTMLElement).closest('.composer button:not([type="submit"])')) empezarEntrada();
+  }
+
   return (
-    <div className="app-frame chat-screen" data-testid="chat-screen">
+    <div className="app-frame chat-screen" data-testid="chat-screen" onChange={alEscribir} onPointerDownCapture={alTocar}>
       <MessageList
         messages={messages}
         sendStatus={sendStatus}
@@ -97,6 +112,9 @@ export function ChatScreen({
         sessionMarker={isDesktop ? undefined : 'SESIÓN ACTIVA · HOY'}
         onAbrirCliente={onAbrirCliente}
         onFacturar={onFacturar}
+        onResolverTarjeta={marcarCardResuelta}
+        onResponder={responderPregunta}
+        mostrarRef={mostrarRef}
       />
       <Composer sendStatus={sendStatus} onSend={handleSend} envioEnDuda={envioEnDuda} />
       <SheetRequiereConexion
