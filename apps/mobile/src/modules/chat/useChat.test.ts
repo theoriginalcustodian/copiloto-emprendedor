@@ -306,10 +306,11 @@ describe('useChat (hook de efectos, fork mobile de DocuMed sin voz/cliente activ
 
     it('después de escribir, el toque no sale y lo escrito queda como escrito', async () => {
       const { result, unmount } = await conCard();
-      await act(async () => void (await result.current.send('Confirmar')));
+      // #523: un «sí» solo ya no sale al servidor; acá va un mensaje que no es una confirmación.
+      await act(async () => void (await result.current.send('Confirmar mañana')));
       await act(async () => void (await result.current.send('confirm:0:0', tocar)));
       expect(api.sendChat).toHaveBeenCalledTimes(1);
-      expect(result.current.estado?.messages[1]).toMatchObject({ text: 'Confirmar', escrito: true });
+      expect(result.current.estado?.messages[1]).toMatchObject({ text: 'Confirmar mañana', escrito: true });
       unmount();
     });
 
@@ -328,7 +329,7 @@ describe('useChat (hook de efectos, fork mobile de DocuMed sin voz/cliente activ
     it('si lo escrito seguro no llegó, la tarjeta vuelve a valer y se confirma', async () => {
       const { result, unmount } = await conCard();
       jest.mocked(api.sendChat).mockRejectedValueOnce(new ApiError(422, 'x'));
-      await act(async () => void (await result.current.send('sí, dale')));
+      await act(async () => void (await result.current.send('sí, pero mañana')));
       expect(result.current.estado?.messages[1]).toMatchObject({ noLlego: true });
       await act(async () => void (await result.current.send('confirm:0:0', tocar)));
       expect(api.sendChat).toHaveBeenCalledTimes(2);

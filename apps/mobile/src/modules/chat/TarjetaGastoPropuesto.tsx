@@ -34,7 +34,7 @@ import { TarjetaPropuestaShell, TarjetaPropuestaTerminal } from './TarjetaPropue
  * `useChat().marcarCardResuelta`.
  */
 
-type Estado = 'editando' | 'guardado' | 'descartado';
+type Estado = 'editando' | 'guardado' | 'descartado' | 'en_duda';
 
 export interface TarjetaGastoPropuestoProps {
   propuesta: GastoPropuesto;
@@ -50,6 +50,10 @@ export interface TarjetaGastoPropuestoProps {
    * idempotencia lo omiten sin romper nada.
    */
   mensajeId?: string;
+  /** Guardado sin confirmar, guardado en el mensaje. */
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  idClave?: string;
   testID?: string;
 }
 
@@ -58,6 +62,9 @@ export function TarjetaGastoPropuesto({
   resuelto,
   onResolver,
   mensajeId,
+  altaSinConfirmar,
+  onAltaSinConfirmar,
+  idClave,
   testID = 'gasto-propuesto',
 }: TarjetaGastoPropuestoProps) {
   const [estado, setEstado] = useState<Estado>(resuelto?.estado ?? 'editando');
@@ -70,6 +77,12 @@ export function TarjetaGastoPropuesto({
         tono="exito"
         texto={`Gasto anotado${guardado != null ? `: ${formatearImporte(guardado)}` : ''}`}
       />
+    );
+  }
+
+  if (estado === 'en_duda') {
+    return (
+      <TarjetaPropuestaTerminal testID={`${testID}-en-duda`} tono="tenue" texto="No sabemos si se guardó: mirá en Gastos." />
     );
   }
 
@@ -102,6 +115,13 @@ export function TarjetaGastoPropuesto({
           onResolver?.({ estado: 'descartado' });
         }}
         mensajeId={mensajeId}
+        altaSinConfirmar={altaSinConfirmar}
+        onAltaSinConfirmar={onAltaSinConfirmar}
+        onEnDuda={() => {
+          setEstado('en_duda');
+          onResolver?.({ estado: 'en_duda' });
+        }}
+        idClave={idClave}
         resumido
         testID={`${testID}-formulario`}
       />

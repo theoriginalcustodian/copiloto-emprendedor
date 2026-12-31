@@ -80,17 +80,18 @@ export interface ChatMessage {
    * mensaje, no en una clave `AsyncStorage` separada — la fuga que tenía ESE mecanismo (patrón A,
    * mobile no poda esas claves) es la razón por la que `TarjetaPresupuestoPropuesto` migró a este
    * mismo patrón (`presupuestoResuelto`, abajo) en la misma tanda que esta card. */
-  gastoResuelto?: { estado: 'guardado'; monto: string } | { estado: 'descartado' };
+  gastoResuelto?: { estado: 'guardado'; monto: string } | { estado: 'descartado' } | { estado: 'en_duda' };
   /** GUARDM parte 2 — mismo mecanismo que `gastoResuelto`, para `ingreso_propuesto`
    * (`TarjetaIngresoPropuesto.tsx`). */
-  ingresoResuelto?: { estado: 'guardado'; monto: string } | { estado: 'descartado' };
+  ingresoResuelto?: { estado: 'guardado'; monto: string } | { estado: 'descartado' } | { estado: 'en_duda' };
   /** GUARDM parte 2 — mismo mecanismo que `gastoResuelto`, para `cliente_propuesto`
    * (`TarjetaClientePropuesto.tsx`) — 3 salidas terminales en vez de 2, porque el 409 por documento
    * ("ya existe") no es ni guardado ni descartado. */
   clienteResuelto?:
     | { estado: 'guardado'; cliente: Cliente }
     | { estado: 'ya_existe'; duplicado: DuplicadoCliente }
-    | { estado: 'descartado' };
+    | { estado: 'descartado' }
+    | { estado: 'en_duda' };
   /** GUARDM parte 2 — mismo mecanismo, para `factura_propuesta` (`TarjetaFacturaPropuesta.tsx`).
    * Sólo hay un camino terminal real: `emitida` (emitir es un acto fiscal irreversible; "Completar a
    * mano" navega afuera sin cambiar el estado de esta card, así que NO tiene marca — ver docstring de
@@ -104,7 +105,18 @@ export interface ChatMessage {
    * pero mobile no tiene ningún mecanismo de poda para esas claves (a diferencia de la web, que ya
    * podó su propio patrón A), así que cada mensaje resuelto deja una clave que nunca se borra. Patrón
    * B no tiene nada que podar: la marca vive y muere con el mensaje persistido. */
-  presupuestoResuelto?: { estado: 'guardado'; numero: number | null; id?: number } | { estado: 'descartado' };
+  presupuestoResuelto?:
+    | { estado: 'guardado'; numero: number | null; id?: number }
+    | { estado: 'descartado' }
+    | { estado: 'en_duda' };
+  /** Contestó una tarjeta sin salir de la app: el servidor no la vio y no se le espera respuesta. */
+  soloLocal?: true;
+  /** Lo que la app dice debajo de este mensaje, y los botones de su pregunta. */
+  nota?: { texto: string; que?: 'si' | 'no'; opciones?: { id: string; etiqueta: string }[] };
+  /** El id del mensaje cuya tarjeta corrigió a ésta. */
+  reemplazadaPor?: string;
+  /** Salió un alta desde esta tarjeta y no se sabe si quedó guardada. */
+  altaSinConfirmar?: true;
   /** Lo escribió la persona: no salió de tocar un botón, aunque diga lo mismo que uno. */
   escrito?: true;
   /** Foto de un ticket: no es un turno de la conversación, así que no contesta la card que estaba abierta. */
@@ -116,6 +128,19 @@ export interface ChatMessage {
   /** Guardado mientras salía y sin saber cómo terminó (la app se cerró): no se da por recibido. */
   sinAcuse?: true;
 }
+
+export type PatchTarjeta = Partial<
+  Pick<
+    ChatMessage,
+    | 'gastoResuelto'
+    | 'ingresoResuelto'
+    | 'clienteResuelto'
+    | 'facturaResuelta'
+    | 'presupuestoResuelto'
+    | 'altaSinConfirmar'
+    | 'nota'
+  >
+>;
 
 export type SendStatus = 'idle' | 'sending' | 'waiting' | 'timeout' | 'error';
 
@@ -213,6 +238,8 @@ export type EventoChat =
   /** Una tanda de `GET /reply`. `nextId` avanza SIEMPRE (incluso sin novedades); los `replies` que
    * el reducer ya vio (por `seenIds`) se descartan en silencio. */
   | { tipo: 'respuestas_recibidas'; replies: ReplyMessage[]; nextId: number; ahora?: number }
+  /** Lo que se estaba por mandar se resolvió en la app: no sale nada. */
+  | { tipo: 'envio_descartado'; ahora: number }
   /** Venció `WAIT_TIMEOUT_MS` sin respuesta. */
   | { tipo: 'tiempo_agotado' }
   /** K-11 / BL-J8 Parte 1 (mobile) — «Ahora no» en el sheet de conexión. A diferencia de
@@ -228,12 +255,7 @@ export type EventoChat =
   | {
       tipo: 'tarjeta_resuelta';
       mensajeId: string;
-      patch: Partial<
-        Pick<
-          ChatMessage,
-          'gastoResuelto' | 'ingresoResuelto' | 'clienteResuelto' | 'facturaResuelta' | 'presupuestoResuelto'
-        >
-      >;
+      patch: PatchTarjeta;
     }
   /** Arranca una conversación nueva: el caller ya generó el `session_id` y ya limpió la
    * persistencia vieja (efectos) — acá sólo se resetea el estado en memoria. */
@@ -342,13 +364,13 @@ export type AvisoDeEnvio = 'no_se_envio' | 'no_se_sabe';
  * pintar, sin tocar la marca. Mismo criterio que `quitarAcuseContestado`: ante la duda, el aviso queda.
  */
 export function avisosDeEnvio(
-  mensajes: readonly Pick<ChatMessage, 'id' | 'role' | 'card' | 'noEnviado' | 'noLlego'>[],
+  mensajes: readonly Pick<ChatMessage, 'id' | 'role' | 'card' | 'noEnviado' | 'noLlego' | 'soloLocal'>[],
 ): ReadonlyMap<string, AvisoDeEnvio> {
   let pendientes = 0;
   let contestadoHasta = -1;
   mensajes.forEach((m, i) => {
     if (m.role === 'user') {
-      if (!m.noLlego) pendientes += 1;
+      if (!m.noLlego && !m.soloLocal) pendientes += 1;
     } else if (m.card?.kind !== 'actividad_registrada' && pendientes > 0) {
       pendientes -= 1;
       if (pendientes === 0) contestadoHasta = i;
@@ -376,13 +398,13 @@ export const LIMITE_ESPERA_MS = 30 * 60_000;
  * sola respuesta. `actividad_registrada` es un aviso por un guardado: no contesta a nadie.
  */
 export function quedaRespuestaPendiente(
-  mensajes: readonly Pick<ChatMessage, 'role' | 'creadoEn' | 'noEnviado' | 'card'>[],
+  mensajes: readonly Pick<ChatMessage, 'role' | 'creadoEn' | 'noEnviado' | 'card' | 'soloLocal'>[],
   ahora: number,
 ): boolean {
   let pendientes = 0;
   for (const m of mensajes) {
     if (m.role === 'user') {
-      if (!m.noEnviado && m.creadoEn !== undefined && ahora - m.creadoEn < LIMITE_ESPERA_MS) pendientes += 1;
+      if (!m.noEnviado && !m.soloLocal && m.creadoEn !== undefined && ahora - m.creadoEn < LIMITE_ESPERA_MS) pendientes += 1;
     } else if (m.card?.kind !== 'actividad_registrada') {
       pendientes = Math.max(0, pendientes - 1);
     }
@@ -394,13 +416,13 @@ export function quedaRespuestaPendiente(
  * E1.66 — saca `sinAcuse` de lo que ya tiene respuesta: si contestó, lo recibió. El servidor atiende en orden, así
  * que vale recién cuando no queda ninguna pregunta anterior sin contestar. Ante la duda, la marca queda.
  */
-export function quitarAcuseContestado<M extends { role: string; card?: { kind?: string }; sinAcuse?: true }>(
+export function quitarAcuseContestado<M extends { role: string; card?: { kind?: string }; sinAcuse?: true; soloLocal?: true }>(
   mensajes: M[],
 ): M[] {
   let pendientes = 0;
   let contestadoHasta = -1;
   mensajes.forEach((m, i) => {
-    if (m.role === 'user') pendientes += 1;
+    if (m.role === 'user') pendientes += m.soloLocal ? 0 : 1;
     else if (m.card?.kind !== 'actividad_registrada' && pendientes > 0) {
       pendientes -= 1;
       if (pendientes === 0) contestadoHasta = i;
@@ -417,6 +439,25 @@ export function quitarAcuse<M extends { sinAcuse?: true }>(mensaje: M): M {
 /** E1.51 — sin nada pendiente la espera termina; `sending` y `error` no se tocan. */
 export function estadoTrasConsulta(actual: SendStatus, quedaPendiente: boolean): SendStatus {
   return !quedaPendiente && (actual === 'waiting' || actual === 'timeout') ? 'idle' : actual;
+}
+
+/** Lo que una corrección no recibe de vuelta del servidor y hereda de la tarjeta anterior. */
+const HEREDADOS = ['renglones', 'monto_sugerido', 'monto_visto', 'fecha_leida'];
+
+function aplicarCorrecciones(mensajes: ChatMessage[], nuevos: readonly ChatMessage[]): ChatMessage[] {
+  let lista = mensajes;
+  for (const nuevo of nuevos) {
+    const data = nuevo.card?.data as Record<string, unknown> | undefined;
+    const anterior = lista.find((m) => m.id === data?.reemplaza && m.card?.kind === nuevo.card?.kind);
+    if (!data || !anterior || anterior.id === nuevo.id) continue;
+    const previa = (anterior.card?.data ?? {}) as Record<string, unknown>;
+    const heredado = Object.fromEntries(HEREDADOS.filter((k) => previa[k] !== undefined).map((k) => [k, previa[k]]));
+    lista = lista.map((m) => {
+      if (m.id === anterior.id) return { ...m, reemplazadaPor: nuevo.id };
+      return m.id === nuevo.id ? { ...m, card: { ...m.card, data: { ...heredado, ...data } } } : m;
+    });
+  }
+  return lista;
 }
 
 function revertirRespuestaHitl(
@@ -489,6 +530,9 @@ export function reducirChat(estado: EstadoChat, evento: EventoChat): EstadoChat 
       };
     }
 
+    case 'envio_descartado':
+      return { ...estado, sendStatus: quedaRespuestaPendiente(estado.messages, evento.ahora) ? 'waiting' : 'idle' };
+
     case 'conexion_descartada':
       // Sólo marca el mensaje `evento.mensajeId` — inmutable, spread, mismo patrón que
       // `mensaje_usuario_agregado` usa para marcar `hitlRespondido` en un mensaje previo.
@@ -539,7 +583,10 @@ export function reducirChat(estado: EstadoChat, evento: EventoChat): EstadoChat 
         // El cursor avanza igual aunque no haya novedades — un poll vacío no es un no-op completo.
         return { ...estado, nextId: evento.nextId, sendStatus: estadoCon(estado.messages, estado.sendStatus) };
       }
-      const { messages, seenIds } = acotarHistorial([...estado.messages, ...additions], [...seen]);
+      const { messages, seenIds } = acotarHistorial(
+        aplicarCorrecciones([...estado.messages, ...additions], additions),
+        [...seen],
+      );
       return {
         ...estado,
         messages: quitarAcuseContestado(messages),

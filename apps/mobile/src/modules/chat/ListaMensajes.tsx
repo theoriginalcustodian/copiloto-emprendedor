@@ -1,4 +1,4 @@
-import { forwardRef, memo, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import { forwardRef, memo, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { ScrollView } from 'react-native';
@@ -9,6 +9,11 @@ import { ArrastreCuerpoContext, TOLERANCIA_TOPE } from '../../shell/arrastreCuer
 
 import {
   avisosDeEnvio,
+  bloqueoDeCorreccion,
+  idOriginal,
+  nombreDeTarjeta,
+  tarjetasAbiertas,
+  type PatchTarjeta,
   type AvisoDeEnvio,
   clasificarChoices,
   desenlaceGate,
@@ -53,6 +58,10 @@ import { TarjetaFacturaPropuesta } from './TarjetaFacturaPropuesta';
 import { TarjetaGastoPropuesto } from './TarjetaGastoPropuesto';
 import { TarjetaIngresoPropuesto } from './TarjetaIngresoPropuesto';
 import { TarjetaPresupuestoPropuesto } from './TarjetaPresupuestoPropuesto';
+import { TarjetaPropuestaTerminal } from './TarjetaPropuestaShell';
+import { anotarPreguntaCerrada, borradorDe } from './tarjetasMontadas';
+import { FilaBotones } from '../../theme/glass/campos';
+import { ACOMODAR_MS } from '../../theme/glass/campos/ScrollFormulario';
 
 /**
  * El contrato, debajo del rodillo. Es lo único fijo del vacío.
@@ -133,15 +142,9 @@ export interface ListaMensajesProps {
    * Opcional: `PantallaSoporte.tsx` (hilo de soporte) y algún test montan `ListaMensajes` sin ninguna
    * de las 5 cards de propuesta posibles en sus mensajes — ahí no hay nada que persistir y no vale
    * forzarles un callback que nunca van a necesitar. Sin ella, `FilaMensaje` usa un no-op. */
-  onResolverTarjeta?: (
-    mensajeId: string,
-    patch: Partial<
-      Pick<
-        ChatMessage,
-        'gastoResuelto' | 'ingresoResuelto' | 'clienteResuelto' | 'facturaResuelta' | 'presupuestoResuelto'
-      >
-    >,
-  ) => void;
+  /** El botón de una pregunta de la app. */
+  onResponder?: (mensajeId: string, tarjetaId: string) => void;
+  onResolverTarjeta?: (mensajeId: string, patch: PatchTarjeta) => void;
 }
 
 /**
@@ -327,6 +330,11 @@ interface FilaMensajeProps {
   mensaje: ChatMessage;
   onChoice: ListaMensajesProps['onChoice'];
   onResolverTarjeta: ListaMensajesProps['onResolverTarjeta'];
+  onResponder?: (mensajeId: string, tarjetaId: string) => void;
+  /** De qué mensaje sale la clave de reintento: el primero de una cadena de correcciones. */
+  idClave?: string;
+  /** Por qué esta corrección no ofrece guardar. */
+  bloqueo?: string | null;
   /** fact-voz (d) — este mensaje es el propio sin confirmar (envío en vuelo o fallido): sin «recibido». */
   sinConfirmar?: boolean;
   /** Qué decir bajo un mensaje propio que falló (`avisosDeEnvio`). */
@@ -345,8 +353,63 @@ interface FilaMensajeProps {
  * cambia SI el `renderItem` no es una arrow function inline (si lo fuera, `React.memo` no podría
  * comparar props y memoizar no serviría de nada) — de ahí que viva afuera, no inline en el JSX.
  */
+/** Lo que las cuatro tarjetas que se guardan reciben del mensaje, además de su resolución. */
+function alta(
+  mensaje: ChatMessage,
+  idClave: string | undefined,
+  onResolverTarjeta: NonNullable<ListaMensajesProps['onResolverTarjeta']>,
+) {
+  return {
+    idClave,
+    altaSinConfirmar: mensaje.altaSinConfirmar,
+    onAltaSinConfirmar: (si: boolean) => onResolverTarjeta(mensaje.id, { altaSinConfirmar: si ? true : undefined }),
+  };
+}
+
+/** Lo que la app contesta bajo un mensaje. Los botones esperan a que la pantalla se acomode. */
+function NotaDeRespuesta({
+  nota,
+  onElegir,
+}: {
+  nota: NonNullable<ChatMessage['nota']>;
+  onElegir: (tarjetaId: string) => void;
+}) {
+  const tema = useTema();
+  const [quieta, setQuieta] = useState(false);
+  const hayOpciones = (nota.opciones?.length ?? 0) > 0;
+  useEffect(() => {
+    if (!hayOpciones) return;
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => {
+      clearTimeout(t);
+      anotarPreguntaCerrada();
+    };
+  }, [hayOpciones]);
+  return (
+    <View testID="chat-nota" style={{ alignSelf: 'flex-end', maxWidth: '82%', gap: 6, marginTop: 6 }}>
+      <Text accessibilityRole="alert" style={{ color: tema.color.texto, fontSize: tema.tipo.chico }}>
+        {nota.texto}
+      </Text>
+      {hayOpciones && (
+        <FilaBotones
+          testID="chat-nota-opciones"
+          botones={nota.opciones!.map((o) => ({
+            etiqueta: o.etiqueta,
+            onPress: () => onElegir(o.id),
+            deshabilitado: !quieta,
+            testID: `chat-nota-opcion-${o.id}`,
+          }))}
+        />
+      )}
+    </View>
+  );
+}
+
 const FilaMensaje = memo(function FilaMensaje({
   mensaje,
+  onResponder,
+  idClave,
+  bloqueo = null,
   onChoice,
   onResolverTarjeta = () => {},
   sinConfirmar = false,
@@ -358,15 +421,25 @@ const FilaMensaje = memo(function FilaMensaje({
     // El dictado del emprendedor SIEMPRE llega acá, antes de toda rama de card: lo que una card reemplaza es
     // el render del mensaje del ASISTENTE, nunca el del usuario.
     return (
-      <Burbuja
-        role="user"
-        text={mensaje.text}
-        porVoz={mensaje.porVoz}
-        recibido={!sinConfirmar && !mensaje.noEnviado && !mensaje.sinAcuse}
-        hora={formatearHoraDeMensaje(mensaje.creadoEn)}
-        aviso={aviso}
-      />
+      <>
+        <Burbuja
+          role="user"
+          text={mensaje.text}
+          porVoz={mensaje.porVoz}
+          recibido={!sinConfirmar && !mensaje.noEnviado && !mensaje.sinAcuse && !mensaje.soloLocal}
+          hora={formatearHoraDeMensaje(mensaje.creadoEn)}
+          aviso={aviso}
+        />
+        {mensaje.nota && <NotaDeRespuesta nota={mensaje.nota} onElegir={(id) => onResponder?.(mensaje.id, id)} />}
+      </>
     );
+  }
+
+  if (mensaje.reemplazadaPor) {
+    return <TarjetaPropuestaTerminal testID="tarjeta-corregida" tono="tenue" texto="Corregida más abajo." />;
+  }
+  if (bloqueo != null) {
+    return <TarjetaPropuestaTerminal testID="tarjeta-bloqueada" tono="tenue" texto={bloqueo} />;
   }
 
   // El gasto dictado va ANTES del gate: es una card propia y no lleva `choices`, así que
@@ -383,6 +456,7 @@ const FilaMensaje = memo(function FilaMensaje({
         propuesta={propuesta}
         resuelto={mensaje.gastoResuelto}
         mensajeId={mensaje.id}
+        {...alta(mensaje, idClave, onResolverTarjeta)}
         onResolver={(patch) => onResolverTarjeta(mensaje.id, { gastoResuelto: patch })}
       />
     );
@@ -401,6 +475,7 @@ const FilaMensaje = memo(function FilaMensaje({
         texto={mensaje.text}
         resuelto={mensaje.clienteResuelto}
         mensajeId={mensaje.id}
+        {...alta(mensaje, idClave, onResolverTarjeta)}
         onResolver={(patch) => onResolverTarjeta(mensaje.id, { clienteResuelto: patch })}
       />
     );
@@ -414,6 +489,7 @@ const FilaMensaje = memo(function FilaMensaje({
         propuesta={ingresoPropuesto}
         resuelto={mensaje.ingresoResuelto}
         mensajeId={mensaje.id}
+        {...alta(mensaje, idClave, onResolverTarjeta)}
         onResolver={(patch) => onResolverTarjeta(mensaje.id, { ingresoResuelto: patch })}
       />
     );
@@ -428,6 +504,7 @@ const FilaMensaje = memo(function FilaMensaje({
         propuesta={presupuestoPropuesto}
         mensajeId={mensaje.id}
         resuelto={mensaje.presupuestoResuelto}
+        {...alta(mensaje, idClave, onResolverTarjeta)}
         onResolver={(patch) => onResolverTarjeta(mensaje.id, { presupuestoResuelto: patch })}
       />
     );
@@ -562,6 +639,26 @@ const FilaMensaje = memo(function FilaMensaje({
   return <Burbuja role="assistant" text={mensaje.text} />;
 });
 
+/** El recordatorio sale del estado de las tarjetas, no de lo que diga el asistente. */
+function recordatorios(messages: readonly ChatMessage[]): ReadonlyMap<string, string> {
+  const abiertas = new Map(
+    tarjetasAbiertas(messages)
+      .filter((t) => t.regla.si === 'guardar')
+      .map((t) => [t.id, t]),
+  );
+  const textos = new Map<string, string>();
+  const pendientes: string[] = [];
+  for (const m of messages) {
+    if (m.role !== 'assistant') continue;
+    const abierta = abiertas.get(m.id);
+    if (abierta) pendientes.push(nombreDeTarjeta({ tipo: abierta.tipo, data: { ...abierta.data, ...borradorDe(m.id) } }));
+    else if (pendientes.length > 0 && m.card?.kind !== 'actividad_registrada') {
+      textos.set(m.id, `Sin guardar: ${pendientes.join(', ')}`);
+    }
+  }
+  return textos;
+}
+
 /**
  * Lista de mensajes — fork mobile de `ListaMensajes.tsx` de DocuMed. Por mensaje decide qué
  * renderizar (ver `FilaMensaje`):
@@ -611,7 +708,7 @@ export function siguePegado(
 
 export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProps>(
   function ListaMensajes(
-    { messages, onChoice, onResolverTarjeta, ejemplos, vacio = 'completo', pie, margenInferior = 0, margenSuperior = 0, sendStatus, onVolverDelRecibo, volverDesdeIndice },
+    { messages, onChoice, onResolverTarjeta, onResponder, ejemplos, vacio = 'completo', pie, margenInferior = 0, margenSuperior = 0, sendStatus, onVolverDelRecibo, volverDesdeIndice },
     refExterno,
   ) {
     const tema = useTema();
@@ -669,6 +766,8 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
 
     const avisos = useMemo(() => avisosDeEnvio(messages), [messages]);
 
+    const sinGuardar = useMemo(() => recordatorios(messages), [messages]);
+
     // SM-D1: el último mensaje del hilo — el único cuyos `choices` siguen esperando respuesta.
     const idUltimo = messages.length > 0 ? messages[messages.length - 1].id : null;
 
@@ -709,6 +808,9 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
           )}
           <FilaMensaje
             mensaje={item}
+            onResponder={onResponder}
+            idClave={idOriginal(messages, item.id)}
+            bloqueo={item.role === 'assistant' ? bloqueoDeCorreccion(messages, item.id) : null}
             onChoice={onChoice}
             onResolverTarjeta={onResolverTarjeta}
             sinConfirmar={item.id === idSinConfirmar}
@@ -716,9 +818,14 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
             onVolverDelRecibo={idsConSalida?.has(item.id) ? onVolverDelRecibo : undefined}
             ultimo={item.id === idUltimo}
           />
+          {sinGuardar.has(item.id) && (
+            <Text testID="chat-sin-guardar" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico, marginTop: 4 }}>
+              {sinGuardar.get(item.id)}
+            </Text>
+          )}
         </View>
       ),
-      [onChoice, onResolverTarjeta, separadores, tema, idSinConfirmar, avisos, idsConSalida, onVolverDelRecibo, idUltimo, messages, alMedirLaUltima],
+      [onChoice, onResolverTarjeta, onResponder, sinGuardar, separadores, tema, idSinConfirmar, avisos, idsConSalida, onVolverDelRecibo, idUltimo, messages, alMedirLaUltima],
     );
     const keyExtractor = useCallback((item: ChatMessage) => item.id, []);
 
@@ -746,6 +853,10 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
       <FlatList
         testID="lista-mensajes"
         ref={listRef}
+        // Ir a una tarjeta lejana: sin alto conocido se aproxima, y con eso la lista la monta.
+        onScrollToIndexFailed={({ index, averageItemLength }) =>
+          listRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
+        }
         onScroll={alScrollear}
         onContentSizeChange={alCambiarAlto}
         // El teclado o el dock achican la lista: si estaba en el fondo, sigue en el fondo.

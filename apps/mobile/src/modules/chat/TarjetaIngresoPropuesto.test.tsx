@@ -228,7 +228,8 @@ describe('TarjetaIngresoPropuesto', () => {
       expect(screen.queryByTestId('ingreso-propuesto-guardado')).toBeNull();
     });
 
-    it('si cancela con el pedido en vuelo y el servidor lo anota igual, termina diciendo que está anotado', async () => {
+    // E1.168, decisión 7: con el pedido en curso «Cancelar» ya no dice «No lo anotamos».
+    it('si cancela con el pedido en vuelo, pide esperar y decide la respuesta', async () => {
       let responder: (v: Awaited<ReturnType<typeof registrarIngreso>>) => void = () => {};
       mockRegistrar.mockReturnValue(new Promise((ok) => (responder = ok)));
       const onResolver = jest.fn();
@@ -239,7 +240,8 @@ describe('TarjetaIngresoPropuesto', () => {
       await act(async () => {
         fireEvent.press(screen.getByTestId('ingreso-propuesto-formulario-cancelar'));
       });
-      expect(screen.getByTestId('ingreso-propuesto-descartado')).toBeTruthy();
+      expect(screen.queryByTestId('ingreso-propuesto-descartado')).toBeNull();
+      expect(screen.getByTestId('ingreso-propuesto-formulario-error')).toHaveTextContent('Esperá: se está guardando.');
 
       await act(async () => responder({ status: 'ok', ingreso: ingresoGuardado() }));
 

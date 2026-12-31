@@ -111,9 +111,18 @@ export function ChatView({ avisoEntrante = null, onVolverAlTablero, audioEntrant
   // efímera sin persistir, nunca a una clave compartida entre tenants. Ver el hallazgo del
   // 2026-07-23 en `memoria/`.
   const { me } = useSession();
-  const { estado, send, enviarAudio, enviarFoto, descartarConexion, marcarCardResuelta } = useChat(me?.cliente_id ?? '');
-  const captura = useCapturaFoto();
   const scrollRef = useRef<FlatList>(null);
+  const mensajesRef = useRef<readonly { id: string }[]>([]);
+  const mostrarTarjeta = useCallback((id: string) => {
+    const index = mensajesRef.current.findIndex((m) => m.id === id);
+    if (index >= 0) scrollRef.current?.scrollToIndex({ index, viewPosition: 0.5 });
+  }, []);
+  const { estado, send, enviarAudio, enviarFoto, descartarConexion, marcarCardResuelta, responderPregunta } = useChat(
+    me?.cliente_id ?? '',
+    mostrarTarjeta,
+  );
+  mensajesRef.current = estado?.messages ?? [];
+  const captura = useCapturaFoto();
 
   const manejarEnvio = useCallback((text: string) => void send(text, { kind: 'text' }), [send]);
   // El composer toma UNA semilla (el aviso de Mi día) y la aplica una vez por id.
@@ -299,6 +308,7 @@ export function ChatView({ avisoEntrante = null, onVolverAlTablero, audioEntrant
         sendStatus={estado?.sendStatus}
         onChoice={manejarEleccion}
         onResolverTarjeta={marcarCardResuelta}
+        onResponder={responderPregunta}
         onVolverDelRecibo={tarjetaDelAviso != null && onVolverAlTablero != null ? alVolverDelRecibo : undefined}
         volverDesdeIndice={mensajesAlEntrarElAviso.current?.n}
         margenInferior={altoDock}

@@ -2,6 +2,7 @@ export * from './ports';
 export * from './chatMachine';
 export * from './motivoFallo';
 export * from './hitl';
+export * from './respuestaATarjeta';
 export * from './ejemplos';
 export * from './separadoresFecha';
 export * from './modo';

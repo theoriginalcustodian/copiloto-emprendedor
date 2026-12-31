@@ -1,7 +1,7 @@
 import { conSessionIdActividad } from './actividadAlHilo';
 import { apiClient } from './client';
 import { normalizarDecimal } from '../dinero/formatoDinero';
-import { ApiError, esRespuestaIlegible } from './errors';
+import { ApiError, codigoDeConflicto, esRespuestaIlegible } from './errors';
 import type { ConDisponibilidad } from './afip';
 import { nombreDeEslabon, type DestinoTrabajo } from './trabajos';
 
@@ -374,6 +374,19 @@ export interface CrearGastoRequest {
    * crean dos gastos con la misma plata.
    */
   idemKey?: string;
+  /** Que avise si ya hay uno parecido: contesta 409 `gasto_duplicado_probable`. */
+  avisarParecido?: boolean;
+  /** «Es otro»: se guarda igual. */
+  confirmarDuplicado?: boolean;
+}
+
+/** La pregunta del servidor si el error es «ya hay un gasto parecido»; `null` para cualquier otro. */
+export function preguntaGastoParecido(err: unknown): string | null {
+  if (!(err instanceof ApiError) || codigoDeConflicto(err.body) !== 'gasto_duplicado_probable') return null;
+  const detalle = (err.body as { detail?: { mensaje?: unknown } }).detail;
+  return typeof detalle?.mensaje === 'string' && detalle.mensaje.trim() !== ''
+    ? detalle.mensaje
+    : 'Hay un gasto parecido de estos días. ¿Es otro gasto o el mismo?';
 }
 
 /**
@@ -390,6 +403,8 @@ function aBodyCrudo(req: CrearGastoRequest): Record<string, unknown> {
   if (req.descripcion !== undefined) body.descripcion = req.descripcion;
   if (req.montoSugerido !== undefined) body.monto_sugerido = req.montoSugerido;
   if (req.idemKey !== undefined) body.idem_key = req.idemKey;
+  if (req.avisarParecido === true) body.avisar_parecido = true;
+  if (req.confirmarDuplicado === true) body.confirmar_duplicado = true;
   return body;
 }
 

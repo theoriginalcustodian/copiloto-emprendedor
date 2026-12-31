@@ -29,6 +29,7 @@ import {
   FilaBotones,
   type OpcionSelect,
 } from '../../theme/glass/campos';
+import { anotarBorrador, recienCerradaUnaPregunta, useBorrador, useTarjetaMontada, type Resultado } from '../chat/tarjetasMontadas';
 import { generarId } from '../../util/id';
 import { PRESS_FADE, pressableStyle } from '../../theme/glass/presion';
 import {
@@ -122,6 +123,13 @@ export interface FormularioPresupuestoProps {
    * manual desde `PantallaPresupuestos`, sin card) se mantiene una clave por instancia, como antes.
    */
   mensajeId?: string;
+  /** Sólo en la card del chat: el guardado sin confirmar vive en el mensaje, para que sobreviva a recargar. */
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  /** «Cancelar» con un guardado sin confirmar: no se puede decir que no se anotó. */
+  onEnDuda?: () => void;
+  /** La card que la corrigió hereda la clave de reintento de la primera. */
+  idClave?: string;
   /**
    * La card del chat (Martin 14/11): el MISMO formulario presentado como resumen —el total, una fila por dato
    * y una por ítem, cada una con «Cambiar», y lo opcional vacío detrás de «Agregar…»—. Ver
@@ -146,6 +154,10 @@ function avisoDeItems(items: readonly FilaItem[]): string | null {
 }
 
 export function FormularioPresupuesto({
+  altaSinConfirmar = false,
+  onAltaSinConfirmar,
+  onEnDuda,
+  idClave,
   corrige = null,
   iniciales = null,
   onCreado,
@@ -156,14 +168,14 @@ export function FormularioPresupuesto({
   testID = 'formulario-presupuesto',
 }: FormularioPresupuestoProps) {
   const tema = useTema();
-  const [concepto, setConcepto] = useState(corrige?.concepto ?? iniciales?.concepto ?? '');
-  const [nombre, setNombre] = useState(corrige?.receptor.nombre ?? iniciales?.receptor?.nombre ?? '');
-  const [docTipo, setDocTipo] = useState(
+  const [concepto, setConcepto] = useBorrador(mensajeId, 'concepto', corrige?.concepto ?? iniciales?.concepto ?? '');
+  const [nombre, setNombre] = useBorrador(mensajeId, 'nombre_texto', corrige?.receptor.nombre ?? iniciales?.receptor?.nombre ?? '');
+  const [docTipo, setDocTipo] = useBorrador(mensajeId, 'doc_tipo_texto',
     String(corrige?.receptor.docTipo ?? iniciales?.receptor?.docTipo ?? 99),
   );
-  const [docNro, setDocNro] = useState(corrige?.receptor.docNro ?? iniciales?.receptor?.docNro ?? '');
-  const [contacto, setContacto] = useState(corrige?.receptor.contacto ?? iniciales?.receptor?.contacto ?? '');
-  const [items, setItems] = useState<FilaItem[]>(() => {
+  const [docNro, setDocNro] = useBorrador(mensajeId, 'doc_nro_texto', corrige?.receptor.docNro ?? iniciales?.receptor?.docNro ?? '');
+  const [contacto, setContacto] = useBorrador(mensajeId, 'contacto_texto', corrige?.receptor.contacto ?? iniciales?.receptor?.contacto ?? '');
+  const [items, setItems] = useBorrador<FilaItem[]>(mensajeId, 'filas', (() => {
     if (corrige != null && corrige.items.length > 0) {
       return corrige.items.map((i) => ({
         descripcion: i.descripcion,
@@ -179,20 +191,20 @@ export function FormularioPresupuesto({
       }));
     }
     return [{ ...FILA_VACIA }];
-  });
+  })());
   const [enviando, setEnviando] = useState(false);
   const enviandoRef = useRef(false);
   // K-01 ampliado (IDEM/BL-V32): si viene `mensajeId` (la card sobrevive a un remount), la clave se
   // DERIVA de él — misma card, misma clave, siempre — así el backend dedupea aunque el guard
   // cross-remount de la card (best-effort, ver TarjetaPresupuestoPropuesto.tsx) falle abierto. Sin
   // `mensajeId` (alta manual sin card) se mantiene una clave por instancia, como antes.
-  const idemKey = useRef(mensajeId != null ? `presupuesto:${mensajeId}` : generarId());
+  const idemKey = useRef(mensajeId != null ? `presupuesto:${idClave ?? mensajeId}` : generarId());
   const [error, setError] = useState<string | null>(null);
   /**
    * E1.111 — tras un resultado incierto el reintento lleva la misma clave y el servidor devuelve el
    * presupuesto del primer intento sin compararlo: si no es lo escrito, se reemplaza.
    */
-  const incierto = useRef(false);
+  const incierto = useRef(altaSinConfirmar);
   /** Lo que se mandó con la clave de hoy: si siempre fue lo mismo, no hay nada que comparar. */
   const mandados = useRef(new Set<string>());
   /** A quién reemplaza el alta. Cambia junto con la clave y los dos quedan fijos para los reintentos. */
@@ -212,6 +224,14 @@ export function FormularioPresupuesto({
   async function cancelar() {
     const creado = yaCreado.current;
     if (creado == null) {
+      if (onEnDuda != null && enviandoRef.current) {
+        setError('Esperá: se está guardando.');
+        return;
+      }
+      if (onEnDuda != null && incierto.current) {
+        onEnDuda();
+        return;
+      }
       onCancelar();
       return;
     }
@@ -357,22 +377,27 @@ export function FormularioPresupuesto({
    */
   const puedeGuardar = concepto.trim() !== '' && nombre.trim() !== '' && itemsValidos.length > 0;
 
-  async function guardar() {
+  async function guardar(): Promise<Resultado> {
     // Guard SÍNCRONO: `enviando` (estado) recién se actualiza en el próximo render, así que dos toques
     // rápidos pasaban los dos. La ref lo cierra en el mismo tick; `idemKey` cubre el reintento de red.
-    if (enviandoRef.current) return;
+    if (enviandoRef.current) return { estado: 'en_curso' };
     if (sinReemplazar != null) {
-      cancelar();
-      return;
+      void cancelar();
+      return { estado: 'guardado' };
     }
+    const fallo = (motivo: string): Resultado => {
+      setError(motivo);
+      return { estado: 'fallo', motivo };
+    };
+    if (!puedeGuardar) return fallo('Falta completar el concepto, el cliente o un ítem.');
     const aviso = avisoDeItems(items);
     if (aviso != null) {
-      setError(aviso);
-      return;
+      return fallo(aviso);
     }
     enviandoRef.current = true;
     setEnviando(true);
     setError(null);
+    onAltaSinConfirmar?.(true);
     const pedido = {
       concepto: concepto.trim(),
       receptor: {
@@ -419,7 +444,7 @@ export function FormularioPresupuesto({
             `Quedó guardado lo del primer intento, como N° ${res.presupuesto.numero}, y no lo que está escrito ahora. ` +
               'No lo reemplazamos porque ya cambió de estado o tiene factura.',
           );
-          return;
+          return { estado: 'fallo', motivo: 'Quedó guardado el primer intento: mirá la tarjeta.' };
         }
         reemplaza.current = res.presupuesto.id;
         idemKey.current = generarId();
@@ -434,17 +459,37 @@ export function FormularioPresupuesto({
       }
       if (res.status === 'no_disponible') {
         setError('Los presupuestos todavía no están disponibles en tu copiloto.');
-        return;
+        // Después de un alta puede ser una respuesta que no se entendió: queda en duda.
+        incierto.current = true;
+        return { estado: 'en_duda' };
       }
       onCreado(res.presupuesto, res.sugerencias ?? null);
+      return { estado: 'guardado' };
     } catch (e) {
-      if (esResultadoIncierto(e)) incierto.current = true;
-      setError(textoDeFalloAlGuardar(e));
+      if (esResultadoIncierto(e)) {
+        incierto.current = true;
+        setError(textoDeFalloAlGuardar(e));
+        return { estado: 'en_duda' };
+      }
+      // El servidor dijo que no: la marca se borra sólo si no había una duda de antes.
+      if (!incierto.current) onAltaSinConfirmar?.(false);
+      return fallo(textoDeFalloAlGuardar(e) ?? '');
     } finally {
       enviandoRef.current = false;
       setEnviando(false);
     }
   }
+
+  useTarjetaMontada(mensajeId, { guardar, descartar: () => void cancelar() });
+  const tocarCancelar = () => {
+    if (!recienCerradaUnaPregunta()) void cancelar();
+  };
+  useEffect(() => {
+    anotarBorrador(mensajeId, {
+      receptor: { nombre, doc_tipo: Number(docTipo), doc_nro: docNro, contacto },
+      items: items.map((i) => ({ descripcion: i.descripcion, cantidad: i.cantidad, precio_unitario: i.precioUnitario })),
+    });
+  }, [mensajeId, nombre, docTipo, docNro, contacto, items]);
 
   const aproximado = calcularTotalAproximado(items);
 
@@ -693,7 +738,7 @@ export function FormularioPresupuesto({
           etiquetaGuardar={sinReemplazar != null ? `Ver el N° ${sinReemplazar.numero}` : enviando ? 'Guardando…' : 'Guardar el presupuesto'}
           deshabilitado={(!puedeGuardar && sinReemplazar == null) || enviando}
           onGuardar={() => void guardar()}
-          onCancelar={cancelar}
+          onCancelar={tocarCancelar}
           etiquetaCancelar={etiquetaCancelar}
         />
       </ResumenTarjeta>
@@ -786,7 +831,7 @@ export function FormularioPresupuesto({
             deshabilitado: (!puedeGuardar && sinReemplazar == null) || enviando,
             testID: `${testID}-guardar`,
           },
-          { etiqueta: etiquetaCancelar, onPress: cancelar, testID: `${testID}-cancelar` },
+          { etiqueta: etiquetaCancelar, onPress: tocarCancelar, testID: `${testID}-cancelar` },
         ]}
       />
     </View>

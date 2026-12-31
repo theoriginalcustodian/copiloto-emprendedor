@@ -199,6 +199,8 @@ export interface ChatRequest {
    * `ChatIn.contenido` de la RAÍZ del body; anidado en `payload` le llega `None` y el executor le
    * vuelve a abrir el panel de grabación al usuario. Ver `construirEnvioClinico`. */
   payload?: Record<string, unknown> | null;
+  /** Sólo con `kind:'text'`: las tarjetas sin guardar, para que el asistente corrija sabiendo qué hay. */
+  tarjetas?: import('../chat/respuestaATarjeta').TarjetasEnviadas;
   /** El contenido de negocio firmado en el GATE 1 (ver `ChatContenido`) — campo de PRIMER
    * NIVEL, hermano de `payload`. El front-door lo mueve a `context.contenido`; el executor lo lee
    * de ahí, byte por byte, sin pasar jamás por el LLM conversacional. */

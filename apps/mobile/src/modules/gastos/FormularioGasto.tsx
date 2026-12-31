@@ -21,6 +21,7 @@ import {
   formatearImporte,
   hoyArgentinaISO,
   normalizarDecimal,
+  preguntaGastoParecido,
   type CambiosGasto,
   type CategoriaGasto,
   type Gasto,
@@ -28,6 +29,13 @@ import {
 } from '@copiloto/core';
 
 import { useSinGuardar } from '../../navegacion/useSinGuardar';
+import {
+  anotarPreguntaCerrada,
+  recienCerradaUnaPregunta,
+  useBorrador,
+  useTarjetaMontada,
+  type Resultado,
+} from '../chat/tarjetasMontadas';
 import { CampoFecha, CampoNumero, CampoSelect, CampoTexto, FilaBotones } from '../../theme/glass/campos';
 import { generarId } from '../../util/id';
 import {
@@ -101,6 +109,13 @@ export interface FormularioGastoProps {
    * clave por instancia, como antes.
    */
   mensajeId?: string;
+  /** Sólo en la card del chat: el guardado sin confirmar vive en el mensaje, para que sobreviva a recargar. */
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  /** «Cancelar» con un guardado sin confirmar: no se puede decir que no se anotó. */
+  onEnDuda?: () => void;
+  /** La card que la corrigió hereda la clave de reintento de la primera. */
+  idClave?: string;
   /**
    * La card del chat (Martin 14/11): el MISMO formulario —mismo estado, misma validación, mismo guardado—
    * presentado como RESUMEN. La cifra grande, una fila por dato que ya tiene valor con «Cambiar» a la
@@ -148,17 +163,23 @@ function Aviso({ texto, testID, alerta = false }: { texto: string; testID: strin
   );
 }
 
-/** La pregunta por una fecha dudosa, en el lugar de los botones. Esperan a que termine de acomodarse. */
-function PreguntaFecha({
+/** Una pregunta antes de guardar, en el lugar de los botones. Esperan a que termine de acomodarse. */
+function PreguntaEnBotones({
   texto,
   deshabilitado,
   onSi,
-  onCambiar,
+  onNo,
+  si,
+  no,
+  testID,
 }: {
   texto: string;
   deshabilitado: boolean;
   onSi: () => void;
-  onCambiar: () => void;
+  onNo: () => void;
+  si: { etiqueta: string; testID: string };
+  no: { etiqueta: string; testID: string };
+  testID: string;
 }) {
   const tema = useTema();
   const revelar = useRevelarCampo();
@@ -171,7 +192,7 @@ function PreguntaFecha({
   return (
     <View
       ref={caja}
-      testID="gasto-fecha-pregunta"
+      testID={testID}
       onLayout={() => caja.current != null && revelar(caja.current)}
       style={{ gap: tema.espacio.md, paddingVertical: tema.espacio.md }}
     >
@@ -180,13 +201,13 @@ function PreguntaFecha({
       </Text>
       <FilaBotones
         botones={[
-          { etiqueta: 'Cambiarla', onPress: onCambiar, deshabilitado: !quieta, testID: 'gasto-fecha-cambiarla' },
+          { etiqueta: no.etiqueta, onPress: onNo, deshabilitado: !quieta, testID: no.testID },
           {
-            etiqueta: 'Sí, es esa',
+            etiqueta: si.etiqueta,
             onPress: onSi,
             variante: 'primario',
             deshabilitado: !quieta || deshabilitado,
-            testID: 'gasto-fecha-si',
+            testID: si.testID,
           },
         ]}
       />
@@ -206,27 +227,31 @@ export function FormularioGasto({
   onNoEncontrado,
   onReleer,
   enDuda,
+  altaSinConfirmar = false,
+  onAltaSinConfirmar,
+  onEnDuda,
+  idClave,
 }: FormularioGastoProps) {
   const tema = useTema();
   // La foto manda `monto` vacío y el total leído aparte: el campo nace con ese total.
   const montoInicial = decimalParaEditar(iniciales?.monto || iniciales?.montoSugerido || '');
-  const [monto, setMonto] = useState(corrige != null ? decimalParaEditar(corrige.monto) : montoInicial);
-  const [categoria, setCategoria] = useState<CategoriaGasto>(corrige?.categoria ?? iniciales?.categoria ?? 'otros');
-  const [proveedor, setProveedor] = useState(corrige?.proveedor ?? iniciales?.proveedor ?? '');
-  const [medioPago, setMedioPago] = useState(corrige?.medioPago ?? iniciales?.medioPago ?? '');
-  const [descripcion, setDescripcion] = useState(corrige?.descripcion ?? iniciales?.descripcion ?? '');
-  const [fecha, setFecha] = useState(corrige?.fecha ?? iniciales?.fecha ?? '');
+  const [monto, setMonto] = useBorrador(mensajeId, 'monto', corrige != null ? decimalParaEditar(corrige.monto) : montoInicial);
+  const [categoria, setCategoria] = useBorrador<CategoriaGasto>(mensajeId, 'categoria', corrige?.categoria ?? iniciales?.categoria ?? 'otros');
+  const [proveedor, setProveedor] = useBorrador(mensajeId, 'proveedor', corrige?.proveedor ?? iniciales?.proveedor ?? '');
+  const [medioPago, setMedioPago] = useBorrador(mensajeId, 'medio_pago', corrige?.medioPago ?? iniciales?.medioPago ?? '');
+  const [descripcion, setDescripcion] = useBorrador(mensajeId, 'descripcion', corrige?.descripcion ?? iniciales?.descripcion ?? '');
+  const [fecha, setFecha] = useBorrador(mensajeId, 'fecha', corrige?.fecha ?? iniciales?.fecha ?? '');
   // Sólo se manda (y se muestra) la fecha que vino con la propuesta: en el alta a mano la pone el backend.
   const fechaPropuesta = corrige == null && iniciales?.fecha !== undefined;
   const conFecha = corrige != null || fechaPropuesta;
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // IDEM-gasto/BL-V33: misma derivación que `FormularioPresupuesto` — ver el docstring de `mensajeId`.
-  const idemKey = useRef(mensajeId != null ? `gasto:${mensajeId}` : generarId());
+  const idemKey = useRef(mensajeId != null ? `gasto:${idClave ?? mensajeId}` : generarId());
 
   // El estado `guardando` llega un redibujo tarde: el candado corta el segundo toque del mismo turno.
   const candado = useRef(false);
-  const incierto = useRef(false);
+  const incierto = useRef(altaSinConfirmar);
   // Alta ya guardada cuya corrección todavía no salió: cancelar no puede decir que no se anotó.
   const yaCreado = useRef<Gasto | null>(null);
   const [dudasPropias] = useState(() => new Map<number, Set<keyof CambiosGasto>>());
@@ -267,11 +292,13 @@ export function FormularioGasto({
       ? fechaParaConfirmar(fecha, hoyArgentinaISO(Date.now()))
       : null;
   const pregunta = preguntada === fecha ? dudaDeFecha() : null;
+  // El servidor avisó que hay uno parecido.
+  const [parecido, setParecido] = useState<string | null>(null);
   // Al irse la pregunta, «Cancelar» queda debajo del dedo: no toma el segundo toque.
-  const finPregunta = useRef(0);
   const cerrarPregunta = () => {
-    finPregunta.current = Date.now();
+    anotarPreguntaCerrada();
     setPreguntada(null);
+    setParecido(null);
   };
 
   function liberar(mensaje: string | null) {
@@ -280,18 +307,44 @@ export function FormularioGasto({
     setError(mensaje);
   }
 
+  function fallo(motivo: string): Resultado {
+    liberar(motivo);
+    return { estado: 'fallo', motivo };
+  }
+
+  /** Sin respuesta no se sabe si quedó. */
+  function sinConfirmar(): Resultado {
+    incierto.current = true;
+    liberar('No pudimos confirmar si se guardó. Probá de nuevo.');
+    return { estado: 'en_duda' };
+  }
+
+  /** El servidor dijo que no: la marca se borra sólo si no había una duda de antes. */
+  function rechazado() {
+    if (!incierto.current) onAltaSinConfirmar?.(false);
+  }
+
   function salirDelMonto() {
     if (normalizarDecimal(monto) !== '' && !esDecimal(monto)) setError(AVISO_MONTO);
     else setError((actual) => (actual === AVISO_MONTO ? null : actual));
   }
 
   function tocarCancelar() {
-    const paso = Date.now() - finPregunta.current;
-    // Negativo: la hora del aparato se atrasó; no puede quedar trabado.
-    if (paso < 0 || paso >= ACOMODAR_MS) cancelar();
+    if (!recienCerradaUnaPregunta()) cancelar();
   }
 
+  /** «Cancelar» de la card y «no» escrito o hablado. */
   function cancelar() {
+    if (onEnDuda != null && yaCreado.current == null) {
+      if (candado.current) {
+        setError('Esperá: se está guardando.');
+        return;
+      }
+      if (incierto.current) {
+        onEnDuda();
+        return;
+      }
+    }
     if (incierto.current) onReleer?.();
     if (yaCreado.current != null) onCreado(yaCreado.current, true);
     else onCancelar();
@@ -333,71 +386,69 @@ export function FormularioGasto({
    * El reintento de un alta devolvió el gasto del primer intento y no es lo que está escrito: se
    * corrige antes de avisar.
    */
-  async function corregirAlta(creado: Gasto, cambios: CambiosGasto) {
+  async function corregirAlta(creado: Gasto, cambios: CambiosGasto): Promise<Resultado> {
     yaCreado.current = creado;
     try {
       const res = await mandarCorreccion(creado.id, cambios);
       if (res.status === 'ok') {
         onCreado(res.gasto, vivo.current);
-        return;
+        return { estado: 'guardado' };
       }
       if (res.status === 'no_encontrado') yaCreado.current = null;
-      liberar(res.status === 'no_disponible'
+      const resultado = fallo(res.status === 'no_disponible'
         ? 'Todavía no se puede corregir gastos en tu copiloto.'
         : 'No pudimos guardar el gasto.');
+      if (!vivo.current) onReleer?.();
+      return resultado;
     } catch (err) {
-      if (esResultadoIncierto(err)) {
-        incierto.current = true;
-        liberar('No pudimos confirmar si se guardó. Probá de nuevo.');
-      } else {
-        liberar((err instanceof ApiError && err.detail) || 'No pudimos guardar el gasto.');
-      }
+      const resultado = esResultadoIncierto(err)
+        ? sinConfirmar()
+        : fallo((err instanceof ApiError && err.detail) || 'No pudimos guardar el gasto.');
+      if (!vivo.current) onReleer?.();
+      return resultado;
     }
-    if (!vivo.current) onReleer?.();
   }
 
-  async function corregir(original: Gasto) {
+  async function corregir(original: Gasto): Promise<Resultado> {
     const cambios = cambiosDeGasto(original, escrito(fecha), dudas.get(original.id));
     if (Object.keys(cambios).length === 0) {
       onCreado(original, true);
-      return;
+      return { estado: 'guardado' };
     }
     try {
       const res = await mandarCorreccion(original.id, cambios);
       if (res.status === 'ok') {
         onCreado(res.gasto, vivo.current);
-        return;
+        return { estado: 'guardado' };
       }
-      if (res.status === 'no_disponible') {
-        liberar('Todavía no se puede corregir gastos en tu copiloto.');
-        return;
-      }
+      if (res.status === 'no_disponible') return fallo('Todavía no se puede corregir gastos en tu copiloto.');
       liberar(null);
       onNoEncontrado?.(vivo.current);
+      return { estado: 'fallo', motivo: 'El gasto ya no existe.' };
     } catch (err) {
       if (esResultadoIncierto(err)) {
-        incierto.current = true;
-        liberar('No pudimos confirmar si se guardó. Probá de nuevo.');
+        const resultado = sinConfirmar();
         if (!vivo.current) onReleer?.();
-        return;
+        return resultado;
       }
-      liberar((err instanceof ApiError && err.detail) || 'No pudimos guardar el gasto.');
+      return fallo((err instanceof ApiError && err.detail) || 'No pudimos guardar el gasto.');
     }
   }
 
-  async function guardar() {
-    if (candado.current) return;
-    if (dudaDeFecha() != null) {
+  async function guardar(confirmarDuplicado = false): Promise<Resultado> {
+    if (candado.current) return { estado: 'en_curso' };
+    if (parecido != null && !confirmarDuplicado) return { estado: 'pregunta', texto: parecido };
+    const duda = dudaDeFecha();
+    if (duda != null) {
       setPreguntada(fecha);
-      return;
+      return { estado: 'pregunta', texto: duda };
     }
+    if (!puedeGuardar) return { estado: 'fallo', motivo: esDecimalPositivo(monto) ? 'Falta la fecha.' : AVISO_MONTO };
     candado.current = true;
     setGuardando(true);
     setError(null);
-    if (corrige != null) {
-      await corregir(corrige);
-      return;
-    }
+    if (corrige != null) return corregir(corrige);
+    onAltaSinConfirmar?.(true);
     try {
       const res = await crearGasto({
         monto: normalizarDecimal(monto),
@@ -411,10 +462,14 @@ export function FormularioGasto({
         ...(fechaPropuesta ? { fecha } : {}),
         ...(iniciales?.montoSugerido !== undefined ? { montoSugerido: iniciales.montoSugerido } : {}),
         idemKey: idemKey.current,
+        avisarParecido: true,
+        ...(confirmarDuplicado ? { confirmarDuplicado: true } : {}),
       });
+      // Después de un alta, «no disponible» puede ser una respuesta que no se entendió: queda en duda.
       if (res.status === 'no_disponible') {
+        incierto.current = true;
         liberar('Los gastos todavía no están disponibles en tu copiloto.');
-        return;
+        return { estado: 'en_duda' };
       }
       // Sólo después de un intento sin confirmar: el `repetido` del servidor no alcanza, porque la
       // card del chat repite la clave al remontarse y pisaría lo que ya se corrigió en Gastos.
@@ -422,31 +477,65 @@ export function FormularioGasto({
         // Sin campo de fecha (alta a mano) se respeta la del servidor: mandar la vacía sería una corrección mala.
         const escritoAhora = escrito(fechaPropuesta ? fecha : res.gasto.fecha);
         const cambios = cambiosDeGasto(res.gasto, escritoAhora, dudas.get(res.gasto.id));
-        if (Object.keys(cambios).length > 0) {
-          await corregirAlta(res.gasto, cambios);
-          return;
-        }
+        if (Object.keys(cambios).length > 0) return corregirAlta(res.gasto, cambios);
       }
       onCreado(res.gasto, vivo.current);
+      return { estado: 'guardado' };
     } catch (err) {
-      // El backend valida a mano justamente para dar un `detail` legible (`"falta monto"`). Se
-      // muestra tal cual: re-escribirlo acá sería inventar un mensaje sobre un error que ya vino
-      // explicado, y quedaría desincronizado el día que el backend agregue una validación nueva.
-      //
-      // `err.detail` y NO `err.body.detail`: `mapearError` ya extrae el string del body al construir
-      // el `ApiError`. Bajar al `body` a mano es el camino largo — `body` existe para el caso que el
-      // string NO cubre (dos causas del mismo status distinguibles por la presencia de un campo,
-      // como los dos 409 de facturar), no para leer un texto que ya viene desempaquetado.
-      const detalle = err instanceof ApiError ? err.detail : null;
-      // Sin respuesta no se sabe si quedó: el detalle del error no puede decir que falló.
-      const sinRespuesta = esResultadoIncierto(err);
-      liberar(sinRespuesta ? 'No pudimos confirmar si se guardó. Probá de nuevo.' : detalle || 'No pudimos guardar el gasto.');
-      if (sinRespuesta) {
-        incierto.current = true;
-        if (!vivo.current) onReleer?.();
+      const pregunta = preguntaGastoParecido(err);
+      if (pregunta != null) {
+        rechazado();
+        liberar(null);
+        setParecido(pregunta);
+        return { estado: 'pregunta', texto: pregunta };
       }
+      // Sin respuesta no se sabe si quedó: el detalle del error no puede decir que falló.
+      if (esResultadoIncierto(err)) {
+        const resultado = sinConfirmar();
+        if (!vivo.current) onReleer?.();
+        return resultado;
+      }
+      rechazado();
+      // El backend valida a mano justamente para dar un `detail` legible (`"falta monto"`): se muestra tal cual.
+      return fallo((err instanceof ApiError && err.detail) || 'No pudimos guardar el gasto.');
     }
   }
+
+  useTarjetaMontada(mensajeId, { guardar: () => guardar(), descartar: cancelar });
+
+  const preguntaDeFecha = (alCambiar?: () => void) =>
+    pregunta == null ? null : (
+      <PreguntaEnBotones
+        testID="gasto-fecha-pregunta"
+        texto={pregunta}
+        deshabilitado={!puedeGuardar}
+        onSi={confirmarFecha}
+        onNo={() => {
+          cerrarPregunta();
+          alCambiar?.();
+        }}
+        si={{ etiqueta: 'Sí, es esa', testID: 'gasto-fecha-si' }}
+        no={{ etiqueta: 'Cambiarla', testID: 'gasto-fecha-cambiarla' }}
+      />
+    );
+  const preguntaDeParecido =
+    parecido == null ? null : (
+      <PreguntaEnBotones
+        testID="gasto-parecido-pregunta"
+        texto={parecido}
+        deshabilitado={!puedeGuardar}
+        onSi={() => {
+          cerrarPregunta();
+          void guardar(true);
+        }}
+        onNo={() => {
+          cerrarPregunta();
+          cancelar();
+        }}
+        si={{ etiqueta: 'Es otro', testID: 'gasto-parecido-otro' }}
+        no={{ etiqueta: 'Es el mismo', testID: 'gasto-parecido-mismo' }}
+      />
+    );
 
   function confirmarFecha() {
     confirmada.current = fecha;
@@ -582,17 +671,7 @@ export function FormularioGasto({
           </Text>
         )}
 
-        {pregunta != null ? (
-          <PreguntaFecha
-            texto={pregunta}
-            deshabilitado={!puedeGuardar}
-            onSi={confirmarFecha}
-            onCambiar={() => {
-              cerrarPregunta();
-              abrir('fecha');
-            }}
-          />
-        ) : (
+        {preguntaDeFecha(() => abrir('fecha')) ?? preguntaDeParecido ?? (
           <AccionesResumen
             testID="gasto-acciones"
             testIDGuardar="gasto-guardar"
@@ -680,14 +759,7 @@ export function FormularioGasto({
         </Text>
       )}
 
-      {pregunta != null ? (
-        <PreguntaFecha
-          texto={pregunta}
-          deshabilitado={!puedeGuardar}
-          onSi={confirmarFecha}
-          onCambiar={cerrarPregunta}
-        />
-      ) : (
+      {preguntaDeFecha() ?? preguntaDeParecido ?? (
         <FilaBotones
           testID="gasto-acciones"
           botones={[

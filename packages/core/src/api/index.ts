@@ -168,6 +168,7 @@ export {
   CATEGORIAS_GASTO,
   corregirGasto,
   crearGasto,
+  preguntaGastoParecido,
   destinoDeImputacion,
   rotuloDeImputacion,
   esCategoriaValida,

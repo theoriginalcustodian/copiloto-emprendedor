@@ -48,7 +48,7 @@ import { TarjetaPropuestaShell, TarjetaPropuestaTerminal } from './TarjetaPropue
  * derivar la `idem_key`, mecanismo INDEPENDIENTE del guard de resolución que se migró acá).
  */
 
-type Estado = 'editando' | 'guardado' | 'descartado';
+type Estado = 'editando' | 'guardado' | 'descartado' | 'en_duda';
 
 export interface TarjetaPresupuestoPropuestoProps {
   propuesta: PresupuestoPropuesto;
@@ -60,6 +60,10 @@ export interface TarjetaPresupuestoPropuestoProps {
   /** Persiste la resolución en el mensaje (atada a `mensaje.id` por `ListaMensajes.tsx`). Opcional:
    * los tests que no verifican persistencia lo omiten sin romper nada. */
   onResolver?: (patch: NonNullable<ChatMessage['presupuestoResuelto']>) => void;
+  /** Guardado sin confirmar, guardado en el mensaje. */
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  idClave?: string;
   testID?: string;
 }
 
@@ -68,6 +72,9 @@ export function TarjetaPresupuestoPropuesto({
   mensajeId,
   resuelto,
   onResolver,
+  altaSinConfirmar,
+  onAltaSinConfirmar,
+  idClave,
   testID = 'presupuesto-propuesto',
 }: TarjetaPresupuestoPropuestoProps) {
   // Patrón B: `resuelto` ya está disponible SINCRÓNICAMENTE (vive en el mensaje, no en un storage
@@ -164,6 +171,12 @@ export function TarjetaPresupuestoPropuesto({
     );
   }
 
+  if (estado === 'en_duda') {
+    return (
+      <TarjetaPropuestaTerminal testID={`${testID}-en-duda`} tono="tenue" texto="No sabemos si se guardó: mirá en Presupuestos." />
+    );
+  }
+
   if (estado === 'descartado') {
     return <TarjetaPropuestaTerminal testID={`${testID}-descartado`} tono="tenue" texto="No lo guardamos." />;
   }
@@ -178,6 +191,13 @@ export function TarjetaPresupuestoPropuesto({
     >
       <FormularioPresupuesto
         mensajeId={mensajeId}
+        altaSinConfirmar={altaSinConfirmar}
+        onAltaSinConfirmar={onAltaSinConfirmar}
+        onEnDuda={() => {
+          setEstado('en_duda');
+          onResolver?.({ estado: 'en_duda' });
+        }}
+        idClave={idClave}
         resumido
         iniciales={inicialesDePresupuesto(propuesta)}
         onCreado={(p, sug) => {
