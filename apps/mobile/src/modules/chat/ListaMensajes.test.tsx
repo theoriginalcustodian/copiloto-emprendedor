@@ -320,6 +320,27 @@ describe('ListaMensajes', () => {
     });
   });
 
+  it('contestó escribiendo y vino otra card: la vieja queda cerrada en el momento, sin reabrir el chat', async () => {
+    const card = (id: string, t: string): ChatMessage => ({
+      id,
+      role: 'assistant',
+      text: 'Mandar un mail',
+      choices: [
+        { label: 'Confirmar', value: `confirm:${t}` },
+        { label: 'Cancelar', value: `cancel:${t}` },
+      ],
+    });
+    const { onChoice } = await envolver([
+      card('assistant-1', '1:0'),
+      { id: 'u1', role: 'user', text: 'Confirmar', escrito: true },
+      card('assistant-2', '2:0'),
+    ]);
+    expect(screen.getByText('Respondida en el chat')).toBeTruthy();
+    expect(screen.queryByText('Confirmado')).toBeNull();
+    fireEvent.press(screen.getByTestId('tarjeta-confirmacion-confirmar'));
+    expect(onChoice).toHaveBeenCalledWith('confirm:2:0', { displayText: 'Confirmar', hitlMessageId: 'assistant-2' });
+  });
+
   it('sin hitlRespondido (control negativo): la card sigue activa, press dispara onChoice', async () => {
     const mensajes: ChatMessage[] = [
       {

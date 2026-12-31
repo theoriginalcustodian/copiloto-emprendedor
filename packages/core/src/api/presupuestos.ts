@@ -505,11 +505,16 @@ export function textoPresupuesto(p: Pick<Presupuesto, 'numero' | 'concepto' | 'r
   return lineas.join('\n');
 }
 
+/** El asunto del mail, el mismo por cualquiera de los dos caminos. */
+export function asuntoPresupuesto(p: Pick<Presupuesto, 'numero'>): string {
+  return `Presupuesto N° ${p.numero}`;
+}
+
 /** `mailto:` con el presupuesto adentro — «Mandalo por mail» abre el correo del usuario, no manda nada solo. */
 export function mailtoMandarPresupuesto(p: Parameters<typeof textoPresupuesto>[0]): string {
   const contacto = p.receptor.contacto;
   const para = contacto.includes('@') ? encodeURIComponent(contacto.trim()) : '';
-  const asunto = encodeURIComponent(`Presupuesto N° ${p.numero}`);
+  const asunto = encodeURIComponent(asuntoPresupuesto(p));
   const cuerpo = encodeURIComponent(`Hola, te paso el presupuesto:
 
 ${textoPresupuesto(p)}`);

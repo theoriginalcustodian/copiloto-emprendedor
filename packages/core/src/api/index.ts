@@ -144,6 +144,7 @@ export {
   mailtoMandarFactura,
   mailtoMandarPresupuesto,
   obtenerPresupuesto,
+  asuntoPresupuesto,
   textoPresupuesto,
 } from './presupuestos';
 export type {

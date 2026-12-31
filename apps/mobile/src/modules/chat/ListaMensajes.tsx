@@ -27,6 +27,7 @@ import {
   formatearHoraDeMensaje,
   idMensajeSinConfirmar,
   mapearGate,
+  sanitizarHitlRespondido,
   separadoresDeDia,
   type ChatMessage,
   type DetalleGate,
@@ -663,6 +664,9 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
     // fact-voz (d): cuál mensaje propio no se puede dar por recibido todavía (ver `idMensajeSinConfirmar`).
     const idSinConfirmar = useMemo(() => idMensajeSinConfirmar(messages, sendStatus), [messages, sendStatus]);
 
+    // Una card de confirmar a la que ya se le contestó escribiendo se cierra acá, sin esperar a reabrir el chat.
+    const visibles = useMemo(() => sanitizarHitlRespondido(messages), [messages]);
+
     const avisos = useMemo(() => avisosDeEnvio(messages), [messages]);
 
     // SM-D1: el último mensaje del hilo — el único cuyos `choices` siguen esperando respuesta.
@@ -753,7 +757,7 @@ export const ListaMensajes = forwardRef<FlatList<ChatMessage>, ListaMensajesProp
         // no un inset que iOS sume por su cuenta.
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
-        data={messages}
+        data={visibles}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
         contentContainerStyle={[

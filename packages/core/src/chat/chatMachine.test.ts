@@ -265,6 +265,37 @@ describe('HITL ya respondida (H-A4-9)', () => {
       expect(desenlaceGate(mapearGate(m!)!)).toBe('indeterminado');
     });
 
+    it('contestó escribiendo y ya vino otra card: la vieja se cierra, la nueva sigue', () => {
+      const nueva = { ...card, id: 'assistant-6' };
+      const [vieja, , actual] = sanitizarHitlRespondido([card, { id: 'u', role: 'user', text: 'sí, dale' }, nueva]);
+      expect(desenlaceGate(mapearGate(vieja!)!)).toBe('indeterminado');
+      expect(desenlaceGate(mapearGate(actual!)!)).toBeNull();
+    });
+
+    it.each([{ escrito: true as const }, { porVoz: { duracionSeg: 1 } }])('escribir o decir «Confirmar» no es tocarlo, tampoco al recargar', (como) => {
+      const una = sanitizarHitlRespondido([card, { id: 'u', role: 'user', text: 'Confirmar', ...como }]);
+      expect(desenlaceGate(mapearGate(una[0]!)!)).toBe('indeterminado');
+      expect(desenlaceGate(mapearGate(sanitizarHitlRespondido(una)[0]!)!)).toBe('indeterminado');
+    });
+
+    it('dos cards seguidas: la primera se cierra, y confirmar la segunda no la hace decir «Confirmado»', () => {
+      const nueva = { ...card, id: 'assistant-6', hitlRespondido: { value: 'confirm:0:0', label: 'Confirmar' } };
+      const [vieja] = sanitizarHitlRespondido([card, nueva, { id: 'u', role: 'user', text: 'Confirmar' }]);
+      expect(desenlaceGate(mapearGate(vieja!)!)).toBe('indeterminado');
+    });
+
+    it('un aviso en el medio no la deja abierta', () => {
+      const aviso: ChatMessage = { id: 'assistant-7', role: 'assistant', text: 'Anotaste un gasto', card: { kind: 'actividad_registrada' } };
+      const [m] = sanitizarHitlRespondido([card, aviso, { id: 'u', role: 'user', text: 'sí, dale' }]);
+      expect(desenlaceGate(mapearGate(m!)!)).toBe('indeterminado');
+    });
+
+    it('un mensaje que no llegó, o una foto, no la cierran', () => {
+      const noLlego: ChatMessage = { id: 'u', role: 'user', text: 'sí', noEnviado: true, noLlego: true };
+      const foto: ChatMessage = { id: 'f', role: 'user', text: 'Foto', esFoto: true };
+      expect(sanitizarHitlRespondido([card, noLlego, foto])[0]).toBe(card);
+    });
+
     it('sin marca no hay desenlace', () => {
       expect(desenlaceGate(mapearGate(card)!)).toBeNull();
     });

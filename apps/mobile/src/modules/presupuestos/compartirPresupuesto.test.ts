@@ -27,12 +27,18 @@ describe('compartirPresupuesto', () => {
   it('sin documento de Google comparte el TEXTO del presupuesto', async () => {
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
     await compartirPresupuesto(presupuesto());
-    expect(share).toHaveBeenCalledWith({ message: textoPresupuesto(presupuesto()) });
+    expect(share).toHaveBeenCalledWith(
+      { message: textoPresupuesto(presupuesto()), title: 'Presupuesto N° 12' },
+      { subject: 'Presupuesto N° 12' },
+    );
   });
 
   it('con documento de Google también manda el texto: su enlace es privado y el cliente no lo puede abrir', async () => {
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
     await compartirPresupuesto(presupuesto({ docLink: 'https://docs.google.com/document/d/abc/edit' }));
-    expect(share).toHaveBeenCalledWith({ message: textoPresupuesto(presupuesto()) });
+    expect(share).toHaveBeenCalledWith(
+      { message: textoPresupuesto(presupuesto()), title: 'Presupuesto N° 12' },
+      { subject: 'Presupuesto N° 12' },
+    );
   });
 });

@@ -506,7 +506,9 @@ export function useChat(clienteId: string): UseChatResult {
       // card marcada: se descarta. Sin esto el segundo callback se mandaba tal cual — un `confirm` repetido
       // sobre un turno ya resuelto. La guarda vive en el estado y no en el botón: vale para cualquier vía.
       if (opts?.hitlMessageId) {
-        const card = actual.messages.find((m) => m.id === opts.hitlMessageId);
+        // Con otro envío saliendo (un audio todavía no tiene burbuja) no se sabe si la card sigue viva.
+        if (actual.sendStatus === 'sending') return;
+        const card = sanitizarHitlRespondido(actual.messages).find((m) => m.id === opts.hitlMessageId);
         if (card?.hitlRespondido) return;
       }
 
@@ -519,6 +521,7 @@ export function useChat(clienteId: string): UseChatResult {
         role: 'user',
         text: opts?.displayText ?? trimmed,
         creadoEn: Date.now(),
+        ...(opts?.displayText == null && !opts?.hitlMessageId ? { escrito: true as const } : {}),
       };
       // Dos eventos separados: agregar el mensaje NO toca `sendStatus` — ese cambio es explícito vía
       // `envio_iniciado`, así el mensaje aparece OPTIMISTA (antes de que la red responda).
@@ -687,6 +690,7 @@ export function useChat(clienteId: string): UseChatResult {
         id: `user-${generarId()}`,
         role: 'user',
         text: '📷 Foto del ticket enviada',
+        esFoto: true,
         creadoEn: Date.now(),
       };
       const base = estadoRef.current ?? actual;

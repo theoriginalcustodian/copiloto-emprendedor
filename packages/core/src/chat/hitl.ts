@@ -169,9 +169,9 @@ const LEGACY_TOKEN_RE = /^(cancel|confirm):/i;
  * se haya resuelto (incluso con un "Listo 👍" falso, ver hallazgo).
  *
  * Heurística: un mensaje `assistant` clasificado `'hitl'` (`clasificarChoices`) SIN `hitlRespondido`
- * cuyo mensaje INMEDIATO SIGUIENTE es de `role: 'user'` ya fue respondido — el gate bloquea el turno
- * (el composer no deja escribir libre hasta resolverlo), así que cualquier mensaje de usuario
- * inmediatamente después es, por construcción, su respuesta. El texto de esa respuesta llega en dos
+ * con un mensaje POSTERIOR de la persona que el servidor pudo recibir ya no se puede contestar: cualquier
+ * turno nuevo descarta lo pendiente en el servidor (`conversation_workflow`, supersede), y tocar esa card
+ * no ejecuta nada. Por eso vale también con el chat abierto, no sólo al rehidratar. El texto de esa respuesta llega en dos
  * formatos posibles, según cuándo se generó:
  *  - el LABEL que el usuario tocó (post-#624, ej. "Cancelar"/"Confirmar" o el label real del choice).
  *  - el token TÉCNICO crudo LEGACY (pre-#624, `cancel:2:0`/`confirm:2:0` — `LEGACY_TOKEN_RE`).
@@ -199,8 +199,12 @@ export function sanitizarHitlRespondido(mensajes: readonly ChatMessage[]): ChatM
       return elegido ? { ...mensaje, hitlRespondido: { value: elegido.value, label: marca.label } } : mensaje;
     }
 
-    const siguiente = mensajes[index + 1];
-    if (!siguiente || siguiente.role !== 'user') return mensaje; // sin respuesta después -> sigue activa
+    const siguiente = mensajes.slice(index + 1).find(descartaLoPendiente);
+    if (!siguiente) return mensaje; // sin respuesta después -> sigue activa
+
+    // Otra card de confirmar reemplaza a ésta, y escribir o decir «Confirmar» no es tocar el botón: en los dos casos
+    // el servidor no hizo nada. Sin texto en la marca, la corrección de arriba tampoco la reconoce al recargar.
+    if (siguiente.role === 'assistant' || siguiente.escrito || siguiente.porVoz) return { ...mensaje, hitlRespondido: { value: '', label: '' } };
 
     const legacyMatch = LEGACY_TOKEN_RE.exec(siguiente.text);
     const legacyKind = legacyMatch?.[1]?.toLowerCase();
@@ -209,6 +213,15 @@ export function sanitizarHitlRespondido(mensajes: readonly ChatMessage[]): ChatM
 
     return { ...mensaje, hitlRespondido: { value: elegido?.value ?? siguiente.text, label } };
   });
+}
+
+/**
+ * El servidor guarda una sola confirmación: otra card la reemplaza y un mensaje la descarta. Uno que seguro no
+ * llegó no descarta nada; una foto tampoco, porque no pasa por la conversación del servidor.
+ */
+function descartaLoPendiente(mensaje: ChatMessage): boolean {
+  if (mensaje.role === 'assistant') return clasificarChoices(mensaje.choices) === 'hitl';
+  return mensaje.role === 'user' && !mensaje.noLlego && !mensaje.esFoto;
 }
 
 /** El choice que nombra `texto`, por su `value` o por su `label` exactos; el token legacy, por su tipo. */
