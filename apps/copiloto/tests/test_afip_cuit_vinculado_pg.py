@@ -78,7 +78,7 @@ def test_ADVERSARIAL_sin_ARCA_cada_cuenta_recibe_el_CUIT_de_su_perfil_y_no_figur
     assert de_a == {"cuit": CUIT_A, "conectado": False, "ws_autorizados": [], "ambiente": None,
                     "ambientes_vinculados": [], "perfil_completo": True, "puede_facturar": False,
                     "motivo_no_puede_facturar": None, "onboarding": {}, "drive_conectado": None,
-                    "cuit_vinculado": None}
+                    "cuit_vinculado": None, "punto_venta": 1}
     assert de_a == cli_a.get("/afip/estado", params={"cuit": CUIT_A}).json()   # igual que quien ya lo manda
     assert de_a.keys() == vacia.keys()
     assert cli_b.get("/afip/estado").json()["cuit"] == CUIT_B
