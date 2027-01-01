@@ -224,6 +224,9 @@ export interface FacturaRepetida {
 
 export const MOTIVO_REPETIDA = 'Ya emitiste una factura igual hace poco. ¿Es otra venta?';
 export const ETIQUETA_EMITIR_OTRA = 'Emitir otra igual';
+/** El botón de emitir cuando el último intento no salió (`avisoNoSalio`). */
+export const ETIQUETA_REINTENTAR = 'Reintentar';
+export const ETIQUETA_REINTENTAR_REAL = 'Reintentar factura real';
 export const ETIQUETA_ERA_LA_MISMA = 'No, era la misma';
 export const AVISO_ERA_LA_MISMA = 'No se emitió otra factura.';
 

@@ -5,10 +5,13 @@ import {
   esSesionCambiada,
   ETIQUETA_EMITIR_OTRA,
   ETIQUETA_ERA_LA_MISMA,
+  ETIQUETA_REINTENTAR,
+  ETIQUETA_REINTENTAR_REAL,
   textoDeRepetida,
   formatearFechaLarga,
   formatearCantidad,
   formatearImporte,
+  MOTIVO_EN_DUDA,
   type AmbienteAfip,
   type ConfirmarResultado,
   type DatosVentaInput,
@@ -88,6 +91,10 @@ export function PasoResumen({
   useEffect(() => {
     if (pregunta != null) setAvisoNoOp(null);
   }, [estado.repetida?.id]);
+  // Se supo que el intento no salió: el aviso anterior ya no vale.
+  useEffect(() => {
+    if (estado.avisoNoSalio) setAvisoNoOp(null);
+  }, [estado.intentosSinSalir]);
 
   async function confirmar() {
     setEnviando(true);
@@ -95,7 +102,8 @@ export function PasoResumen({
     try {
       const resultado = await onConfirmar();
       // La pregunta por repetida ya se muestra aparte: no se repite como aviso.
-      if (!resultado.emitida && (resultado.motivo == null || resultado.motivo !== textoDeRepetida(resultado.estado))) {
+      const yaALaVista = resultado.motivo != null && (resultado.motivo === textoDeRepetida(resultado.estado) || resultado.motivo === resultado.estado?.avisoNoSalio);
+      if (!resultado.emitida && !yaALaVista) {
         setAvisoNoOp(resultado.motivo ?? 'los datos cambiaron, revisá el resumen antes de confirmar');
       }
     } finally {
@@ -190,6 +198,13 @@ export function PasoResumen({
         </p>
       )}
 
+      {/* Mientras se vuelve a emitir, o sin saber si entró, no se afirma que no salió. */}
+      {estado.avisoNoSalio && !enviando && avisoNoOp !== MOTIVO_EN_DUDA && (
+        <div className="paso-resumen__aviso-ambiente paso-resumen__aviso-ambiente--desconocido" data-testid={`${testID}-no-salio`} role="alert">
+          <p>{estado.avisoNoSalio}</p>
+        </div>
+      )}
+
       {pregunta != null && (
         <div className="paso-resumen__aviso-ambiente paso-resumen__aviso-ambiente--desconocido" data-testid={`${testID}-repetida`} role="alert">
           <p>{pregunta}</p>
@@ -228,6 +243,10 @@ export function PasoResumen({
               ? 'Emitiendo…'
               : pregunta != null
                 ? ETIQUETA_EMITIR_OTRA
+                : estado.avisoNoSalio
+                  ? ambiente === 'prod'
+                    ? ETIQUETA_REINTENTAR_REAL
+                    : ETIQUETA_REINTENTAR
                 : ambiente === 'prod'
                   ? 'Emitir factura real'
                   : 'Confirmar y emitir'}

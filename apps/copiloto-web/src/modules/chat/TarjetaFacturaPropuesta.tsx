@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   ApiError,
@@ -11,11 +11,13 @@ import {
   estadoFactura,
   ETIQUETA_EMITIR_OTRA,
   ETIQUETA_ERA_LA_MISMA,
+  ETIQUETA_REINTENTAR,
   etiquetaCondicionIva,
   FACTURA_EMITIENDO,
   facturaSalio,
   MOTIVO_CANCELADA,
   MOTIVO_EN_DUDA,
+  noSalioDesde,
   repetidaSinVer,
   textoDeRepetida,
   tituloDeFacturaNoEmitida,
@@ -101,14 +103,18 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   const [cambio, setCambio] = useState(false);
   /** Por qué se canceló, sólo si venció: cualquier otro motivo que haya quedado es de la carga. */
   const [vencio, setVencio] = useState<string | null>(null);
-  /** El borrador frenado por repetida, tal como se le mostró: su `repetida` es la que ya vio. */
+  /** El borrador que no salió (repetida o corte), tal como se le mostró: su `repetida` es la que ya vio. */
   const [frenada, setFrenada] = useState<EstadoFacturaResp | null>(null);
   const [cancelando, setCancelando] = useState(false);
   const [eraLaMisma, setEraLaMisma] = useState(false);
   const vista = frenada == null ? propuesta : { ...propuesta, repetida: frenada.repetida };
 
+  /** La lectura con la que se confirmó, o la primera: contra ella se sabe si un intento no salió. */
+  const recuerdo = useRef<EstadoFacturaResp | null>(null);
+
   /** El servidor no emitió: la tarjeta vuelve a preguntar. */
   function preguntar(leida: EstadoFacturaResp) {
+    recuerdo.current = leida;
     setFrenada(leida);
     setEnDuda(false);
     setMotivo(null);
@@ -122,13 +128,14 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
     void estadoFactura(propuesta.facturaId)
       .then((leida) => {
         if (cancelado) return;
+        recuerdo.current ??= leida;
         if (confirmacionTomada(leida)) {
           setComprobante((previo) => previo ?? leida);
           setEstado('emitida');
         } else if (leida.estado === 'cancelada') {
           setVencio(leida.motivoCodigo === 'dictado_vencido' ? leida.motivo : null);
           setEstado('cancelada');
-        } else if (textoDeRepetida(leida) != null) {
+        } else if (textoDeRepetida(leida) != null || noSalioDesde(leida, null)) {
           setFrenada(leida);
         }
       })
@@ -149,7 +156,7 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
       void estadoFactura(propuesta.facturaId)
         .then((nuevo) => {
           if (cancelado) return;
-          if (repetidaSinVer(nuevo, vista)) {
+          if (repetidaSinVer(nuevo, vista) || noSalioDesde(nuevo, recuerdo.current)) {
             preguntar(nuevo);
           } else if (confirmacionTomada(nuevo)) {
             setEnDuda(false);
@@ -180,7 +187,11 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
           if (cancelado) return;
           // Si ya se la vio «emitiendo», un freno posterior no es una lectura atrasada: el servidor la paró,
           // aunque sea por la misma factura que se preguntó antes de editarla.
-          if (repetidaSinVer(nuevo, vista) || (comprobante?.estado === 'emitiendo' && textoDeRepetida(nuevo) != null)) {
+          if (
+            repetidaSinVer(nuevo, vista) ||
+            noSalioDesde(nuevo, comprobante ?? recuerdo.current) ||
+            (comprobante?.estado === 'emitiendo' && textoDeRepetida(nuevo) != null)
+          ) {
             preguntar(nuevo);
             return;
           }
@@ -199,7 +210,8 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
     };
   }, [estado, comprobante, propuesta.facturaId]);
 
-  const lista = propuesta.faltantes.length === 0;
+  // Tras un corte puede haber vencido un dato: mandan los faltantes de esa lectura.
+  const lista = (frenada?.faltantes ?? propuesta.faltantes).length === 0;
 
   if (estado === 'no_disponible') {
     return (
@@ -289,11 +301,12 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
     if (enviando || cancelando) return;
     setEnviando(true);
     setMotivo(null);
+    if (frenada != null) recuerdo.current = frenada;
     try {
       const res = await confirmarConTokenFresco(propuesta.facturaId, vista);
       if (res.enDuda) setEnDuda(true);
-      // La frenó. Se sabe por el motivo y no por el `id`: tras editar puede ser la misma factura de antes.
-      if (res.estado && !res.emitida && res.motivo != null && res.motivo === textoDeRepetida(res.estado)) {
+      // No salió. Se sabe por el motivo y no por el `id`: tras editar puede ser la misma factura de antes.
+      if (res.estado && !res.emitida && res.motivo != null && (res.motivo === textoDeRepetida(res.estado) || res.motivo === res.estado.avisoNoSalio)) {
         preguntar(res.estado);
       } else if (res.emitida) {
         setEnDuda(false);
@@ -411,6 +424,12 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
           Total: {propuesta.total}
         </p>
 
+        {frenada?.avisoNoSalio && !enviando && !enDuda && (
+          <p className="propuesta-card__aviso" data-testid="factura-propuesta-no-salio" role="alert">
+            {frenada.avisoNoSalio}
+          </p>
+        )}
+
         {pregunta != null && (
           <p className="propuesta-card__aviso" data-testid="factura-propuesta-repetida" role="alert">
             {pregunta}
@@ -437,7 +456,7 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
               disabled={enviando || cancelando}
               data-testid="factura-propuesta-emitir"
             >
-              {enviando ? 'Emitiendo…' : pregunta != null ? ETIQUETA_EMITIR_OTRA : 'Emitir la factura'}
+              {enviando ? 'Emitiendo…' : pregunta != null ? ETIQUETA_EMITIR_OTRA : frenada?.avisoNoSalio ? ETIQUETA_REINTENTAR : 'Emitir la factura'}
             </Button>
             {pregunta != null && (
               <Button

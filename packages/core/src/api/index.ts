@@ -296,6 +296,8 @@ export {
   AVISO_ERA_LA_MISMA,
   repetidaSinVer,
   noSalioDesde,
+  ETIQUETA_REINTENTAR,
+  ETIQUETA_REINTENTAR_REAL,
   textoDeRepetida,
   confirmarFactura,
   crearFactura,

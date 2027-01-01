@@ -34,6 +34,7 @@ import {
   MOTIVO_EN_DUDA,
   AVISO_ERA_LA_MISMA,
   repetidaSinVer,
+  noSalioDesde,
 } from '@copiloto/core';
 
 import { Button, Skeleton } from '../../design-system';
@@ -415,8 +416,10 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
           // En duda la persona puede estar editando: una lectura atrasada no le pisa lo que ve.
           // Una `repetida` que no se había visto no es atrasada: la frenó, y se sabe que no salió.
           const frenada = mirandoDuda && repetidaSinVer(nuevo, estadoFacturaActual);
-          if (mirandoDuda && !frenada && !confirmacionTomada(nuevo) && nuevo.estado !== 'cancelada') return;
-          if (frenada) setFacturaEnDuda(null);
+          // No salió y volvió a esperar: se sabe, haya pasado o no por «emitiendo».
+          const noSalio = noSalioDesde(nuevo, estadoFacturaActual);
+          if (mirandoDuda && !frenada && !noSalio && !confirmacionTomada(nuevo) && nuevo.estado !== 'cancelada') return;
+          if (frenada || noSalio) setFacturaEnDuda(null);
           setEstadoFacturaActual(nuevo);
         })
         .catch(() => {
@@ -427,7 +430,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       detenido = true;
       clearInterval(intervalo);
     };
-  }, [facturaId, enDuda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado, estadoFacturaActual?.repetida?.id]);
+  }, [facturaId, enDuda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado, estadoFacturaActual?.repetida?.id, estadoFacturaActual?.intentosSinSalir]);
 
   /**
    * 6. La factura recién emitida entra en "Mis comprobantes" y en «Facturado este mes».
@@ -553,6 +556,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     // «Nueva factura» está a la vista mientras se confirma: si ya se muestra otra, no se toca nada.
     if (!vivo.current || facturaALaVista.current !== facturaId) return resultado;
     if (resultado.enDuda) setFacturaEnDuda(facturaId);
+    if (resultado.estado && noSalioDesde(resultado.estado, estadoFacturaActual)) setFacturaEnDuda(null);
     if (resultado.estado) {
       setEstadoFacturaActual(resultado.estado);
     } else if (resultado.emitida) {
@@ -663,6 +667,13 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
           <Skeleton height={64} radius={16} />
         </div>
       ) : (
+        <>
+        {/* Venció un dato y no hay resumen: el porqué va arriba del paso que falta. */}
+        {estadoFacturaActual.avisoNoSalio && !enDuda && ['datos_venta', 'items', 'cliente'].includes(pasoBackend) && (
+          <div className="paso-resumen__aviso-ambiente paso-resumen__aviso-ambiente--desconocido" data-testid="facturacion-no-salio" role="alert">
+            <p>{estadoFacturaActual.avisoNoSalio}</p>
+          </div>
+        )}
         <PasoActivo
           pasoBackend={pasoBackend}
           pasoEdicion={pasoEdicion}
@@ -687,6 +698,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
           }}
           onConfigurar={onConfigurar}
         />
+        </>
       )}
 
       {/* «Te deben» + «Mis comprobantes»: dos secciones FIJAS de la pantalla, junto con el wizard/gate
