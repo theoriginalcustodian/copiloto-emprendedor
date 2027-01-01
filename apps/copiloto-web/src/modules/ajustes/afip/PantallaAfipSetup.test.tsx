@@ -443,14 +443,14 @@ describe('PantallaAfipSetup — el ambiente del alta (E1.50)', () => {
       expect(pedidos[0]?.ambiente).toBe('prod');
     });
 
-    it('(h) con los dos vinculados: no se afirma ambiente y el pedido no lo lleva', async () => {
+    it('(h) con los dos vinculados: dice el ambiente activo y es el que manda', async () => {
       const pedidos = montar({ vinculados: ['dev', 'prod'] });
       fireEvent.click(await screen.findByTestId('afip-arca-reconectar'));
       const { leido1, leido2 } = await completar();
-      expect(leido1).not.toContain('Vas a vincular');
-      expect(leido2).toContain('con ARCA.');
+      expect(leido1).toContain('Vas a vincular en Homologación');
+      expect(leido2).toContain('con ARCA en Homologación.');
       await waitFor(() => expect(pedidos).toHaveLength(1));
-      expect(pedidos[0]).not.toHaveProperty('ambiente');
+      expect(pedidos[0]?.ambiente).toBe('dev');
     });
 
     it('(i) «Vincular» de Producción en el bloque 3: lee Producción y manda prod', async () => {
@@ -885,6 +885,58 @@ describe('E1.177 — alta en ARCA (web)', () => {
       estado = { ...estado, puede_facturar: false, onboarding: fallo({ accion: 'comprobar' }) };
       await avanzar(3000);
       expect(id('afip-arca-comprobar')).toBeInTheDocument();
+    });
+
+    it('con una falla de otro ambiente, dice de cuál antes de comprobar', async () => {
+      await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }) });
+      expect(id('afip-arca-progreso-ambiente')).toHaveTextContent('Homologación');
+    });
+
+    it('ya factura y se está comprobando: dice las dos cosas', async () => {
+      await abrir({ conectado: true, puede_facturar: true, onboarding: { paso: 'verificando', terminado: false } });
+      expect(id('afip-arca-progreso-paso')).toBeInTheDocument();
+      expect(screen.getByText(/Facturás con el punto de venta/)).toBeInTheDocument();
+    });
+
+    it('`clave` con punto de venta cargado y sin poder facturar: nunca dice «Facturás»', async () => {
+      await abrir({ conectado: true, punto_venta: 1, onboarding: fallo({ accion: 'clave' }) });
+      expect(id('afip-arca-rehacer')).toBeInTheDocument();
+      expect(screen.queryByText(/Facturás con el punto de venta/)).toBeNull();
+    });
+
+    it('el avance armado con lo guardado muestra motivo, pasos, campo y botón, sin sondear', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await abrir({ conectado: true, punto_venta: null, onboarding: fallo({ accion: 'punto_venta' }) }, { punto_venta: null });
+      expect(id('afip-arca-progreso-fallido')).toHaveTextContent('Motivo del servidor.');
+      expect(id('afip-arca-punto-venta')).toBeInTheDocument();
+      expect(id('afip-arca-comprobar-punto')).toBeInTheDocument();
+      const llamadas = consultas();
+      await avanzar(30_000);
+      expect(consultas()).toBe(llamadas);
+    });
+
+    it('sin confirmar y sin poder consultar al abrir: aviso y «Reintentar»', async () => {
+      await abrir({ conectado: true, onboarding: { paso: 'consulta_no_disponible', terminado: false } });
+      expect(id('afip-arca-progreso-no-consulta')).toBeInTheDocument();
+      expect(id('afip-arca-reintentar')).toBeInTheDocument();
+    });
+
+    it('ya factura y sin avance: como siempre, aunque la consulta del avance haya fallado', async () => {
+      await abrir({ conectado: true, puede_facturar: true, onboarding: { paso: 'consulta_no_disponible', terminado: false } });
+      expect(id('afip-arca-conectado-punto-venta')).toBeInTheDocument();
+      expect(screen.queryByTestId('afip-arca-progreso')).toBeNull();
+    });
+
+    it('el pedido nunca llegó y el servidor arma de nuevo el mismo avance: lo dice', async () => {
+      await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar' }) });
+      comprobar = async () => {
+        estado = { ...estado, onboarding: fallo({ accion: 'comprobar', punto_venta: 3 }) };
+        throw new TypeError('red');
+      };
+      await act(async () => {
+        tocar('afip-arca-comprobar');
+      });
+      expect(id('afip-arca-error')).toHaveTextContent('No pudimos comprobar tu cuenta');
     });
 
     it('(r) comprueba en el ambiente del alta, no en el activo', async () => {

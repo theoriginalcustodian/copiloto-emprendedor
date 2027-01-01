@@ -53,6 +53,11 @@ export function opcionesCondicionIva(actual: string): ReadonlyArray<{ valor: Con
   );
 }
 
+/** Lo que distingue un resultado de otro. Con el avance borrado el servidor lo arma de nuevo y completa el resto. */
+function firmaDelAvance(o: EstadoAfip['onboarding'] | undefined): string {
+  return JSON.stringify(o ? [o.paso, o.motivo, o.accion, o.ambiente] : null);
+}
+
 const COPY_PASO_ONBOARDING: Record<string, string> = {
   iniciado: 'Iniciando la vinculación con ARCA…',
   dando_de_alta: 'Dando de alta tu cuenta en el portal de ARCA. Esto puede tardar varios minutos.',
@@ -256,7 +261,7 @@ export function PantallaAfipSetup() {
           return { estado: null, noDisponible: true };
         }
         setEstadoGeneralNoDisponible(false);
-        if (res.onboarding?.paso !== 'consulta_no_disponible') ultimoOnboarding.current = JSON.stringify(res.onboarding ?? null);
+        if (res.onboarding?.paso !== 'consulta_no_disponible') ultimoOnboarding.current = firmaDelAvance(res.onboarding);
         setPuntoVentaServidor(res.puntoVenta);
         setEstadoGeneral(res);
         if (res.cuit) setCuit((prev) => (prev === '' ? (res.cuit as string) : prev));
@@ -406,7 +411,7 @@ export function PantallaAfipSetup() {
   function resolverEnvio(estado: EstadoAfip, generico: string) {
     const onboarding = estado.onboarding ?? null;
     const llego =
-      onboarding !== null && (!onboarding.terminado || JSON.stringify(onboarding) !== antesDelEnvio.current);
+      onboarding !== null && (!onboarding.terminado || firmaDelAvance(onboarding) !== antesDelEnvio.current);
     if (!llego) {
       setErrorArca(generico);
     } else if (onboarding.paso === 'habilitado') {
@@ -566,22 +571,28 @@ export function PantallaAfipSetup() {
   /** El hecho gana sobre el último intento; si no puede facturar y hay algo para hacer, se ofrece. */
   const mostrarFalla = fallido && (!conectado || (accion !== null && !puedeFacturar));
 
-  // Con la cuenta vinculada, sólo mientras se sigue algo: al abrir, manda el resumen de lo que ya factura.
+  // Si ya factura, sólo mientras se sigue algo: al abrir, manda el resumen.
   const consultaNoDisponible =
-    (conectado ? poleando : !poleando) && onboardingActual?.paso === 'consulta_no_disponible';
+    (conectado ? poleando || !puedeFacturar : !poleando) && onboardingActual?.paso === 'consulta_no_disponible';
 
   // -------------------------------------------------------------------------------------------
   // Bloque 3 -- Ambiente.
   // -------------------------------------------------------------------------------------------
   const ambientesVinculados = estadoGeneral?.ambientesVinculados;
   // El ambiente al que va a vincular el formulario, y el que viaja en el pedido: el elegido; si no hay,
-  // el primero sin vincular. Para un administrador con todo vinculado no se afirma ninguno.
+  // el primero sin vincular. Con todo vinculado, el activo.
   const ambientePendiente =
     ambientesVinculados != null ? ambientesVisibles.find((e) => !ambientesVinculados.includes(e)) : undefined;
-  const ambienteDestino: AmbienteAfip | null = ambienteObjetivo ?? ambientePendiente ?? (esAdmin ? null : 'prod');
+  const delAdmin = ambientesVinculados != null ? (estadoGeneral?.ambiente ?? null) : null;
+  const ambienteDestino: AmbienteAfip | null = ambienteObjetivo ?? ambientePendiente ?? (esAdmin ? delAdmin : 'prod');
 
   const ambienteDelAlta: AmbienteAfip =
     onboardingActual?.ambiente ?? ambienteObjetivo ?? estadoGeneral?.ambiente ?? 'prod';
+  /** Los botones de la falla dejan activo ese ambiente: si no es el actual, se dice cuál es. */
+  const fallaDeOtroAmbiente =
+    conectado && onboardingActual?.ambiente != null && onboardingActual.ambiente !== estadoGeneral?.ambiente
+      ? onboardingActual.ambiente
+      : null;
   /** Comprobar cambia el ambiente activo: como aviso al pie sólo se ofrece para el que ya está activo. */
   const avisoConBotones =
     accion !== null && (onboardingActual?.ambiente == null || onboardingActual.ambiente === estadoGeneral?.ambiente);
@@ -654,6 +665,14 @@ export function PantallaAfipSetup() {
       </div>
     );
   }
+
+  /** Es un dato guardado: vale también durante una renovación. */
+  const lineaFacturas =
+    puedeFacturar && puntoVentaServidor != null ? (
+      <p className="afip-setup-bloque__texto" data-testid="afip-arca-conectado-punto-venta">
+        Facturás con el punto de venta {puntoVentaServidor}.
+      </p>
+    ) : null;
 
   const lineaErrorArca = errorArca ? (
     <p className="afip-setup-bloque__error" data-testid="afip-arca-error">
@@ -846,6 +865,7 @@ export function PantallaAfipSetup() {
 
         {poleando || pollTardando || sinConfirmar !== null || consultaNoDisponible || mostrarFalla ? (
           <div data-testid="afip-arca-progreso">
+            {!consultaNoDisponible && lineaFacturas}
             {sinConfirmar !== null && !pollTardando ? (
               <p className="afip-setup-bloque__texto" data-testid="afip-arca-progreso-sin-confirmar">
                 No pudimos confirmar si el pedido llegó. Seguimos consultando: todavía no vuelvas a mandarlo.
@@ -892,6 +912,11 @@ export function PantallaAfipSetup() {
               </>
             ) : fallido && !poleando ? (
               <>
+                {fallaDeOtroAmbiente != null && (
+                  <p className="afip-setup-bloque__texto" data-testid="afip-arca-progreso-ambiente">
+                    {ETIQUETA_AMBIENTE[fallaDeOtroAmbiente]}
+                  </p>
+                )}
                 <p
                   className="afip-setup-bloque__texto afip-setup-bloque__texto--peligro"
                   data-testid="afip-arca-progreso-fallido"
@@ -922,11 +947,7 @@ export function PantallaAfipSetup() {
               Tu cuenta ya está vinculada con ARCA
               {estadoGeneral?.ambiente ? ` en ${ETIQUETA_AMBIENTE[estadoGeneral.ambiente]}` : ''}.
             </p>
-            {puedeFacturar && puntoVentaServidor != null && (
-              <p className="afip-setup-bloque__texto" data-testid="afip-arca-conectado-punto-venta">
-                Facturás con el punto de venta {puntoVentaServidor}.
-              </p>
-            )}
+            {lineaFacturas}
             {fallido && (
               <p
                 className="afip-setup-bloque__texto afip-setup-bloque__texto--tenue"

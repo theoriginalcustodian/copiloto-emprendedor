@@ -1521,6 +1521,65 @@ describe('PantallaAfipSetup', () => {
         expect(screen.getByTestId('afip-arca-comprobar')).toBeTruthy();
       });
 
+      it('con una falla de otro ambiente, dice de cuál antes de comprobar', async () => {
+        await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }) });
+        expect(screen.getByTestId('afip-arca-progreso-ambiente')).toHaveTextContent('Homologación');
+      });
+
+      it('ya factura y se está comprobando: dice las dos cosas', async () => {
+        await abrir({ conectado: true, puedeFacturar: true, onboarding: onboardingMock({ paso: 'verificando' }) });
+        expect(screen.getByTestId('afip-arca-progreso-paso')).toBeTruthy();
+        expect(screen.getByText(/Facturás con el punto de venta/)).toBeTruthy();
+      });
+
+      it('`clave` con punto de venta cargado y sin poder facturar: nunca dice «Facturás»', async () => {
+        await abrir({ conectado: true, puntoVenta: 1, onboarding: fallo({ accion: 'clave' }) });
+        expect(screen.getByTestId('afip-arca-rehacer')).toBeTruthy();
+        expect(screen.queryByText(/Facturás con el punto de venta/)).toBeNull();
+      });
+
+      it('el avance armado con lo guardado muestra motivo, pasos, campo y botón, sin sondear', async () => {
+        await abrir({ conectado: true, puntoVenta: null, onboarding: fallo({ accion: 'punto_venta' }) }, { puntoVenta: null });
+        expect(screen.getByTestId('afip-arca-progreso-fallido')).toHaveTextContent('Motivo del servidor.');
+        expect(screen.getByTestId('afip-arca-punto-venta-input')).toBeTruthy();
+        expect(screen.getByTestId('afip-arca-comprobar-punto')).toBeTruthy();
+        const llamadas = jest.mocked(estadoAfip).mock.calls.length;
+        await avanzar(30_000);
+        expect(jest.mocked(estadoAfip).mock.calls.length).toBe(llamadas);
+      });
+
+      it('sin confirmar y sin poder consultar al abrir: aviso y «Reintentar»', async () => {
+        await abrir({ conectado: true, onboarding: onboardingMock({ paso: 'consulta_no_disponible' }) });
+        expect(screen.getByTestId('afip-arca-progreso-no-consulta')).toBeTruthy();
+        expect(screen.getByTestId('afip-arca-reintentar')).toBeTruthy();
+      });
+
+      it('ya factura y sin avance: como siempre, aunque la consulta del avance haya fallado', async () => {
+        await abrir({ conectado: true, puedeFacturar: true, onboarding: onboardingMock({ paso: 'consulta_no_disponible' }) });
+        expect(screen.getByTestId('afip-arca-conectado-punto-venta')).toBeTruthy();
+        expect(screen.queryByTestId('afip-arca-progreso')).toBeNull();
+      });
+
+      it('el pedido nunca llegó y el servidor arma de nuevo el mismo avance: lo dice', async () => {
+        await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar' }) });
+        jest.mocked(comprobarArca).mockRejectedValue(new Error('red'));
+        jest.mocked(estadoAfip).mockResolvedValue(
+          vinculada({ puedeFacturar: false, onboarding: fallo({ accion: 'comprobar', puntoVenta: 3 }) }),
+        );
+        await fireEvent.press(screen.getByTestId('afip-arca-comprobar'));
+        await avanzar(0);
+        expect(screen.getByTestId('afip-arca-error')).toHaveTextContent('No pudimos comprobar tu cuenta', { exact: false });
+      });
+
+      it('administrador con los dos vinculados: dice el ambiente activo y es el que manda', async () => {
+        jest.mocked(conectarArca).mockResolvedValue({ status: 'ok', ok: true, workflowId: 'w', mensaje: 'Vinculando.' });
+        await abrir({ conectado: true, puedeFacturar: true, ambiente: 'prod', ambientesVinculados: ['dev', 'prod'] });
+        await fireEvent.press(screen.getByTestId('afip-arca-reconectar'));
+        expect(screen.getByText('Vas a vincular en Producción.')).toBeTruthy();
+        await enviarClave();
+        expect(conectarArca).toHaveBeenCalledWith(expect.objectContaining({ ambiente: 'prod' }));
+      });
+
       it('(r) comprueba en el ambiente del alta, no en el activo', async () => {
         await abrir({ ambiente: 'prod', onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }) });
         await fireEvent.press(screen.getByTestId('afip-arca-comprobar'));
