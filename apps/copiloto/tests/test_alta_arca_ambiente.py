@@ -256,6 +256,13 @@ def test_p_vencido_se_reemplaza_aunque_arca_todavia_conteste(monkeypatch):
     assert cred.get(CUIT, "prod")["cert"] != vencido
 
 
+def test_p_revocado_con_un_rotulo_que_no_se_reconoce_conserva_el_punto(monkeypatch):
+    proveedor = Proveedor((pv(3, "Rotulo raro"),), rechazo="certificado revocado")
+    handoff, _, perfiles, _ = cuenta_que_factura(monkeypatch, proveedor)
+    alta(handoff)
+    assert (perfiles.get(CUIT)["punto_venta"], proveedor.corrio("create-sales")) == (3, 0)
+
+
 # ── (q) un certificado recién creado que todavía no contesta ────────────────────────────────────
 
 @pytest.mark.parametrize("actual", [0, 1], ids=["sin-punto", "el-1-de-la-app-anterior"])

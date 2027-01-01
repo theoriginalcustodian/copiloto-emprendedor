@@ -214,6 +214,24 @@ def test_r_el_alta_deja_anotado_lo_que_arca_ya_contesto(con_alta, dias, nuevo_no
     assert ver(r)[0] is True
 
 
+@CON_BASE
+def test_r_un_corte_justo_despues_de_guardar_no_la_deja_sin_confirmar(con_alta, monkeypatch):
+    handoff, r = con_alta(Proveedor((pv(3),)), cert=_certificado(10))
+    g_store = AfipCredentialStore.save
+
+    class _Muere(BaseException):
+        pass
+
+    def guarda_y_muere(self, *a, **k):
+        g_store(self, *a, **k)
+        raise _Muere
+
+    monkeypatch.setattr(AfipCredentialStore, "save", guarda_y_muere)
+    with pytest.raises(_Muere):
+        alta(handoff)
+    assert ver(r)[0] is True
+
+
 # ── (s) y (t) el motivo sigue a la vista ────────────────────────────────────────────────────────
 
 @CON_BASE
@@ -325,6 +343,21 @@ def test_w_lo_guardado_no_trae_texto_ajeno_ni_el_certificado_y_el_grafo_lo_ignor
     mapeador.procesar(SimpleNamespace(orden=1, entidad_tipo=tipo, entidad_id=entidad, evento=evento, campo=None,
                                       valor_a=None, datos=datos, ocurrido_en=AHORA))
     assert repr(mapeador.datasets("grupo")) == antes
+
+
+def test_v_con_la_base_caida_el_motivo_llega_igual(monkeypatch):
+    handoff, cred, _, _ = cuenta_que_factura(
+        monkeypatch, Proveedor((), falla={"create-sales": "Falta cargar un domicilio"}))
+    original, lecturas = cred.get, []
+
+    def get(*a, **k):
+        lecturas.append(1)
+        if len(lecturas) > 1:       # la primera lectura es la del arranque
+            raise RuntimeError("base caída")
+        return original(*a, **k)
+
+    cred.get = get
+    assert "domicilio" in alta(handoff)["motivo"]
 
 
 # ── (x) aislamiento y (y) costo ─────────────────────────────────────────────────────────────────

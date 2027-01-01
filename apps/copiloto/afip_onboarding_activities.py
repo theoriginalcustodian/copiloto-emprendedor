@@ -241,7 +241,7 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
 
         def falta(motivo: str) -> dict:
             """Se guarda junto al resultado: el avance del alta se borra y lo que falta tiene que seguir a la vista."""
-            vigente = almacen.get(cuit, ambiente)
+            vigente = nueva if nueva and not protegida else guardada      # ya en memoria: no se relee
             if vigente:
                 anotar(actual, vigente["cert"], None, resultado_de_codigo(motivo))
             return {**listo, "ok": False, "motivo": motivo}
@@ -251,7 +251,8 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
         elif estado != ANDA:
             try:
                 punto = _punto_de_venta_listo(gateway, cuit, clave.revelar(), condicion, actual,
-                                              conservar=estado == NO_SE_SABE or (vencida and estado == NO_ANDA))
+                                              conservar=estado == NO_SE_SABE or (
+                                                  estado == NO_ANDA and autorizado_para_facturar(guardada)))
             except Exception as exc:  # noqa: BLE001
                 activity.logger.error("sin punto de venta listo: %s", exc)
                 # Con algo que puede estar facturando no falta el punto: no se pudo revisar y queda todo igual.
@@ -262,8 +263,9 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
         if nueva and protegida:
             if not _contesta(cuit, ambiente, nueva, punto):
                 return falta("se_conserva_la_anterior")
+            # Ya contestó. Se anota antes de guardar: un corte en el medio no la deja sin confirmar.
+            anotar(punto, nueva["cert"], True)
             guardar()
-            anotar(punto, nueva["cert"], True)      # ya contestó: no queda sin confirmar hasta la comprobación
         # Si la persona cambió el número mientras tanto, vale el suyo.
         if punto != actual and not perfiles.set_punto_venta(cuit, punto, esperado=actual):
             activity.logger.info("el punto de venta cambió durante el alta: queda el de la persona")
