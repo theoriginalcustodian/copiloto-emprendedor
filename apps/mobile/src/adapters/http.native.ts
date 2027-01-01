@@ -66,7 +66,13 @@ export const httpNativo: HttpPort = {
         body: p.cuerpoJson !== undefined ? JSON.stringify(p.cuerpoJson) : undefined,
         signal: controlador.signal,
       });
-      return { ok: res.ok, status: res.status, json: () => res.json() };
+      // El corte cubre también la bajada del cuerpo: si se apagara con los encabezados, `json()` podría no
+      // volver nunca. Un cuerpo que no es JSON sigue fallando recién cuando alguien lo pide.
+      const cuerpo = res.json();
+      await cuerpo.catch((error: unknown) => {
+        if (controlador.signal.aborted) throw error;
+      });
+      return { ok: res.ok, status: res.status, json: () => cuerpo };
     } finally {
       // Siempre: si la respuesta llegó a tiempo, el timer pendiente mantendría vivo el proceso (o
       // abortaría una request ya terminada) — y en RN un timer huérfano por request es una fuga.

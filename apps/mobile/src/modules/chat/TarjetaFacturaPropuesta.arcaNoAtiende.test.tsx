@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { configurarApi, leerFacturaPropuesta } from '@copiloto/core';
 
+import { casosDeRed, type Pantalla } from '../../../../../packages/core/src/api/facturaRed.fake';
 import { MOTIVO_SERVIDOR, REPETIDA, servidorRepetida, tokensDePrueba } from '../../../../../packages/core/src/api/facturaRepetida.fake';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { TarjetaFacturaPropuesta } from './TarjetaFacturaPropuesta';
@@ -157,4 +158,36 @@ describe('TarjetaFacturaPropuesta (mobile) — ARCA no atiende (E1.173)', () => 
     expect(screen.getByTestId('factura-propuesta-no-salio')).toHaveTextContent(AVISO);
     expect(screen.queryByTestId('factura-propuesta-emitir')).toBeNull();
   });
+});
+
+describe('TarjetaFacturaPropuesta (mobile) — confirmar con mala conexión (E1.173)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const pasar = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  const ver = (id: string) => screen.queryByTestId(id) != null;
+  const habilitado = (id: string) => {
+    const b = screen.queryByTestId(id);
+    return b != null && !(b.props.accessibilityState?.disabled === true);
+  };
+  const tocar = async (id: string) => {
+    if (habilitado(id)) {
+      const b = screen.getByTestId(id);
+      await fireEvent.press(b);
+    }
+    await pasar(20);
+  };
+  const pantalla: Pantalla = {
+    usar: (w) => configurarApi({ http: w.http, tokens: tokensDePrueba }),
+    montar: async () => { await render(<ThemeProvider><TarjetaFacturaPropuesta propuesta={propuesta} /></ThemeProvider>); await pasar(600); },
+    desmontar: async () => { await cleanup(); },
+    pasar,
+    tocar: () => tocar('factura-propuesta-emitir'),
+    editar: async () => { await tocar('factura-propuesta-editar'); await tocar('factura-propuesta-menu-datos-venta'); await tocar('factura-propuesta-editar-datos-venta-continuar'); },
+    enDuda: () => screen.queryByText(/No sabemos si la factura sali/) != null,
+    ve: () => ({ aviso: ver('factura-propuesta-no-salio'), emitiendo: ver('factura-propuesta-emitiendo'), emitida: ver('factura-propuesta-emitida'), boton: habilitado('factura-propuesta-emitir') }),
+  };
+  casosDeRed(pantalla, it, expect);
 });

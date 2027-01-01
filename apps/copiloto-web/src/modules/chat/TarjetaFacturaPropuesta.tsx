@@ -7,6 +7,7 @@ import {
   cancelarFactura,
   confirmacionTomada,
   confirmarConTokenFresco,
+  crearTurno,
   esSesionCambiada,
   estadoFactura,
   ETIQUETA_EMITIR_OTRA,
@@ -111,12 +112,11 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
 
   /** La lectura con la que se confirmó, o la primera: contra ella se sabe si un intento no salió. */
   const recuerdo = useRef<EstadoFacturaResp | null>(null);
-  const preguntas = useRef(0);
+  const [turno] = useState(crearTurno);
 
   /** El servidor no emitió: la tarjeta vuelve a preguntar. */
   function preguntar(leida: EstadoFacturaResp) {
     recuerdo.current = leida;
-    preguntas.current += 1;
     setFrenada(leida);
     setEnDuda(false);
     setMotivo(null);
@@ -127,9 +127,11 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
 
   useEffect(() => {
     let cancelado = false;
+    const vale = turno.leer();
+    if (!vale) return;
     void estadoFactura(propuesta.facturaId)
       .then((leida) => {
-        if (cancelado) return;
+        if (cancelado || !vale()) return;
         recuerdo.current ??= leida;
         if (confirmacionTomada(leida)) {
           setComprobante((previo) => previo ?? leida);
@@ -152,12 +154,15 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   }, [propuesta.facturaId]);
 
   useEffect(() => {
-    if (!enDuda) return;
+    // Con «no salió» a la vista también: se la puede confirmar desde otro lado, y el aviso pasaría a ser falso.
+    if (!enDuda && (estado !== 'mostrando' || !frenada?.avisoNoSalio)) return;
     let cancelado = false;
     const timer = setInterval(() => {
+      const vale = turno.leer();
+      if (!vale) return;
       void estadoFactura(propuesta.facturaId)
         .then((nuevo) => {
-          if (cancelado) return;
+          if (cancelado || !vale()) return;
           if (repetidaSinVer(nuevo, vista) || noSalioDesde(nuevo, recuerdo.current)) {
             preguntar(nuevo);
           } else if (confirmacionTomada(nuevo)) {
@@ -176,17 +181,19 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
       cancelado = true;
       clearInterval(timer);
     };
-  }, [enDuda, propuesta.facturaId]);
+  }, [enDuda, estado, frenada, propuesta.facturaId]);
 
   useEffect(() => {
     if (estado !== 'emitida' || comprobante?.terminado) return;
     let cancelado = false;
     let intentos = 0;
     const timer = setInterval(() => {
+      const vale = turno.leer();
+      if (!vale) return;
       intentos += 1;
       void estadoFactura(propuesta.facturaId)
         .then((nuevo) => {
-          if (cancelado) return;
+          if (cancelado || !vale()) return;
           // Si ya se la vio «emitiendo», un freno posterior no es una lectura atrasada: el servidor la paró,
           // aunque sea por la misma factura que se preguntó antes de editarla.
           if (
@@ -305,9 +312,8 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
     setMotivo(null);
     if (frenada != null) recuerdo.current = frenada;
     try {
-      const antes = preguntas.current;
-      const res = await confirmarConTokenFresco(propuesta.facturaId, vista);
-      if (preguntas.current !== antes) return;
+      const res = await turno.confirmar(() => confirmarConTokenFresco(propuesta.facturaId, vista));
+      if (res.estado && (res.emitida || res.enDuda)) recuerdo.current = res.estado;
       if (res.enDuda) setEnDuda(true);
       // No salió. Se sabe por el motivo y no por el `id`: tras editar puede ser la misma factura de antes.
       if (res.estado && !res.emitida && res.motivo != null && (res.motivo === textoDeRepetida(res.estado) || res.motivo === res.estado.avisoNoSalio)) {

@@ -78,7 +78,7 @@ describe('factura repetida (E1.120)', () => {
         },
       },
     });
-    expect(await confirmarConTokenFresco('f-1', v)).toEqual({ emitida: true });
+    expect(await confirmarConTokenFresco('f-1', v)).toEqual({ emitida: true, estado: expect.objectContaining({ estado: 'emitiendo', repetida: null }) });
   });
 
   it('corte al confirmar y la frenó: la relectura lo dice, no queda «en duda»', async () => {

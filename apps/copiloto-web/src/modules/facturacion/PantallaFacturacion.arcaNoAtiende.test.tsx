@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { configurarApi, MOTIVO_EN_DUDA } from '@copiloto/core';
 
+import { casosDeRed, type Pantalla } from '../../../../../packages/core/src/api/facturaRed.fake';
 import { servidorRepetida, tokensDePrueba } from '../../../../../packages/core/src/api/facturaRepetida.fake';
 import { PantallaFacturacion } from './PantallaFacturacion';
 
@@ -99,7 +100,7 @@ describe('PantallaFacturacion (web) — ARCA no atiende (E1.173)', () => {
     expect(screen.queryByTestId(BASE)).toBeNull();
   });
 
-  it.each([true, false])('(f) en duda y después corte (pasando por «emitiendo»: %s): sale de la duda y deja de mirar', async (pasaPorEmitiendo) => {
+  it.each([true, false])('(f) en duda y después corte (pasando por «emitiendo»: %s): sale de la duda y sigue mirando', async (pasaPorEmitiendo) => {
     await montar();
     t.s.cortar = true;
     await tocar(`${BASE}-confirmar`);
@@ -112,9 +113,11 @@ describe('PantallaFacturacion (web) — ARCA no atiende (E1.173)', () => {
     t.c.noSalio();
     await pasar(5500);
     avisado();
+    // Con el aviso a la vista se sigue leyendo (la pueden emitir desde otro lado), sin cambiar lo que se ve.
     const lecturas = t.c.lecturas;
     await pasar(20000);
-    expect(t.c.lecturas).toBe(lecturas);
+    expect(t.c.lecturas).toBeGreaterThan(lecturas);
+    avisado();
     t.c.sinRed = true;
     await tocar(`${BASE}-confirmar`);
     expect(screen.getByTestId(`${BASE}-aviso-no-op`)).not.toHaveTextContent(MOTIVO_EN_DUDA);
@@ -150,4 +153,44 @@ describe('PantallaFacturacion (web) — ARCA no atiende (E1.173)', () => {
     expect(t.s.confirmados).toEqual(['tok-c1']);
     expect(screen.getByTestId('facturacion-comprobante-cae')).toBeInTheDocument();
   });
+});
+
+describe('PantallaFacturacion (web) — confirmar con mala conexión (E1.173)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const pasar = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const ver = (id: string) => screen.queryByTestId(id) != null;
+  const habilitado = (id: string) => {
+    const b = screen.queryByTestId(id) as HTMLElement | null;
+    return b != null && !((b as HTMLButtonElement).disabled);
+  };
+  const tocar = async (id: string) => {
+    if (habilitado(id)) {
+      const b = screen.getByTestId(id);
+      fireEvent.click(b);
+    }
+    await pasar(20);
+  };
+  const pantalla: Pantalla = {
+    usar: (w) => configurarApi({ http: w.http, tokens: tokensDePrueba }),
+    montar: async () => { render(<PantallaFacturacion facturaIdInicial="f-1" />); await pasar(600); },
+    desmontar: async () => { await cleanup(); },
+    pasar,
+    tocar: () => tocar('facturacion-paso-resumen-confirmar'),
+    editar: async () => { await tocar('facturacion-paso-resumen-editar'); await tocar('facturacion-paso-resumen-editar-datos-venta'); await tocar('facturacion-paso-datos-venta-continuar'); },
+    otraFactura: () => tocar('facturacion-nueva-factura-pill'),
+    escribirCliente: async (texto) => {
+      await tocar('facturacion-paso-resumen-editar');
+      await tocar('facturacion-paso-resumen-editar-cliente');
+      fireEvent.change(screen.getByTestId('facturacion-paso-cliente-nombre'), { target: { value: texto } });
+      await pasar(20);
+    },
+    clienteEscrito: () => (screen.getByTestId('facturacion-paso-cliente-nombre') as HTMLInputElement).value,
+    enDuda: () => screen.queryByText(/No sabemos si la factura sali/) != null,
+    ve: () => ({ aviso: ver('facturacion-paso-resumen-no-salio'), emitiendo: ver('facturacion-paso-emitiendo'), emitida: ver('facturacion-comprobante-cae'), boton: habilitado('facturacion-paso-resumen-confirmar') }),
+  };
+  casosDeRed(pantalla, it, expect);
 });

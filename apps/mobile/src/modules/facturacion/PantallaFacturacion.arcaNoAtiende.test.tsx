@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { configurarApi, MOTIVO_EN_DUDA } from '@copiloto/core';
 
+import { casosDeRed, type Pantalla } from '../../../../../packages/core/src/api/facturaRed.fake';
 import { servidorRepetida, tokensDePrueba } from '../../../../../packages/core/src/api/facturaRepetida.fake';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { PantallaFacturacion } from './PantallaFacturacion';
@@ -115,7 +116,7 @@ describe('PantallaFacturacion (mobile) — ARCA no atiende (E1.173)', () => {
     expect(screen.queryByTestId(BASE)).toBeNull();
   });
 
-  it.each([true, false])('(f) en duda y después corte (pasando por «emitiendo»: %s): sale de la duda y deja de mirar', async (pasaPorEmitiendo) => {
+  it.each([true, false])('(f) en duda y después corte (pasando por «emitiendo»: %s): sale de la duda y sigue mirando', async (pasaPorEmitiendo) => {
     await montar();
     t.s.cortar = true;
     await tocar(`${BASE}-confirmar`);
@@ -128,9 +129,11 @@ describe('PantallaFacturacion (mobile) — ARCA no atiende (E1.173)', () => {
     t.c.noSalio();
     await pasar(5500);
     avisado();
+    // Con el aviso a la vista se sigue leyendo (la pueden emitir desde otro lado), sin cambiar lo que se ve.
     const lecturas = t.c.lecturas;
     await pasar(20000);
-    expect(t.c.lecturas).toBe(lecturas);
+    expect(t.c.lecturas).toBeGreaterThan(lecturas);
+    avisado();
     t.c.sinRed = true;
     await tocar(`${BASE}-confirmar`);
     expect(screen.getByTestId(`${BASE}-aviso-no-op`)).not.toHaveTextContent(MOTIVO_EN_DUDA);
@@ -166,4 +169,44 @@ describe('PantallaFacturacion (mobile) — ARCA no atiende (E1.173)', () => {
     expect(t.s.confirmados).toEqual(['tok-c1']);
     expect(screen.getByTestId('facturacion-comprobante-cae')).toBeTruthy();
   });
+});
+
+describe('PantallaFacturacion (mobile) — confirmar con mala conexión (E1.173)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const pasar = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  const ver = (id: string) => screen.queryByTestId(id) != null;
+  const habilitado = (id: string) => {
+    const b = screen.queryByTestId(id);
+    return b != null && !(b.props.accessibilityState?.disabled === true);
+  };
+  const tocar = async (id: string) => {
+    if (habilitado(id)) {
+      const b = screen.getByTestId(id);
+      await fireEvent.press(b);
+    }
+    await pasar(20);
+  };
+  const pantalla: Pantalla = {
+    usar: (w) => configurarApi({ http: w.http, tokens: tokensDePrueba }),
+    montar: async () => { await render(<ThemeProvider><PantallaFacturacion facturaIdInicial="f-1" /></ThemeProvider>); await pasar(600); },
+    desmontar: async () => { await cleanup(); },
+    pasar,
+    tocar: () => tocar('facturacion-paso-resumen-confirmar'),
+    editar: async () => { await tocar('facturacion-paso-resumen-editar'); await tocar('facturacion-paso-resumen-editar-datos-venta'); await tocar('facturacion-paso-datos-venta-continuar'); },
+    // Sin `otraFactura`: en la app no se puede empezar otra mientras se confirma (no hay botón y «atrás» se ignora).
+    escribirCliente: async (texto) => {
+      await tocar('facturacion-paso-resumen-editar');
+      await tocar('facturacion-paso-resumen-editar-cliente');
+      await fireEvent.changeText(screen.getByTestId('facturacion-paso-cliente-nombre-input'), texto);
+      await pasar(20);
+    },
+    clienteEscrito: () => String(screen.getByTestId('facturacion-paso-cliente-nombre-input').props.value),
+    enDuda: () => screen.queryByText(/No sabemos si la factura sali/) != null,
+    ve: () => ({ aviso: ver('facturacion-paso-resumen-no-salio'), emitiendo: ver('facturacion-paso-emitiendo'), emitida: ver('facturacion-comprobante-cae'), boton: habilitado('facturacion-paso-resumen-confirmar') }),
+  };
+  casosDeRed(pantalla, it, expect);
 });

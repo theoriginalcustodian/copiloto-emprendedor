@@ -8,6 +8,7 @@ import {
   cancelarFactura,
   confirmacionTomada,
   confirmarConTokenFresco,
+  crearTurno,
   esperarEcoDelSignal,
   esSesionCambiada,
   estadoFactura as consultarEstadoFactura,
@@ -24,7 +25,7 @@ import {
   guardarItem,
   MOTIVO_CAMBIO,
   MOTIVO_EN_DUDA,
-  noSalioDesde,
+  seSupoQueNoSalio,
   quitarItemYLeer,
   setCliente,
   setDatosVenta,
@@ -154,6 +155,7 @@ export function TarjetaFacturaPropuesta({
   // Alguna confirmación de esta factura quedó sin respuesta: un fallo posterior no puede decir que no salió.
   const huboDuda = useRef(false);
   const resolvio = useRef(resuelto === true);
+  const [turno] = useState(crearTurno);
   /** La lectura con la que se confirmó, o la primera: contra ella se sabe si un intento no salió. */
   const recuerdo = useRef<EstadoFacturaResp | null>(null);
 
@@ -176,7 +178,7 @@ export function TarjetaFacturaPropuesta({
     if (!vivo.current) return;
     setLectura(nueva);
     // No salió y volvió a esperar (o a pedir un dato): se pregunta otra vez.
-    if (noSalioDesde(nueva, recuerdo.current)) {
+    if (seSupoQueNoSalio(nueva, recuerdo.current)) {
       recuerdo.current = nueva;
       huboDuda.current = false;
       setEstado('mostrando');
@@ -192,9 +194,11 @@ export function TarjetaFacturaPropuesta({
 
   /** Un fallo de red no cambia nada: la próxima lectura reintenta. Un 404 es que ya no existe. */
   async function releer(): Promise<EstadoFacturaResp | null> {
+    const vale = turno.leer();
+    if (!vale) return null;
     try {
       const nueva = await consultarEstadoFactura(facturaId);
-      aplicar(nueva);
+      if (vale()) aplicar(nueva);
       return nueva;
     } catch (error) {
       if (error instanceof ApiError && error.status === 404 && vivo.current) setNoDisponible(true);
@@ -310,7 +314,9 @@ export function TarjetaFacturaPropuesta({
     return <Recibo testID={`${testID}-no-disponible`} tono="tenue" titulo="Esta factura ya no está disponible." />;
   }
 
-  async function emitir() {
+  const emitir = () => turno.confirmar(emitirLoQueSeVe);
+
+  async function emitirLoQueSeVe() {
     if (ocupado) return;
     setOcupado(true);
     setEnviando(true);
@@ -327,8 +333,7 @@ export function TarjetaFacturaPropuesta({
       }
       recuerdo.current = fresca;
       const res = await confirmarConTokenFresco(facturaId, fresca);
-      // Mientras se esperaba, otra lectura ya vio que este intento no salió: lo que vuelve es más viejo.
-      if (recuerdo.current !== fresca) return;
+      if (res.estado && (res.emitida || res.enDuda)) recuerdo.current = res.estado;
       if (res.enDuda) huboDuda.current = true;
       if (res.estado) aplicar(res.estado);
       if (res.emitida) {

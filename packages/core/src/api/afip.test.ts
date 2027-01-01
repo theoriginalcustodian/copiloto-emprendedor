@@ -1208,7 +1208,7 @@ describe('afip.ts', () => {
 
     it('(b) confirma y falla la lectura: emitida, sin estado', async () => {
       responder = pasos(lista(), aceptada(), corte());
-      expect(await confirmarConTokenFresco('f-1', VISTA)).toEqual({ emitida: true });
+      expect(await confirmarConTokenFresco('f-1', VISTA)).toEqual({ emitida: true, estado: expect.objectContaining({ estado: 'emitiendo', tokenConfirmacion: null }) });
     });
 
     it('(c) la confirmación se corta y la lectura dice `emitiendo`: emitida', async () => {
@@ -1246,7 +1246,7 @@ describe('afip.ts', () => {
 
     it('(e) `aceptado` y la lectura atrasada: se le cree al `aceptado`', async () => {
       responder = pasos(lista(), aceptada(), lista());
-      expect(await confirmarConTokenFresco('f-1', VISTA)).toEqual({ emitida: true });
+      expect(await confirmarConTokenFresco('f-1', VISTA)).toEqual({ emitida: true, estado: expect.objectContaining({ estado: 'emitiendo', tokenConfirmacion: null }) });
     });
 
     it('(e) sin `aceptado`: como antes', async () => {
@@ -1254,10 +1254,10 @@ describe('afip.ts', () => {
       expect(await confirmarConTokenFresco('f-1', VISTA)).toMatchObject({ emitida: false });
     });
 
-    it('(f) 409 y falla la lectura que sigue: su motivo, sin estado', async () => {
+    it('(f) 409 y falla la lectura que sigue: su motivo, y queda en duda contra lo que se mandó', async () => {
       responder = pasos(lista(), conflicto(), corte());
       const result = await confirmarConTokenFresco('f-1', VISTA);
-      expect(result).toEqual({ emitida: false, motivo: 'revisá el resumen' });
+      expect(result).toEqual({ emitida: false, enDuda: true, motivo: 'revisá el resumen', estado: expect.objectContaining({ estado: 'esperando_confirmacion' }) });
     });
 
     it('(f) 404 al confirmar: lanza', async () => {

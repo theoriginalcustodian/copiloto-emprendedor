@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { configurarApi, leerFacturaPropuesta } from '@copiloto/core';
 
+import { casosDeRed, type Pantalla } from '../../../../../packages/core/src/api/facturaRed.fake';
 import { MOTIVO_SERVIDOR, REPETIDA, servidorRepetida, tokensDePrueba } from '../../../../../packages/core/src/api/facturaRepetida.fake';
 import { TarjetaFacturaPropuesta } from './TarjetaFacturaPropuesta';
 
@@ -153,4 +154,35 @@ describe('TarjetaFacturaPropuesta (web) — ARCA no atiende (E1.173)', () => {
     expect(screen.getByTestId('factura-propuesta-no-salio')).toHaveTextContent(AVISO);
     expect(screen.queryByTestId('factura-propuesta-emitir')).toBeNull();
   });
+});
+
+describe('TarjetaFacturaPropuesta (web) — confirmar con mala conexión (E1.173)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const pasar = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const ver = (id: string) => screen.queryByTestId(id) != null;
+  const habilitado = (id: string) => {
+    const b = screen.queryByTestId(id) as HTMLElement | null;
+    return b != null && !((b as HTMLButtonElement).disabled);
+  };
+  const tocar = async (id: string) => {
+    if (habilitado(id)) {
+      const b = screen.getByTestId(id);
+      fireEvent.click(b);
+    }
+    await pasar(20);
+  };
+  const pantalla: Pantalla = {
+    usar: (w) => configurarApi({ http: w.http, tokens: tokensDePrueba }),
+    montar: async () => { render(<TarjetaFacturaPropuesta propuesta={propuesta} mensajeId="m-1" />); await pasar(600); },
+    desmontar: async () => { await cleanup(); },
+    pasar,
+    tocar: () => tocar('factura-propuesta-emitir'),
+    enDuda: () => screen.queryByText(/No sabemos si la factura sali/) != null,
+    ve: () => ({ aviso: ver('factura-propuesta-no-salio'), emitiendo: ver('factura-propuesta-emitiendo'), emitida: ver('factura-propuesta-emitida'), boton: habilitado('factura-propuesta-emitir') }),
+  };
+  casosDeRed(pantalla, it, expect);
 });

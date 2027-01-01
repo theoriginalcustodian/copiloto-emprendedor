@@ -141,6 +141,9 @@ export function PasoResumen({
     }
   }
 
+  // La duda la sabe la pantalla: se dice mientras dure, también al volver de editar, y ni un momento más.
+  const avisoALaVista = enDuda && !enviando ? (avisoNoOp ?? MOTIVO_EN_DUDA) : avisoNoOp === MOTIVO_EN_DUDA ? null : avisoNoOp;
+
   return (
     <View testID={testID} style={[styles.contenedor, { gap: tema.espacio.md }]}>
       <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.grande }}>
@@ -236,7 +239,7 @@ export function PasoResumen({
       )}
 
       {/* Mientras se vuelve a emitir, o sin saber si entró, no se afirma que no salió. */}
-      {!!estado.avisoNoSalio && !enviando && !enDuda && avisoNoOp !== MOTIVO_EN_DUDA && (
+      {!!estado.avisoNoSalio && !enviando && !enDuda && (
         <View
           testID={`${testID}-no-salio`}
           accessibilityRole="alert"
@@ -269,9 +272,9 @@ export function PasoResumen({
         </View>
       )}
 
-      {avisoNoOp != null && (
+      {avisoALaVista != null && (
         <Text testID={`${testID}-aviso-no-op`} accessibilityRole="alert" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
-          {avisoNoOp}
+          {avisoALaVista}
         </Text>
       )}
 
