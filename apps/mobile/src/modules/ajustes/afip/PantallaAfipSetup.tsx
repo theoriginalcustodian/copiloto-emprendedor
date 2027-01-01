@@ -389,6 +389,9 @@ export function PantallaAfipSetup() {
   const [estadoGeneral, setEstadoGeneral] = useState<EstadoAfip | null>(null);
   const [estadoGeneralNoDisponible, setEstadoGeneralNoDisponible] = useState(false);
 
+  /** El último avance que contestó el servidor: contra esto se ve si un pedido sin respuesta llegó. */
+  const ultimoOnboarding = useRef('null');
+
   /**
    * Resultado DISCRIMINADO (no `EstadoAfip | null`) a propósito: el caller de este helper (el
    * polling de la alta, más abajo) necesita distinguir "no disponible" (dejar de pollear, avisar)
@@ -407,6 +410,7 @@ export function PantallaAfipSetup() {
           return { estado: null, noDisponible: true };
         }
         setEstadoGeneralNoDisponible(false);
+        if (res.onboarding?.paso !== PASO_CONSULTA_NO_DISPONIBLE) ultimoOnboarding.current = JSON.stringify(res.onboarding ?? null);
         setPuntoVentaServidor(res.puntoVenta);
         // Sin ningún CUIT (ni pedido ni devuelto) la cuenta no tiene ARCA: la pantalla no afirma nada.
         if (cuitValor || res.cuit) setEstadoGeneral(res);
@@ -505,10 +509,14 @@ export function PantallaAfipSetup() {
 
   const [poleando, setPoleando] = useState(false);
   const [pollTardando, setPollTardando] = useState(false);
+  /** Un pedido quedó sin respuesta y tampoco se pudo consultar: guarda qué decir si resulta que no llegó. */
+  const [sinConfirmar, setSinConfirmar] = useState<string | null>(null);
+  const antesDelEnvio = useRef('null');
   const [intentoPoll, setIntentoPoll] = useState(0);
 
   function reiniciarFormularioArca() {
     setPasoArca(1);
+    setSinConfirmar(null);
     setAvisoAlta(null);
     setClaveArca('');
     setErrorArca(null);
@@ -583,6 +591,7 @@ export function PantallaAfipSetup() {
   function reintentarSinCambiarDatos(ambiente?: AmbienteAfip) {
     if (ambiente) setAmbienteObjetivo(ambiente);
     setErrorArca(null);
+    setSinConfirmar(null);
     setPoleando(false);
     setPollTardando(false);
     setClaveArca('');
@@ -593,6 +602,7 @@ export function PantallaAfipSetup() {
 
   /** Ya hay un alta o una comprobación corriendo en el servidor: se muestra su avance. */
   function seguirAlta(mensaje: string) {
+    setSinConfirmar(null);
     setAvisoAlta(mensaje);
     setEstadoGeneral((prev) => (prev ? { ...prev, onboarding: null } : prev));
     setPoleando(true);
@@ -605,14 +615,36 @@ export function PantallaAfipSetup() {
       setErrorArca(e.faltantes[0]?.mensaje ?? generico);
       return;
     }
-    setErrorArca(generico);
-    await refrescarEstadoGeneral(cuit);
+    const r = await refrescarEstadoGeneral(cuit);
+    if (r.estado === null && r.noDisponible) {
+      setErrorArca(generico);
+    } else if (r.estado === null || r.estado.onboarding?.paso === PASO_CONSULTA_NO_DISPONIBLE) {
+      // No se sabe si llegó: no se ofrece la clave, se sigue consultando.
+      setSinConfirmar(generico);
+      setPoleando(true);
+      setPollTardando(false);
+    } else {
+      resolverEnvio(r.estado, generico);
+    }
+  }
+
+  /** Con el avance a la vista: llegó si hay algo en curso o si cambió respecto de antes de mandar. */
+  function resolverEnvio(estado: EstadoAfip, generico: string) {
+    const onboarding = estado.onboarding ?? null;
+    const llego =
+      onboarding !== null && (!onboarding.terminado || JSON.stringify(onboarding) !== antesDelEnvio.current);
+    if (!llego) {
+      setErrorArca(generico);
+    } else if (onboarding.paso === 'habilitado') {
+      setMostrarFormularioArca(false);
+    }
   }
 
   /** Un solo pedido a la vez, sea cual sea el botón. */
   async function unoPorVez(pedido: () => Promise<void>) {
     if (enviando.current) return;
     enviando.current = true;
+    antesDelEnvio.current = ultimoOnboarding.current;
     setEnviandoArca(true);
     setErrorArca(null);
     try {
@@ -675,7 +707,8 @@ export function PantallaAfipSetup() {
           usuario: cuit,
           claveFiscal: claveEnviada,
           // No-admin: SIEMPRE explícito. El backend ya no lo resuelve a `dev` por defecto (SM-K1).
-          ambiente: ambienteObjetivo ?? (esAdmin ? undefined : 'prod'),
+          // El mismo que dice la pantalla («Vas a vincular en …»).
+          ambiente: ambienteDestino ?? undefined,
         });
         if (res.status === 'no_disponible') {
           setErrorArca(NO_DISPONIBLE_ARCA);
@@ -711,6 +744,7 @@ export function PantallaAfipSetup() {
       if (res.estado === null) {
         if (res.noDisponible) {
           setErrorArca(NO_DISPONIBLE_ARCA);
+          setSinConfirmar(null);
           setPoleando(false);
         }
         // Si NO es "no disponible" (falla transitoria de red), no se corta el polling -- el
@@ -720,8 +754,16 @@ export function PantallaAfipSetup() {
       // SM-N55: el backend no pudo consultar el alta (Temporal caído). NO es "está tardando": seguir
       // polleando hasta el corte de 10 min disfrazaba un alta fallida de alta lenta. Se corta ya y la
       // UI lo dice (`consultaNoDisponible`, derivado de este mismo `paso`).
+      // Con la cuenta ya vinculada, o sin saber si un pedido llegó, cortar dejaría la pantalla afirmando algo
+      // que no sabe: ahí se sigue consultando.
       if (res.estado.onboarding?.paso === PASO_CONSULTA_NO_DISPONIBLE) {
-        setPoleando(false);
+        if (sinConfirmar === null && !res.estado.conectado) setPoleando(false);
+        return;
+      }
+      if (sinConfirmar !== null) {
+        setSinConfirmar(null);
+        resolverEnvio(res.estado, sinConfirmar);
+        if (res.estado.onboarding == null || res.estado.onboarding.terminado) setPoleando(false);
         return;
       }
       if (res.estado.onboarding?.terminado) {
@@ -753,7 +795,7 @@ export function PantallaAfipSetup() {
       activo = false;
       clearInterval(intervalo);
     };
-  }, [poleando, cuit, intentoPoll, refrescarEstadoGeneral]);
+  }, [poleando, cuit, intentoPoll, sinConfirmar, refrescarEstadoGeneral]);
 
   const onboardingActual = estadoGeneral?.onboarding ?? null;
 
@@ -769,6 +811,8 @@ export function PantallaAfipSetup() {
     onboardingActual != null && !onboardingActual.terminado && onboardingActual.paso !== PASO_CONSULTA_NO_DISPONIBLE;
   useEffect(() => {
     if (!enCurso) return;
+    // El pedido llegó tarde: lo que se había dicho que no arrancó, arrancó.
+    setErrorArca(null);
     setPoleando(true);
     setPollTardando(false);
   }, [enCurso]);
@@ -784,9 +828,10 @@ export function PantallaAfipSetup() {
   const avisoConBotones =
     accion !== null && (onboardingActual?.ambiente == null || onboardingActual.ambiente === estadoGeneral?.ambiente);
 
-  /** SM-N55: sólo cuando el polling ya se detuvo -- durante un reintento (`poleando`) manda el sondeo. */
+  /** SM-N55: sin vinculación, sólo cuando el polling ya se detuvo -- durante un reintento manda el sondeo. */
+  // Con la cuenta vinculada, sólo mientras se sigue algo: al abrir, manda el resumen de lo que ya factura.
   const consultaNoDisponible =
-    !poleando && !conectado && onboardingActual?.paso === PASO_CONSULTA_NO_DISPONIBLE;
+    (conectado ? poleando : !poleando) && onboardingActual?.paso === PASO_CONSULTA_NO_DISPONIBLE;
 
   // -------------------------------------------------------------------------------------------
   // Bloque 3 -- Ambiente. `ambientesVinculados` es OPCIONAL en el contrato: `undefined` significa
@@ -1153,10 +1198,15 @@ export function PantallaAfipSetup() {
               <View style={{ gap: tema.espacio.md }}>
                 {poleando ||
                 pollTardando ||
+                sinConfirmar !== null ||
                 consultaNoDisponible ||
                 mostrarFalla ? (
                   <View style={{ gap: tema.espacio.sm }} testID="afip-arca-progreso">
-                    {consultaNoDisponible ? (
+                    {sinConfirmar !== null && !pollTardando ? (
+                      <Text testID="afip-arca-progreso-sin-confirmar" style={{ color: tema.color.texto }}>
+                        No pudimos confirmar si el pedido llegó. Seguimos consultando: todavía no vuelvas a mandarlo.
+                      </Text>
+                    ) : consultaNoDisponible ? (
                       <>
                         <Text testID="afip-arca-progreso-no-consulta" style={{ color: tema.color.peligro }}>
                           No pude consultar el estado de tu vinculación con ARCA. Eso no significa que haya

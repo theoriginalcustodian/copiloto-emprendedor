@@ -791,4 +791,114 @@ describe('E1.177 — alta en ARCA (web)', () => {
     expect(id('afip-arca-progreso-aviso')).toHaveTextContent(mensaje);
     expect(id('afip-arca-progreso-paso')).toBeInTheDocument();
   });
+
+  describe('cortes de red y ambiente del alta', () => {
+    const ERROR_ENVIO = /No pudimos iniciar la vinculación/;
+    const EN_CURSO = { paso: 'dando_de_alta', terminado: false };
+    const corte = async (): Promise<RespuestaHttp> => {
+      throw new TypeError('red');
+    };
+    /** `abrir` + una forma de dejar sin respuesta las consultas del avance. */
+    let sinRed = false;
+    async function abrirCortable(over: Record<string, unknown> = {}) {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      sinRed = false;
+      await abrir(over);
+      configurarApi({
+        tokens,
+        http: {
+          async enviar(p) {
+            pedidos.push(p);
+            if (sinRed) throw new TypeError('red');
+            if (p.path.startsWith('/afip/estado')) return respuesta(200, estado);
+            if (p.path === '/afip/conectar') return conectar();
+            return respuesta(404, {});
+          },
+        },
+      });
+    }
+
+    it('(n) envío sin respuesta que sí llegó: ni durante el avance ni al terminar dice que no arrancó', async () => {
+      await abrirCortable();
+      conectar = async () => {
+        estado = { ...estado, onboarding: EN_CURSO };
+        return corte();
+      };
+      await enviarClave();
+      await avanzar(0);
+      expect(id('afip-arca-progreso-paso')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+      estado = { ...estado, conectado: true, puede_facturar: true, onboarding: HABILITADO };
+      await avanzar(3000);
+      expect(id('afip-arca-conectado')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+    });
+
+    it('(o) sin poder consultar tampoco, no ofrece la clave; al volver la red muestra el avance', async () => {
+      await abrirCortable();
+      conectar = async () => {
+        estado = { ...estado, onboarding: EN_CURSO };
+        sinRed = true;
+        return corte();
+      };
+      await enviarClave();
+      await avanzar(0);
+      expect(id('afip-arca-progreso-sin-confirmar')).toBeInTheDocument();
+      expect(screen.queryByTestId('afip-arca-clave')).toBeNull();
+      sinRed = false;
+      await avanzar(3000);
+      expect(id('afip-arca-progreso-paso')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+    });
+
+    it('(p) si al volver la red resulta que no llegó, lo dice y ofrece la clave', async () => {
+      await abrirCortable();
+      conectar = async () => {
+        sinRed = true;
+        return corte();
+      };
+      await enviarClave();
+      sinRed = false;
+      await avanzar(3000);
+      expect(id('afip-arca-error')).toHaveTextContent(ERROR_ENVIO);
+      expect(id('afip-arca-clave')).toBeInTheDocument();
+    });
+
+    it('(u) envío sin respuesta que llegó y ya terminó: muestra que factura, sin error', async () => {
+      await abrirCortable();
+      conectar = async () => {
+        estado = { ...estado, conectado: true, puede_facturar: true, onboarding: HABILITADO };
+        return corte();
+      };
+      await enviarClave();
+      await avanzar(0);
+      expect(id('afip-arca-conectado')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+    });
+
+    it('(q) comprobando una cuenta vinculada, una consulta fallida no corta ni afirma que factura', async () => {
+      await abrirCortable({ conectado: true, onboarding: { paso: 'verificando', terminado: false } });
+      estado = { ...estado, puede_facturar: true, onboarding: { paso: 'consulta_no_disponible', terminado: false } };
+      await avanzar(3000);
+      expect(screen.queryByText(/Facturás con el punto de venta/)).toBeNull();
+      expect(id('afip-arca-progreso-no-consulta')).toBeInTheDocument();
+      estado = { ...estado, puede_facturar: false, onboarding: fallo({ accion: 'comprobar' }) };
+      await avanzar(3000);
+      expect(id('afip-arca-comprobar')).toBeInTheDocument();
+    });
+
+    it('(r) comprueba en el ambiente del alta, no en el activo', async () => {
+      await abrir({ ambiente: 'prod', onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }) });
+      await act(async () => {
+        tocar('afip-arca-comprobar');
+      });
+      expect(cuerpo('/afip/comprobar').ambiente).toBe('dev');
+    });
+
+    it('(s) una falla de otro ambiente no ofrece comprobar sobre el que factura', async () => {
+      await abrir({ conectado: true, puede_facturar: true, onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }) });
+      expect(id('afip-arca-conectado-aviso-fallo')).toBeInTheDocument();
+      expect(screen.queryByTestId('afip-arca-comprobar')).toBeNull();
+    });
+  });
 });

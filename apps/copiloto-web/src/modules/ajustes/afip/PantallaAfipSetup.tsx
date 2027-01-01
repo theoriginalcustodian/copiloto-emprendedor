@@ -244,6 +244,9 @@ export function PantallaAfipSetup() {
   const foco = useFocoAlMontar<HTMLDivElement>(cargaInicial);
   const [estadoGeneralNoDisponible, setEstadoGeneralNoDisponible] = useState(false);
 
+  /** El último avance que contestó el servidor: contra esto se ve si un pedido sin respuesta llegó. */
+  const ultimoOnboarding = useRef('null');
+
   const refrescarEstadoGeneral = useCallback(
     async (cuitValor?: string): Promise<{ estado: EstadoAfip } | { estado: null; noDisponible: boolean }> => {
       try {
@@ -253,6 +256,7 @@ export function PantallaAfipSetup() {
           return { estado: null, noDisponible: true };
         }
         setEstadoGeneralNoDisponible(false);
+        if (res.onboarding?.paso !== 'consulta_no_disponible') ultimoOnboarding.current = JSON.stringify(res.onboarding ?? null);
         setPuntoVentaServidor(res.puntoVenta);
         setEstadoGeneral(res);
         if (res.cuit) setCuit((prev) => (prev === '' ? (res.cuit as string) : prev));
@@ -295,10 +299,14 @@ export function PantallaAfipSetup() {
 
   const [poleando, setPoleando] = useState(false);
   const [pollTardando, setPollTardando] = useState(false);
+  /** Un pedido quedó sin respuesta y tampoco se pudo consultar: guarda qué decir si resulta que no llegó. */
+  const [sinConfirmar, setSinConfirmar] = useState<string | null>(null);
+  const antesDelEnvio = useRef('null');
   const [intentoPoll, setIntentoPoll] = useState(0);
 
   function reiniciarFormularioArca() {
     setPasoArca(1);
+    setSinConfirmar(null);
     setAvisoAlta(null);
     setClaveArca('');
     setErrorArca(null);
@@ -357,6 +365,7 @@ export function PantallaAfipSetup() {
   function reintentarSinCambiarDatos(ambiente?: AmbienteAfip) {
     if (ambiente) setAmbienteObjetivo(ambiente);
     setErrorArca(null);
+    setSinConfirmar(null);
     setPoleando(false);
     setPollTardando(false);
     setClaveArca('');
@@ -367,6 +376,7 @@ export function PantallaAfipSetup() {
 
   /** Ya hay un alta o una comprobación corriendo en el servidor: se muestra su avance. */
   function seguirAlta(mensaje: string) {
+    setSinConfirmar(null);
     setAvisoAlta(mensaje);
     setEstadoGeneral((prev) => (prev ? { ...prev, onboarding: null } : prev));
     setPoleando(true);
@@ -379,14 +389,36 @@ export function PantallaAfipSetup() {
       setErrorArca(e.faltantes[0]?.mensaje ?? generico);
       return;
     }
-    setErrorArca(generico);
-    await refrescarEstadoGeneral(cuit);
+    const r = await refrescarEstadoGeneral(cuit);
+    if (r.estado === null && r.noDisponible) {
+      setErrorArca(generico);
+    } else if (r.estado === null || r.estado.onboarding?.paso === 'consulta_no_disponible') {
+      // No se sabe si llegó: no se ofrece la clave, se sigue consultando.
+      setSinConfirmar(generico);
+      setPoleando(true);
+      setPollTardando(false);
+    } else {
+      resolverEnvio(r.estado, generico);
+    }
+  }
+
+  /** Con el avance a la vista: llegó si hay algo en curso o si cambió respecto de antes de mandar. */
+  function resolverEnvio(estado: EstadoAfip, generico: string) {
+    const onboarding = estado.onboarding ?? null;
+    const llego =
+      onboarding !== null && (!onboarding.terminado || JSON.stringify(onboarding) !== antesDelEnvio.current);
+    if (!llego) {
+      setErrorArca(generico);
+    } else if (onboarding.paso === 'habilitado') {
+      setMostrarFormularioArca(false);
+    }
   }
 
   /** Un solo pedido a la vez, sea cual sea el botón. */
   async function unoPorVez(pedido: () => Promise<void>) {
     if (enviando.current) return;
     enviando.current = true;
+    antesDelEnvio.current = ultimoOnboarding.current;
     setEnviandoArca(true);
     setErrorArca(null);
     try {
@@ -472,13 +504,21 @@ export function PantallaAfipSetup() {
       if (res.estado === null) {
         if (res.noDisponible) {
           setErrorArca(NO_DISPONIBLE_ARCA);
+          setSinConfirmar(null);
           setPoleando(false);
         }
         return;
       }
-      // SM-N55: la consulta cayó (no es un alta lenta) -> cortar y decirlo, sin esperar el tope.
+      // Con la cuenta ya vinculada, o sin saber si un pedido llegó, cortar dejaría la pantalla afirmando algo
+      // que no sabe: ahí se sigue consultando.
       if (res.estado.onboarding?.paso === 'consulta_no_disponible') {
-        setPoleando(false);
+        if (sinConfirmar === null && !res.estado.conectado) setPoleando(false);
+        return;
+      }
+      if (sinConfirmar !== null) {
+        setSinConfirmar(null);
+        resolverEnvio(res.estado, sinConfirmar);
+        if (res.estado.onboarding == null || res.estado.onboarding.terminado) setPoleando(false);
         return;
       }
       if (res.estado.onboarding?.terminado) {
@@ -505,7 +545,7 @@ export function PantallaAfipSetup() {
       activo = false;
       clearInterval(intervalo);
     };
-  }, [poleando, cuit, intentoPoll, refrescarEstadoGeneral]);
+  }, [poleando, cuit, intentoPoll, sinConfirmar, refrescarEstadoGeneral]);
 
   const onboardingActual = estadoGeneral?.onboarding ?? null;
   const conectado = estadoGeneral?.conectado === true;
@@ -514,6 +554,8 @@ export function PantallaAfipSetup() {
     onboardingActual != null && !onboardingActual.terminado && onboardingActual.paso !== 'consulta_no_disponible';
   useEffect(() => {
     if (!enCurso) return;
+    // El pedido llegó tarde: lo que se había dicho que no arrancó, arrancó.
+    setErrorArca(null);
     setPoleando(true);
     setPollTardando(false);
   }, [enCurso]);
@@ -524,8 +566,9 @@ export function PantallaAfipSetup() {
   /** El hecho gana sobre el último intento; si no puede facturar y hay algo para hacer, se ofrece. */
   const mostrarFalla = fallido && (!conectado || (accion !== null && !puedeFacturar));
 
+  // Con la cuenta vinculada, sólo mientras se sigue algo: al abrir, manda el resumen de lo que ya factura.
   const consultaNoDisponible =
-    !poleando && !conectado && onboardingActual?.paso === 'consulta_no_disponible';
+    (conectado ? poleando : !poleando) && onboardingActual?.paso === 'consulta_no_disponible';
 
   // -------------------------------------------------------------------------------------------
   // Bloque 3 -- Ambiente.
@@ -801,9 +844,13 @@ export function PantallaAfipSetup() {
       <section className="afip-setup-bloque" data-testid="afip-bloque-arca">
         <h2 className="afip-setup-bloque__titulo">2. Conectar con ARCA</h2>
 
-        {poleando || pollTardando || consultaNoDisponible || mostrarFalla ? (
+        {poleando || pollTardando || sinConfirmar !== null || consultaNoDisponible || mostrarFalla ? (
           <div data-testid="afip-arca-progreso">
-            {consultaNoDisponible ? (
+            {sinConfirmar !== null && !pollTardando ? (
+              <p className="afip-setup-bloque__texto" data-testid="afip-arca-progreso-sin-confirmar">
+                No pudimos confirmar si el pedido llegó. Seguimos consultando: todavía no vuelvas a mandarlo.
+              </p>
+            ) : consultaNoDisponible ? (
               <>
                 <p
                   className="afip-setup-bloque__texto afip-setup-bloque__texto--peligro"
