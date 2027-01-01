@@ -335,6 +335,36 @@ def test_k_si_cambia_el_cuit_solo_frena_cuando_salio_o_no_se_puede_saber(m, monk
     assert facturas(arcas[OTRO_CUIT]) == [] and m.filas() == []
 
 
+@pytest.mark.parametrize("total", [100.0, 7.0], ids=["mismos-datos", "otros-datos"])
+@pytest.mark.parametrize("campo,nuevo", [("PtoVta", 2), ("CbteTipo", 6)], ids=["punto-de-venta", "tipo"])
+def test_m_si_cambio_el_punto_de_venta_o_el_tipo_avisa_y_registra_la_que_salio(m, campo, nuevo, total):  # noqa: F811
+    """Sin el aviso, el PDF del borrador llevaría el número de otro comprobante con el CAE de ésta."""
+    _perdida(m)
+    otro = {**factura(total), campo: nuevo}
+    reservado = act._reservar_numero_sync(m.cid, CUIT, otro["PtoVta"], otro["CbteTipo"])
+    for _ in range(2):                                              # al recuperarla y al reintentar
+        exc = _falla(lambda: act._emitir_sync(m.cid, CUIT, otro, "presu-1", "presu-1", "x", reservado))
+        assert exc.type == "FacturaRecuperadaDistinta" and "1-1 del " in str(exc) and "$100.00" in str(exc)
+    assert list(m.arca["prod"].comprobantes) == [(1, FACTURA, 1)]
+    assert m.libro.get(cuit=CUIT, tipo_cbte=FACTURA, punto_venta=1, nro=1, ambiente="prod")
+    assert [(f[0], f[1]) for f in m.filas()] == [(FACTURA, 1)]
+
+
+def test_n_un_numero_ocupado_no_deja_el_pedido_como_pendiente(m):  # noqa: F811
+    arca = m.arca["prod"]
+    original = arca.createVoucher
+
+    def otro_llega_primero(data):
+        arca.createVoucher = original
+        arca.cargar(FACTURA, 1, CbteFch=str(factura()["CbteFch"]))      # igual a la que se está pidiendo
+        return original(data)
+    arca.createVoucher = otro_llega_primero
+    with pytest.raises(NumeroOcupado):
+        m.emitir(factura(), "presu-1")
+    r = m.emitir(factura(7.0), "presu-1")
+    assert (r["duplicado"], r["nro"], facturas(arca)) == (False, 2, [1, 2])
+
+
 def test_l_no_avisan_de_mas_un_reintento_normal_ni_una_nota_de_credito(m):  # noqa: F811
     primera = m.emitir(factura(), "presu-1")
     assert m.emitir(factura(), "presu-1")["id"] == primera["id"]

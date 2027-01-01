@@ -314,7 +314,9 @@ def _avisar_si_es_recuperada(payload: dict, punto_venta: int, nro: int, fecha: d
     """
     if _asociados(payload):
         return
-    vendido = {"DocTipo": salio.get("doc_tipo"), "DocNro": salio.get("doc_nro"), "ImpTotal": salio.get("total")}
+    # Con otro punto de venta o tipo, el PDF del borrador llevaría el número de otro comprobante.
+    vendido = {"PtoVta": salio.get("punto_venta"), "CbteTipo": salio.get("tipo_cbte"),
+               "DocTipo": salio.get("doc_tipo"), "DocNro": salio.get("doc_nro"), "ImpTotal": salio.get("total")}
     if not _mismos_datos(vendido, payload, tuple(c for c in vendido if c in payload)):
         raise ApplicationError(f"{punto_venta}-{nro}" + (f" del {fecha:%d/%m/%Y}" if fecha else "")
                                + f", por ${dos_decimales(salio['total'])}"
