@@ -33,7 +33,7 @@ class PerfilFake:
         return None
 
     def get(self, cuit):
-        return {"cuit": CUIT, "razon_social": "X", "condicion_iva": "monotributo"}
+        return {"cuit": CUIT, "razon_social": "X", "condicion_iva": "monotributo", "punto_venta": 1}
 
 
 class GatewayConectado:

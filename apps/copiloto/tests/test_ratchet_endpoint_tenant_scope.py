@@ -511,6 +511,7 @@ def test_el_conteo_de_cobertura_coincide_con_lo_que_cita_el_buzon():
         "/afip/comprobantes/{comprobante_id}",
         "/afip/comprobantes/{comprobante_id}/cobros",
         "/afip/comprobantes/{comprobante_id}/cobros/{cobro_id}",
+        "/afip/comprobar",
         "/afip/conectar",
         "/afip/estado",
         "/afip/facturas/{factura_id}/cliente",

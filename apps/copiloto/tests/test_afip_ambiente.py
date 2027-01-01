@@ -130,7 +130,7 @@ def test_conectar_default_es_homologacion():
 
 
 def test_conectar_propaga_produccion():
-    client, _, arranques = armar()
+    client, _, arranques = armar(perfil={"condicion_iva": "monotributo"})   # en prod se exige el perfil
     r = client.post("/afip/conectar",
                     json={"cuit": CUIT, "usuario": "u", "clave_fiscal": "x", "ambiente": "prod"})
     assert r.status_code == 200

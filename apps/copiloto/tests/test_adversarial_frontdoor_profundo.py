@@ -68,6 +68,7 @@ _NO_LLEGAN: dict[tuple[str, str], str] = {
     ("POST", "/feedback/audio"): _ARCHIVO,
     ("POST", "/gastos/leer-foto"): _ARCHIVO,
     ("POST", "/me/legal/aceptar"): _REGLA,
+    ("POST", "/afip/comprobar"): _REGLA,     # el cuerpo genérico pide homologación, que es sólo para admin
     ("GET", "/composio/connect"): _REGLA,
     ("DELETE", "/composio/connection"): _REGLA,
     ("POST", "/afip/perfil"): _REGLA,
