@@ -159,6 +159,7 @@ class AnulacionWorkflow:
         hoy = hoy_del_negocio(workflow.now())
         payload = armar_payload_nota_credito(self._original, hoy=hoy)
 
+        nro_reservado = None
         try:
             # El número de la NC lo reserva el WORKFLOW, por el mismo mecanismo que `FacturaWorkflow`
             # (F1.5, issue #1004). Sin esto la activity recalculaba `ultimo_autorizado + 1` en cada
@@ -196,6 +197,7 @@ class AnulacionWorkflow:
                 comprobante="la nota de crédito", repetir="Probá de nuevo"))
 
         self._resultado = nc
+        donde_salio = [nro_reservado["ambiente"]] if isinstance(nro_reservado, dict) else []
 
         # ⚠️ El PDF de la NC NO puede tumbar la anulación: la NC ya tiene CAE, existe ante AFIP.
         # Mismo criterio de "éxito con advertencia" que `FacturaWorkflow`. Fail-soft explícito si el
@@ -210,7 +212,7 @@ class AnulacionWorkflow:
             await workflow.execute_activity(
                 "generar_pdf_comprobante",
                 args=[cliente_id, cuit, TEMPLATE_NOTA_CREDITO_POR_TIPO.get(tipo_nc, "credit-note-c"),
-                      params_pdf, int(nc["nro"]), int(tipo_nc), punto_venta],
+                      params_pdf, int(nc["nro"]), int(tipo_nc), punto_venta, *donde_salio],
                 start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_LECTURA)
         except Exception as exc:  # noqa: BLE001
             workflow.logger.error("la NC %s se emitió pero su PDF no se pudo generar: %s",
@@ -230,7 +232,7 @@ class AnulacionWorkflow:
         try:
             await workflow.execute_activity(
                 "marcar_comprobante_anulado",
-                args=[cliente_id, cuit, tipo_cbte, punto_venta, nro, int(nc["nro"])],
+                args=[cliente_id, cuit, tipo_cbte, punto_venta, nro, int(nc["nro"]), *donde_salio],
                 start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_LECTURA)
             self._marcada = True
         except Exception as exc:  # noqa: BLE001

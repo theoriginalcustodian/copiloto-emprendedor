@@ -45,6 +45,7 @@ with workflow.unsafe.imports_passed_through():
         motivo_de_no_emision,
         motivo_de_no_iniciada,
         motivo_factura_repetida,
+        motivo_otro_ambiente,
         perfil_desde_dict,
         puede_emitir,
         receptor_desde_payload,
@@ -107,6 +108,9 @@ class FacturaWorkflow:
         # ventana (la tool de voz manda signals y consulta enseguida) lee `perfil_ausente` sobre un
         # perfil que existe — medido en prod 2026-11-02: 2 de 6 dictados idénticos (SM-N1).
         self._contexto_cargado = False
+        # El ambiente de ARCA que se le muestra a la persona. Lo que se confirma sale en éste o no sale. `None`: no se
+        # sabe (borrador anterior a E1.180), y la pantalla lo dice.
+        self._ambiente: str | None = None
         self._borrador = BorradorFactura()
         # Una clave quitada no vuelve: un alta que llega tarde o repetida no resucita el ítem.
         self._claves_quitadas: set[str] = set()
@@ -162,6 +166,7 @@ class FacturaWorkflow:
         return {
             "estado": self._estado.value,
             "contexto_cargado": self._contexto_cargado,
+            "ambiente": self._ambiente,
             "faltantes": list(self._errores),
             "items": [self._item_dict(i) for i in self._borrador.items],
             # Un intento atrasado de un dictado mira acá si ya lo reemplazaron.
@@ -362,6 +367,7 @@ class FacturaWorkflow:
             "cargar_contexto_factura", args=[cliente_id, cuit],
             start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_LECTURA)
         self._contexto_cargado = True
+        self._ambiente = contexto.get("ambiente")
 
         if not contexto.get("tiene_certificado"):
             self._estado = EstadoFactura.RECHAZADA
@@ -426,6 +432,13 @@ class FacturaWorkflow:
                         "reservar_numero_comprobante",
                         args=[cliente_id, cuit, int(payload["PtoVta"]), int(payload["CbteTipo"])],
                         start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_LECTURA)
+                    # Se confirmó un ambiente y la cuenta está en otro: no se pidió nada, se pregunta de nuevo.
+                    # `patched`: las que ya salieron sin este control se leen igual. Sólo si difieren, para que las
+                    # demás historias no lleven marca.
+                    if (isinstance(nro_reservado, dict) and nro_reservado["ambiente"] != self._ambiente
+                            and workflow.patched("salir-en-el-ambiente-confirmado")):
+                        self._mostrar_otro_ambiente(nro_reservado["ambiente"])
+                        continue
                     # E1.118: confirmar con `repetida` a la vista es aceptarla. Sin `patched` a propósito:
                     # el replay no compara argumentos, y una marca impediría volver a la versión anterior.
                     control = {"aceptada": self._repetida["id"] if self._repetida else None}
@@ -477,6 +490,7 @@ class FacturaWorkflow:
 
         self._resultado = emision
         self._estado = EstadoFactura.EMITIDA
+        donde_salio = [nro_reservado["ambiente"]] if isinstance(nro_reservado, dict) else []
 
         # El PDF es el último paso y no puede tumbar la emisión: la factura YA tiene CAE y existe en
         # AFIP. Si falla el PDF, se informa y el comprobante sigue siendo válido.
@@ -490,7 +504,7 @@ class FacturaWorkflow:
             self._pdf = await workflow.execute_activity(
                 "generar_pdf_comprobante",
                 args=[cliente_id, cuit, TEMPLATE_POR_TIPO.get(tipo_cbte, "invoice-c"), params,
-                      int(emision["nro"]), tipo_cbte, int(emision["punto_venta"])],
+                      int(emision["nro"]), tipo_cbte, int(emision["punto_venta"]), *donde_salio],
                 start_to_close_timeout=TIMEOUT_CORTO, retry_policy=REINTENTO_LECTURA)
             self._estado = EstadoFactura.ENTREGADA
         except Exception as exc:  # noqa: BLE001
@@ -514,7 +528,7 @@ class FacturaWorkflow:
                 self._drive = await workflow.execute_activity(
                     "archivar_factura_en_drive",
                     args=[cliente_id, cuit, int(emision["tipo_cbte"]), int(emision["punto_venta"]),
-                          int(emision["nro"]), str(self._pdf.get("url"))],
+                          int(emision["nro"]), str(self._pdf.get("url")), *donde_salio],
                     start_to_close_timeout=TIMEOUT_ARCHIVADO, retry_policy=SIN_REINTENTO_ARCHIVADO,
                     heartbeat_timeout=HEARTBEAT_TIMEOUT)
             except Exception as exc:  # noqa: BLE001
@@ -588,7 +602,16 @@ class FacturaWorkflow:
 
     def _esperar_de_nuevo(self, exc: ActivityError) -> None:
         causa = exc.cause
-        motivo = motivo_de_no_iniciada(self._tipo_de(exc), getattr(causa, "message", "") or "")
+        self._volver_a_esperar(motivo_de_no_iniciada(self._tipo_de(exc), getattr(causa, "message", "") or ""))
+
+    def _mostrar_otro_ambiente(self, ambiente: str) -> None:
+        self._ambiente = ambiente
+        self._repetida = None       # era una igual del otro ambiente: acá se busca de nuevo
+        if self._motivo_codigo == MOTIVO_CODIGO_REPETIDA:
+            self._motivo = self._motivo_codigo = None
+        self._volver_a_esperar(motivo_otro_ambiente(ambiente))
+
+    def _volver_a_esperar(self, motivo: str) -> None:
         self._aviso_no_salio = f"{motivo} Lo que cargaste sigue acá y podés reintentar: no sale dos veces."
         self._intentos_sin_salir += 1
         self._confirmado = False
