@@ -267,8 +267,10 @@ def _recuperar_las_de_otras_ventas(cliente_id: str, gateway, store, pendientes: 
         if p["cuit"] not in gateways:
             try:
                 gateways[p["cuit"]] = _conexion(cliente_id, p["cuit"], p["ambiente"])[0]
-            except ApplicationError:
-                sin_respuesta.append(p)                 # ese CUIT ya no está vinculado
+            except ApplicationError as exc:
+                # Ese CUIT ya no está vinculado: no se puede consultar, así que el pedido va a la pregunta.
+                activity.logger.warning("un pedido sin respuesta es de un CUIT sin credencial: %s", type(exc).__name__)
+                sin_respuesta.append(p)
                 continue
         try:
             if serie not in ultimos:
