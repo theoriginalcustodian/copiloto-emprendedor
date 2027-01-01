@@ -56,7 +56,7 @@ def test_un_tipo_desconocido_es_error_de_programacion():
      "Guardé el presupuesto N° 8 por $100.000 para Los Tilos."),
     ("cliente", {"id": 3, "nombre": "Ferretería El Tornillo"}, "Agregué a Ferretería El Tornillo a tus clientes."),
     ("factura", {"ok": True, "aceptado": True}, 
-     "Mandé a emitir la factura. En Facturación, en «Mis comprobantes», vas a ver si ya salió."),
+     "Pediste emitir la factura. Las que ARCA confirma quedan en Facturación, en «Mis comprobantes»."),
 ])
 def test_frases(tipo, resumen, esperado):
     assert ah.frase(tipo, resumen) == esperado

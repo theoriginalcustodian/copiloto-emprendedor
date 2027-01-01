@@ -72,10 +72,10 @@ def frase(tipo: str, resumen: dict) -> str:
     if tipo == "cliente":
         return f"Agregué a {resumen.get('nombre') or 'el cliente'} a tus clientes."
     if tipo == "factura":
-        # 🔴 «mandé a emitir», NUNCA «emitida»: `confirmar` devuelve que el workflow ACEPTÓ la orden; el CAE
-        # llega después y puede fallar. Decir «emitida» acá es afirmar algo que el guardado no confirmó.
-        # Tampoco prometer un aviso: nadie lo manda (E1.126). Se dice dónde mirar.
-        return "Mandé a emitir la factura. En Facturación, en «Mis comprobantes», vas a ver si ya salió."
+        # Se escribe una vez, antes de saber cómo termina, y queda para siempre: sólo puede decir lo que es cierto
+        # en TODOS los finales (sale, no sale, en duda, repetida, cancelada), sin sugerir que sigue en curso ni
+        # prometer un aviso (E1.126). El final lo cuenta la tarjeta.
+        return "Pediste emitir la factura. Las que ARCA confirma quedan en Facturación, en «Mis comprobantes»."
     raise ValueError(f"tipo de actividad desconocido: {tipo!r}")
 
 
