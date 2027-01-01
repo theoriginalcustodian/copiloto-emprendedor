@@ -6,10 +6,13 @@ import {
   esSesionCambiada,
   ETIQUETA_EMITIR_OTRA,
   ETIQUETA_ERA_LA_MISMA,
+  ETIQUETA_REINTENTAR,
+  ETIQUETA_REINTENTAR_REAL,
   textoDeRepetida,
   formatearFechaLarga,
   formatearCantidad,
   formatearImporte,
+  MOTIVO_EN_DUDA,
   type AmbienteAfip,
   type ConfirmarResultado,
   type DatosVentaInput,
@@ -66,6 +69,7 @@ function documentoDe({ tipoDoc, nroDoc }: ReceptorInput): string {
  */
 export interface PasoResumenProps {
   estado: EstadoFacturaResp;
+  enDuda?: boolean;
   /** `null` = el backend no informó el ambiente. Ver el docstring de arriba: no se asume ninguno. */
   ambiente: AmbienteAfip | null;
   datosVenta: DatosVentaInput | null;
@@ -80,6 +84,7 @@ export interface PasoResumenProps {
 
 export function PasoResumen({
   estado,
+  enDuda = false,
   ambiente,
   datosVenta,
   cliente,
@@ -99,6 +104,10 @@ export function PasoResumen({
   useEffect(() => {
     if (pregunta != null) setAvisoNoOp(null);
   }, [estado.repetida?.id]);
+  // Se supo que el intento no salió: el aviso anterior ya no vale.
+  useEffect(() => {
+    if (estado.avisoNoSalio) setAvisoNoOp(null);
+  }, [estado.intentosSinSalir]);
 
   useSalidaDelPaso(salida, { cambios: false, ocupado: enviando });
 
@@ -108,7 +117,10 @@ export function PasoResumen({
     try {
       const resultado = await onConfirmar();
       // La pregunta por repetida ya se muestra aparte: no se repite como aviso.
-      if (!resultado.emitida && (resultado.motivo == null || resultado.motivo !== textoDeRepetida(resultado.estado))) {
+      const yaALaVista =
+        resultado.motivo != null &&
+        (resultado.motivo === textoDeRepetida(resultado.estado) || resultado.motivo === resultado.estado?.avisoNoSalio);
+      if (!resultado.emitida && !yaALaVista) {
         setAvisoNoOp(resultado.motivo ?? 'los datos cambiaron, revisá el resumen antes de confirmar');
       }
     } finally {
@@ -128,6 +140,9 @@ export function PasoResumen({
       setEnviando(false);
     }
   }
+
+  // La duda la sabe la pantalla: se dice mientras dure, también al volver de editar, y ni un momento más.
+  const avisoALaVista = enDuda && !enviando ? (avisoNoOp ?? MOTIVO_EN_DUDA) : avisoNoOp === MOTIVO_EN_DUDA ? null : avisoNoOp;
 
   return (
     <View testID={testID} style={[styles.contenedor, { gap: tema.espacio.md }]}>
@@ -223,6 +238,24 @@ export function PasoResumen({
         </Text>
       )}
 
+      {/* Mientras se vuelve a emitir, o sin saber si entró, no se afirma que no salió. */}
+      {!!estado.avisoNoSalio && !enviando && !enDuda && (
+        <View
+          testID={`${testID}-no-salio`}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={{
+            backgroundColor: tema.color.superficieAlta,
+            borderColor: tema.color.borde,
+            borderWidth: 1,
+            borderRadius: tema.radio.sm,
+            padding: tema.espacio.sm,
+          }}
+        >
+          <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>{estado.avisoNoSalio}</Text>
+        </View>
+      )}
+
       {pregunta != null && (
         <View
           testID={`${testID}-repetida`}
@@ -239,9 +272,9 @@ export function PasoResumen({
         </View>
       )}
 
-      {avisoNoOp != null && (
+      {avisoALaVista != null && (
         <Text testID={`${testID}-aviso-no-op`} accessibilityRole="alert" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
-          {avisoNoOp}
+          {avisoALaVista}
         </Text>
       )}
 
@@ -266,6 +299,10 @@ export function PasoResumen({
                 ? 'Emitiendo…'
                 : pregunta != null
                   ? ETIQUETA_EMITIR_OTRA
+                  : estado.avisoNoSalio
+                  ? ambiente === 'prod'
+                    ? ETIQUETA_REINTENTAR_REAL
+                    : ETIQUETA_REINTENTAR
                   : ambiente === 'prod'
                   ? 'Emitir factura real'
                   : 'Confirmar y emitir',

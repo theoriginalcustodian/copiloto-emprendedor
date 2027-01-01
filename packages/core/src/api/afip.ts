@@ -224,6 +224,9 @@ export interface FacturaRepetida {
 
 export const MOTIVO_REPETIDA = 'Ya emitiste una factura igual hace poco. ¿Es otra venta?';
 export const ETIQUETA_EMITIR_OTRA = 'Emitir otra igual';
+/** El botón de emitir cuando el último intento no salió (`avisoNoSalio`). */
+export const ETIQUETA_REINTENTAR = 'Reintentar';
+export const ETIQUETA_REINTENTAR_REAL = 'Reintentar factura real';
 export const ETIQUETA_ERA_LA_MISMA = 'No, era la misma';
 export const AVISO_ERA_LA_MISMA = 'No se emitió otra factura.';
 
@@ -265,6 +268,10 @@ export interface EstadoFacturaResp {
   motivoCodigo: MotivoCodigo | null;
   /** Con valor, el servidor NO emitió y pregunta si es otra venta. `null`/ausente en cualquier otro caso. */
   repetida?: FacturaRepetida | null;
+  /** Cuántas veces se confirmó y no se pudo ni pedir el número: no salió y volvió a esperar. Ausente = 0. */
+  intentosSinSalir?: number;
+  /** Por qué no salió la última vez, mientras espera que se confirme de nuevo. */
+  avisoNoSalio?: string | null;
   /**
    * 🔴 **Flag EXPLÍCITO del workflow ("no voy a escribir nada más"), no una lista de estados.**
    * Cortar el polling por `estado` falla en los dos bordes y el backend ya los pagó: la factura se
@@ -855,6 +862,8 @@ interface EstadoFacturaRaw {
   motivo: string | null;
   motivo_codigo?: string | null;
   repetida?: { id: number; punto_venta: number; nro: number; emitida_at: string; token: string } | null;
+  intentos_sin_salir?: number;
+  aviso_no_salio?: string | null;
   terminado: boolean;
 }
 
@@ -909,6 +918,8 @@ function normalizarEstadoFactura(raw: EstadoFacturaRaw): EstadoFacturaResp {
     repetida: raw.repetida
       ? { id: raw.repetida.id, puntoVenta: raw.repetida.punto_venta, nro: raw.repetida.nro, emitidaAt: raw.repetida.emitida_at, token: raw.repetida.token }
       : null,
+    intentosSinSalir: raw.intentos_sin_salir,
+    avisoNoSalio: raw.aviso_no_salio,
     terminado: raw.terminado,
   };
 }
@@ -1644,6 +1655,59 @@ export function textoDeRepetida(estado: EstadoFacturaResp | null | undefined): s
   return estado.motivoCodigo === 'factura_repetida' && estado.motivo?.trim() ? estado.motivo : MOTIVO_REPETIDA;
 }
 
+/** ¿Un intento posterior a `antes` no salió? Distingue «volvió a esperar» de una lectura atrasada. */
+export function noSalioDesde(estado: EstadoFacturaResp, antes: Pick<EstadoFacturaResp, 'intentosSinSalir'> | null): boolean {
+  // Sin mirar en qué paso quedó: si entretanto venció una fecha, vuelve a pedir un dato y no a esperar.
+  return (
+    !confirmacionTomada(estado) && estado.estado !== 'cancelada' && (estado.intentosSinSalir ?? 0) > (antes?.intentosSinSalir ?? 0)
+  );
+}
+
+/**
+ * Quién puede anotar lo que lee del servidor. Una lectura sólo vale si se pidió después de la última que se
+ * anotó, y mientras se confirma no lee nadie: la confirmación ya relee, y su respuesta es lo más nuevo.
+ */
+export function crearTurno() {
+  let pedidas = 0;
+  let anotada = 0;
+  let confirmando = 0; // cuenta, y no sí o no: un segundo toque que no hace nada no puede dar por terminado el primero
+  return {
+    /** `null` si ahora no toca leer; si no, al llegar la respuesta dice si todavía vale. */
+    leer(): (() => boolean) | null {
+      if (confirmando > 0) return null;
+      const mia = ++pedidas;
+      return () => {
+        if (mia <= anotada) return false;
+        anotada = mia;
+        return true;
+      };
+    },
+    async confirmar<T>(mandar: () => Promise<T>): Promise<T> {
+      anotada = pedidas;
+      confirmando += 1;
+      try {
+        return await mandar();
+      } finally {
+        confirmando -= 1;
+      }
+    },
+  };
+}
+
+/** ¿Se sabe que lo mandado con `antes` no salió? Volvió a esperar, o lo frenó una repetida que no se había visto. */
+export function seSupoQueNoSalio(leida: EstadoFacturaResp, antes: EstadoFacturaResp | null): boolean {
+  return noSalioDesde(leida, antes) || (antes != null && repetidaSinVer(leida, antes));
+}
+
+/** Confirmada y sin lectura posterior: lo que se mandó, ya tomado. */
+function tomada(previo: EstadoFacturaResp): EstadoFacturaResp {
+  return { ...previo, estado: 'emitiendo', tokenConfirmacion: null, repetida: null, avisoNoSalio: null };
+}
+
+function noSalio(estado: EstadoFacturaResp): ConfirmarResultado {
+  return { emitida: false, motivo: estado.avisoNoSalio ?? undefined, estado };
+}
+
 function frenada(estado: EstadoFacturaResp): ConfirmarResultado {
   return { emitida: false, cambio: true, motivo: textoDeRepetida(estado)!, estado };
 }
@@ -1709,20 +1773,23 @@ export async function confirmarConTokenFresco(facturaId: string, vista: FacturaA
     const estado = await releerTrasConfirmar(facturaId);
     if (estado && confirmacionTomada(estado)) return { emitida: true, estado }; // entró, acá o en otro lado
     if (estado && repetidaSinVer(estado, mandada)) return frenada(estado); // entró y el servidor la frenó
-    if (motivo !== null) return { emitida: false, motivo, estado };
+    if (estado && noSalioDesde(estado, previo)) return noSalio(estado);
+    // Rechazada y sin poder mirar: la pudo haber tomado otro pedido. Se dice el motivo y se sigue mirando.
+    if (motivo !== null) return { emitida: false, ...(estado ? {} : { enDuda: true as const }), motivo, estado: estado ?? previo };
     if (estado?.estado === 'cancelada') {
       return { emitida: false, motivo: estado.motivo?.trim() ? estado.motivo : MOTIVO_CANCELADA, estado };
     }
-    return { emitida: false, enDuda: true, motivo: MOTIVO_EN_DUDA, estado };
+    return { emitida: false, enDuda: true, motivo: MOTIVO_EN_DUDA, estado: estado ?? previo };
   }
 
   const posterior = await releerTrasConfirmar(facturaId);
-  if (!posterior) return { emitida: true };
+  if (!posterior) return { emitida: true, estado: tomada(previo) };
 
   if (repetidaSinVer(posterior, mandada)) return frenada(posterior);
+  if (noSalioDesde(posterior, previo)) return noSalio(posterior);
 
   if (posterior.estado === 'esperando_confirmacion') {
-    if (aceptado === true) return { emitida: true }; // la lectura llegó atrasada
+    if (aceptado === true) return { emitida: true, estado: tomada(previo) }; // la lectura llegó atrasada
     // No-op silencioso del backend: el token ya no correspondía a los datos actuales.
     return {
       emitida: false,

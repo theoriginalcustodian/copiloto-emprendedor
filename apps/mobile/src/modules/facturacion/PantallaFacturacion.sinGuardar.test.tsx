@@ -70,6 +70,13 @@ import { atras, preguntas, responder, simularSalida } from '../../navegacion/pru
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { PantallaFacturacion } from './PantallaFacturacion';
 
+/** Como el de verdad: con `emitida` o `enDuda` siempre vuelve el estado contra el que comparar. */
+const seMando = (r: Awaited<ReturnType<typeof confirmarConTokenFresco>>): typeof confirmarConTokenFresco => async (_id, vista) => ({
+  ...r,
+  estado: r.estado ?? ({ ...vista, ...(r.emitida ? { estado: 'emitiendo', tokenConfirmacion: null } : {}) } as never),
+});
+
+
 const ITEM = { clave: 'c-1', descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '100.00', subtotal: '100.00' };
 const estado = (over: Partial<EstadoFacturaResp> = {}): EstadoFacturaResp => ({
   estado: 'borrador', faltantes: [], items: [], total: '0.00', tokenConfirmacion: null, resultado: null, pdf: null,
@@ -281,12 +288,12 @@ it('guardando: «atrás» se ignora', async () => {
 
 it('confirmando: «atrás» se ignora; emitiendo ya no lo toma nadie', async () => {
   await adoptar(resumen());
-  let contestar!: (r: { emitida: boolean }) => void;
+  let contestar!: (r: Awaited<ReturnType<typeof confirmarConTokenFresco>>) => void;
   jest.mocked(confirmarConTokenFresco).mockReturnValue(new Promise((r) => (contestar = r)));
   await tocar('facturacion-paso-resumen-confirmar');
   expect(await atras()).toBe(true);
   expect(ver('facturacion-paso-resumen')).toBeTruthy();
-  await act(async () => contestar({ emitida: true }));
+  await act(async () => contestar({ emitida: true, estado: { ...resumen(), estado: 'emitiendo', tokenConfirmacion: null } as never }));
   expect(ver('facturacion-paso-emitiendo')).toBeTruthy();
   expect(await atras()).toBe(false);
 });
@@ -374,7 +381,7 @@ it('datos de venta editado con cambios: pregunta y «Descartar» vuelve al resum
 });
 
 it('emisión en duda: los pasos no atienden «atrás»; editando, sólo vuelve al resumen', async () => {
-  jest.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: false, enDuda: true, motivo: 'en duda' });
+  jest.mocked(confirmarConTokenFresco).mockImplementation(seMando({ emitida: false, enDuda: true, motivo: 'en duda' }));
   await armar(resumen());
   await tocar('facturacion-paso-resumen-confirmar');
   expect(await atras()).toBe(false);
@@ -597,7 +604,7 @@ describe('E1.161: empezar otra factura no borra la que se está armando', () => 
   });
 
   it('con la emisión en duda no se ofrece nada', async () => {
-    jest.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: false, enDuda: true, motivo: 'no sabemos' });
+    jest.mocked(confirmarConTokenFresco).mockImplementation(seMando({ emitida: false, enDuda: true, motivo: 'no sabemos' }));
     await armar(resumen());
     await tocar('facturacion-paso-resumen-confirmar');
     expect(ver('facturacion-paso-resumen')).toBeTruthy();

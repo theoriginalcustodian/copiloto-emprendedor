@@ -40,7 +40,13 @@ export const httpWeb: HttpPort = {
         body,
         signal: controlador.signal,
       });
-      return { ok: res.ok, status: res.status, json: () => res.json() };
+      // El corte cubre también la bajada del cuerpo: si se apagara con los encabezados, `json()` podría no
+      // volver nunca. Un cuerpo que no es JSON sigue fallando recién cuando alguien lo pide.
+      const cuerpo = res.json();
+      await cuerpo.catch((error: unknown) => {
+        if (controlador.signal.aborted) throw error;
+      });
+      return { ok: res.ok, status: res.status, json: () => cuerpo };
     } finally {
       if (alarma !== undefined) clearTimeout(alarma);
     }

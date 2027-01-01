@@ -138,6 +138,13 @@ import { empujarUnaVez } from '../../navegacion/empujarUnaVez';
 import { CLAVE_CUIT_AFIP } from '../afip/cuitCache';
 import { CLAVE_IDEM_STORAGE_KEY, PantallaFacturacion } from './PantallaFacturacion';
 
+/** Como el de verdad: con `emitida` o `enDuda` siempre vuelve el estado contra el que comparar. */
+const seMando = (r: Awaited<ReturnType<typeof confirmarConTokenFresco>>): typeof confirmarConTokenFresco => async (_id, vista) => ({
+  ...r,
+  estado: r.estado ?? ({ ...vista, ...(r.emitida ? { estado: 'emitiendo', tokenConfirmacion: null } : {}) } as never),
+});
+
+
 const CUIT = '20111111112';
 
 function estadoMock(over: Partial<EstadoFacturaResp> = {}): EstadoFacturaResp {
@@ -237,7 +244,7 @@ describe('PantallaFacturacion', () => {
     jest.mocked(guardarItem).mockReset();
     jest.mocked(quitarItemYLeer).mockReset();
     jest.mocked(setCliente).mockReset().mockResolvedValue({ ok: true });
-    jest.mocked(confirmarConTokenFresco).mockReset().mockResolvedValue({ emitida: true });
+    jest.mocked(confirmarConTokenFresco).mockReset().mockImplementation(seMando({ emitida: true }));
     jest.mocked(cancelarFactura).mockReset().mockResolvedValue({ ok: true });
     jest.mocked(listarComprobantes).mockReset().mockResolvedValue({ status: 'ok', comprobantes: [] });
     jest.mocked(anularComprobante).mockReset().mockResolvedValue({ status: 'ok', ok: true, anulacionId: 'anulacion-1' });
@@ -1170,7 +1177,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('(i) confirmada sin estado: paso «emitiendo» y, con el CAE, el comprobante', async () => {
-    jest.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: true });
+    jest.mocked(confirmarConTokenFresco).mockImplementation(seMando({ emitida: true }));
     await montarEnResumen();
     await confirmar();
 
@@ -1181,7 +1188,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('🔴 con el CAE la pantalla vuelve arriba: confirmar está al pie y el comprobante empieza arriba', async () => {
-    jest.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: true, estado: conCae() });
+    jest.mocked(confirmarConTokenFresco).mockImplementation(seMando({ emitida: true, estado: conCae() }));
     await montarEnResumen();
     const antes = mockContenidos.length;
     await confirmar();
@@ -1194,7 +1201,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
     jest.mocked(esperarEstadoEstable).mockResolvedValue({ convergio: true, estado: vieja });
     const nueva = { ...enResumen(), total: '999.00', receptor: { condicionIva: 5, tipoDoc: 96, nroDoc: '30111222', nombre: 'Cliente Nuevo', domicilio: '' } };
     jest.mocked(confirmarConTokenFresco).mockResolvedValueOnce({ emitida: false, cambio: true, motivo: 'cambió', estado: nueva });
-    jest.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: true });
+    jest.mocked(confirmarConTokenFresco).mockImplementation(seMando({ emitida: true }));
     await montarEnResumen();
     await confirmar();
     expect(confirmarConTokenFresco).toHaveBeenLastCalledWith(expect.any(String), vieja);
@@ -1207,7 +1214,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('(j) en duda: el motivo en el resumen y después el comprobante', async () => {
-    jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    jest.mocked(confirmarConTokenFresco).mockImplementation(seMando(EN_DUDA));
     await montarEnResumen();
     await confirmar();
 
@@ -1218,7 +1225,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('(j2) en duda y editando, una lectura atrasada no pisa lo que se ve', async () => {
-    jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    jest.mocked(confirmarConTokenFresco).mockImplementation(seMando(EN_DUDA));
     await montarEnResumen();
     await confirmar();
     await tocar('facturacion-paso-resumen-editar');
@@ -1232,7 +1239,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('(j3) en duda y cancelada: paso «cancelada» y ninguna consulta más', async () => {
-    jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    jest.mocked(confirmarConTokenFresco).mockImplementation(seMando(EN_DUDA));
     await montarEnResumen();
     await confirmar();
     mockLeer.mockResolvedValue(estadoMock({ estado: 'cancelada' }));
@@ -1246,7 +1253,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   it('(k) si lanza: el texto de siempre; con una duda previa, la duda', async () => {
     jest.mocked(confirmarConTokenFresco)
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(EN_DUDA)
+      .mockImplementationOnce(seMando(EN_DUDA))
       .mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await montarEnResumen();
     await confirmar();
@@ -1258,7 +1265,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('(l) con la emisión en duda no se ofrece otra factura', async () => {
-    jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    jest.mocked(confirmarConTokenFresco).mockImplementation(seMando(EN_DUDA));
     await montarEnResumen();
     await confirmar();
 
@@ -1281,7 +1288,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('la respuesta de un paso que llega cuando ya hay otra factura no la toca', async () => {
-    jest.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    jest.mocked(confirmarConTokenFresco).mockImplementation(seMando(EN_DUDA));
     await montarEnResumen();
     await confirmar();
     await tocar('facturacion-paso-resumen-editar');
@@ -1643,7 +1650,7 @@ describe('PantallaFacturacion — las listas tras emitir (E1.107)', () => {
     jest.mocked(almacenClave.leer).mockReset().mockResolvedValue(null);
     jest.mocked(estadoAfip).mockResolvedValue(estadoAfipMock({ cuit: CUIT_E }));
     jest.mocked(esperarEstadoEstable).mockResolvedValue({ convergio: true, estado: enResumen() });
-    jest.mocked(confirmarConTokenFresco).mockReset().mockResolvedValue({ emitida: true });
+    jest.mocked(confirmarConTokenFresco).mockReset().mockImplementation(seMando({ emitida: true }));
     mockLeer.mockReset().mockResolvedValue(estadoMock({ estado: 'emitiendo' }));
     jest.mocked(listarComprobantes).mockReset().mockImplementation(async () => ({
       status: 'ok',

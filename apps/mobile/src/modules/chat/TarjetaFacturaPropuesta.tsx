@@ -8,11 +8,13 @@ import {
   cancelarFactura,
   confirmacionTomada,
   confirmarConTokenFresco,
+  crearTurno,
   esperarEcoDelSignal,
   esSesionCambiada,
   estadoFactura as consultarEstadoFactura,
   ETIQUETA_EMITIR_OTRA,
   ETIQUETA_ERA_LA_MISMA,
+  ETIQUETA_REINTENTAR,
   etiquetaCondicionIva,
   FACTURA_CONSULTANDO,
   FACTURA_EMITIENDO,
@@ -23,6 +25,7 @@ import {
   guardarItem,
   MOTIVO_CAMBIO,
   MOTIVO_EN_DUDA,
+  seSupoQueNoSalio,
   quitarItemYLeer,
   setCliente,
   setDatosVenta,
@@ -152,6 +155,9 @@ export function TarjetaFacturaPropuesta({
   // Alguna confirmación de esta factura quedó sin respuesta: un fallo posterior no puede decir que no salió.
   const huboDuda = useRef(false);
   const resolvio = useRef(resuelto === true);
+  const [turno] = useState(crearTurno);
+  /** La lectura con la que se confirmó, o la primera: contra ella se sabe si un intento no salió. */
+  const recuerdo = useRef<EstadoFacturaResp | null>(null);
 
   useEffect(() => {
     vivo.current = true;
@@ -171,6 +177,16 @@ export function TarjetaFacturaPropuesta({
   function aplicar(nueva: EstadoFacturaResp) {
     if (!vivo.current) return;
     setLectura(nueva);
+    // No salió y volvió a esperar (o a pedir un dato): se pregunta otra vez.
+    if (seSupoQueNoSalio(nueva, recuerdo.current)) {
+      recuerdo.current = nueva;
+      huboDuda.current = false;
+      setEstado('mostrando');
+      setAceptada(null);
+      setMotivo(null);
+    } else {
+      recuerdo.current ??= nueva;
+    }
     // Confirmada acá o en otro lado: ya no se puede cambiar, el paso abierto se cierra.
     if (confirmacionTomada(nueva)) setEdicion(null);
     if (facturaSalio(nueva)) marcarEmitida();
@@ -178,9 +194,11 @@ export function TarjetaFacturaPropuesta({
 
   /** Un fallo de red no cambia nada: la próxima lectura reintenta. Un 404 es que ya no existe. */
   async function releer(): Promise<EstadoFacturaResp | null> {
+    const vale = turno.leer();
+    if (!vale) return null;
     try {
       const nueva = await consultarEstadoFactura(facturaId);
-      aplicar(nueva);
+      if (vale()) aplicar(nueva);
       return nueva;
     } catch (error) {
       if (error instanceof ApiError && error.status === 404 && vivo.current) setNoDisponible(true);
@@ -296,7 +314,9 @@ export function TarjetaFacturaPropuesta({
     return <Recibo testID={`${testID}-no-disponible`} tono="tenue" titulo="Esta factura ya no está disponible." />;
   }
 
-  async function emitir() {
+  const emitir = () => turno.confirmar(emitirLoQueSeVe);
+
+  async function emitirLoQueSeVe() {
     if (ocupado) return;
     setOcupado(true);
     setEnviando(true);
@@ -311,13 +331,15 @@ export function TarjetaFacturaPropuesta({
         if (!recienFrenada) setMotivo(MOTIVO_CAMBIO);
         return;
       }
+      recuerdo.current = fresca;
       const res = await confirmarConTokenFresco(facturaId, fresca);
+      if (res.estado && (res.emitida || res.enDuda)) recuerdo.current = res.estado;
       if (res.enDuda) huboDuda.current = true;
       if (res.estado) aplicar(res.estado);
       if (res.emitida) {
         setAceptada(fresca.repetida?.id ?? null);
         marcarEmitida();
-      } else if (res.motivo == null || res.motivo !== textoDeRepetida(res.estado)) {
+      } else if (res.motivo == null || (res.motivo !== textoDeRepetida(res.estado) && res.motivo !== res.estado?.avisoNoSalio)) {
         setMotivo(res.motivo ?? 'No pudimos emitirla. Revisá el resumen antes de reintentar.');
       }
     } catch (error) {
@@ -461,6 +483,8 @@ export function TarjetaFacturaPropuesta({
   const total = lectura?.total ?? propuesta.total;
   const lista = (lectura?.faltantes ?? propuesta.faltantes).length === 0;
   const apagados = ocupado || !leyo;
+  // Mientras se vuelve a emitir, o sin saber si entró, no se afirma que no salió.
+  const noSalio = !enviando && !huboDuda.current ? (lectura?.avisoNoSalio ?? null) : null;
 
   const documento = receptor != null && receptor.tipoDoc !== TIPO_DOC_CONSUMIDOR_FINAL ? receptor.nroDoc : null;
   const nombreCliente = (
@@ -535,12 +559,24 @@ export function TarjetaFacturaPropuesta({
           </FranjaDatos>
         )}
 
-        {(lectura != null && lectura.faltantes.length > 0) || motivo != null || lista ? (
+        {(lectura != null && lectura.faltantes.length > 0) || motivo != null || noSalio != null || lista ? (
           <View style={{ gap: tema.espacio.sm, paddingVertical: 12, borderTopWidth: 1, borderColor: linea }}>
             {lectura != null && lectura.faltantes.length > 0 && (
               <Text testID={`${testID}-faltantes`} style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
                 {/* El backend manda un faltante por CAMPO, y varios comparten la misma frase. */}
                 {[...new Set(lectura.faltantes.map((f) => f.mensaje))].join(' · ')}
+              </Text>
+            )}
+
+            {noSalio != null && (
+              <Text
+                // Literal, como en web: así lo ve el control de paridad. Nadie pasa otro `testID` a esta tarjeta.
+                testID="factura-propuesta-no-salio"
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
+                style={{ color: tema.color.texto, fontSize: tema.tipo.base }}
+              >
+                {noSalio}
               </Text>
             )}
 
@@ -586,7 +622,7 @@ export function TarjetaFacturaPropuesta({
             {lista ? (
               <BotonLleno
                 testID={`${testID}-emitir`}
-                etiqueta={enviando ? 'Emitiendo…' : pregunta != null ? ETIQUETA_EMITIR_OTRA : 'Emitir la factura'}
+                etiqueta={enviando ? 'Emitiendo…' : pregunta != null ? ETIQUETA_EMITIR_OTRA : lectura?.avisoNoSalio ? ETIQUETA_REINTENTAR : 'Emitir la factura'}
                 deshabilitado={apagados}
                 onPress={() => void emitir()}
               />
