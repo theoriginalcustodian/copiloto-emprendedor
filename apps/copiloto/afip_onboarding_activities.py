@@ -126,7 +126,7 @@ def _rechaza_el_certificado(texto: str, pem: str) -> bool:
     try:
         emitido = emision_del_certificado(pem)
     except CertificadoIlegible:
-        return True
+        return True     # sin fecha de emisión no hay demora que esperar: se pide la clave, y se ve
     return datetime.now(timezone.utc) - emitido >= timedelta(hours=HORAS_DE_PROPAGACION)
 
 
@@ -134,7 +134,7 @@ def _vencido(pem: str) -> bool:
     try:
         return vencimiento_del_certificado(pem) <= datetime.now(timezone.utc)
     except CertificadoIlegible:
-        return False
+        return False    # no se puede afirmar que venció: decide la respuesta de ARCA
 
 
 def _como_anda(cuit: str, ambiente: str, creds: dict | None, punto: int) -> str:
