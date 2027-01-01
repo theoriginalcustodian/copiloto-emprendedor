@@ -48,7 +48,9 @@ def operacion_de(idem_key: str) -> str:
 
 # Un número pedido sigue sin respuesta mientras no se hayan rechazado todos sus pedidos. Cada fila de
 # `emision` es un pedido o su rechazo: el número cuenta si hay más pedidos que rechazos.
-_SIN_RESPUESTA = "HAVING count(*) > 2 * count(*) FILTER (WHERE (e.datos->>'rechazado')::boolean)"
+# Con `descartado`, ARCA mostró ese número con otra factura: el pedido ya no puede salir.
+_SIN_RESPUESTA = ("HAVING count(*) > 2 * count(*) FILTER (WHERE (e.datos->>'rechazado')::boolean) "
+                  "AND NOT COALESCE(bool_or((e.datos->>'descartado')::boolean), false)")
 
 
 class AfipComprobanteStore:
@@ -226,7 +228,8 @@ class AfipComprobanteStore:
         return "|".join(str(v) for v in (cuit, tipo_cbte, punto_venta, ambiente or "", int(doc_tipo or 0),
                                          int(doc_nro or 0), dos_decimales(total)))
 
-    def anotar_pedido(self, *, nro: int, rechazado: bool = False, idem_key: str | None = None,
+    def anotar_pedido(self, *, nro: int, rechazado: bool = False, descartado: bool = False,
+                      idem_key: str | None = None, workflow_id: str | None = None,
                       receptor_nombre: str = "", **venta) -> None:
         """Deja escrito, ANTES de pedirle la factura a ARCA, con qué número se le pide; y después, con
         `rechazado`, si ARCA contestó que ese pedido no lo tomó.
@@ -237,7 +240,9 @@ class AfipComprobanteStore:
         with closing(self._conn_factory()) as conn, conn.cursor() as cur:
             registrar_evento(cur, self._cid, entidad_tipo="emision", entidad_id=self._pedido(**venta),
                              evento="creado", datos={
-                                 "nro": nro, "rechazado": rechazado, "idem_key": idem_key and operacion_de(idem_key),
+                                 "nro": nro, "rechazado": rechazado, "descartado": descartado,
+                                 "operacion": idem_key and operacion_de(idem_key),
+                                 "idem_key": idem_key, "workflow_id": workflow_id,
                                  "receptor_nombre": receptor_nombre, **venta,
                                  "total": dos_decimales(venta["total"])})
 
@@ -257,22 +262,92 @@ class AfipComprobanteStore:
                  venta["ambiente"]))
             return [int(f[0]) for f in cur.fetchall()]
 
-    def pedidos_sin_resolver(self, idem_key: str, *, ambiente: str | None) -> list[dict]:
-        """Lo que ESTA operación ya le pidió a ARCA y no se sabe si salió, del más viejo al más nuevo, aunque
-        después hayan cambiado el cliente o el importe. De cada uno, lo anotado con el primer pedido."""
+    def pedidos_sin_resolver(self, *, ambiente: str | None) -> list[dict]:
+        """Lo que esta CUENTA ya le pidió a ARCA y no se sabe si salió, del más viejo al más nuevo. De cada
+        uno, lo anotado con el primer pedido, y si la persona ya sabe que ARCA no contesta por él (`avisado`). Los
+        anteriores a E1.174 no dicen su operación y no están."""
         with closing(self._conn_factory()) as conn, conn.cursor() as cur:
             cur.execute(
-                f"SELECT (array_agg(e.datos ORDER BY e.id))[1] FROM uc_factory.copiloto_eventos e "
+                f"SELECT (array_agg(e.datos ORDER BY e.id))[1], EXISTS (SELECT 1 FROM uc_factory.copiloto_eventos a "
+                f"WHERE a.cliente_id=%s AND a.entidad_tipo='emision' AND a.evento='avisado' AND a.id > max(e.id) "
+                f"AND a.entidad_id=concat_ws('|', e.entidad_id, min(e.datos->>'nro'), min(e.datos->>'operacion'))) "
+                f"FROM uc_factory.copiloto_eventos e "
                 f"WHERE e.cliente_id=%s AND e.entidad_tipo='emision' AND e.evento='creado' "
-                f"AND e.datos->>'idem_key'=%s AND e.datos->>'ambiente' IS NOT DISTINCT FROM %s "
+                f"AND e.datos->>'operacion' IS NOT NULL AND e.datos->>'ambiente' IS NOT DISTINCT FROM %s "
                 f"AND NOT EXISTS (SELECT 1 FROM {_TABLE} c WHERE c.cliente_id=e.cliente_id "
                 f"AND c.cuit=e.datos->>'cuit' AND c.tipo_cbte=(e.datos->>'tipo_cbte')::int "
                 f"AND c.punto_venta=(e.datos->>'punto_venta')::int AND c.nro=(e.datos->>'nro')::bigint "
                 f"AND c.ambiente IS NOT DISTINCT FROM e.datos->>'ambiente') "
-                f"GROUP BY e.entidad_id, e.datos->>'nro' "
+                f"GROUP BY e.entidad_id, e.datos->>'nro', e.datos->>'operacion' "
                 f"{_SIN_RESPUESTA} ORDER BY min(e.id)",
-                (self._cid, operacion_de(idem_key), ambiente))
-            return [f[0] for f in cur.fetchall()]
+                (self._cid, self._cid, ambiente))
+            return [{**f[0], "avisado": f[1]} for f in cur.fetchall()]
+
+    def anotar_avisado(self, *, nro: int, operacion: str, **venta) -> None:
+        """La persona ya sabe que ARCA no contesta por ese pedido. Sigue pendiente: para su propia operación, y por
+        si ARCA vuelve a contestar. Si se lo vuelve a pedir, deja de valer."""
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
+            registrar_evento(cur, self._cid, entidad_tipo="emision", evento="avisado",
+                             entidad_id=f"{self._pedido(**venta)}|{nro}|{operacion}")
+
+    def anotar_recuperada(self, *, cuit: str, tipo_cbte: int, punto_venta: int, nro: int,
+                          ambiente: str | None) -> None:
+        """ANTES de sumarla al libro: esta factura había salido y la persona todavía no lo sabe."""
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
+            registrar_evento(cur, self._cid, entidad_tipo="emision", evento="recuperada",
+                             entidad_id=f"{cuit}|{tipo_cbte}|{punto_venta}|{nro}|{ambiente or ''}")
+
+    def anotar_vistas(self, *, hasta_id: int, ambiente: str | None) -> None:
+        """La persona vio la pregunta que nombra las recuperadas hasta esa fila, y dijo que la suya es otra venta."""
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
+            registrar_evento(cur, self._cid, entidad_tipo="emision", evento="vistas", entidad_id=ambiente or "",
+                             datos={"hasta_id": hasta_id})
+
+    def recuperadas_sin_ver(self, *, ambiente: str | None) -> list[dict]:
+        """Las facturas vigentes de la cuenta que entraron al libro por recuperación y que ninguna pregunta aceptada
+        nombró, de la más nueva a la más vieja. Con cualquier CUIT: la venta puede ser la misma."""
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
+            cur.execute(
+                f"SELECT id, punto_venta, nro, created_at, fecha_emision, total, receptor_nombre, cuit "
+                f"FROM {_TABLE} f WHERE cliente_id=%s AND ambiente IS NOT DISTINCT FROM %s AND estado<>%s "
+                f"AND concat_ws('|', f.cuit, f.tipo_cbte, f.punto_venta, f.nro, COALESCE(f.ambiente, '')) IN "
+                f"(SELECT entidad_id FROM uc_factory.copiloto_eventos WHERE cliente_id=%s "
+                f"AND entidad_tipo='emision' AND evento='recuperada') "
+                f"AND id > COALESCE((SELECT max((datos->>'hasta_id')::bigint) FROM uc_factory.copiloto_eventos "
+                f"WHERE cliente_id=%s AND entidad_tipo='emision' AND evento='vistas' AND entidad_id=%s), 0) "
+                f"AND NOT EXISTS (SELECT 1 FROM {_TABLE} n WHERE n.cliente_id=f.cliente_id "
+                f"AND n.cuit=f.cuit AND n.punto_venta=f.punto_venta AND n.cbte_asoc_nro=f.nro "
+                f"AND n.tipo_cbte = ANY(%s) AND n.ambiente IS NOT DISTINCT FROM f.ambiente) ORDER BY id DESC",
+                (self._cid, ambiente, ESTADO_ANULADA, self._cid, self._cid, ambiente or "", list(NOTAS_CREDITO)))
+            filas = cur.fetchall()
+        return [self._para_preguntar(f) for f in filas]
+
+    def facturas_de_la_familia(self, idem_key: str, *, ambiente: str | None) -> list[dict]:
+        """Las facturas vigentes de los presupuestos que éste corrige o que lo corrigen, de la más nueva a la más vieja."""
+        operacion = operacion_de(idem_key)
+        if not operacion.startswith("presu-"):
+            return []
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
+            cur.execute(
+                f"WITH RECURSIVE familia(id) AS (SELECT %s::bigint UNION "
+                f"SELECT CASE WHEN p.id=familia.id THEN p.reemplaza_a ELSE p.id END "
+                f"FROM uc_factory.copiloto_presupuestos p JOIN familia ON familia.id IN (p.id, p.reemplaza_a) "
+                f"WHERE p.cliente_id=%s AND p.reemplaza_a IS NOT NULL) "
+                f"SELECT id, punto_venta, nro, created_at, fecha_emision, total, receptor_nombre, cuit "
+                f"FROM {_TABLE} f WHERE cliente_id=%s AND ambiente IS NOT DISTINCT FROM %s AND estado<>%s "
+                f"AND tipo_cbte <> ALL(%s) AND idem_key LIKE 'presu-%%' AND split_part(idem_key, '-', 2) IN "
+                f"(SELECT id::text FROM familia WHERE id<>%s) "
+                f"AND NOT EXISTS (SELECT 1 FROM {_TABLE} n WHERE n.cliente_id=f.cliente_id "
+                f"AND n.cuit=f.cuit AND n.punto_venta=f.punto_venta AND n.cbte_asoc_nro=f.nro "
+                f"AND n.tipo_cbte = ANY(%s) AND n.ambiente IS NOT DISTINCT FROM f.ambiente) ORDER BY id DESC",
+                (int(operacion[6:]), self._cid, self._cid, ambiente, ESTADO_ANULADA, list(NOTAS_CREDITO),
+                 int(operacion[6:]), list(NOTAS_CREDITO)))
+            return [self._para_preguntar(f) for f in cur.fetchall()]
+
+    @staticmethod
+    def _para_preguntar(f: tuple) -> dict:
+        return {"id": f[0], "punto_venta": f[1], "nro": f[2], "emitida_at": f[3].astimezone(timezone.utc).isoformat(),
+                "fecha_emision": f[4], "total": dos_decimales(f[5]), "receptor_nombre": f[6] or "", "cuit": f[7]}
 
     def por_idem_key(self, idem_key: str, *, ambiente: str | None = None) -> dict | None:
         """Dedup: ¿esta misma operación ya emitió un comprobante?

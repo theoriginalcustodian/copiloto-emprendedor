@@ -276,15 +276,15 @@ def test_g_adversarial_la_misma_clave_en_otra_cuenta_no_ve_nada(conn_de_tenant, 
              "doc_nro": "30111222", "total": 100.0}
     a = AfipComprobanteStore(conn_de_tenant(tenant_a), tenant_a)
     a.anotar_pedido(nro=7, idem_key="presu-1-r3", receptor_nombre="Ana", **venta)
-    assert [(p["nro"], p["receptor_nombre"], p["total"]) for p in a.pedidos_sin_resolver("presu-1", ambiente="prod")] \
-        == [(7, "Ana", "100.00")]
+    pedido = a.pedidos_sin_resolver(ambiente="prod")
+    assert [(p["nro"], p["receptor_nombre"], p["total"], p["operacion"], p["idem_key"]) for p in pedido] \
+        == [(7, "Ana", "100.00", "presu-1", "presu-1-r3")]
     for conn in (tenant_b, tenant_a):                                   # el segundo, sin RLS que lo tape
         ajena = AfipComprobanteStore(conn_de_tenant(conn), tenant_b)
-        assert ajena.pedidos_sin_resolver("presu-1", ambiente="prod") == []
-    assert a.pedidos_sin_resolver("presu-12", ambiente="prod") == []
-    assert a.pedidos_sin_resolver("presu-1", ambiente="dev") == []
+        assert ajena.pedidos_sin_resolver(ambiente="prod") == []
+    assert a.pedidos_sin_resolver(ambiente="dev") == []
     a.anotar_pedido(nro=7, idem_key="presu-1", rechazado=True, **venta)
-    assert a.pedidos_sin_resolver("presu-1", ambiente="prod") == []
+    assert a.pedidos_sin_resolver(ambiente="prod") == []
 
 
 def test_la_operacion_es_el_presupuesto_y_no_el_borrador():

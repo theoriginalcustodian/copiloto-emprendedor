@@ -121,6 +121,7 @@ class FacturaWorkflow:
         self._drive: dict | None = None
         # E1.118: la factura igual por la que se frenó, y el contenido que se comparó contra ella.
         self._repetida: dict | None = None
+        self._pregunta: str | None = None
         self._contenido_repetida: tuple | None = None
         # Cuántas veces se confirmó y no se pudo ni pedir el número. Distingue «volvió a esperar porque no salió» de una
         # lectura atrasada, y cambia el token: una confirmación vieja que llega tarde no emite.
@@ -577,7 +578,8 @@ class FacturaWorkflow:
                 return clave
 
     def _volver_a_preguntar(self, repetida: dict) -> None:
-        self._repetida = repetida
+        self._repetida = {c: v for c, v in repetida.items() if c != "motivo"}
+        self._pregunta = repetida.get("motivo")     # las historias anteriores no lo traen
         self._contenido_repetida = self._contenido()
         self._confirmado = False
         self._estado = EstadoFactura.BORRADOR       # de EMITIENDO `_recalcular` no sale
@@ -602,7 +604,8 @@ class FacturaWorkflow:
             if self._motivo_codigo == MOTIVO_CODIGO_REPETIDA:
                 self._motivo = self._motivo_codigo = None
         if self._repetida:          # la pregunta no se pisa: lo que se haya rechazado recién no la tapa
-            self._motivo = motivo_factura_repetida(self._repetida["punto_venta"], self._repetida["nro"])
+            self._motivo = self._pregunta or motivo_factura_repetida(self._repetida["punto_venta"],
+                                                                    self._repetida["nro"])
             self._motivo_codigo = MOTIVO_CODIGO_REPETIDA
         if self._estado in (EstadoFactura.EMITIENDO, EstadoFactura.EMITIDA,
                             EstadoFactura.ENTREGADA, EstadoFactura.RECHAZADA,
