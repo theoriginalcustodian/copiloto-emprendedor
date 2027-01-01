@@ -13,8 +13,13 @@ appId: app.copiloto.emprendedor.e2e
     visible:
       id: factura-propuesta-emitir
     timeout: 60000
-- hideKeyboard
 - waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: factura-propuesta-emitir
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
 - tapOn:
     id: factura-propuesta-emitir
 - extendedWaitUntil:

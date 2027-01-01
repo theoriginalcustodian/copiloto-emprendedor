@@ -10,7 +10,9 @@ t=base64.b64encode(b.getvalue()).decode(); n=len(range(0,len(t),4000))
 for i in range(n): print(f"CAPTURA {sys.argv[2]} {i+1}/{n} {t[i*4000:(i+1)*4000]}")' "$M/$1.png" "$1" || true
 }
 fallas=0
-for nombre in tarjeta resumen; do
+# La tarjeta va con letra grande.
+adb shell settings put system font_scale 1.3
+for nombre in tarjeta; do
   c="$M/$nombre"; mkdir -p "$c"
   marcar_comienzo
   adb shell pm clear "$PAQUETE" >/dev/null || no_pude "no se pudieron borrar los datos de la app"
