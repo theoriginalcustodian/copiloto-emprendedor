@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -279,6 +280,10 @@ def test_g_adversarial_la_misma_clave_en_otra_cuenta_no_ve_nada(conn_de_tenant, 
     pedido = a.pedidos_sin_resolver(ambiente="prod")
     assert [(p["nro"], p["receptor_nombre"], p["total"], p["operacion"], p["idem_key"]) for p in pedido] \
         == [(7, "Ana", "100.00", "presu-1", "presu-1-r3")]
+    salio = SimpleNamespace(ultimo_comprobante=lambda **_: 7, info_comprobante=lambda **_: {
+        "CodAutorizacion": "CAE", "DocTipo": 96, "DocNro": 30111222, "ImpTotal": 100.0})
+    de = lambda clave: act._pedido_de_esta_operacion(tenant_a, salio, a, pedido, CUIT, clave, ambiente="prod")  # noqa: E731
+    assert (de("presu-1-r4")[0]["nro"], de("presu-12")) == (7, None)   # presu-12 no toma la de presu-1
     for conn in (tenant_b, tenant_a):                                   # el segundo, sin RLS que lo tape
         ajena = AfipComprobanteStore(conn_de_tenant(conn), tenant_b)
         assert ajena.pedidos_sin_resolver(ambiente="prod") == []

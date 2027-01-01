@@ -18,6 +18,7 @@ import afip_factura_activities as act
 from afip_anulacion_workflow import AnulacionWorkflow
 from afip_factura_workflow import FacturaWorkflow
 from afip_gateway import AfipGateway, ErrorAfip, RechazoAfip
+from afip_comprobante_store import operacion_de
 from temporalio.exceptions import ApplicationError
 
 CUIT = "20111111112"
@@ -92,9 +93,29 @@ class Libro:
     def anotar_pedido(self, *, nro, rechazado=False, descartado=False, idem_key=None, workflow_id=None,
                       receptor_nombre="", **venta):
         self.pedidos.append((nro, venta, rechazado))
+        self.de_quien = [*getattr(self, "de_quien", []),
+                         (nro, venta, rechazado, descartado, idem_key, workflow_id, receptor_nombre)]
 
     def pedidos_sin_resolver(self, *, ambiente):
-        return []
+        saldo: dict[tuple, dict] = {}
+        for n, v, rechazado, descartado, clave, wf, nombre in getattr(self, "de_quien", []):
+            if clave and v["ambiente"] == ambiente and (v["tipo_cbte"], v["punto_venta"], n) not in self.filas:
+                p = saldo.setdefault((n, str(v), operacion_de(clave)), {
+                    "cuantos": 0, "descartado": False,
+                    "pedido": {**v, "nro": n, "operacion": operacion_de(clave), "idem_key": clave,
+                               "workflow_id": wf, "receptor_nombre": nombre, "avisado": False}})
+                p["cuantos"] += -1 if rechazado else 1
+                p["descartado"] = p["descartado"] or descartado
+        return [p["pedido"] for p in saldo.values() if p["cuantos"] > 0 and not p["descartado"]]
+
+    def anotar_recuperada(self, **numero):
+        pass
+
+    def anotar_avisado(self, **pedido):
+        pass
+
+    def anotar_vistas(self, **kw):
+        pass
 
     def facturas_de_la_familia(self, *a, **kw):
         return []
