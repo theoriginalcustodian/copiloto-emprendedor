@@ -206,13 +206,13 @@ def test_b_si_arca_no_contesta_al_consultar_no_se_emite(m):  # noqa: F811
     _perdida(m)
     consultar = arca.getVoucherInfo
 
-    def caida(*a):
+    def caida(*a):                          # falla una vez: nada de lo que venga después lo tapa
+        arca.getVoucherInfo = consultar
         raise Exception("timeout")
     arca.getVoucherInfo = caida
     with pytest.raises(Exception, match="timeout"):
         m.emitir(factura(7.0), "presu-1")
     assert facturas(arca) == [1] and m.filas() == []
-    arca.getVoucherInfo = consultar
     assert _falla(lambda: m.emitir(factura(7.0), "presu-1")).type == "FacturaRecuperadaDistinta"
     assert facturas(arca) == [1] and len(m.filas()) == 1
 
