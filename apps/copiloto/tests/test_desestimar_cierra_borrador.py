@@ -257,7 +257,7 @@ def test_E1136_repetir_mientras_se_emite_no_contesta_que_salio_bien(uno):
     assert e.value.motivo == PresupuestoFacturado.YA_QUEDO
 
 
-@pytest.mark.parametrize("en_el_medio", ["nada", "arca_sigue_caida", "se_corta_al_emitir"])
+@pytest.mark.parametrize("en_el_medio", ["nada", "arca_sigue_caida", "arca_rechaza", "se_corta_al_emitir"])
 def test_E1136_continuar_una_en_duda_corregida_a_mano_no_emite_otra(libre, conn_de_tenant, en_el_medio):  # noqa: F811
     temporal = {}
 
@@ -284,9 +284,22 @@ def test_E1136_continuar_una_en_duda_corregida_a_mano_no_emite_otra(libre, conn_
             await h.terminate()
         else:
             assert (await emitir(fid))["motivo_codigo"] == "emision_sin_confirmar"
-        if en_el_medio == "arca_sigue_caida":
-            fid, _, _ = await abrir()
-            assert (await emitir(fid))["motivo_codigo"] == "emision_no_iniciada"
+        if en_el_medio in ("arca_sigue_caida", "arca_rechaza"):
+            sano = arca.getLastVoucher
+
+            def rechaza(*a):
+                raise Exception("(11002) El punto de venta no está habilitado")
+            if en_el_medio == "arca_rechaza":
+                arca.getLastVoucher = rechaza
+            fid, h, _ = await abrir()
+            await h.signal("cargar_datos_venta", {"fecha": HOY.isoformat(), "concepto": 1, "condicion_venta": "contado"})
+            while not (e := await h.query("estado"))["token_confirmacion"]:
+                await asyncio.sleep(0.05)
+            await h.signal("confirmar", e["token_confirmacion"])
+            while not (e := await h.query("estado"))["intentos_sin_salir"]:
+                await asyncio.sleep(0.05)
+            assert e["estado"] == "esperando_confirmacion" and e["aviso_no_salio"]
+            arca.getLastVoucher = sano
         levantar()
         fid, _, abierta = await abrir()
         assert (abierta["total"], abierta["receptor"]) == (corregida["total"], corregida["receptor"])
