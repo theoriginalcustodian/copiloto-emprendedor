@@ -36,6 +36,15 @@ class StoreVacio:
     def nros_pedidos(self, **kw):
         return []
 
+    def facturas_de_la_familia(self, *a, **kw):
+        return []
+
+    def recuperadas_sin_ver(self, **kw):
+        return []
+
+    def pedidos_sin_resolver(self, *a, **kw):
+        return []
+
     def anotar_pedido(self, **kw):
         pass
 

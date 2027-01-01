@@ -28,6 +28,15 @@ class StoreEspia:
     def nros_pedidos(self, **kw):
         return []
 
+    def facturas_de_la_familia(self, *a, **kw):
+        return []
+
+    def recuperadas_sin_ver(self, **kw):
+        return []
+
+    def pedidos_sin_resolver(self, *a, **kw):
+        return []
+
     def anotar_pedido(self, **kw):
         pass
 
@@ -124,7 +133,7 @@ def test_el_resultado_de_una_emision_fresca_trae_el_id_de_fila(monkeypatch):
 def test_el_reintento_post_exito_tambien_trae_el_id(monkeypatch):
     """El camino de dedup (`por_idem_key` encuentra el comprobante ya emitido) también expone el `id`:
     si el usuario reintenta y cae en el dedup, la card sigue pudiendo ofrecer el cobro."""
-    ya_emitido = {"id": 99, "ambiente": "dev", "cae": "X", "nro": 8, "tipo_cbte": 11, "punto_venta": 1,
+    ya_emitido = {"id": 99, "ambiente": "dev", "cuit": CUIT, "cae": "X", "nro": 8, "tipo_cbte": 11, "punto_venta": 1,
                   "receptor_nombre": "Juan Pérez"}
     store = StoreEspia(dedup=ya_emitido)
     _cablear(monkeypatch, store)
