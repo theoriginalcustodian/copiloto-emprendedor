@@ -11,6 +11,7 @@ import {
   type EstadoFacturaResp,
   cancelarFactura,
   conectarArca,
+  comprobarArca,
   confirmarConTokenFresco,
   noSalioDesde,
   confirmarFactura,
@@ -382,7 +383,7 @@ describe('afip.ts', () => {
         wsAutorizados: ['wsfe'],
         perfilCompleto: true,
         puedeFacturar: true,
-        onboarding: { paso: 'habilitado', motivo: null, causa: null, wsAutorizados: ['wsfe'], terminado: true, ok: true },
+        onboarding: { paso: 'habilitado', motivo: null, causa: null, accion: null, puntoVenta: null, wsAutorizados: ['wsfe'], terminado: true, ok: true },
       });
     });
 
@@ -1713,5 +1714,97 @@ describe('crearTurno — quién puede anotar lo leído (E1.173)', () => {
     const turno = crearTurno();
     await expect(turno.confirmar(() => Promise.reject(new Error('sin red')))).rejects.toThrow('sin red');
     expect(turno.leer()).not.toBeNull();
+  });
+});
+
+// E1.177 · las formas del acuerdo del alta, con y sin los campos nuevos.
+describe('afip.ts — alta en ARCA con punto de venta y comprobación (E1.177)', () => {
+  let peticiones: PeticionHttp[];
+  let responder: () => RespuestaHttp;
+
+  beforeEach(() => {
+    peticiones = [];
+    responder = () => respuesta(200, {});
+    configurarApi({
+      http: {
+        async enviar(p) {
+          peticiones.push(p);
+          return responder();
+        },
+      },
+      tokens: crearTokensFake(),
+    });
+  });
+
+  const onboarding = { paso: 'fallido', motivo: 'm', ws_autorizados: [], terminado: true, ok: false };
+  const estado = { conectado: true, ws_autorizados: [], perfil_completo: true, puede_facturar: false };
+
+  async function leerEstado(cuerpo: Record<string, unknown>) {
+    responder = () => respuesta(200, { ...estado, ...cuerpo });
+    const r = await estadoAfip('20111111112');
+    if (r.status !== 'ok') throw new Error('no disponible');
+    return r;
+  }
+
+  it('lee accion, punto de venta y ambiente del avance', async () => {
+    const r = await leerEstado({
+      punto_venta: 3,
+      onboarding: { ...onboarding, accion: 'comprobar', punto_venta: 3, ambiente: 'prod' },
+    });
+    expect(r.puntoVenta).toBe(3);
+    expect(r.onboarding).toMatchObject({ accion: 'comprobar', puntoVenta: 3, ambiente: 'prod' });
+  });
+
+  it('servidor anterior: sin la clave `punto_venta` queda `undefined`, y `accion` queda `null`', async () => {
+    const r = await leerEstado({ onboarding });
+    expect(r.puntoVenta).toBeUndefined();
+    expect(r.onboarding?.accion).toBeNull();
+  });
+
+  it('servidor nuevo sin número: `null`, que no es lo mismo que ausente; una acción desconocida es `null`', async () => {
+    const r = await leerEstado({ punto_venta: null, onboarding: { ...onboarding, accion: 'otra' } });
+    expect(r.puntoVenta).toBeNull();
+    expect(r.onboarding?.accion).toBeNull();
+  });
+
+  it('perfil con `punto_venta: null`', async () => {
+    responder = () => respuesta(200, { perfil: { cuit: '20111111112', punto_venta: null } });
+    const r = await leerPerfil('20111111112');
+    expect(r.status === 'ok' && r.perfil?.puntoVenta).toBeNull();
+  });
+
+  it('guardarPerfil sin punto de venta no manda la clave', async () => {
+    await guardarPerfil({
+      cuit: '20111111112', razonSocial: 'r', domicilioComercial: 'd', condicionIva: 'monotributo',
+      ingresosBrutos: '1', inicioActividades: '2020-01-01',
+    });
+    expect('punto_venta' in (peticiones[0]!.cuerpoJson as Record<string, unknown>)).toBe(false);
+  });
+
+  it('comprobarArca manda sólo CUIT y ambiente', async () => {
+    responder = () => respuesta(200, { ok: true, workflow_id: 'w', mensaje: 'comprobando' });
+    expect(await comprobarArca({ cuit: '20111111112', ambiente: 'prod' })).toEqual({
+      status: 'ok', ok: true, workflowId: 'w', mensaje: 'comprobando',
+    });
+    expect(peticiones[0]!.path).toBe('/afip/comprobar');
+    expect(peticiones[0]!.cuerpoJson).toEqual({ cuit: '20111111112', ambiente: 'prod' });
+  });
+
+  it.each([
+    ['sin_certificado_afip', 'Todavía no vinculaste tu cuenta de ARCA.'],
+    ['sin_punto_de_venta', 'Falta el número de punto de venta.'],
+  ])('409 %s de comprobar llega con el mensaje del servidor', async (codigo, mensaje) => {
+    responder = () => respuesta(409, { detail: { codigo, mensaje } });
+    const err = (await comprobarArca({ cuit: '20111111112', ambiente: 'prod' }).catch((e: unknown) => e)) as ErrorValidacionFiscal;
+    expect(err).toBeInstanceOf(ErrorValidacionFiscal);
+    expect(err.faltantes).toEqual([{ codigo, campo: '', mensaje }]);
+  });
+
+  it('409 sin_perfil_fiscal de conectar llega con el mensaje del servidor', async () => {
+    responder = () => respuesta(409, { detail: { codigo: 'sin_perfil_fiscal', mensaje: 'Primero guardá tus datos fiscales.' } });
+    const err = (await conectarArca({ cuit: '20111111112', usuario: '20111111112', claveFiscal: 'x' }).catch(
+      (e: unknown) => e,
+    )) as ErrorValidacionFiscal;
+    expect(err.faltantes[0]?.mensaje).toBe('Primero guardá tus datos fiscales.');
   });
 });

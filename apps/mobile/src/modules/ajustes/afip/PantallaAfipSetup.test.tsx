@@ -30,6 +30,7 @@ jest.mock('@copiloto/core', () => {
     leerPerfil: jest.fn(),
     guardarPerfil: jest.fn(),
     conectarArca: jest.fn(),
+    comprobarArca: jest.fn(),
     estadoAfip: jest.fn(),
     cambiarAmbiente: jest.fn(),
     guardarAjustesAfip: jest.fn(),
@@ -39,6 +40,7 @@ jest.mock('@copiloto/core', () => {
 import {
   ErrorValidacionFiscal,
   cambiarAmbiente,
+  comprobarArca,
   conectarArca,
   estadoAfip,
   guardarAjustesAfip,
@@ -115,6 +117,7 @@ describe('PantallaAfipSetup', () => {
     jest.mocked(leerPerfil).mockReset();
     jest.mocked(guardarPerfil).mockReset();
     jest.mocked(conectarArca).mockReset();
+    jest.mocked(comprobarArca).mockReset().mockResolvedValue({ status: 'ok', ok: true, workflowId: 'w2', mensaje: 'Comprobando.' });
     jest.mocked(estadoAfip).mockReset().mockResolvedValue(estadoOk());
     jest.mocked(cambiarAmbiente).mockReset().mockResolvedValue({ ok: true });
     jest.mocked(guardarAjustesAfip).mockReset().mockResolvedValue({ ok: true, guardarEnDrive: true });
@@ -561,7 +564,11 @@ describe('PantallaAfipSetup', () => {
     expect(screen.getByTestId('afip-arca-clave-campo-input')).toBeTruthy();
     expect(screen.getByTestId('afip-arca-clave-aviso')).toHaveTextContent(
       'Tu clave fiscal no se guarda. Se usa una sola vez para vincular tu cuenta con ARCA y se descarta.',
+      { exact: false },
     );
+    expect(screen.getByTestId('afip-arca-clave-aviso')).toHaveTextContent('Tiene que ser de nivel 3.', { exact: false });
+    expect(screen.getByTestId('afip-arca-clave-aviso')).toHaveTextContent('No se emite ninguna factura.', { exact: false });
+    expect(screen.queryByTestId('afip-arca-usuario-input')).toBeNull();
   });
 
   // -----------------------------------------------------------------------------------------
@@ -573,13 +580,12 @@ describe('PantallaAfipSetup', () => {
     await montar();
     await avanzarAPaso3();
 
-    await fireEvent.changeText(screen.getByTestId('afip-arca-usuario-input'), 'ana.emprendedora');
     await fireEvent.changeText(screen.getByTestId('afip-arca-clave-campo-input'), 'miClaveFiscalSecreta');
     await fireEvent.press(screen.getByTestId('afip-arca-vincular'));
 
     // Se mandó CON la clave real...
     expect(conectarArca).toHaveBeenCalledWith(
-      expect.objectContaining({ cuit: CUIT, usuario: 'ana.emprendedora', claveFiscal: 'miClaveFiscalSecreta' }),
+      expect.objectContaining({ cuit: CUIT, usuario: CUIT, claveFiscal: 'miClaveFiscalSecreta' }),
     );
     // ...pero el campo en pantalla (espejo del estado del componente) ya no la tiene.
     expect(screen.getByTestId('afip-arca-clave-campo-input').props.value).toBe('');
@@ -603,7 +609,6 @@ describe('PantallaAfipSetup', () => {
 
       await montar();
       await avanzarAPaso3();
-      await fireEvent.changeText(screen.getByTestId('afip-arca-usuario-input'), 'ana.emprendedora');
       await fireEvent.changeText(screen.getByTestId('afip-arca-clave-campo-input'), 'clave123');
 
       await act(async () => {
@@ -726,7 +731,7 @@ describe('PantallaAfipSetup', () => {
   // -----------------------------------------------------------------------------------------
   // Corte honesto a los 10 minutos.
   // -----------------------------------------------------------------------------------------
-  it('corta el polling a los 10 minutos y ofrece reintentar -- nunca un spinner infinito', async () => {
+  it('corta el polling a los 40 minutos y ofrece reintentar -- nunca un spinner infinito', async () => {
     jest.useFakeTimers();
     try {
       jest.mocked(conectarArca).mockResolvedValueOnce({ status: 'ok', ok: true, workflowId: 'w1', mensaje: 'ok' });
@@ -734,7 +739,6 @@ describe('PantallaAfipSetup', () => {
 
       await montar();
       await avanzarAPaso3();
-      await fireEvent.changeText(screen.getByTestId('afip-arca-usuario-input'), 'ana.emprendedora');
       await fireEvent.changeText(screen.getByTestId('afip-arca-clave-campo-input'), 'clave123');
 
       await act(async () => {
@@ -744,7 +748,7 @@ describe('PantallaAfipSetup', () => {
       });
 
       await act(async () => {
-        jest.advanceTimersByTime(10 * 60 * 1000);
+        jest.advanceTimersByTime(40 * 60 * 1000);
         await Promise.resolve();
         await Promise.resolve();
       });
@@ -766,7 +770,6 @@ describe('PantallaAfipSetup', () => {
   async function vincularYEsperar(ms: number) {
     await montar();
     await avanzarAPaso3();
-    await fireEvent.changeText(screen.getByTestId('afip-arca-usuario-input'), 'ana.emprendedora');
     await fireEvent.changeText(screen.getByTestId('afip-arca-clave-campo-input'), 'clave123');
     await act(async () => {
       await fireEvent.press(screen.getByTestId('afip-arca-vincular'));
@@ -796,10 +799,10 @@ describe('PantallaAfipSetup', () => {
       expect(screen.queryByTestId('afip-arca-progreso-tardando')).toBeNull();
       expect(screen.getByTestId('afip-arca-reintentar')).toBeTruthy();
 
-      // El polling se detuvo de verdad: pasar los 10 min NO cambia el aviso ni vuelve a consultar.
+      // El polling se detuvo de verdad: pasar los 40 min NO cambia el aviso ni vuelve a consultar.
       const llamadas = jest.mocked(estadoAfip).mock.calls.length;
       await act(async () => {
-        jest.advanceTimersByTime(10 * 60 * 1000);
+        jest.advanceTimersByTime(40 * 60 * 1000);
         await Promise.resolve();
       });
       expect(jest.mocked(estadoAfip).mock.calls.length).toBe(llamadas);
@@ -821,7 +824,7 @@ describe('PantallaAfipSetup', () => {
       expect(screen.queryByTestId('afip-arca-progreso-no-consulta')).toBeNull();
 
       await act(async () => {
-        jest.advanceTimersByTime(10 * 60 * 1000);
+        jest.advanceTimersByTime(40 * 60 * 1000);
         await Promise.resolve();
         await Promise.resolve();
       });
@@ -901,7 +904,6 @@ describe('PantallaAfipSetup', () => {
       expect(screen.getByTestId('afip-ambiente-prod-vincular')).toBeTruthy();
 
       await avanzarAPaso3();
-      await fireEvent.changeText(screen.getByTestId('afip-arca-usuario-input'), 'ana');
       await fireEvent.changeText(screen.getByTestId('afip-arca-clave-campo-input'), 'x');
       await fireEvent.press(screen.getByTestId('afip-arca-vincular'));
       expect(conectarArca).toHaveBeenCalledWith(expect.objectContaining({ ambiente: 'prod' }));
@@ -1218,6 +1220,428 @@ describe('PantallaAfipSetup', () => {
         perfil.resolver(perfilOk());
       });
       expect(almacenClave.guardar).not.toHaveBeenCalled();
+    });
+  });
+
+  // -----------------------------------------------------------------------------------------
+  // E1.177 — el alta sólo pide la clave, el avance sale del servidor y el botón, de `accion`.
+  // -----------------------------------------------------------------------------------------
+  describe('E1.177 — alta en ARCA', () => {
+    const fallo = (over: Partial<OnboardingProgreso> = {}) =>
+      onboardingMock({ paso: 'fallido', terminado: true, motivo: 'Motivo del servidor.', ambiente: 'prod', ...over });
+    const vinculada = (over: Partial<EstadoAfip> = {}) =>
+      estadoOk({ cuit: CUIT, conectado: true, puedeFacturar: true, puntoVenta: 3, ambiente: 'prod', ...over });
+
+    /** Abre la pantalla con el perfil guardado y lo que el servidor conteste en `estado`. */
+    async function abrir(estado: Partial<EstadoAfip>, perfil: Partial<PerfilFiscal> = {}) {
+      jest.mocked(almacenClave.leer).mockResolvedValue(CUIT);
+      jest.mocked(leerPerfil).mockResolvedValue({ status: 'ok', perfil: perfilMock(perfil) });
+      jest.mocked(estadoAfip).mockResolvedValue(estadoOk({ cuit: CUIT, puntoVenta: 3, ambiente: 'prod', ...estado }));
+      jest.mocked(guardarPerfil).mockResolvedValue({ status: 'ok', ok: true });
+      await montar();
+      await screen.findByDisplayValue('Panadería Ana');
+    }
+
+    const avanzar = async (ms: number) => {
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+      });
+    };
+
+    const enviarClave = async (clave = 'clave123') => {
+      await avanzarAPaso3();
+      await fireEvent.changeText(screen.getByTestId('afip-arca-clave-campo-input'), clave);
+      await fireEvent.press(screen.getByTestId('afip-arca-vincular'));
+    };
+
+    it('(a) abrir con un alta en curso muestra el avance, no el formulario, y termina sola', async () => {
+      jest.useFakeTimers();
+      try {
+        jest.mocked(estadoAfip).mockReset();
+        await abrir({ onboarding: onboardingMock({ paso: 'verificando' }) });
+        expect(screen.getByTestId('afip-arca-progreso-paso')).toHaveTextContent(
+          'Estamos esperando que ARCA lo habilite. Podés cerrar: seguimos solos.',
+        );
+        expect(screen.queryByTestId('afip-arca-paso-1')).toBeNull();
+        jest.mocked(estadoAfip).mockResolvedValue(
+          vinculada({ onboarding: onboardingMock({ paso: 'habilitado', terminado: true, ok: true }) }),
+        );
+        await avanzar(3000);
+        expect(screen.getByTestId('afip-arca-conectado-punto-venta')).toHaveTextContent('Facturás con el punto de venta 3.');
+        expect(screen.queryByTestId('afip-arca-progreso')).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('(b) abrir con un alta terminada no sondea', async () => {
+      jest.useFakeTimers();
+      try {
+        await abrir({ conectado: true, puedeFacturar: true, onboarding: onboardingMock({ paso: 'habilitado', terminado: true, ok: true }) });
+        const llamadas = jest.mocked(estadoAfip).mock.calls.length;
+        await avanzar(12_000);
+        expect(jest.mocked(estadoAfip).mock.calls.length).toBe(llamadas);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('(c) `clave`: el motivo y un botón que va directo a la clave', async () => {
+      await abrir({ onboarding: fallo({ accion: 'clave' }) });
+      expect(screen.getByTestId('afip-arca-progreso-fallido')).toHaveTextContent('Motivo del servidor.');
+      await fireEvent.press(screen.getByText('Escribir la clave de nuevo'));
+      expect(screen.getByTestId('afip-arca-paso-3')).toBeTruthy();
+    });
+
+    it('(c) `comprobar`: no pide la clave ni la manda; al lado, escribirla de nuevo', async () => {
+      await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar' }) });
+      expect(screen.queryByTestId('afip-arca-clave-campo-input')).toBeNull();
+      expect(screen.getByTestId('afip-arca-clave-de-nuevo')).toHaveTextContent('Escribir la clave de nuevo');
+      await fireEvent.press(screen.getByTestId('afip-arca-comprobar'));
+      expect(comprobarArca).toHaveBeenCalledWith({ cuit: CUIT, ambiente: 'prod' });
+      expect(conectarArca).not.toHaveBeenCalled();
+    });
+
+    it('(c) `punto_venta`: los pasos, el número, y «Comprobar» guarda y comprueba', async () => {
+      await abrir({ conectado: true, puntoVenta: null, onboarding: fallo({ accion: 'punto_venta' }) }, { puntoVenta: null });
+      expect(screen.getByText('2. Abrí “Administración de puntos de venta y domicilios”.')).toBeTruthy();
+      await fireEvent.changeText(screen.getByTestId('afip-arca-punto-venta-input'), '7');
+      await fireEvent.press(screen.getByTestId('afip-arca-comprobar-punto'));
+      expect(guardarPerfil).toHaveBeenCalledWith(expect.objectContaining({ cuit: CUIT, puntoVenta: 7 }));
+      expect(comprobarArca).toHaveBeenCalledWith({ cuit: CUIT, ambiente: 'prod' });
+      expect(screen.getByTestId('afip-arca-progreso')).toBeTruthy();
+    });
+
+    it('(d) sin `accion` (servidor anterior): lo de hoy', async () => {
+      await abrir({ onboarding: fallo({ causa: 'desconocida' }) });
+      expect(screen.getByTestId('afip-arca-rehacer')).toHaveTextContent('Rehacer');
+      expect(screen.queryByTestId('afip-arca-comprobar')).toBeNull();
+      expect(screen.queryByTestId('afip-arca-clave-de-nuevo')).toBeNull();
+    });
+
+    it('(e) si puede facturar, lo dice primero y la falla va como aviso', async () => {
+      await abrir({ conectado: true, puedeFacturar: true, onboarding: fallo({ accion: 'clave' }) });
+      expect(screen.getByTestId('afip-arca-conectado-punto-venta')).toBeTruthy();
+      expect(screen.getByTestId('afip-arca-conectado-aviso-fallo')).toHaveTextContent('Motivo del servidor.', { exact: false });
+      expect(screen.queryByTestId('afip-arca-progreso')).toBeNull();
+    });
+
+    it.each(['comprobar', 'clave', null] as const)(
+      '(e) con `conectado` y sin poder facturar (%s) no dice que factura',
+      async (accion) => {
+        await abrir({ conectado: true, puedeFacturar: false, onboarding: fallo({ accion }) });
+        expect(screen.queryByText(/Facturás con el punto de venta/)).toBeNull();
+        if (accion) expect(screen.queryByTestId('afip-arca-conectado')).toBeNull();
+      },
+    );
+
+    it('(f) guardar sin tocar el punto de venta no lo manda, tampoco si el alta lo cambió', async () => {
+      jest.useFakeTimers();
+      try {
+        await abrir({ onboarding: onboardingMock({ paso: 'dando_de_alta' }) });
+        jest.mocked(estadoAfip).mockResolvedValue(
+          vinculada({ puntoVenta: 5, onboarding: onboardingMock({ paso: 'habilitado', terminado: true, ok: true }) }),
+        );
+        await avanzar(3000);
+        expect(screen.getByTestId('afip-perfil-punto-venta-actual')).toHaveTextContent('Punto de venta: 5');
+        await fireEvent.press(screen.getByTestId('afip-perfil-guardar'));
+        expect(jest.mocked(guardarPerfil).mock.calls[0]![0]).not.toHaveProperty('puntoVenta');
+        expect(comprobarArca).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('(f) al editarlo sí viaja, y se comprueba', async () => {
+      await abrir({ conectado: true, puedeFacturar: true });
+      await fireEvent.press(screen.getByTestId('afip-perfil-punto-venta-cambiar'));
+      await fireEvent.changeText(screen.getByTestId('afip-perfil-punto-venta-input'), '8');
+      await fireEvent.press(screen.getByTestId('afip-perfil-guardar'));
+      expect(guardarPerfil).toHaveBeenCalledWith(expect.objectContaining({ puntoVenta: 8 }));
+      expect(comprobarArca).toHaveBeenCalledWith({ cuit: CUIT, ambiente: 'prod' });
+    });
+
+    it('sin número todavía: lo dice y no muestra el campo', async () => {
+      await abrir({ puntoVenta: null }, { puntoVenta: null });
+      expect(screen.getByTestId('afip-perfil-punto-venta-automatico')).toHaveTextContent(
+        'Punto de venta: lo buscamos o lo creamos al vincular',
+      );
+      expect(screen.queryByTestId('afip-perfil-punto-venta-input')).toBeNull();
+      await fireEvent.press(screen.getByTestId('afip-perfil-guardar'));
+      expect(jest.mocked(guardarPerfil).mock.calls[0]![0]).not.toHaveProperty('puntoVenta');
+    });
+
+    it('(g) (j) manda el CUIT como usuario y la clave no queda, ni después de un error', async () => {
+      jest.mocked(conectarArca).mockRejectedValue(new Error('red'));
+      await abrir({});
+      await enviarClave('secreta');
+      expect(conectarArca).toHaveBeenCalledWith(expect.objectContaining({ usuario: CUIT, claveFiscal: 'secreta' }));
+      expect(screen.getByTestId('afip-arca-clave-campo-input').props.value).toBe('');
+      expect(screen.getByTestId('afip-arca-error')).toBeTruthy();
+    });
+
+    it('sin respuesta al enviar: consulta el avance antes de ofrecer la clave otra vez', async () => {
+      jest.mocked(conectarArca).mockRejectedValue(new Error('red'));
+      await abrir({});
+      jest.mocked(estadoAfip).mockResolvedValue(
+        estadoOk({ cuit: CUIT, onboarding: onboardingMock({ paso: 'dando_de_alta' }) }),
+      );
+      await enviarClave();
+      expect(await screen.findByTestId('afip-arca-progreso-paso')).toBeTruthy();
+      expect(screen.queryByTestId('afip-arca-clave-campo-input')).toBeNull();
+    });
+
+    it('(h) 409 sin_perfil_fiscal: dice que primero guarde sus datos', async () => {
+      jest.mocked(conectarArca).mockRejectedValue(
+        new ErrorValidacionFiscal([{ codigo: 'sin_perfil_fiscal', campo: '', mensaje: 'Primero guardá tus datos fiscales.' }]),
+      );
+      await abrir({});
+      await enviarClave();
+      expect(screen.getByTestId('afip-arca-error')).toHaveTextContent('Primero guardá tus datos fiscales.');
+    });
+
+    it('(i) doble toque: un solo pedido', async () => {
+      jest.mocked(comprobarArca).mockReturnValue(new Promise(() => {}));
+      await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar' }) });
+      // Los dos toques en el mismo `act`: el botón todavía no llegó a pintarse apagado.
+      const boton = screen.getByTestId('afip-arca-comprobar');
+      await act(async () => {
+        void fireEvent.press(boton);
+        void fireEvent.press(boton);
+      });
+      expect(comprobarArca).toHaveBeenCalledTimes(1);
+    });
+
+    it('(k) pasado el tope de espera sigue ofreciendo consultar', async () => {
+      jest.useFakeTimers();
+      try {
+        await abrir({ onboarding: onboardingMock({ paso: 'dando_de_alta' }) });
+        await avanzar(39 * 60 * 1000);
+        expect(screen.queryByTestId('afip-arca-progreso-tardando')).toBeNull();
+        await avanzar(60 * 1000);
+        expect(screen.getByTestId('afip-arca-progreso-tardando')).toHaveTextContent('40 minutos', { exact: false });
+        const llamadas = jest.mocked(estadoAfip).mock.calls.length;
+        await fireEvent.press(screen.getByTestId('afip-arca-reintentar'));
+        await avanzar(0);
+        expect(jest.mocked(estadoAfip).mock.calls.length).toBeGreaterThan(llamadas);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('(l) servidor anterior (sin `punto_venta` en estado): campo visible y el número viaja', async () => {
+      await abrir({ puntoVenta: undefined });
+      expect(screen.getByTestId('afip-perfil-punto-venta-input').props.value).toBe('3');
+      await fireEvent.press(screen.getByTestId('afip-perfil-guardar'));
+      expect(guardarPerfil).toHaveBeenCalledWith(expect.objectContaining({ puntoVenta: 3 }));
+    });
+
+    it('(m) si el servidor siguió una comprobación en curso, se ve su mensaje y el avance', async () => {
+      const mensaje = 'Ya estamos comprobando tu cuenta con ARCA. Esperá a que termine.';
+      jest.mocked(conectarArca).mockResolvedValue({ status: 'ok', ok: true, workflowId: 'w1', mensaje });
+      await abrir({});
+      await enviarClave();
+      expect(screen.getByTestId('afip-arca-progreso-aviso')).toHaveTextContent(mensaje);
+      expect(screen.getByTestId('afip-arca-progreso-paso')).toBeTruthy();
+    });
+
+    describe('cortes de red y ambiente del alta', () => {
+      beforeEach(() => jest.useFakeTimers());
+      afterEach(() => jest.useRealTimers());
+
+      const ERROR_ENVIO = /No pudimos iniciar la vinculación/;
+      const enCurso = () => estadoOk({ cuit: CUIT, ambiente: 'prod', onboarding: onboardingMock({ paso: 'dando_de_alta' }) });
+
+      it('(n) envío sin respuesta que sí llegó: ni durante el avance ni al terminar dice que no arrancó', async () => {
+        jest.mocked(conectarArca).mockRejectedValue(new Error('red'));
+        await abrir({});
+        jest.mocked(estadoAfip).mockResolvedValue(enCurso());
+        await enviarClave();
+        await avanzar(0);
+        expect(screen.getByTestId('afip-arca-progreso-paso')).toBeTruthy();
+        expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+        jest.mocked(estadoAfip).mockResolvedValue(
+          vinculada({ onboarding: onboardingMock({ paso: 'habilitado', terminado: true, ok: true }) }),
+        );
+        await avanzar(3000);
+        expect(screen.getByTestId('afip-arca-conectado')).toBeTruthy();
+        expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+      });
+
+      it('(o) sin poder consultar tampoco, no ofrece la clave; al volver la red muestra el avance', async () => {
+        jest.mocked(conectarArca).mockRejectedValue(new Error('red'));
+        await abrir({});
+        jest.mocked(estadoAfip).mockRejectedValue(new Error('red'));
+        await enviarClave();
+        await avanzar(0);
+        expect(screen.getByTestId('afip-arca-progreso-sin-confirmar')).toBeTruthy();
+        expect(screen.queryByTestId('afip-arca-clave-campo-input')).toBeNull();
+        jest.mocked(estadoAfip).mockResolvedValue(enCurso());
+        await avanzar(3000);
+        expect(screen.getByTestId('afip-arca-progreso-paso')).toBeTruthy();
+        expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+      });
+
+      it('(p) si al volver la red resulta que no llegó, lo dice y ofrece la clave', async () => {
+        jest.mocked(conectarArca).mockRejectedValue(new Error('red'));
+        await abrir({});
+        jest.mocked(estadoAfip).mockRejectedValue(new Error('red'));
+        await enviarClave();
+        jest.mocked(estadoAfip).mockResolvedValue(estadoOk({ cuit: CUIT }));
+        await avanzar(3000);
+        expect(screen.getByTestId('afip-arca-error')).toHaveTextContent(ERROR_ENVIO);
+        expect(screen.getByTestId('afip-arca-clave-campo-input')).toBeTruthy();
+      });
+
+      it('(u) envío sin respuesta que llegó y ya terminó: muestra que factura, sin error', async () => {
+        jest.mocked(conectarArca).mockRejectedValue(new Error('red'));
+        await abrir({});
+        jest.mocked(estadoAfip).mockResolvedValue(
+          vinculada({ onboarding: onboardingMock({ paso: 'habilitado', terminado: true, ok: true }) }),
+        );
+        await enviarClave();
+        await avanzar(0);
+        expect(screen.getByTestId('afip-arca-conectado')).toBeTruthy();
+        expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+      });
+
+      it('(q) comprobando una cuenta vinculada, una consulta fallida no corta ni afirma que factura', async () => {
+        const verificando = { puedeFacturar: false, onboarding: onboardingMock({ paso: 'verificando' }) };
+        await abrir({ conectado: true, ...verificando });
+        jest.mocked(estadoAfip).mockResolvedValue(
+          vinculada({ onboarding: onboardingMock({ paso: 'consulta_no_disponible' }) }),
+        );
+        await avanzar(3000);
+        expect(screen.queryByText(/Facturás con el punto de venta/)).toBeNull();
+        expect(screen.getByTestId('afip-arca-progreso-no-consulta')).toBeTruthy();
+        jest.mocked(estadoAfip).mockResolvedValue(
+          vinculada({ puedeFacturar: false, onboarding: fallo({ accion: 'comprobar' }) }),
+        );
+        await avanzar(3000);
+        expect(screen.getByTestId('afip-arca-comprobar')).toBeTruthy();
+      });
+
+      it('con una falla de otro ambiente, dice de cuál antes de comprobar', async () => {
+        await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }) });
+        expect(screen.getByTestId('afip-arca-progreso-ambiente')).toHaveTextContent('Homologación');
+      });
+
+      it('ya factura y se está comprobando: dice las dos cosas', async () => {
+        await abrir({ conectado: true, puedeFacturar: true, onboarding: onboardingMock({ paso: 'verificando' }) });
+        expect(screen.getByTestId('afip-arca-progreso-paso')).toBeTruthy();
+        expect(screen.getByText(/Facturás con el punto de venta/)).toBeTruthy();
+      });
+
+      it('`clave` con punto de venta cargado y sin poder facturar: nunca dice «Facturás»', async () => {
+        await abrir({ conectado: true, puntoVenta: 1, onboarding: fallo({ accion: 'clave' }) });
+        expect(screen.getByTestId('afip-arca-rehacer')).toBeTruthy();
+        expect(screen.queryByText(/Facturás con el punto de venta/)).toBeNull();
+      });
+
+      it('el avance armado con lo guardado muestra motivo, pasos, campo y botón, sin sondear', async () => {
+        await abrir({ conectado: true, puntoVenta: null, onboarding: fallo({ accion: 'punto_venta' }) }, { puntoVenta: null });
+        expect(screen.getByTestId('afip-arca-progreso-fallido')).toHaveTextContent('Motivo del servidor.');
+        expect(screen.getByTestId('afip-arca-punto-venta-input')).toBeTruthy();
+        expect(screen.getByTestId('afip-arca-comprobar-punto')).toBeTruthy();
+        const llamadas = jest.mocked(estadoAfip).mock.calls.length;
+        await avanzar(30_000);
+        expect(jest.mocked(estadoAfip).mock.calls.length).toBe(llamadas);
+      });
+
+      it('sin confirmar y sin poder consultar al abrir: aviso y «Reintentar»', async () => {
+        await abrir({ conectado: true, onboarding: onboardingMock({ paso: 'consulta_no_disponible' }) });
+        expect(screen.getByTestId('afip-arca-progreso-no-consulta')).toBeTruthy();
+        expect(screen.getByTestId('afip-arca-reintentar')).toBeTruthy();
+      });
+
+      it('ya factura y sin avance: como siempre, aunque la consulta del avance haya fallado', async () => {
+        await abrir({ conectado: true, puedeFacturar: true, onboarding: onboardingMock({ paso: 'consulta_no_disponible' }) });
+        expect(screen.getByTestId('afip-arca-conectado-punto-venta')).toBeTruthy();
+        expect(screen.queryByTestId('afip-arca-progreso')).toBeNull();
+      });
+
+      it('el pedido nunca llegó y el servidor arma de nuevo el mismo avance: lo dice', async () => {
+        await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar' }) });
+        jest.mocked(comprobarArca).mockRejectedValue(new Error('red'));
+        jest.mocked(estadoAfip).mockResolvedValue(
+          vinculada({ puedeFacturar: false, onboarding: fallo({ accion: 'comprobar', puntoVenta: 3 }) }),
+        );
+        await fireEvent.press(screen.getByTestId('afip-arca-comprobar'));
+        await avanzar(0);
+        expect(screen.getByTestId('afip-arca-error')).toHaveTextContent('No pudimos comprobar tu cuenta', { exact: false });
+      });
+
+      it('administrador con los dos vinculados: dice el ambiente activo y es el que manda', async () => {
+        jest.mocked(conectarArca).mockResolvedValue({ status: 'ok', ok: true, workflowId: 'w', mensaje: 'Vinculando.' });
+        await abrir({ conectado: true, puedeFacturar: true, ambiente: 'prod', ambientesVinculados: ['dev', 'prod'] });
+        await fireEvent.press(screen.getByTestId('afip-arca-reconectar'));
+        expect(screen.getByText('Vas a vincular en Producción.')).toBeTruthy();
+        await enviarClave();
+        expect(conectarArca).toHaveBeenCalledWith(expect.objectContaining({ ambiente: 'prod' }));
+      });
+
+      const falloDeRenovacion = () =>
+        vinculada({ onboarding: fallo({ accion: 'clave', motivo: 'Dejamos el que ya tenías.' }) });
+
+      it('ya factura, renueva y el alta falla: el motivo se ve sin reabrir', async () => {
+        jest.mocked(conectarArca).mockResolvedValue({ status: 'ok', ok: true, workflowId: 'w', mensaje: 'Vinculando.' });
+        await abrir({ conectado: true, puedeFacturar: true });
+        await fireEvent.press(screen.getByTestId('afip-arca-reconectar'));
+        jest.mocked(estadoAfip).mockResolvedValue(enCurso());
+        await enviarClave();
+        jest.mocked(estadoAfip).mockResolvedValue(falloDeRenovacion());
+        await avanzar(3000);
+        expect(screen.getByTestId('afip-arca-conectado-aviso-fallo')).toHaveTextContent('Dejamos el que ya tenías.', { exact: false });
+      });
+
+      it('lo mismo con corte y sin red hasta que terminó: el motivo se ve al volver', async () => {
+        jest.mocked(conectarArca).mockRejectedValue(new Error('red'));
+        await abrir({ conectado: true, puedeFacturar: true });
+        await fireEvent.press(screen.getByTestId('afip-arca-reconectar'));
+        jest.mocked(estadoAfip).mockRejectedValue(new Error('red'));
+        await enviarClave();
+        jest.mocked(estadoAfip).mockResolvedValue(falloDeRenovacion());
+        await avanzar(3000);
+        expect(screen.getByTestId('afip-arca-conectado-aviso-fallo')).toHaveTextContent('Dejamos el que ya tenías.', { exact: false });
+      });
+
+      it('si el pedido llegó tarde, después de decir que no arrancó, el error se borra', async () => {
+        jest.mocked(conectarArca).mockRejectedValue(new Error('red'));
+        await abrir({});
+        await enviarClave();
+        await avanzar(0);
+        expect(screen.getByTestId('afip-arca-error')).toHaveTextContent(ERROR_ENVIO);
+        jest.mocked(estadoAfip).mockResolvedValue(enCurso());
+        await fireEvent.press(screen.getByTestId('afip-perfil-guardar'));
+        await avanzar(0);
+        expect(screen.getByTestId('afip-arca-progreso-paso')).toBeTruthy();
+        expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+      });
+
+      it('(r) comprueba en el ambiente del alta, no en el activo', async () => {
+        await abrir({ ambiente: 'prod', onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }) });
+        await fireEvent.press(screen.getByTestId('afip-arca-comprobar'));
+        expect(comprobarArca).toHaveBeenCalledWith({ cuit: CUIT, ambiente: 'dev' });
+      });
+
+      it('(s) una falla de otro ambiente no ofrece comprobar sobre el que factura', async () => {
+        await abrir({
+          conectado: true,
+          puedeFacturar: true,
+          onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }),
+        });
+        expect(screen.getByTestId('afip-arca-conectado-aviso-fallo')).toBeTruthy();
+        expect(screen.queryByTestId('afip-arca-comprobar')).toBeNull();
+      });
+
+      it('(t) «Vincular otro ambiente» manda el ambiente que muestra', async () => {
+        jest.mocked(conectarArca).mockResolvedValue({ status: 'ok', ok: true, workflowId: 'w', mensaje: 'Vinculando.' });
+        await abrir({ conectado: true, puedeFacturar: true, ambiente: 'dev', ambientesVinculados: ['dev'] });
+        await fireEvent.press(screen.getByTestId('afip-arca-reconectar'));
+        expect(screen.getByText('Vas a vincular en Producción.')).toBeTruthy();
+        await enviarClave();
+        expect(conectarArca).toHaveBeenCalledWith(expect.objectContaining({ ambiente: 'prod' }));
+      });
     });
   });
 });

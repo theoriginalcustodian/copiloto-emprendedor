@@ -284,6 +284,7 @@ export {
   TEXTO_FACTURACION_MOTIVO_DESCONOCIDO,
   cancelarFactura,
   conectarArca,
+  comprobarArca,
   confirmacionTomada,
   confirmarAnulacion,
   confirmarConTokenFresco,
@@ -325,6 +326,7 @@ export {
   SinCertificadoError,
 } from './afip';
 export type {
+  AccionOnboarding,
   AmbienteAfip,
   AnularComprobanteRequest,
   ArchivoDrive,

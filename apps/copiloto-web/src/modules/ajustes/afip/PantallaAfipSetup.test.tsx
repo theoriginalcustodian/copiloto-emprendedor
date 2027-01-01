@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Cuenta común por defecto; los tests de administrador y de `me` ausente la cambian. */
@@ -349,7 +349,6 @@ describe('PantallaAfipSetup — el ambiente del alta (E1.50)', () => {
     tocar('afip-arca-paso-1-continuar');
     const leido2 = paso(2).textContent ?? '';
     tocar('afip-arca-paso-2-confirmar');
-    escribir('afip-arca-usuario', 'usuario-inventado');
     escribir('afip-arca-clave', 'clave-inventada');
     tocar('afip-arca-vincular');
     return { leido1, leido2 };
@@ -444,14 +443,14 @@ describe('PantallaAfipSetup — el ambiente del alta (E1.50)', () => {
       expect(pedidos[0]?.ambiente).toBe('prod');
     });
 
-    it('(h) con los dos vinculados: no se afirma ambiente y el pedido no lo lleva', async () => {
+    it('(h) con los dos vinculados: dice el ambiente activo y es el que manda', async () => {
       const pedidos = montar({ vinculados: ['dev', 'prod'] });
       fireEvent.click(await screen.findByTestId('afip-arca-reconectar'));
       const { leido1, leido2 } = await completar();
-      expect(leido1).not.toContain('Vas a vincular');
-      expect(leido2).toContain('con ARCA.');
+      expect(leido1).toContain('Vas a vincular en Homologación');
+      expect(leido2).toContain('con ARCA en Homologación.');
       await waitFor(() => expect(pedidos).toHaveLength(1));
-      expect(pedidos[0]).not.toHaveProperty('ambiente');
+      expect(pedidos[0]?.ambiente).toBe('dev');
     });
 
     it('(i) «Vincular» de Producción en el bloque 3: lee Producción y manda prod', async () => {
@@ -473,6 +472,538 @@ describe('PantallaAfipSetup — el ambiente del alta (E1.50)', () => {
       expect(leido1).toContain('Homologación');
       await waitFor(() => expect(pedidos).toHaveLength(2));
       expect(pedidos[1]?.ambiente).toBe('dev');
+    });
+  });
+});
+
+/**
+ * E1.177 — el alta sólo pide la clave, el avance sale del servidor y el botón, de `accion`. Por el camino
+ * real: `HttpPort` simulado y el cliente de core de verdad.
+ */
+describe('E1.177 — alta en ARCA (web)', () => {
+  const CUIT_E = '20111111112';
+  const HABILITADO = { paso: 'habilitado', terminado: true, ok: true };
+  const EN_ALTA = { paso: 'dando_de_alta', terminado: false };
+  const fallo = (over: Record<string, unknown> = {}) => ({
+    paso: 'fallido',
+    terminado: true,
+    motivo: 'Motivo del servidor.',
+    ambiente: 'prod',
+    ...over,
+  });
+
+  const PERFIL = {
+    cuit: CUIT_E,
+    razon_social: 'Panadería Ana',
+    domicilio_comercial: 'Calle 1',
+    condicion_iva: 'monotributo',
+    ingresos_brutos: '123',
+    inicio_actividades: '2020-01-01',
+    punto_venta: 3 as number | null,
+  };
+
+  type Pedido = Parameters<HttpPort['enviar']>[0];
+  let estado: Record<string, unknown>;
+  let conectar: () => Promise<RespuestaHttp>;
+  let comprobar: () => Promise<RespuestaHttp>;
+  let pedidos: Pedido[];
+
+  const enviados = (path: string) => pedidos.filter((p) => p.metodo === 'POST' && p.path === path);
+  const cuerpo = (path: string) => enviados(path)[0]?.cuerpoJson as Record<string, unknown>;
+  const consultas = () => pedidos.filter((p) => p.path.startsWith('/afip/estado')).length;
+  const id = (t: string) => screen.getByTestId(t);
+  const tocar = (t: string) => fireEvent.click(id(t));
+  const escribir = (t: string, value: string) => fireEvent.change(id(t), { target: { value } });
+  const avanzar = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+
+  beforeEach(() => {
+    pedidos = [];
+    conectar = async () => respuesta(200, { ok: true, workflow_id: 'w1', mensaje: 'Vinculando.' });
+    comprobar = async () => respuesta(200, { ok: true, workflow_id: 'w2', mensaje: 'Comprobando.' });
+    return () => vi.useRealTimers();
+  });
+
+  /** Abre la pantalla con el perfil guardado y lo que el servidor conteste en `estado`. */
+  async function abrir(over: Record<string, unknown> = {}, perfil: Partial<typeof PERFIL> = {}) {
+    estado = {
+      cuit: CUIT_E,
+      conectado: false,
+      puede_facturar: false,
+      punto_venta: 3,
+      ambiente: 'prod',
+      ambientes_vinculados: [],
+      ...over,
+    };
+    configurarApi({
+      tokens,
+      http: {
+        async enviar(p) {
+          pedidos.push(p);
+          if (p.path.startsWith('/afip/estado')) return respuesta(200, estado);
+          if (p.metodo === 'GET' && p.path.startsWith('/afip/perfil')) {
+            return respuesta(200, { perfil: { ...PERFIL, ...perfil } });
+          }
+          if (p.path === '/afip/perfil') return respuesta(200, { ok: true });
+          if (p.path === '/afip/conectar') return conectar();
+          if (p.path === '/afip/comprobar') return comprobar();
+          return respuesta(404, {});
+        },
+      },
+    });
+    render(<PantallaAfipSetup />);
+    await screen.findByDisplayValue('Panadería Ana');
+  }
+
+  async function avanzarAPaso3() {
+    tocar('afip-arca-paso-1-continuar');
+    tocar('afip-arca-paso-2-confirmar');
+  }
+
+  async function enviarClave(clave = 'clave123') {
+    await avanzarAPaso3();
+    escribir('afip-arca-clave', clave);
+    await act(async () => {
+      tocar('afip-arca-vincular');
+    });
+  }
+
+  it('(a) abrir con un alta en curso muestra el avance, no el formulario, y termina sola', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir({ onboarding: { paso: 'verificando', terminado: false } });
+    // `abrir` espera el perfil, no el estado: se espera el avance antes de mirarlo.
+    expect(await screen.findByTestId('afip-arca-progreso-paso')).toHaveTextContent(
+      'Estamos esperando que ARCA lo habilite. Podés cerrar: seguimos solos.',
+    );
+    expect(screen.queryByTestId('afip-arca-paso-1')).toBeNull();
+    estado = { ...estado, conectado: true, puede_facturar: true, onboarding: HABILITADO };
+    await avanzar(3000);
+    expect(id('afip-arca-conectado-punto-venta')).toHaveTextContent('Facturás con el punto de venta 3.');
+    expect(screen.queryByTestId('afip-arca-progreso')).toBeNull();
+  });
+
+  it('(b) abrir con un alta terminada no sondea', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir({ conectado: true, puede_facturar: true, onboarding: HABILITADO });
+    const antes = consultas();
+    await avanzar(12_000);
+    expect(consultas()).toBe(antes);
+  });
+
+  it('(c) `clave`: el motivo y un botón que va directo a la clave, en el ambiente del alta', async () => {
+    sesion.me = { es_admin: true };
+    await abrir({ onboarding: fallo({ accion: 'clave' }) });
+    expect(id('afip-arca-progreso-fallido')).toHaveTextContent('Motivo del servidor.');
+    expect(id('afip-arca-rehacer')).toHaveTextContent('Escribir la clave de nuevo');
+    tocar('afip-arca-rehacer');
+    expect(id('afip-arca-paso-3')).toBeInTheDocument();
+    escribir('afip-arca-clave', 'x');
+    await act(async () => {
+      tocar('afip-arca-vincular');
+    });
+    expect(cuerpo('/afip/conectar').ambiente).toBe('prod');
+  });
+
+  it('(c) `comprobar`: no pide la clave ni la manda; al lado, escribirla de nuevo', async () => {
+    await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar' }) });
+    expect(screen.queryByTestId('afip-arca-clave')).toBeNull();
+    expect(id('afip-arca-clave-de-nuevo')).toHaveTextContent('Escribir la clave de nuevo');
+    await act(async () => {
+      tocar('afip-arca-comprobar');
+    });
+    expect(cuerpo('/afip/comprobar')).toEqual({ cuit: CUIT_E, ambiente: 'prod' });
+    expect(enviados('/afip/conectar')).toHaveLength(0);
+  });
+
+  it('(c) `comprobar`: «Escribir la clave de nuevo» lleva al paso de la clave', async () => {
+    await abrir({ onboarding: fallo({ accion: 'comprobar' }) });
+    tocar('afip-arca-clave-de-nuevo');
+    expect(id('afip-arca-paso-3')).toBeInTheDocument();
+  });
+
+  it('(c) `punto_venta`: los pasos, el número, y «Comprobar» guarda el perfil guardado y comprueba', async () => {
+    await abrir(
+      { conectado: true, punto_venta: null, onboarding: fallo({ accion: 'punto_venta' }) },
+      { punto_venta: null },
+    );
+    expect(screen.getByText('2. Abrí “Administración de puntos de venta y domicilios”.')).toBeInTheDocument();
+    escribir('afip-perfil-razon-social', 'A medio editar');
+    escribir('afip-arca-punto-venta', '7');
+    await act(async () => {
+      tocar('afip-arca-comprobar-punto');
+    });
+    expect(cuerpo('/afip/perfil')).toMatchObject({ cuit: CUIT_E, razon_social: 'Panadería Ana', punto_venta: 7 });
+    expect(cuerpo('/afip/comprobar')).toEqual({ cuit: CUIT_E, ambiente: 'prod' });
+    expect(id('afip-arca-progreso')).toBeInTheDocument();
+  });
+
+  it('(d) sin `accion` (servidor anterior): lo de hoy', async () => {
+    await abrir({ onboarding: fallo() });
+    expect(id('afip-arca-rehacer')).toHaveTextContent('Rehacer');
+    expect(id('afip-arca-progreso-fallido')).toHaveTextContent(
+      'No pudimos completar la vinculación. Motivo del servidor.',
+    );
+    expect(screen.queryByTestId('afip-arca-comprobar')).toBeNull();
+    expect(screen.queryByTestId('afip-arca-clave-de-nuevo')).toBeNull();
+    tocar('afip-arca-rehacer');
+    expect(id('afip-arca-paso-1')).toBeInTheDocument();
+  });
+
+  it('(e) si puede facturar, lo dice primero y la falla va como aviso', async () => {
+    await abrir({ conectado: true, puede_facturar: true, onboarding: fallo({ accion: 'clave' }) });
+    const punto = id('afip-arca-conectado-punto-venta');
+    const aviso = id('afip-arca-conectado-aviso-fallo');
+    expect(aviso).toHaveTextContent('Motivo del servidor.');
+    expect(punto.compareDocumentPosition(aviso) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId('afip-arca-progreso')).toBeNull();
+  });
+
+  it.each(['comprobar', 'clave', null] as const)(
+    '(e) con `conectado` y sin poder facturar (%s) no dice que factura',
+    async (accion) => {
+      await abrir({ conectado: true, puede_facturar: false, onboarding: fallo({ accion }) });
+      expect(screen.queryByText(/Facturás con el punto de venta/)).toBeNull();
+      if (accion) expect(screen.queryByTestId('afip-arca-conectado')).toBeNull();
+    },
+  );
+
+  it('(f) guardar sin tocar el punto de venta no lo manda, tampoco si el alta lo cambió', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir({ onboarding: EN_ALTA });
+    estado = { ...estado, conectado: true, puede_facturar: true, punto_venta: 5, onboarding: HABILITADO };
+    await avanzar(3000);
+    expect(id('afip-perfil-punto-venta-actual')).toHaveTextContent('Punto de venta: 5');
+    await act(async () => {
+      tocar('afip-perfil-guardar');
+    });
+    expect(enviados('/afip/perfil')).toHaveLength(1);
+    expect(cuerpo('/afip/perfil')).not.toHaveProperty('punto_venta');
+    expect(enviados('/afip/comprobar')).toHaveLength(0);
+  });
+
+  it('(f) al editarlo sí viaja, y se comprueba', async () => {
+    await abrir({ conectado: true, puede_facturar: true });
+    tocar('afip-perfil-punto-venta-cambiar');
+    escribir('afip-perfil-punto-venta', '8');
+    await act(async () => {
+      tocar('afip-perfil-guardar');
+    });
+    expect(cuerpo('/afip/perfil').punto_venta).toBe(8);
+    await waitFor(() => expect(cuerpo('/afip/comprobar')).toEqual({ cuit: CUIT_E, ambiente: 'prod' }));
+  });
+
+  it('sin número todavía: lo dice y no muestra el campo', async () => {
+    await abrir({ punto_venta: null }, { punto_venta: null });
+    expect(id('afip-perfil-punto-venta-automatico')).toHaveTextContent(
+      'Punto de venta: lo buscamos o lo creamos al vincular',
+    );
+    expect(screen.queryByTestId('afip-perfil-punto-venta')).toBeNull();
+    await act(async () => {
+      tocar('afip-perfil-guardar');
+    });
+    expect(cuerpo('/afip/perfil')).not.toHaveProperty('punto_venta');
+  });
+
+  it('(g) (j) manda el CUIT como usuario y la clave no queda, ni después de un error', async () => {
+    conectar = async () => {
+      throw new Error('red');
+    };
+    await abrir();
+    await enviarClave('secreta');
+    expect(cuerpo('/afip/conectar')).toMatchObject({ usuario: CUIT_E, clave_fiscal: 'secreta' });
+    expect(id('afip-arca-clave')).toHaveValue('');
+    expect(id('afip-arca-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('afip-arca-usuario')).toBeNull();
+    expect(screen.getByText(/Tiene que ser de nivel 3\./)).toHaveTextContent('No se emite ninguna factura.');
+  });
+
+  it('(j) la clave tampoco queda después de enviar bien', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir();
+    await enviarClave('secreta');
+    estado = { ...estado, onboarding: fallo({ accion: 'clave' }) };
+    await avanzar(3000);
+    tocar('afip-arca-rehacer');
+    expect(id('afip-arca-clave')).toHaveValue('');
+  });
+
+  it('sin respuesta al enviar: consulta el avance antes de ofrecer la clave otra vez', async () => {
+    conectar = async () => {
+      estado = { ...estado, onboarding: EN_ALTA };
+      throw new Error('red');
+    };
+    await abrir();
+    await enviarClave();
+    expect(await screen.findByTestId('afip-arca-progreso-paso')).toBeInTheDocument();
+    expect(screen.queryByTestId('afip-arca-clave')).toBeNull();
+  });
+
+  it('(h) 409 sin_perfil_fiscal: muestra el mensaje del servidor', async () => {
+    conectar = async () =>
+      respuesta(409, { detail: { codigo: 'sin_perfil_fiscal', mensaje: 'Primero guardá tus datos fiscales.' } });
+    await abrir();
+    await enviarClave();
+    expect(id('afip-arca-error')).toHaveTextContent('Primero guardá tus datos fiscales.');
+  });
+
+  it('(i) doble toque: un solo pedido', async () => {
+    comprobar = () => new Promise<RespuestaHttp>(() => {});
+    await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar' }) });
+    // Los dos toques en el mismo `act`: el botón todavía no llegó a pintarse apagado.
+    const boton = id('afip-arca-comprobar');
+    await act(async () => {
+      fireEvent.click(boton);
+      fireEvent.click(boton);
+    });
+    expect(enviados('/afip/comprobar')).toHaveLength(1);
+  });
+
+  it('(k) pasado el tope de 40 min sigue ofreciendo consultar', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir({ onboarding: EN_ALTA });
+    // Sin el avance a la vista el sondeo todavía no arrancó y el reloj adelantado no lo cuenta.
+    await screen.findByTestId('afip-arca-progreso-paso');
+    await avanzar(39 * 60 * 1000);
+    expect(screen.queryByTestId('afip-arca-progreso-tardando')).toBeNull();
+    await avanzar(60 * 1000);
+    expect(id('afip-arca-progreso-tardando')).toHaveTextContent('40 minutos');
+    const antes = consultas();
+    await act(async () => {
+      tocar('afip-arca-reintentar');
+    });
+    expect(consultas()).toBeGreaterThan(antes);
+  });
+
+  it('(l) servidor anterior (sin `punto_venta` en estado): campo visible y el número viaja', async () => {
+    await abrir({ punto_venta: undefined });
+    expect(id('afip-perfil-punto-venta')).toHaveValue('3');
+    await act(async () => {
+      tocar('afip-perfil-guardar');
+    });
+    expect(cuerpo('/afip/perfil').punto_venta).toBe(3);
+  });
+
+  it('(m) si conectar contesta que siguió una comprobación en curso, se ve su mensaje y el avance', async () => {
+    const mensaje = 'Ya estamos comprobando tu cuenta con ARCA. Esperá a que termine.';
+    conectar = async () => respuesta(200, { ok: true, workflow_id: 'w1', mensaje });
+    await abrir();
+    await enviarClave();
+    expect(id('afip-arca-progreso-aviso')).toHaveTextContent(mensaje);
+    expect(id('afip-arca-progreso-paso')).toBeInTheDocument();
+  });
+
+  describe('cortes de red y ambiente del alta', () => {
+    const ERROR_ENVIO = /No pudimos iniciar la vinculación/;
+    const EN_CURSO = { paso: 'dando_de_alta', terminado: false };
+    const corte = async (): Promise<RespuestaHttp> => {
+      throw new TypeError('red');
+    };
+    /** `abrir` + una forma de dejar sin respuesta las consultas del avance. */
+    let sinRed = false;
+    async function abrirCortable(over: Record<string, unknown> = {}) {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      sinRed = false;
+      await abrir(over);
+      configurarApi({
+        tokens,
+        http: {
+          async enviar(p) {
+            pedidos.push(p);
+            if (sinRed) throw new TypeError('red');
+            if (p.path.startsWith('/afip/estado')) return respuesta(200, estado);
+            if (p.path === '/afip/conectar') return conectar();
+            if (p.path === '/afip/perfil') return respuesta(200, { ok: true });
+            return respuesta(404, {});
+          },
+        },
+      });
+    }
+
+    it('(n) envío sin respuesta que sí llegó: ni durante el avance ni al terminar dice que no arrancó', async () => {
+      await abrirCortable();
+      conectar = async () => {
+        estado = { ...estado, onboarding: EN_CURSO };
+        return corte();
+      };
+      await enviarClave();
+      await avanzar(0);
+      expect(id('afip-arca-progreso-paso')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+      estado = { ...estado, conectado: true, puede_facturar: true, onboarding: HABILITADO };
+      await avanzar(3000);
+      expect(id('afip-arca-conectado')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+    });
+
+    it('(o) sin poder consultar tampoco, no ofrece la clave; al volver la red muestra el avance', async () => {
+      await abrirCortable();
+      conectar = async () => {
+        estado = { ...estado, onboarding: EN_CURSO };
+        sinRed = true;
+        return corte();
+      };
+      await enviarClave();
+      await avanzar(0);
+      expect(id('afip-arca-progreso-sin-confirmar')).toBeInTheDocument();
+      expect(screen.queryByTestId('afip-arca-clave')).toBeNull();
+      sinRed = false;
+      await avanzar(3000);
+      expect(id('afip-arca-progreso-paso')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+    });
+
+    it('(p) si al volver la red resulta que no llegó, lo dice y ofrece la clave', async () => {
+      await abrirCortable();
+      conectar = async () => {
+        sinRed = true;
+        return corte();
+      };
+      await enviarClave();
+      sinRed = false;
+      await avanzar(3000);
+      expect(id('afip-arca-error')).toHaveTextContent(ERROR_ENVIO);
+      expect(id('afip-arca-clave')).toBeInTheDocument();
+    });
+
+    it('(u) envío sin respuesta que llegó y ya terminó: muestra que factura, sin error', async () => {
+      await abrirCortable();
+      conectar = async () => {
+        estado = { ...estado, conectado: true, puede_facturar: true, onboarding: HABILITADO };
+        return corte();
+      };
+      await enviarClave();
+      await avanzar(0);
+      expect(id('afip-arca-conectado')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+    });
+
+    it('(q) comprobando una cuenta vinculada, una consulta fallida no corta ni afirma que factura', async () => {
+      await abrirCortable({ conectado: true, onboarding: { paso: 'verificando', terminado: false } });
+      estado = { ...estado, puede_facturar: true, onboarding: { paso: 'consulta_no_disponible', terminado: false } };
+      await avanzar(3000);
+      expect(screen.queryByText(/Facturás con el punto de venta/)).toBeNull();
+      expect(id('afip-arca-progreso-no-consulta')).toBeInTheDocument();
+      estado = { ...estado, puede_facturar: false, onboarding: fallo({ accion: 'comprobar' }) };
+      await avanzar(3000);
+      expect(id('afip-arca-comprobar')).toBeInTheDocument();
+    });
+
+    it('con una falla de otro ambiente, dice de cuál antes de comprobar', async () => {
+      await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }) });
+      expect(id('afip-arca-progreso-ambiente')).toHaveTextContent('Homologación');
+    });
+
+    it('ya factura y se está comprobando: dice las dos cosas', async () => {
+      await abrir({ conectado: true, puede_facturar: true, onboarding: { paso: 'verificando', terminado: false } });
+      expect(id('afip-arca-progreso-paso')).toBeInTheDocument();
+      expect(screen.getByText(/Facturás con el punto de venta/)).toBeInTheDocument();
+    });
+
+    it('`clave` con punto de venta cargado y sin poder facturar: nunca dice «Facturás»', async () => {
+      await abrir({ conectado: true, punto_venta: 1, onboarding: fallo({ accion: 'clave' }) });
+      expect(id('afip-arca-rehacer')).toBeInTheDocument();
+      expect(screen.queryByText(/Facturás con el punto de venta/)).toBeNull();
+    });
+
+    it('el avance armado con lo guardado muestra motivo, pasos, campo y botón, sin sondear', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await abrir({ conectado: true, punto_venta: null, onboarding: fallo({ accion: 'punto_venta' }) }, { punto_venta: null });
+      expect(id('afip-arca-progreso-fallido')).toHaveTextContent('Motivo del servidor.');
+      expect(id('afip-arca-punto-venta')).toBeInTheDocument();
+      expect(id('afip-arca-comprobar-punto')).toBeInTheDocument();
+      const llamadas = consultas();
+      await avanzar(30_000);
+      expect(consultas()).toBe(llamadas);
+    });
+
+    it('sin confirmar y sin poder consultar al abrir: aviso y «Reintentar»', async () => {
+      await abrir({ conectado: true, onboarding: { paso: 'consulta_no_disponible', terminado: false } });
+      expect(id('afip-arca-progreso-no-consulta')).toBeInTheDocument();
+      expect(id('afip-arca-reintentar')).toBeInTheDocument();
+    });
+
+    it('ya factura y sin avance: como siempre, aunque la consulta del avance haya fallado', async () => {
+      await abrir({ conectado: true, puede_facturar: true, onboarding: { paso: 'consulta_no_disponible', terminado: false } });
+      expect(id('afip-arca-conectado-punto-venta')).toBeInTheDocument();
+      expect(screen.queryByTestId('afip-arca-progreso')).toBeNull();
+    });
+
+    it('el pedido nunca llegó y el servidor arma de nuevo el mismo avance: lo dice', async () => {
+      await abrir({ conectado: true, onboarding: fallo({ accion: 'comprobar' }) });
+      comprobar = async () => {
+        estado = { ...estado, onboarding: fallo({ accion: 'comprobar', punto_venta: 3 }) };
+        throw new TypeError('red');
+      };
+      await act(async () => {
+        tocar('afip-arca-comprobar');
+      });
+      expect(id('afip-arca-error')).toHaveTextContent('No pudimos comprobar tu cuenta');
+    });
+
+    const falloDeRenovacion = () => ({
+      ...estado,
+      conectado: true,
+      puede_facturar: true,
+      onboarding: fallo({ accion: 'clave', motivo: 'Dejamos el que ya tenías.' }),
+    });
+
+    it('ya factura, renueva y el alta falla: el motivo se ve sin reabrir', async () => {
+      await abrirCortable({ conectado: true, puede_facturar: true, ambientes_vinculados: ['prod'] });
+      tocar('afip-arca-reconectar');
+      conectar = async () => {
+        estado = { ...estado, onboarding: EN_CURSO };
+        return respuesta(200, { ok: true, workflow_id: 'w', mensaje: 'Vinculando.' });
+      };
+      await enviarClave();
+      estado = falloDeRenovacion();
+      await avanzar(3000);
+      expect(id('afip-arca-conectado-aviso-fallo')).toHaveTextContent('Dejamos el que ya tenías.');
+    });
+
+    it('lo mismo con corte y sin red hasta que terminó: el motivo se ve al volver', async () => {
+      await abrirCortable({ conectado: true, puede_facturar: true, ambientes_vinculados: ['prod'] });
+      tocar('afip-arca-reconectar');
+      conectar = async () => {
+        sinRed = true;
+        return corte();
+      };
+      await enviarClave();
+      estado = falloDeRenovacion();
+      sinRed = false;
+      await avanzar(3000);
+      expect(id('afip-arca-conectado-aviso-fallo')).toHaveTextContent('Dejamos el que ya tenías.');
+    });
+
+    it('si el pedido llegó tarde, después de decir que no arrancó, el error se borra', async () => {
+      await abrirCortable();
+      conectar = corte;
+      await enviarClave();
+      await avanzar(0);
+      expect(id('afip-arca-error')).toHaveTextContent(ERROR_ENVIO);
+      estado = { ...estado, onboarding: EN_CURSO };
+      await act(async () => {
+        tocar('afip-perfil-guardar');
+      });
+      await avanzar(0);
+      expect(id('afip-arca-progreso-paso')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+    });
+
+    it('(r) comprueba en el ambiente del alta, no en el activo', async () => {
+      await abrir({ ambiente: 'prod', onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }) });
+      await act(async () => {
+        tocar('afip-arca-comprobar');
+      });
+      expect(cuerpo('/afip/comprobar').ambiente).toBe('dev');
+    });
+
+    it('(s) una falla de otro ambiente no ofrece comprobar sobre el que factura', async () => {
+      await abrir({ conectado: true, puede_facturar: true, onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }) });
+      expect(id('afip-arca-conectado-aviso-fallo')).toBeInTheDocument();
+      expect(screen.queryByTestId('afip-arca-comprobar')).toBeNull();
     });
   });
 });
