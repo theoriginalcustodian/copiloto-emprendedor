@@ -57,12 +57,20 @@ def vencimiento_del_certificado(pem: str | bytes) -> datetime:
     Es también la razón por la que esto vive acá y no en el detector: el detector consume la capa
     que ya existe, no define cálculos propios sobre los datos de otro módulo.
     """
+    return _leer_certificado(pem).not_valid_after_utc
+
+
+def emision_del_certificado(pem: str | bytes) -> datetime:
+    """`notBefore` del certificado, en UTC: cuándo lo emitió ARCA."""
+    return _leer_certificado(pem).not_valid_before_utc
+
+
+def _leer_certificado(pem: str | bytes):
     crudo = pem.encode("utf-8") if isinstance(pem, str) else pem
     try:
-        cert = x509.load_pem_x509_certificate(crudo)
+        return x509.load_pem_x509_certificate(crudo)
     except Exception as exc:  # noqa: BLE001 — cualquier fallo de parseo es el MISMO estado accionable
         raise CertificadoIlegible(str(exc)) from exc
-    return cert.not_valid_after_utc
 
 TTL_HANDOFF_SEGUNDOS = 900  # 15 minutos: alcanza de sobra para el RPA de AfipSDK
 

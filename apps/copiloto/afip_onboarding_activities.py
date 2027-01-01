@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from temporalio import activity
 
 from afip_credential_store import (CertificadoIlegible, autorizado_para_facturar,
-                                   vencimiento_del_certificado)
+                                   vencimiento_del_certificado, emision_del_certificado)
 from afip_rules import TipoComprobante
 
 _gateway_factory = None
@@ -44,9 +44,9 @@ CONDICIONES = ("monotributo", "exento")     # como aparecen en el rótulo del si
 
 ANDA, FALLA_EL_PUNTO, NO_SE_SABE, NO_ANDA = "anda", "falla_el_punto", "no_se_sabe", "no_anda"
 PUNTO_NO_HABILITADO = "(11002)"
-# Lo único que dice sin duda que el certificado guardado no sirve. Todo lo demás (caídas, respuestas raras,
-# rechazos que ARCA también da mientras propaga) es «no se sabe», y lo que anda no se toca.
-CERTIFICADO_MUERTO = ("cms.cert", "revocado")
+# ARCA rechaza igual un certificado que todavía no propagó y uno que no sirve. Criterio nuestro, no un plazo
+# oficial: pasado este tiempo desde que se emitió, un `cms.cert` ya no es demora.
+HORAS_DE_PROPAGACION = 24
 DIAS_PARA_RENOVAR = 30      # desde cuando «Mi día» avisa
 INTENTOS_ANTES_DE_REEMPLAZAR, PAUSA_ANTES_DE_REEMPLAZAR_S = 4, 20
 
@@ -116,6 +116,27 @@ def _ultimo_numero(cuit: str, ambiente: str, creds: dict, punto: int) -> int:
         punto_venta=punto, tipo_cbte=TipoComprobante.FACTURA_C)
 
 
+def _rechaza_el_certificado(texto: str, pem: str) -> bool:
+    """¿La respuesta dice sin duda que ese certificado no sirve? Todo lo demás (caídas, respuestas raras,
+    «(600)», un `cms.cert` de uno recién emitido) es «no se sabe», y lo que anda no se toca."""
+    if "revocado" in texto or "cms.cert.expired" in texto:
+        return True
+    if "cms.cert" not in texto:
+        return False
+    try:
+        emitido = emision_del_certificado(pem)
+    except CertificadoIlegible:
+        return True
+    return datetime.now(timezone.utc) - emitido >= timedelta(hours=HORAS_DE_PROPAGACION)
+
+
+def _vencido(pem: str) -> bool:
+    try:
+        return vencimiento_del_certificado(pem) <= datetime.now(timezone.utc)
+    except CertificadoIlegible:
+        return False
+
+
 def _como_anda(cuit: str, ambiente: str, creds: dict | None, punto: int) -> str:
     """Qué se sabe de la vinculación guardada, preguntándole a ARCA lo mismo que al facturar."""
     if not autorizado_para_facturar(creds):
@@ -127,7 +148,7 @@ def _como_anda(cuit: str, ambiente: str, creds: dict | None, punto: int) -> str:
         texto = str(exc).lower()
         if PUNTO_NO_HABILITADO in texto:
             return FALLA_EL_PUNTO
-        return NO_ANDA if any(m in texto for m in CERTIFICADO_MUERTO) else NO_SE_SABE
+        return NO_ANDA if _rechaza_el_certificado(texto, creds["cert"]) else NO_SE_SABE
     return ANDA if punto >= 1 else FALLA_EL_PUNTO
 
 
@@ -250,8 +271,10 @@ def _verificar_habilitacion_sync(cliente_id: str, cuit: str, ambiente: str = "de
     except Exception as exc:  # noqa: BLE001
         a_mano = (PUNTO_NO_HABILITADO in str(exc) and ambiente == "prod"
                   and perfil["condicion_iva"] not in SISTEMA_POR_CONDICION)
+        rechazado = _vencido(creds["cert"]) or _rechaza_el_certificado(str(exc).lower(), creds["cert"])
+        codigo = "sin_confirmar: certificado_rechazado" if rechazado else "sin_confirmar"
         return {"habilitado": False, "punto_venta": punto,
-                "motivo": "punto_de_venta_a_mano" if a_mano else f"sin_confirmar: {exc}"}
+                "motivo": "punto_de_venta_a_mano" if a_mano else f"{codigo}: {exc}"}
     almacen.activar(cuit, ambiente)     # «habilitado» es del ambiente con el que se va a facturar
     return {"habilitado": True, "motivo": None, "punto_venta": punto}
 

@@ -11,10 +11,14 @@ import logging
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
 from fastapi import FastAPI, Header
 from fastapi.testclient import TestClient
 from temporalio.exceptions import WorkflowAlreadyStartedError
@@ -492,6 +496,49 @@ async def test_f_lo_que_no_se_arregla_esperando_no_ofrece_comprobar(monkeypatch,
     handoff, cred, _ = armar(monkeypatch, Proveedor((pv(1),), rechazo=error), condicion, actual=1)
     cred.save(CUIT, cert="C", key="k", ambiente="prod", ws_autorizados=["wsfe"])
     assert (await correr(temporal, handoff, solo_comprobar=True))["accion"] == accion
+
+
+def _emitido_hace(horas, *, vence_en=timedelta(days=300)):
+    ahora = datetime.now(timezone.utc)
+    clave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nombre = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "t")])
+    cert = (x509.CertificateBuilder().subject_name(nombre).issuer_name(nombre).public_key(clave.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(ahora - timedelta(hours=horas))
+            .not_valid_after(ahora + vence_en).sign(clave, hashes.SHA256()))
+    return cert.public_bytes(serialization.Encoding.PEM).decode()
+
+
+# Una fila por renglón de la tabla «demorado o rechazado» del acuerdo.
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error,pem,accion", [
+    ("cms.cert.expired: el certificado expiró", _emitido_hace(1), "clave"),
+    ("ValidacionDeToken: certificado revocado", _emitido_hace(1), "clave"),
+    ("(600) ValidacionDeToken", _emitido_hace(48, vence_en=timedelta(hours=-1)), "clave"),
+    ("cms.cert.untrusted: no confiable", _emitido_hace(25), "clave"),
+    ("cms.cert.untrusted: no confiable", "ILEGIBLE", "clave"),
+    ("cms.cert.untrusted: no confiable", _emitido_hace(23), "comprobar"),
+    ("(600) ValidacionDeToken: lista de relaciones", _emitido_hace(23), "comprobar"),
+    ("(600) ValidacionDeToken: lista de relaciones", _emitido_hace(25), "comprobar"),
+    ("Bad Gateway", _emitido_hace(25), "comprobar"),
+], ids=["expired", "revocado", "vencido-por-fecha", "cms-25h", "cms-ilegible", "cms-23h", "600-23h", "600-25h",
+        "otra-falla"])
+async def test_f_demorado_o_rechazado(monkeypatch, temporal, error, pem, accion):
+    handoff, cred, _ = armar(monkeypatch, Proveedor((pv(1),), rechazo=error), actual=1)
+    cred.save(CUIT, cert=pem, key="k", ambiente="prod", ws_autorizados=["wsfe"])
+    res = await correr(temporal, handoff, solo_comprobar=True)
+    assert res["accion"] == accion
+    assert ("no acepta el certificado" in res["motivo"]) is (accion == "clave")
+
+
+@pytest.mark.parametrize("horas,se_reemplaza", [(23, False), (25, True)])
+def test_f_el_alta_no_reemplaza_sin_esperar_por_un_cms_cert_recien_emitido(monkeypatch, horas, se_reemplaza):
+    proveedor = Proveedor((pv(3),), nuevo_no_vale=True)
+    handoff, cred, _, _ = cuenta_que_factura(monkeypatch, proveedor)
+    cred.save(CUIT, cert=_emitido_hace(horas), key="v", ambiente="prod", ws_autorizados=["wsfe"])
+    antes = dict(cred.get(CUIT, "prod"))
+    falla_una_vez(proveedor, "cms.cert.untrusted: no confiable")
+    alta(handoff)
+    assert (cred.get(CUIT, "prod")["cert"] != antes["cert"]) is se_reemplaza
 
 
 # ── (j) rutas ───────────────────────────────────────────────────────────────────────────────────

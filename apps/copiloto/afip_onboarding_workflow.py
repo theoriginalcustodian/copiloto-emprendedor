@@ -44,7 +44,7 @@ SIN_CONFIRMAR = "sin_confirmar"
 PUNTO_PENDIENTE = "punto_de_venta_pendiente"
 PUNTO_A_MANO = "punto_de_venta_a_mano"
 # Rechazos del certificado que no se arreglan esperando: hay que crear otro, o sea pedir la clave.
-CERTIFICADO_RECHAZADO = ("(600)", "cms.cert")
+CERTIFICADO_RECHAZADO = "certificado_rechazado"      # lo decide la activity, que ve el certificado
 
 PASOS = ("iniciado", "dando_de_alta", "verificando", "habilitado", "fallido")
 
@@ -79,9 +79,8 @@ _MOTIVOS_CONOCIDOS = (
     ("se_conserva_la_anterior", CAUSA_SERVICIO,
      "ARCA todavía no reconoce el certificado nuevo, así que dejamos el que ya tenías. Probá de nuevo más "
      "tarde."),
-    *((marca, CAUSA_SERVICIO,
-       "ARCA no acepta el certificado guardado. Volvé a escribir tu clave fiscal para crear uno nuevo.")
-      for marca in CERTIFICADO_RECHAZADO),
+    (CERTIFICADO_RECHAZADO, CAUSA_SERVICIO,
+     "ARCA no acepta el certificado guardado. Volvé a escribir tu clave fiscal para crear uno nuevo."),
     (PUNTO_A_MANO, CAUSA_DATO,
      "Tu cuenta quedó vinculada. Falta el punto de venta: para tu condición hay que crearlo en el sitio "
      "de ARCA. Cuando lo tengas, escribí el número y tocá «Comprobar»."),
@@ -157,7 +156,7 @@ def _motivo_de_codigo(codigo: str) -> str:
 
 def _accion_de_codigo(codigo: str) -> str:
     """Qué le toca a la persona: volver a escribir la clave, volver a comprobar o crear el punto a mano."""
-    if codigo.startswith(SIN_CONFIRMAR) and not any(m in codigo.lower() for m in CERTIFICADO_RECHAZADO):
+    if codigo.startswith(SIN_CONFIRMAR) and CERTIFICADO_RECHAZADO not in codigo:
         return "comprobar"
     return "punto_venta" if codigo == PUNTO_A_MANO else "clave"
 
