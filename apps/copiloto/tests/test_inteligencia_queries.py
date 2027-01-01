@@ -141,7 +141,7 @@ def test_ENTRO_son_los_TRES_origenes_y_el_MP_no_aprobado_no_cuenta(conn_de_tenan
     assert _ingresos_portada(InteligenciaQueries(conn_de_tenant(a), a)) == Decimal("1800.00")
 
 
-def _webhook_mp_aprobado(conn_de_tenant, cid, amount, *, pid=None, dia=None):
+def _webhook_mp_aprobado(conn_de_tenant, cid, amount, *, pid=None, instante=None):
     """Las DOS escrituras que hace el webhook real por un pago aprobado, con el MISMO dict de payment.
 
     🔴 Por qué no alcanza `_mp_payment`: ese helper escribe sólo `mp_payments` y codifica el estado
@@ -156,10 +156,27 @@ def _webhook_mp_aprobado(conn_de_tenant, cid, amount, *, pid=None, dia=None):
 
     pid = pid or str(uuid.uuid4())
     payment = {"id": pid, "status": "approved", "transaction_amount": amount,
-               "date_approved": (dia or hoy_del_negocio()).isoformat()}
+               "date_approved": instante or f"{hoy_del_negocio()}T12:00:00.000-03:00"}
     MpPaymentStore(conn_de_tenant(cid), cid).upsert_from_payment(payment, seller_user_id="seller-1")
     _registrar_ingreso_mp(CobroStore(conn_de_tenant(cid), cid), payment)
     return pid
+
+
+@necesita_pg
+@pytest.mark.parametrize("instante, mes", [
+    ("2026-10-31T23:30:00.000-03:00", "2026-10"), ("2026-11-01T00:30:00.000-03:00", "2026-11"),
+    ("2026-10-31T23:30:00.000-04:00", "2026-11"), ("2026-11-01T02:30:00Z", "2026-10")])
+def test_un_pago_MP_del_cambio_de_mes_cae_en_el_mismo_mes_en_las_dos_caras(conn_de_tenant, tenants, instante, mes):
+    """Con el instante como lo manda MercadoPago, con su huso: una fecha sola no dice la hora."""
+    a, _ = tenants
+    q = InteligenciaQueries(conn_de_tenant(a), a)
+    _webhook_mp_aprobado(conn_de_tenant, a, "300.00", instante=instante)
+    otro = {"2026-10": "2026-11", "2026-11": "2026-10"}[mes]
+    de_mp = {m: [f["fecha"][:7] for f in q.entro_vs_salio_detalle(m, "entro")["filas"]] for m in (mes, otro)}
+    assert de_mp == {mes: [mes], otro: []}
+    with conn_de_tenant(a)() as conn, conn.cursor() as cur:
+        cur.execute("SELECT to_char(fecha, 'YYYY-MM') FROM uc_factory.copiloto_cobros WHERE cliente_id=%s", (a,))
+        assert cur.fetchall() == [(mes,)]
 
 
 @necesita_pg
