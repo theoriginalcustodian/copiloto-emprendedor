@@ -386,7 +386,7 @@ def _es_la_pedida(salio: dict, payload: dict) -> bool:
 
 
 def _avisar_si_es_recuperada(payload: dict, punto_venta: int, nro: int, fecha: date | None, desde: int,
-                             salio: dict) -> None:
+                             salio: dict, de_otro_borrador: bool = False) -> None:
     """Si la factura que se devuelve es una anterior y no la que se pidió, la persona tiene que saberlo.
 
     Se llama con ella ya en el libro: si igual quiere otra, el próximo borrador la emite. Con el mismo
@@ -394,7 +394,7 @@ def _avisar_si_es_recuperada(payload: dict, punto_venta: int, nro: int, fecha: d
     """
     if _asociados(payload):
         return
-    if not _es_la_pedida(salio, payload):
+    if de_otro_borrador or not _es_la_pedida(salio, payload):
         raise ApplicationError(f"{punto_venta}-{nro}" + (f" del {fecha:%d/%m/%Y}" if fecha else "")
                                + f", por ${dos_decimales(salio['total'])}"
                                + (f" a {salio['receptor_nombre']}" if salio.get("receptor_nombre") else ""),
@@ -406,10 +406,18 @@ def _avisar_si_es_recuperada(payload: dict, punto_venta: int, nro: int, fecha: d
                                type="FacturaRecuperada", non_retryable=True)
 
 
-def _devolver_registrado(ya: dict, payload: dict, nro_reservado: int | None) -> dict:
-    # Puede ser la que recuperó un intento que se cortó antes de avisar.
+def _devolver_registrado(ya: dict, payload: dict, nro_reservado: int | None, cuit: str) -> dict:
+    """Entrega lo que esta operación ya tiene en el libro sólo si es lo que se está pidiendo.
+
+    Pudo haberla registrado otra venta, y desde entonces pudo cambiar el CUIT o anularse."""
+    if ya.pop("anulada", False):
+        raise ApplicationError(f"{ya['punto_venta']}-{ya['nro']}", type="FacturaYaAnulada", non_retryable=True)
+    if ya["cuit"] != cuit:
+        raise _por_revisar(f"ya salió la {ya['punto_venta']}-{ya['nro']} con el CUIT {ya['cuit']}")
+    # Puede ser la que recuperó un intento que se cortó antes de avisar. Si es de otro borrador se avisa siempre: con el
+    # mismo total puede llevar otro detalle, y el PDF se armaría con el de éste.
     _avisar_si_es_recuperada(payload, ya["punto_venta"], ya["nro"], _fecha(ya.get("fecha_emision")),
-                             nro_reservado or 0, ya)
+                             nro_reservado or 0, ya, de_otro_borrador=not ya.pop("exacta", True))
     return {"ok": True, "duplicado": True, **ya}
 
 
@@ -420,10 +428,8 @@ def _ya_registrado(gateway, store, cuit: str, idem_key: str, ambiente: str) -> d
     no contesta o contesta sin CAE, levanta y no se emite.
     """
     ya = store.por_idem_key(idem_key, ambiente=ambiente)
-    if not ya or ya.get("ambiente"):
+    if not ya or ya.get("ambiente") or ya["cuit"] != cuit:
         return ya
-    if ya["cuit"] != cuit:
-        raise _por_revisar("este pedido ya figura con otro CUIT")
     numero = {"punto_venta": int(ya["punto_venta"]), "tipo_cbte": int(ya["tipo_cbte"])}
     if int(ya["nro"]) > gateway.ultimo_comprobante(**numero):
         return None
@@ -441,7 +447,14 @@ def _frenar_si_es_repetida(store, cuit: str, payload: dict, ambiente: str, idem_
     la de un presupuesto que éste corrige, o un pedido por el que ARCA ya no contesta. Nombra todas, y su `id` es
     la más nueva: aceptarla es haberlas visto. Los pedidos sin respuesta no están en el libro: su `id` es negativo y sale
     de cuáles son, así que el «sí» vale sólo para los que se nombraron."""
-    sin_respuesta = [p for p in sin_respuesta if not p["avisado"]]
+    doc_tipo = payload.get("DocTipo")
+    ventana = VENTANA_REPETIDA_SIN_DOCUMENTO if doc_tipo == SIN_DOCUMENTO else VENTANA_REPETIDA
+    # El «sí, es otra» vale para las ventas siguientes, pero no para la que puede ser la misma: un presupuesto de la
+    # familia, o una igual reciente. Ésas preguntan aunque se haya contestado en otra; se anota quién contestó para
+    # no preguntarle dos veces.
+    familia, propia = store.familia(idem_key) if sin_respuesta else set(), operacion_de(idem_key)
+    sin_respuesta = [p for p in sin_respuesta if propia not in p["avisado"] and (
+        not p["avisado"] or p["operacion"] in familia or p["hace"] < ventana and _mismo_cliente_e_importe(p, payload))]
     if sin_respuesta:
         clave = _clave_sin_respuesta(sin_respuesta)
         if aceptada != clave:
@@ -449,14 +462,12 @@ def _frenar_si_es_repetida(store, cuit: str, payload: dict, ambiente: str, idem_
             _preguntar({"id": clave, "punto_venta": p["punto_venta"], "nro": p["nro"],
                         "emitida_at": datetime.now(timezone.utc).isoformat()}, motivo_sin_respuesta(sin_respuesta))
         for p in sin_respuesta:
-            store.anotar_avisado(**{c: p[c] for c in ("nro", "operacion", "cuit", "tipo_cbte", "punto_venta", "ambiente",
-                                                      "doc_tipo", "doc_nro", "total")})
+            store.anotar_avisado(por=propia, **{c: p[c] for c in (
+                "nro", "operacion", "cuit", "tipo_cbte", "punto_venta", "ambiente", "doc_tipo", "doc_nro", "total")})
     aceptada = max(aceptada or 0, 0)
-    doc_tipo = payload.get("DocTipo")
     igual = store.igual_reciente(
         cuit=cuit, ambiente=ambiente, doc_tipo=doc_tipo, doc_nro=str(payload.get("DocNro") or ""),
-        total=payload.get("ImpTotal"), despues_de_id=aceptada, idem_key=idem_key,
-        ventana=VENTANA_REPETIDA_SIN_DOCUMENTO if doc_tipo == SIN_DOCUMENTO else VENTANA_REPETIDA)
+        total=payload.get("ImpTotal"), despues_de_id=aceptada, idem_key=idem_key, ventana=ventana)
     if igual and igual.pop("propia"):       # la registró otro intento de este pedido mientras mirábamos
         return store.por_idem_key(idem_key, ambiente=ambiente)
     sin_ver = store.recuperadas_sin_ver(ambiente=ambiente)
@@ -466,13 +477,19 @@ def _frenar_si_es_repetida(store, cuit: str, payload: dict, ambiente: str, idem_
     ya = {r["id"] for r in recuperadas}
     familia = [f for f in store.facturas_de_la_familia(idem_key, ambiente=ambiente)
                if f["id"] > (aceptada or 0) and f["id"] not in ya]
-    if recuperadas or familia:
+    if recuperadas or familia or igual and igual["cuit"] != cuit:
         ya |= {f["id"] for f in familia}
         _preguntar(max([*recuperadas, *familia, *([igual] if igual else [])], key=lambda f: f["id"]),
                    motivo_puede_ser_la_misma(recuperadas, familia, igual if igual and igual["id"] not in ya else None, cuit))
     if igual:
+        del igual["cuit"]
         raise ApplicationError("ya hay una factura igual reciente", igual,
                                type="FacturaRepetida", non_retryable=True)
+
+
+def _mismo_cliente_e_importe(p: dict, payload: dict) -> bool:
+    return _mismos_datos({"DocTipo": p["doc_tipo"], "DocNro": p["doc_nro"], "ImpTotal": p["total"]}, payload,
+                         ("DocTipo", "DocNro", "ImpTotal"))
 
 
 def _clave_sin_respuesta(pedidos: list[dict]) -> int:
@@ -488,7 +505,8 @@ def _preguntar(factura: dict, motivo: str):
 
 def _descartar(store, p: dict) -> None:
     """Deja de preguntar por ese pedido: su número es de otra."""
-    _anotar_rechazo(store, p["nro"], {c: v for c, v in p.items() if c not in ("nro", "rechazado", "operacion", "avisado")}
+    _anotar_rechazo(store, p["nro"], {c: v for c, v in p.items()
+                                      if c not in ("nro", "rechazado", "operacion", "avisado", "hace")}
                     | {"descartado": True})
 
 
@@ -537,7 +555,7 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
         raise _por_revisar("la factura que se anula es del otro ambiente de ARCA")
     ya = _ya_registrado(gateway, store, cuit, idem_key, ambiente)
     if ya:
-        return _devolver_registrado(ya, payload, nro_reservado)
+        return _devolver_registrado(ya, payload, nro_reservado, cuit)
 
     punto_venta = int(payload["PtoVta"])
     tipo_cbte = int(payload["CbteTipo"])
@@ -588,12 +606,12 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
         # El intento anterior de este pedido puede seguir vivo y haber registrado mientras mirábamos.
         ya = _ya_registrado(gateway, store, cuit, idem_key, ambiente)
         if ya:
-            return _devolver_registrado(ya, payload, nro_reservado)
+            return _devolver_registrado(ya, payload, nro_reservado, cuit)
         if control_repetida is not None and not _asoc:
             ya = _frenar_si_es_repetida(store, cuit, payload, ambiente, idem_key,
                                         control_repetida.get("aceptada"), sin_respuesta)
             if ya:
-                return _devolver_registrado(ya, payload, nro_reservado)
+                return _devolver_registrado(ya, payload, nro_reservado, cuit)
         if not _asoc:
             store.anotar_pedido(nro=ultimo + 1, **anotado)
         try:
@@ -622,7 +640,8 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
         receptor_nombre=receptor_nombre or None, cbte_asoc_nro=cbte_asoc_nro,
         total=salio["total"], ambiente=ambiente)
     if previo is not None:
-        _avisar_si_es_recuperada(payload, punto_venta, nro, fecha, desde, salio)
+        _avisar_si_es_recuperada(payload, punto_venta, nro, fecha, desde, salio,
+                                 de_otro_borrador=salio.get("idem_key", idem_key) != idem_key)
     return {"ok": True, "duplicado": previo is not None, "id": comprobante_id, "cae": cae,
             "cae_vto": cae_vto.isoformat() if cae_vto else None,
             "nro": nro, "tipo_cbte": tipo_cbte, "punto_venta": punto_venta,
@@ -677,9 +696,9 @@ def _buscar_emision_registrada_sync(cliente_id: str, cuit: str, payload: dict, i
     ya = _comprobante_store_factory(cliente_id).por_idem_key(idem_key, ambiente=ambiente)
     if not ya:
         return None
-    if (ya["cuit"], ya.get("ambiente")) != (cuit, ambiente):
+    if ya.get("ambiente") != ambiente:
         raise _por_revisar(f"este pedido ya figura con la {ya['punto_venta']}-{ya['nro']}")
-    return _devolver_registrado(ya, payload, nro_reservado["nro"])
+    return _devolver_registrado(ya, payload, nro_reservado["nro"], cuit)
 
 
 @activity.defn

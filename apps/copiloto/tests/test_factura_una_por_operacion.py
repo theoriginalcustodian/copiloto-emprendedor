@@ -222,7 +222,7 @@ def test_c_si_se_corta_despues_de_registrar_el_reintento_avisa_igual(m, monkeypa
     _perdida(m)
     avisar = act._avisar_si_es_recuperada
 
-    def corte(*a):
+    def corte(*a, **k):
         monkeypatch.setattr(act, "_avisar_si_es_recuperada", avisar)
         raise RuntimeError("corte")
     monkeypatch.setattr(act, "_avisar_si_es_recuperada", corte)

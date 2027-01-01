@@ -7,6 +7,7 @@ camino: presupuesto corregido, otro presupuesto, factura suelta, chat, otro CUIT
 from __future__ import annotations
 
 import asyncio
+import sys
 import threading
 import uuid
 from contextlib import closing
@@ -604,10 +605,11 @@ def test_aislamiento_de_los_pedidos_y_su_aviso(sin_rls):
         cur.execute("SELECT count(DISTINCT cliente_id) FROM uc_factory.copiloto_eventos "
                     "WHERE cliente_id::text = ANY(%s)", ([str(a._cid), str(b._cid)],))
         assert cur.fetchone()[0] == 2
-    assert [p["avisado"] for p in b.pedidos_sin_resolver(ambiente="prod")] == [False]
-    a.anotar_avisado(nro=1, operacion="presu-1", **VENTA)
+    assert [p["avisado"] for p in b.pedidos_sin_resolver(ambiente="prod")] == [[]]
+    a.anotar_avisado(nro=1, operacion="presu-1", por="k", **VENTA)
+    assert [p["avisado"] for p in a.pedidos_sin_resolver(ambiente="prod")] == [["k"]]
     a.registrar(**fila(1))
-    assert [p["avisado"] for p in b.pedidos_sin_resolver(ambiente="prod")] == [False]
+    assert [p["avisado"] for p in b.pedidos_sin_resolver(ambiente="prod")] == [[]]
     assert a.pedidos_sin_resolver(ambiente="prod") == []
 
 
@@ -651,3 +653,187 @@ def test_aislamiento_de_la_familia_de_un_presupuesto(sin_rls):
     assert b.facturas_de_la_familia(f"presu-{nuevo}", ambiente="dev") == []
     assert b.facturas_de_la_familia(f"presu-{viejo}", ambiente="prod") == []           # la propia no es de otro
     assert b.facturas_de_la_familia("suelta", ambiente="prod") == []
+    assert b.familia(f"presu-{nuevo}-r1") == {f"presu-{viejo}"} and b.familia("suelta") == set()
+    assert a.familia(f"presu-{nuevo}") == set()
+
+
+def test_aislamiento_de_la_factura_de_un_presupuesto(sin_rls):
+    a, b = sin_rls
+    for clave in ("presu-7", "presu-7-r3"):
+        a.registrar(**fila(1, idem_key=clave, punto_venta=len(clave)))
+    assert b.por_idem_key("presu-7", ambiente="prod") is None and b.por_idem_key("presu-7-r9", ambiente="prod") is None
+
+
+# -- Otra venta resuelve la duda de ésta mientras ésta sigue abierta o se corrige ------------------------
+
+ANA = {"nombre": "Ana", "doc_tipo": 96, "doc_nro": "30111222", "condicion_iva": 5}
+
+
+@pytest.fixture
+def pdfs(monkeypatch):
+    hechos = []
+
+    @activity.defn(name="generar_pdf_comprobante")
+    async def anotar(cid, cuit, tpl, params, nro, tipo, pv):
+        hechos.append((cuit, pv, nro))
+        return {}
+    monkeypatch.setattr(sys.modules[__name__], "pdf", anotar)
+    return hechos
+
+
+async def otra_venta_la_recupera(w):
+    otra = await w.suelta("888")
+    assert pregunta_por_la_recuperada(await _emitir(otra))
+    assert (await otra.emitir())["estado"] == "entregada"
+
+
+@pytest.mark.parametrize("cambia", [True, False])
+def test_el_borrador_abierto_no_entrega_la_anulada(libre, conn_de_tenant, pdfs, cambia):  # noqa: F811
+    async def guion(w):
+        pid = await w.nuevo(receptor=ANA)
+        await w.en_duda(await w.abrir(pid))
+        abierto = await w.abrir(pid)
+        await otra_venta_la_recupera(w)
+        anular(libre, 1)
+        if cambia:
+            await _corregir(abierto, "777", "Ana", "30111222")
+        r = await _emitir(abierto)
+        assert (r["estado"], r["motivo_codigo"]) == ("rechazada", "factura_recuperada") and "se anuló" in r["motivo"], r
+        assert facturas(w.arca) == [1, 2] and [p[2] for p in pdfs] == [2]
+        assert (await _emitir(await w.abrir(pid)))["estado"] == "entregada"         # y no queda trabado
+        assert facturas(w.arca) == [1, 2, 3]
+    por_la_app(libre, conn_de_tenant, guion)
+
+
+@pytest.mark.parametrize("cambia", [True, False])
+def test_recuperada_por_otra_venta_y_la_clave_cambio_en_homologacion(libre, conn_de_tenant, pdfs, cambia):  # noqa: F811
+    async def guion(w):
+        pid = await w.nuevo(receptor=ANA)
+        await w.en_duda(await w.abrir(pid))
+        credencial(libre, conn_de_tenant, "dev")
+        assert (await _emitir(await w.abrir(pid)))["estado"] == "entregada"
+        credencial(libre, conn_de_tenant, "prod")
+        abierto = await w.abrir(pid)
+        if cambia:
+            await _corregir(abierto, "777", "Ana", "30111222")
+        await otra_venta_la_recupera(w)
+        r = await _emitir(abierto)
+        assert facturas(w.arca) == [1, 2], r
+        assert (r["estado"], r["motivo_codigo"]) == ("rechazada", "factura_recuperada"), r
+        assert len(pdfs) == 2                                       # la de prueba y la otra venta
+    por_la_app(libre, conn_de_tenant, guion)
+
+
+def test_el_borrador_con_otro_cuit_no_entrega_la_recuperada(m, cuits):  # noqa: F811
+    _perdida(m, factura(100.0), "presu-1")
+    d = pregunta(m, factura(7.0), "x", cuit=OTRO_CUIT)
+    pedir(m, factura(7.0), "x", d["id"], cuit=OTRO_CUIT)
+    assert frena(m, factura(100.0), "presu-1", cuit=OTRO_CUIT) == "ComprobantePorRevisar"
+    assert facturas(cuits.a) == [1] and facturas(cuits.b) == [1]
+
+
+@pytest.mark.parametrize("quien", ["corrige", "la_corrigen"])
+def test_el_si_de_otra_venta_no_alcanza_a_la_familia(m, cuits, conn_de_tenant, quien):  # noqa: F811
+    presupuestos = PresupuestoStore(conn_de_tenant(m.cid), m.cid)
+    datos = {"concepto": "c", "receptor": {"nombre": "x"},
+             "items": [{"descripcion": "a", "cantidad": "1", "precio_unitario": "1"}]}
+    viejo = presupuestos.crear(**datos)["id"]
+    nuevo = presupuestos.crear(**datos, reemplaza_a=viejo)["id"]
+    duda, sigue = (viejo, nuevo) if quien == "corrige" else (nuevo, viejo)
+    _perdida(m, factura(100.0), f"presu-{duda}")
+    cuits.sueltos.add(CUIT)
+    d = pregunta(m, factura(7.0), "x", cuit=OTRO_CUIT)
+    pedir(m, factura(7.0), "x", d["id"], cuit=OTRO_CUIT)
+    pedir(m, factura(8.0), "y", cuit=OTRO_CUIT)                                         # una ajena ya no pregunta
+    d = pregunta(m, factura(90.0), f"presu-{sigue}", cuit=OTRO_CUIT)
+    pedir(m, factura(90.0), f"presu-{sigue}", d["id"], cuit=OTRO_CUIT)
+    m.libro.marcar_anulada(cuit=OTRO_CUIT, tipo_cbte=FACTURA, punto_venta=1, nro=3, nro_nota_credito=1, ambiente="prod")
+    pedir(m, factura(91.0), f"presu-{sigue}-r9", cuit=OTRO_CUIT)                        # ya contestó: no se le pregunta otra vez
+
+
+def test_una_suelta_cargada_igual_con_otro_cuit_pregunta(m, cuits):  # noqa: F811
+    _perdida(m, factura(100.0), "a")
+    d = pregunta(m, factura(100.0), "b", cuit=OTRO_CUIT)
+    assert facturas(cuits.b) == [] and CUIT in d["motivo"]
+
+
+# -- A y B numeran cada una desde 1: la nota de una letra no anula a la otra -------------------------------
+
+def _de(tipo, total=100.0):
+    return {**factura(total), "CbteTipo": tipo}
+
+
+def _a1_anulada(m):  # noqa: F811
+    pedir(m, _de(1, 500.0), "otra")
+    nota = {**_de(3), "CbtesAsoc": [{"Tipo": 1, "PtoVta": 1, "Nro": 1}]}
+    act._emitir_sync(m.cid, CUIT, nota, "nc", "nc", "x", act._reservar_numero_sync(m.cid, CUIT, 1, 3))
+
+
+def test_la_nota_de_la_otra_letra_no_anula_a_esta(m):  # noqa: F811
+    _a1_anulada(m)
+    pedir(m, _de(6), "presu-1")
+    r = pedir(m, _de(6), "presu-1")                                 # la activity se reintenta
+    assert (r["duplicado"], r["tipo_cbte"], r["nro"]) == (True, 6, 1)
+    assert frena(m, _de(6, 90.0), "presu-1-r9") == "FacturaRecuperadaDistinta"
+    assert frena(m, _de(6), "suelta") == "FacturaRepetida"
+
+
+def test_la_nota_de_la_otra_letra_no_calla_la_pregunta(m, conn_de_tenant):  # noqa: F811
+    presupuestos = PresupuestoStore(conn_de_tenant(m.cid), m.cid)
+    datos = {"concepto": "c", "receptor": {"nombre": "x"},
+             "items": [{"descripcion": "a", "cantidad": "1", "precio_unitario": "1"}]}
+    viejo = presupuestos.crear(**datos)["id"]
+    nuevo = presupuestos.crear(**datos, reemplaza_a=viejo)["id"]
+    _a1_anulada(m)
+    _perdida(m, _de(6), f"presu-{viejo}")
+    assert "Había salido" in pregunta(m, _de(6, 7.0), "x")["motivo"]
+    pregunta(m, _de(6, 90.0), f"presu-{nuevo}")
+
+
+def test_la_familia_cuenta_la_que_no_dice_su_ambiente(m, conn_de_tenant):  # noqa: F811
+    presupuestos = PresupuestoStore(conn_de_tenant(m.cid), m.cid)
+    datos = {"concepto": "c", "receptor": {"nombre": "x"},
+             "items": [{"descripcion": "a", "cantidad": "1", "precio_unitario": "1"}]}
+    viejo = presupuestos.crear(**datos)["id"]
+    nuevo = presupuestos.crear(**datos, reemplaza_a=viejo)["id"]
+    m.fila_vieja(1, "REAL-1", clave=f"presu-{viejo}")
+    assert "se corrigió" in pregunta(m, factura(90.0), f"presu-{nuevo}")["motivo"]
+
+
+def test_del_mismo_numero_la_recuperada_es_de_quien_lo_pidio_ultimo(m):  # noqa: F811
+    _sin_salir(m, factura(100.0), "presu-1")
+    _sin_salir(m, factura(100.0), "s")
+    _perdida(m, factura(100.0), "presu-1")
+    pregunta(m, factura(7.0), "x")
+    assert m.libro.por_idem_key("presu-1", ambiente="prod") and not m.libro.por_idem_key("s", ambiente="prod")
+
+
+def test_el_si_de_otra_venta_no_alcanza_a_una_igual_reciente(m, cuits):  # noqa: F811
+    _perdida(m, factura(100.0), "s1")
+    cuits.sueltos.add(CUIT)
+    d = pregunta(m, factura(7.0), "x", cuit=OTRO_CUIT)
+    pedir(m, factura(7.0), "x", d["id"], cuit=OTRO_CUIT)
+    d = pregunta(m, factura(100.0), "s2", cuit=OTRO_CUIT)
+    pedir(m, factura(100.0), "s2", d["id"], cuit=OTRO_CUIT)
+    with closing(m.conn()) as conn, conn.cursor() as cur:               # pasado el plazo, es otra cuota
+        cur.execute("UPDATE uc_factory.copiloto_eventos SET created_at = created_at - interval '60 days' "
+                    "WHERE cliente_id=%s", (m.cid,))
+        cur.execute("UPDATE uc_factory.afip_comprobantes SET created_at = created_at - interval '60 days' "
+                    "WHERE cliente_id=%s", (m.cid,))
+        conn.commit()
+    pedir(m, factura(100.0), "s3", cuit=OTRO_CUIT)
+
+
+def test_una_igual_reciente_con_otro_cuit_pregunta_y_lo_nombra(m, cuits):  # noqa: F811
+    _perdida(m, factura(100.0), "s1")
+    d = pregunta(m, factura(7.0), "x", cuit=OTRO_CUIT)
+    pedir(m, factura(7.0), "x", d["id"], cuit=OTRO_CUIT)
+    d = pregunta(m, factura(100.0), "s2", cuit=OTRO_CUIT)
+    assert CUIT in d["motivo"] and "igual" in d["motivo"]
+    pedir(m, factura(100.0), "s2", d["id"], cuit=OTRO_CUIT)
+
+
+def test_la_pendiente_de_otro_borrador_se_avisa_aunque_coincida(m):  # noqa: F811
+    _perdida(m, factura(100.0), "presu-1")
+    assert frena(m, factura(100.0), "presu-1-r9") == "FacturaRecuperadaDistinta"
+    assert facturas(m.arca["prod"]) == [1]

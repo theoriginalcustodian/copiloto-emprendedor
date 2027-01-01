@@ -88,7 +88,8 @@ SIN_REINTENTO_ARCHIVADO = RetryPolicy(maximum_attempts=1)
 
 # Con éstas la activity ya miró el libro: no hay nada más que buscar. `SinCertificado` no está, porque
 # sale antes de mirarlo y puede tocarle al reintento de una que ya salió.
-FALLAS_QUE_YA_DICEN = ("RechazoAfip", "FacturaRecuperada", "FacturaRecuperadaDistinta", "ComprobantePorRevisar")
+FALLAS_QUE_YA_DICEN = ("RechazoAfip", "FacturaRecuperada", "FacturaRecuperadaDistinta", "FacturaYaAnulada",
+                       "ComprobantePorRevisar")
 
 TEMPLATE_POR_TIPO = {11: "invoice-c", 6: "invoice-b", 1: "invoice-a"}
 

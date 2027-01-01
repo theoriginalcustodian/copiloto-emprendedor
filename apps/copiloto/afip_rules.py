@@ -1213,6 +1213,10 @@ def motivo_de_no_emision(activity_type: str, tipo: str | None, detalle: str, *,
         return "factura_recuperada", (
             f"No emitimos ésta: de este mismo pedido ya había salido la factura {detalle}, y la agregamos a tus "
             "comprobantes. Si no es la que querías, anulala desde ahí y volvé a facturar.")
+    if tipo == "FacturaYaAnulada":
+        return "factura_recuperada", (
+            f"No emitimos ésta: de este mismo pedido ya había salido la factura {detalle}, y después se anuló. "
+            "Para emitir otra, volvé a facturar desde el principio.")
     if tipo == "ComprobantePorRevisar":
         return "comprobante_por_revisar", (
             f"No emitimos {comprobante} porque no pudimos asegurar que no exista ya: {detalle}. "

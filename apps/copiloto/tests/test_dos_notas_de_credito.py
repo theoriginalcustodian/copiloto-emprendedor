@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from temporalio import activity
@@ -103,7 +103,7 @@ class Libro:
                 p = saldo.setdefault((n, str(v), operacion_de(clave)), {
                     "cuantos": 0, "descartado": False,
                     "pedido": {**v, "nro": n, "operacion": operacion_de(clave), "idem_key": clave,
-                               "workflow_id": wf, "receptor_nombre": nombre, "avisado": False}})
+                               "workflow_id": wf, "receptor_nombre": nombre, "avisado": [], "hace": timedelta(0)}})
                 p["cuantos"] += -1 if rechazado else 1
                 p["descartado"] = p["descartado"] or descartado
         return [p["pedido"] for p in saldo.values() if p["cuantos"] > 0 and not p["descartado"]]
@@ -153,7 +153,7 @@ class Libro:
         propias = [x for x in iguales if idem_key and x[1].get("idem_key") == idem_key]
         i, f = (propias or iguales)[-1]
         return {"id": i, "punto_venta": f["punto_venta"], "nro": f["nro"],
-                "emitida_at": "2026-12-27T00:00:00+00:00", "propia": bool(propias)}
+                "emitida_at": "2026-12-27T00:00:00+00:00", "propia": bool(propias), "cuit": f["cuit"]}
 
     def nros_sin_registrar(self, *, cuit, tipo_cbte, punto_venta, desde, hasta, despues_de, tope,
                            ambiente=None):
