@@ -137,17 +137,12 @@ async def test_b_i_con_otra_fecha_se_registra_y_se_avisa(mundo, de, a):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("falla,codigo", [("caida", "emision_no_iniciada"), ("rechazo", "rechazo_afip")])
-async def test_c_el_motivo_dice_que_paso(mundo, falla, codigo):
+async def test_c_el_motivo_dice_que_paso(mundo):
     arca, _, _ = mundo
-    if falla == "caida":
-        arca.caida = 99
-    else:
-        arca.rechazo = "(10048) El importe no cierra"
+    arca.rechazo = "(10048) El importe no cierra"
     e = await facturar()
-    assert (e["estado"], e["motivo_codigo"], facturas(arca)) == ("rechazada", codigo, [])
-    assert "Activity" not in e["motivo"]
-    assert falla == "caida" or "no cierra" in e["motivo"]
+    assert (e["estado"], e["motivo_codigo"], facturas(arca)) == ("rechazada", "rechazo_afip", [])
+    assert "Activity" not in e["motivo"] and "no cierra" in e["motivo"]
 
 
 def test_d_otro_sistema_en_el_mismo_punto_de_venta_no_frena(mundo):

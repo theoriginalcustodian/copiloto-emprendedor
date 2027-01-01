@@ -1139,6 +1139,19 @@ def motivo_factura_repetida(punto_venta: int, nro: int) -> str:
             "Si es otra venta, emití otra igual; si era la misma, cancelá ésta.")
 
 
+# El código abre el mensaje de ARCA, detrás de lo que antepone el gateway. En otro lado, es parte de una página de error.
+_RECHAZO_DE_ARCA = re.compile(r"[^:(]+: (\((?:\d{5}|600|601)\) [^\r\n]+)")
+
+
+def motivo_de_no_iniciada(tipo: str | None, detalle: str) -> str:
+    """No se llegó a pedir el comprobante. Un código de ARCA quiere decir que atiende: no es un corte."""
+    if tipo == "SinCertificado":
+        return "Tu cuenta de ARCA ya no está vinculada y no se emitió nada. Para emitir, volvé a vincularla."
+    if rechazo := _RECHAZO_DE_ARCA.match(detalle):
+        return f"ARCA no aceptó el pedido y no se emitió nada: {rechazo[1]}"
+    return "No pudimos comunicarnos con ARCA y no se emitió nada. Puede tardar horas en volver: probá más tarde."
+
+
 def motivo_de_no_emision(activity_type: str, tipo: str | None, detalle: str, *,
                          comprobante: str, repetir: str) -> tuple[str, str]:
     """Código y texto de por qué no se emitió. `rechazo_afip` es sólo lo que ARCA rechazó."""
@@ -1153,8 +1166,7 @@ def motivo_de_no_emision(activity_type: str, tipo: str | None, detalle: str, *,
             f"No emitimos {comprobante} porque no pudimos asegurar que no exista ya: {detalle}. "
             "Fijate en ARCA antes de seguir.")
     if activity_type == "reservar_numero_comprobante":
-        return "emision_no_iniciada", ("No pudimos conectarnos con ARCA y no se emitió nada. "
-                                       "Probá de nuevo en unos minutos.")
+        return "emision_no_iniciada", motivo_de_no_iniciada(tipo, detalle)
     if activity_type == "buscar_emision_registrada":
         return "emision_sin_confirmar", (f"No pudimos confirmar si {comprobante} salió. Antes de cargarla de "
                                          "nuevo, fijate si está en tus comprobantes.")
