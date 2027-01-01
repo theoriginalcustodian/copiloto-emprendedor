@@ -99,14 +99,11 @@ it('guardando: «atrás» se ignora', async () => {
   expect(volverRuta).not.toHaveBeenCalled();
 });
 
-it.each([
-  ['usuario', 'afip-arca-usuario', 'ana'],
-  ['clave', 'afip-arca-clave', 'secreta'],
-])('%s del alta sin enviar: pregunta', async (_caso, campo, texto) => {
+it('clave del alta sin enviar: pregunta', async () => {
   await montar();
   await razon();
   await alPaso3();
-  await escribir(campo, texto);
+  await escribir('afip-arca-clave', 'secreta');
   await atras();
   expect(preguntas()).toHaveLength(1);
 });
@@ -115,7 +112,6 @@ it('alta enviada, con el backend trabajando: no está sucio', async () => {
   await montar();
   await razon();
   await alPaso3();
-  await escribir('afip-arca-usuario', 'ana');
   await escribir('afip-arca-clave', 'secreta');
   await tocar('afip-arca-vincular');
   await screen.findByTestId('afip-arca-progreso');
@@ -133,7 +129,7 @@ it('CUIT incompleto: dice por qué «Guardar perfil» y «Continuar» están apa
   expect(screen.queryByText(/los 11 números del CUIT/)).toBeNull();
 });
 
-it('reintento del alta con el mismo usuario, en curso: «atrás» no corta', async () => {
+it('reintento del alta en curso: «atrás» no corta', async () => {
   await montar();
   await razon();
   await alPaso3();
@@ -141,7 +137,6 @@ it('reintento del alta con el mismo usuario, en curso: «atrás» no corta', asy
     status: 'ok', conectado: false, wsAutorizados: [], perfilCompleto: false, puedeFacturar: false,
     onboarding: { paso: 'fallido', terminado: true, causa: 'servicio' },
   } as never);
-  await escribir('afip-arca-usuario', 'ana');
   await escribir('afip-arca-clave', 'secreta');
   await tocar('afip-arca-vincular');
   await screen.findByTestId('afip-arca-progreso-fallido');

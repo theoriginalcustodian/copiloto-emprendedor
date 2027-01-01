@@ -8,6 +8,7 @@ import {
   cambiarAmbiente,
   CATEGORIAS_MONOTRIBUTO,
   CONDICIONES_IVA_NO_DISPONIBLES,
+  comprobarArca,
   conectarArca,
   estadoAfip,
   TEXTO_CONDICION_IVA_NO_DISPONIBLE,
@@ -81,9 +82,9 @@ const PASO_CONSULTA_NO_DISPONIBLE = 'consulta_no_disponible';
 /** Ritmo del polling de `estadoAfip` durante el alta ARCA -- ver §5 del plan ("cada 3 s"). */
 const INTERVALO_POLL_MS = 3000;
 
-/** Corte honesto del polling -- el alta es un RPA entrando al portal de ARCA, "típicamente" minutos,
- *  nunca infinito. Pasado esto, se avisa y se ofrece reintentar en vez de girar para siempre. */
-const TOPE_ESPERA_MS = 10 * 60 * 1000;
+/** Corte honesto del polling: cubre los 15 minutos del alta y los 21 de la comprobación (E1.177). Pasado
+ *  esto, se avisa y se ofrece consultar en vez de girar para siempre. */
+const TOPE_ESPERA_MS = 40 * 60 * 1000;
 
 /** SM-N35 — lo que dice el campo cuando se toca Guardar con la fecha de inicio sin cerrar. */
 const MENSAJE_FECHA_INCOMPLETA = 'Completá la fecha entera (DD/MM/AAAA).';
@@ -114,7 +115,7 @@ export const OPCIONES_CATEGORIA_MONOTRIBUTO: OpcionSelect[] = [
 const COPY_PASO_ONBOARDING: Record<string, string> = {
   iniciado: 'Iniciando la vinculación con ARCA…',
   dando_de_alta: 'Dando de alta tu cuenta en el portal de ARCA. Esto puede tardar varios minutos.',
-  verificando: 'Verificando que el alta se haya completado…',
+  verificando: 'Estamos esperando que ARCA lo habilite. Podés cerrar: seguimos solos.',
   habilitado: 'Tu cuenta quedó vinculada con ARCA.',
   fallido: 'No pudimos completar la vinculación.',
 };
@@ -123,6 +124,24 @@ const COPY_PASO_ONBOARDING: Record<string, string> = {
  *  sin texto: cae acá en vez de romper o mostrar un string crudo del backend. */
 function copyPaso(paso: string): string {
   return COPY_PASO_ONBOARDING[paso] ?? 'Procesando la vinculación con ARCA…';
+}
+
+/** E1.177 — lo que tiene que saber antes de escribir la clave. */
+const AVISO_CLAVE =
+  'Tu clave fiscal no se guarda. Se usa una sola vez para vincular tu cuenta con ARCA y se descarta. ' +
+  'Tiene que ser de nivel 3. Vamos a crear en tu cuenta un certificado y, si no tenés uno que sirva, un ' +
+  'punto de venta llamado Odobi. No se emite ninguna factura.';
+
+const PASOS_PUNTO_DE_VENTA = [
+  '1. Entrá a ARCA con tu clave fiscal.',
+  '2. Abrí “Administración de puntos de venta y domicilios”.',
+  '3. Agregá uno del sistema de web services que corresponda a tu condición.',
+];
+
+const NO_DISPONIBLE_ARCA = 'La vinculación con ARCA todavía no está disponible. Probá más tarde.';
+
+function aNumero(texto: string): number {
+  return Math.trunc(Number(texto.replace(',', '.'))) || 0;
 }
 
 /** `20123456786` -> `20-12345678-6`. Sólo cosmético (confirmación del paso 2) -- lo que se manda al
@@ -212,6 +231,21 @@ const CAMPOS_PERFIL_VACIOS: CamposPerfil = {
   categoriaMonotributo: '',
 };
 
+/** El pedido de guardado. Sin `puntoVenta`, el servidor conserva el que tiene. */
+function pedidoDePerfil(cuit: string, campos: CamposPerfil, puntoVenta: number | undefined) {
+  return {
+    cuit,
+    razonSocial: campos.razonSocial,
+    domicilioComercial: campos.domicilioComercial,
+    condicionIva: campos.condicionIva,
+    ingresosBrutos: campos.ingresosBrutos,
+    inicioActividades: campos.inicioActividades,
+    ...(puntoVenta === undefined ? {} : { puntoVenta }),
+    // SM-N35: sólo aplica a monotributo; vacío o de otra condición → no se manda.
+    categoriaMonotributo: campos.condicionIva === 'monotributo' ? campos.categoriaMonotributo || null : null,
+  };
+}
+
 type EstadoOperacion = 'idle' | 'cargando' | 'enviando' | 'ok' | 'error' | 'no_disponible';
 
 export function PantallaAfipSetup() {
@@ -241,7 +275,14 @@ export function PantallaAfipSetup() {
   const [errorAjuste, setErrorAjuste] = useState<'sin_perfil' | 'error' | null>(null);
 
   /** Lo cargado o guardado (o ya enviado a ARCA): contra esto se mira si hay algo sin guardar. */
-  const [base, setBase] = useState({ cuit: '', perfil: CAMPOS_PERFIL_VACIOS, usuario: '' });
+  const [base, setBase] = useState({ cuit: '', perfil: CAMPOS_PERFIL_VACIOS });
+
+  // E1.177 — `undefined` = todavía no se sabe, o servidor anterior: se ve el campo y se manda como siempre.
+  const [puntoVentaServidor, setPuntoVentaServidor] = useState<number | null | undefined>(undefined);
+  /** Valor con el que se abrió «Cambiar»; `null` = cerrado. Sólo se manda si la persona lo cambió. */
+  const [puntoVentaAlAbrir, setPuntoVentaAlAbrir] = useState<string | null>(null);
+  /** El número que se escribe en el paso «crealo en ARCA». */
+  const [puntoVentaManual, setPuntoVentaManual] = useState('');
 
   /** El CUIT que llega de la caché o del servidor (no el que se escribe). */
   function fijarCuit(valor: string) {
@@ -269,7 +310,7 @@ export function PantallaAfipSetup() {
           condicionIva: res.perfil.condicionIva,
           ingresosBrutos: res.perfil.ingresosBrutos,
           inicioActividades: res.perfil.inicioActividades,
-          puntoVenta: String(res.perfil.puntoVenta),
+          puntoVenta: res.perfil.puntoVenta == null ? '' : String(res.perfil.puntoVenta),
           categoriaMonotributo: res.perfil.categoriaMonotributo ?? '',
         };
         setCamposPerfil(perfil);
@@ -307,19 +348,12 @@ export function PantallaAfipSetup() {
     }
     setErroresPerfil({});
     setEstadoPerfil('enviando');
-    const puntoVenta = Math.trunc(Number(camposPerfil.puntoVenta.replace(',', '.'))) || 0;
+    const conCampo = puntoVentaServidor === undefined;
+    const cambiado = puntoVentaAlAbrir !== null && camposPerfil.puntoVenta !== puntoVentaAlAbrir;
     try {
-      const res = await guardarPerfil({
-        cuit,
-        razonSocial: camposPerfil.razonSocial,
-        domicilioComercial: camposPerfil.domicilioComercial,
-        condicionIva: camposPerfil.condicionIva,
-        ingresosBrutos: camposPerfil.ingresosBrutos,
-        inicioActividades: camposPerfil.inicioActividades,
-        puntoVenta,
-        // SM-N35: sólo aplica a monotributo; vacío o de otra condición → no se manda.
-        categoriaMonotributo: camposPerfil.condicionIva === 'monotributo' ? camposPerfil.categoriaMonotributo || null : null,
-      });
+      const res = await guardarPerfil(
+        pedidoDePerfil(cuit, camposPerfil, conCampo || cambiado ? aNumero(camposPerfil.puntoVenta) : undefined),
+      );
       if (res.status === 'no_disponible') {
         setEstadoPerfil('no_disponible');
         return;
@@ -328,7 +362,13 @@ export function PantallaAfipSetup() {
       setCuitBloqueado(true);
       setBase((prev) => ({ ...prev, cuit, perfil: camposPerfil }));
       void guardarCuitCacheado(cuit);
-      void refrescarEstadoGeneral(cuit);
+      setPuntoVentaAlAbrir(null);
+      // E1.177: un número nuevo en una cuenta vinculada se comprueba con ARCA.
+      if (!conCampo && cambiado && estadoGeneral?.conectado) {
+        void comprobarHandler(estadoGeneral.ambiente ?? 'prod');
+      } else {
+        void refrescarEstadoGeneral(cuit);
+      }
     } catch (e) {
       if (e instanceof ErrorValidacionFiscal) {
         const mapa: Record<string, string> = {};
@@ -367,6 +407,7 @@ export function PantallaAfipSetup() {
           return { estado: null, noDisponible: true };
         }
         setEstadoGeneralNoDisponible(false);
+        setPuntoVentaServidor(res.puntoVenta);
         // Sin ningún CUIT (ni pedido ni devuelto) la cuenta no tiene ARCA: la pantalla no afirma nada.
         if (cuitValor || res.cuit) setEstadoGeneral(res);
         return { estado: res };
@@ -444,7 +485,10 @@ export function PantallaAfipSetup() {
   // -------------------------------------------------------------------------------------------
   const [mostrarFormularioArca, setMostrarFormularioArca] = useState(false);
   const [pasoArca, setPasoArca] = useState<1 | 2 | 3>(1);
-  const [usuarioArca, setUsuarioArca] = useState('');
+  /** Lo que contestó el servidor al arrancar (o seguir) un alta o una comprobación. */
+  const [avisoAlta, setAvisoAlta] = useState<string | null>(null);
+  /** Frena el segundo toque antes de que `enviandoArca` llegue a pintarse. */
+  const enviando = useRef(false);
   const [claveArca, setClaveArca] = useState('');
   const [ambienteObjetivo, setAmbienteObjetivo] = useState<AmbienteAfip | null>(null);
   // SM-K1: Homologación es sólo del admin. `es_admin` sólo decide qué se MUESTRA; el que rechaza es el
@@ -465,7 +509,7 @@ export function PantallaAfipSetup() {
 
   function reiniciarFormularioArca() {
     setPasoArca(1);
-    setUsuarioArca('');
+    setAvisoAlta(null);
     setClaveArca('');
     setErrorArca(null);
     setPoleando(false);
@@ -533,12 +577,11 @@ export function PantallaAfipSetup() {
   }
 
   /**
-   * SM-K3 · causa `servicio`: el problema no fue lo que el emprendedor cargó, así que NO se le vuelve a
-   * pedir nada que ya dio. Se conservan CUIT y usuario y se salta directo al paso de la clave. La clave
-   * fiscal es lo único que hay que volver a escribir, y no por fricción nuestra: nunca se guarda (ver
-   * `conectarArca`), así que no existe forma de reintentar el alta sin ella.
+   * SM-K3 / E1.177 · salta directo al paso de la clave: el CUIT ya está. La clave fiscal es lo único que hay
+   * que volver a escribir, porque nunca se guarda (ver `conectarArca`).
    */
-  function reintentarSinCambiarDatos() {
+  function reintentarSinCambiarDatos(ambiente?: AmbienteAfip) {
+    if (ambiente) setAmbienteObjetivo(ambiente);
     setErrorArca(null);
     setPoleando(false);
     setPollTardando(false);
@@ -548,40 +591,103 @@ export function PantallaAfipSetup() {
     setMostrarFormularioArca(true);
   }
 
-  async function vincularArcaHandler() {
-    // 🔴 La clave se copia a una constante local ANTES de tocar el estado -- lo que sale por
-    // `conectarArca` es ESTA copia, y el estado del componente queda vacío de inmediato, no recién
-    // cuando la request (async) resuelva. Ver el docstring de `conectarArca`/`CampoSecreto`: la
-    // clave fiscal nunca puede sobrevivir al submit en ningún estado que un re-render exponga.
-    const claveEnviada = claveArca;
-    setClaveArca('');
-    setErrorArca(null);
+  /** Ya hay un alta o una comprobación corriendo en el servidor: se muestra su avance. */
+  function seguirAlta(mensaje: string) {
+    setAvisoAlta(mensaje);
+    setEstadoGeneral((prev) => (prev ? { ...prev, onboarding: null } : prev));
+    setPoleando(true);
+    setPollTardando(false);
+  }
+
+  /** Sin respuesta no se sabe si salió: se consulta el avance antes de ofrecer la clave otra vez. */
+  async function falloDeEnvio(e: unknown, generico: string) {
+    if (e instanceof ErrorValidacionFiscal) {
+      setErrorArca(e.faltantes[0]?.mensaje ?? generico);
+      return;
+    }
+    setErrorArca(generico);
+    await refrescarEstadoGeneral(cuit);
+  }
+
+  /** Un solo pedido a la vez, sea cual sea el botón. */
+  async function unoPorVez(pedido: () => Promise<void>) {
+    if (enviando.current) return;
+    enviando.current = true;
     setEnviandoArca(true);
+    setErrorArca(null);
     try {
-      const res = await conectarArca({
-        cuit,
-        usuario: usuarioArca,
-        claveFiscal: claveEnviada,
-        // No-admin: SIEMPRE explícito. El backend ya no lo resuelve a `dev` por defecto (SM-K1).
-        ambiente: ambienteObjetivo ?? (esAdmin ? undefined : 'prod'),
-      });
-      if (res.status === 'no_disponible') {
-        setErrorArca('La vinculación con ARCA todavía no está disponible. Probá más tarde.');
-        return;
-      }
-      void guardarCuitCacheado(cuit);
-      setBase((prev) => ({ ...prev, cuit, usuario: usuarioArca }));
-      setPoleando(true);
-      setPollTardando(false);
-    } catch (e) {
-      if (e instanceof ErrorValidacionFiscal) {
-        setErrorArca(e.faltantes[0]?.mensaje ?? 'Revisá el CUIT y la clave fiscal.');
-      } else {
-        setErrorArca('No pudimos iniciar la vinculación. Probá de nuevo.');
-      }
+      await pedido();
     } finally {
+      enviando.current = false;
       setEnviandoArca(false);
     }
+  }
+
+  async function pedirComprobacion(ambiente: AmbienteAfip) {
+    try {
+      const res = await comprobarArca({ cuit, ambiente });
+      if (res.status === 'no_disponible') {
+        setErrorArca(NO_DISPONIBLE_ARCA);
+        return;
+      }
+      seguirAlta(res.mensaje);
+    } catch (e) {
+      await falloDeEnvio(e, 'No pudimos comprobar tu cuenta. Probá de nuevo.');
+    }
+  }
+
+  function comprobarHandler(ambiente: AmbienteAfip) {
+    return unoPorVez(() => pedirComprobacion(ambiente));
+  }
+
+  /** `accion: punto_venta`: guarda el número sobre el perfil ya guardado y comprueba. */
+  function guardarPuntoYComprobar(ambiente: AmbienteAfip) {
+    return unoPorVez(async () => {
+      const numero = aNumero(puntoVentaManual);
+      try {
+        const res = await guardarPerfil(pedidoDePerfil(cuit, base.perfil, numero));
+        if (res.status === 'no_disponible') {
+          setErrorArca(NO_DISPONIBLE_ARCA);
+          return;
+        }
+      } catch (e) {
+        await falloDeEnvio(e, 'No pudimos guardar el punto de venta. Probá de nuevo.');
+        return;
+      }
+      setBase((prev) => ({ ...prev, perfil: { ...prev.perfil, puntoVenta: String(numero) } }));
+      setCamposPerfil((prev) => ({ ...prev, puntoVenta: String(numero) }));
+      setPuntoVentaManual('');
+      await pedirComprobacion(ambiente);
+    });
+  }
+
+  function vincularArcaHandler() {
+    return unoPorVez(async () => {
+      // 🔴 La clave se copia a una constante local ANTES de tocar el estado -- lo que sale por
+      // `conectarArca` es ESTA copia, y el estado del componente queda vacío de inmediato, no recién
+      // cuando la request (async) resuelva. Ver el docstring de `conectarArca`/`CampoSecreto`: la
+      // clave fiscal nunca puede sobrevivir al submit en ningún estado que un re-render exponga.
+      const claveEnviada = claveArca;
+      setClaveArca('');
+      try {
+        const res = await conectarArca({
+          cuit,
+          usuario: cuit,
+          claveFiscal: claveEnviada,
+          // No-admin: SIEMPRE explícito. El backend ya no lo resuelve a `dev` por defecto (SM-K1).
+          ambiente: ambienteObjetivo ?? (esAdmin ? undefined : 'prod'),
+        });
+        if (res.status === 'no_disponible') {
+          setErrorArca(NO_DISPONIBLE_ARCA);
+          return;
+        }
+        void guardarCuitCacheado(cuit);
+        setBase((prev) => ({ ...prev, cuit }));
+        seguirAlta(res.mensaje);
+      } catch (e) {
+        await falloDeEnvio(e, 'No pudimos iniciar la vinculación. Probá de nuevo.');
+      }
+    });
   }
 
   // Polling de `estadoAfip` mientras dura la alta -- ver §5 del plan: cada 3s, corte honesto a los
@@ -604,7 +710,7 @@ export function PantallaAfipSetup() {
       if (!activo) return;
       if (res.estado === null) {
         if (res.noDisponible) {
-          setErrorArca('La vinculación con ARCA todavía no está disponible. Probá más tarde.');
+          setErrorArca(NO_DISPONIBLE_ARCA);
           setPoleando(false);
         }
         // Si NO es "no disponible" (falla transitoria de red), no se corta el polling -- el
@@ -620,6 +726,7 @@ export function PantallaAfipSetup() {
       }
       if (res.estado.onboarding?.terminado) {
         setPoleando(false);
+        setAvisoAlta(null);
         if (res.estado.onboarding.paso === 'habilitado') {
           // Éxito: sale del modo "formulario" para que el bloque vuelva a mostrar el resumen
           // "ya conectado" en vez de reaparecer con el paso 3 (usuario/clave vacíos) tal como
@@ -657,6 +764,26 @@ export function PantallaAfipSetup() {
    */
   const conectado = estadoGeneral?.conectado === true;
 
+  /** E1.177: el avance sale de lo que contesta el servidor, no de lo que se tocó en esta pantalla. */
+  const enCurso =
+    onboardingActual != null && !onboardingActual.terminado && onboardingActual.paso !== PASO_CONSULTA_NO_DISPONIBLE;
+  useEffect(() => {
+    if (!enCurso) return;
+    setPoleando(true);
+    setPollTardando(false);
+  }, [enCurso]);
+
+  const fallido = onboardingActual?.paso === 'fallido';
+  const accion = onboardingActual?.accion ?? null;
+  const puedeFacturar = estadoGeneral?.puedeFacturar === true;
+  /** El hecho gana sobre el último intento; si no puede facturar y hay algo para hacer, se ofrece. */
+  const mostrarFalla = fallido && (!conectado || (accion !== null && !puedeFacturar));
+  const ambienteDelAlta: AmbienteAfip =
+    onboardingActual?.ambiente ?? ambienteObjetivo ?? estadoGeneral?.ambiente ?? 'prod';
+  /** Comprobar cambia el ambiente activo: como aviso al pie sólo se ofrece para el que ya está activo. */
+  const avisoConBotones =
+    accion !== null && (onboardingActual?.ambiente == null || onboardingActual.ambiente === estadoGeneral?.ambiente);
+
   /** SM-N55: sólo cuando el polling ya se detuvo -- durante un reintento (`poleando`) manda el sondeo. */
   const consultaNoDisponible =
     !poleando && !conectado && onboardingActual?.paso === PASO_CONSULTA_NO_DISPONIBLE;
@@ -678,8 +805,102 @@ export function PantallaAfipSetup() {
     fechaAMedias ||
     cuit !== base.cuit ||
     (Object.keys(CAMPOS_PERFIL_VACIOS) as (keyof CamposPerfil)[]).some((c) => camposPerfil[c] !== base.perfil[c]) ||
-    (usuarioArca !== '' && usuarioArca !== base.usuario) ||
+    puntoVentaManual !== '' ||
     claveArca !== '';
+
+  const enlaceClaveDeNuevo = (
+    <Pressable
+      testID="afip-arca-clave-de-nuevo"
+      accessibilityRole="link"
+      onPress={() => reintentarSinCambiarDatos(onboardingActual?.ambiente)}
+      style={pressableStyle([styles.enlace])}
+    >
+      <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base }}>
+        Escribir la clave de nuevo
+      </Text>
+    </Pressable>
+  );
+
+  /** El botón sale de `accion`, que decide el servidor. */
+  function accionesDeFalla() {
+    if (accion === 'comprobar') {
+      return (
+        <>
+          <FilaBotones
+            testID="afip-arca-progreso-botones"
+            botones={[
+              {
+                etiqueta: 'Comprobar de nuevo',
+                variante: 'primario',
+                testID: 'afip-arca-comprobar',
+                deshabilitado: enviandoArca,
+                onPress: () => void comprobarHandler(ambienteDelAlta),
+              },
+            ]}
+          />
+          {enlaceClaveDeNuevo}
+        </>
+      );
+    }
+    if (accion === 'punto_venta') {
+      return (
+        <>
+          {PASOS_PUNTO_DE_VENTA.map((paso) => (
+            <Text key={paso} style={{ color: tema.color.texto, fontSize: tema.tipo.base, lineHeight: 22 }}>
+              {paso}
+            </Text>
+          ))}
+          <CampoNumero
+            testID="afip-arca-punto-venta"
+            etiqueta="Punto de venta"
+            valor={puntoVentaManual}
+            onChange={setPuntoVentaManual}
+          />
+          <FilaBotones
+            testID="afip-arca-progreso-botones"
+            botones={[
+              {
+                etiqueta: 'Comprobar',
+                variante: 'primario',
+                testID: 'afip-arca-comprobar-punto',
+                deshabilitado: enviandoArca || puntoVentaManual.trim() === '',
+                onPress: () => void guardarPuntoYComprobar(ambienteDelAlta),
+              },
+            ]}
+          />
+        </>
+      );
+    }
+    // `clave`, o servidor anterior: `dato` → corregir (paso 1) · `servicio` → reintentar · sin causa → «Rehacer».
+    const directoALaClave = accion === 'clave' || onboardingActual?.causa === 'servicio';
+    return (
+      <FilaBotones
+        testID="afip-arca-progreso-botones"
+        botones={[
+          {
+            etiqueta:
+              accion === 'clave'
+                ? 'Escribir la clave de nuevo'
+                : onboardingActual?.causa === 'servicio'
+                  ? 'Reintentar'
+                  : onboardingActual?.causa === 'dato'
+                    ? 'Corregir mis datos'
+                    : 'Rehacer',
+            variante: 'primario',
+            testID: 'afip-arca-rehacer',
+            onPress: () =>
+              directoALaClave ? reintentarSinCambiarDatos(onboardingActual?.ambiente) : iniciarAltaPara(ambienteObjetivo),
+          },
+        ]}
+      />
+    );
+  }
+
+  const lineaErrorArca = errorArca ? (
+    <Text testID="afip-arca-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
+      {errorArca}
+    </Text>
+  ) : null;
 
   // -------------------------------------------------------------------------------------------
   // Render.
@@ -847,13 +1068,40 @@ export function PantallaAfipSetup() {
                   onParcial={setFechaAMedias}
                   error={erroresPerfil.inicio_actividades}
                 />
-                <CampoNumero
-                  testID="afip-perfil-punto-venta"
-                  etiqueta="Punto de venta"
-                  valor={camposPerfil.puntoVenta}
-                  onChange={(v) => actualizarCampoPerfil('puntoVenta', v)}
-                  error={erroresPerfil.punto_venta}
-                />
+                {puntoVentaServidor === undefined || puntoVentaAlAbrir !== null ? (
+                  <CampoNumero
+                    testID="afip-perfil-punto-venta"
+                    etiqueta="Punto de venta"
+                    valor={camposPerfil.puntoVenta}
+                    onChange={(v) => actualizarCampoPerfil('puntoVenta', v)}
+                    error={erroresPerfil.punto_venta}
+                  />
+                ) : puntoVentaServidor === null ? (
+                  <Text testID="afip-perfil-punto-venta-automatico" style={{ color: tema.color.textoTenue, fontSize: tema.tipo.base }}>
+                    Punto de venta: lo buscamos o lo creamos al vincular
+                  </Text>
+                ) : (
+                  <View style={styles.filaCuitBloqueado}>
+                    <Text testID="afip-perfil-punto-venta-actual" style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+                      Punto de venta: {puntoVentaServidor}
+                    </Text>
+                    <Pressable
+                      testID="afip-perfil-punto-venta-cambiar"
+                      accessibilityRole="button"
+                      onPress={() => {
+                        const actual = String(puntoVentaServidor);
+                        actualizarCampoPerfil('puntoVenta', actual);
+                        setBase((prev) => ({ ...prev, perfil: { ...prev.perfil, puntoVenta: actual } }));
+                        setPuntoVentaAlAbrir(actual);
+                      }}
+                      style={pressableStyle([styles.enlace])}
+                    >
+                      <Text style={{ color: tema.color.acentoTinta, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.base }}>
+                        Cambiar
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
 
                 {estadoPerfil === 'cargando' && (
                   <Text testID="afip-perfil-cargando" style={{ color: tema.color.textoTenue }}>
@@ -906,7 +1154,7 @@ export function PantallaAfipSetup() {
                 {poleando ||
                 pollTardando ||
                 consultaNoDisponible ||
-                (onboardingActual?.paso === 'fallido' && !conectado) ? (
+                mostrarFalla ? (
                   <View style={{ gap: tema.espacio.sm }} testID="afip-arca-progreso">
                     {consultaNoDisponible ? (
                       <>
@@ -933,7 +1181,7 @@ export function PantallaAfipSetup() {
                       <>
                         <Text testID="afip-arca-progreso-tardando" style={{ color: tema.color.texto }}>
                           Está tardando más de lo normal. El alta ante ARCA puede demorar varios minutos,
-                          pero esto ya superó los 10 minutos habituales.
+                          pero esto ya superó los 40 minutos.
                         </Text>
                         <FilaBotones
                           testID="afip-arca-progreso-botones"
@@ -951,49 +1199,34 @@ export function PantallaAfipSetup() {
                           ]}
                         />
                       </>
-                    ) : onboardingActual?.paso === 'fallido' ? (
+                    ) : fallido && !poleando ? (
                       <>
                         <Text testID="afip-arca-progreso-fallido" style={{ color: tema.color.peligro }}>
-                          {COPY_PASO_ONBOARDING.fallido}
-                          {onboardingActual.motivo ? ` ${onboardingActual.motivo}` : ''}
+                          {accion !== null
+                            ? (onboardingActual?.motivo ?? COPY_PASO_ONBOARDING.fallido)
+                            : `${COPY_PASO_ONBOARDING.fallido}${onboardingActual?.motivo ? ` ${onboardingActual.motivo}` : ''}`}
                         </Text>
-                        {/* SM-K3: de quién es el problema. Dos causas con el mismo mensaje hacen que se
-                            diagnostique la equivocada (corregir un dato que estaba bien, o reintentar sin
-                            parar un dato que sí estaba mal). Sin `causa` no se afirma ninguna. */}
-                        {onboardingActual.causa != null && (
+                        {/* SM-K3: de quién es el problema, sólo con un servidor que no manda `accion`. */}
+                        {accion === null && onboardingActual?.causa != null && (
                           <Text style={{ color: tema.color.textoTenue, fontSize: tema.tipo.chico }}>
                             {TEXTO_CAUSA_FALLO[onboardingActual.causa]}
                           </Text>
                         )}
-                        <FilaBotones
-                          testID="afip-arca-progreso-botones"
-                          botones={[
-                            // SM-K3: la acción sigue a la causa. `dato` → corregir (vuelve al paso 1);
-                            // `servicio` → reintentar con lo ya cargado; `desconocida`/sin causa → el
-                            // «Rehacer» de siempre, sin afirmar nada (no se degrada a `servicio` ante la duda).
-                            onboardingActual.causa === 'servicio'
-                              ? {
-                                  etiqueta: 'Reintentar',
-                                  variante: 'primario',
-                                  testID: 'afip-arca-rehacer',
-                                  onPress: reintentarSinCambiarDatos,
-                                }
-                              : {
-                                  etiqueta: onboardingActual.causa === 'dato' ? 'Corregir mis datos' : 'Rehacer',
-                                  variante: 'primario',
-                                  testID: 'afip-arca-rehacer',
-                                  onPress: () => iniciarAltaPara(ambienteObjetivo),
-                                },
-                          ]}
-                        />
+                        {accionesDeFalla()}
                       </>
                     ) : (
                       <>
+                        {avisoAlta != null && (
+                          <Text testID="afip-arca-progreso-aviso" style={{ color: tema.color.texto }}>
+                            {avisoAlta}
+                          </Text>
+                        )}
                         <Text testID="afip-arca-progreso-paso" style={{ color: tema.color.texto }}>
                           {copyPaso(onboardingActual?.paso ?? 'iniciado')}
                         </Text>
                       </>
                     )}
+                    {lineaErrorArca}
                   </View>
                 ) : !mostrarFormularioArca && conectado ? (
                   <View style={{ gap: tema.espacio.sm }} testID="afip-arca-conectado">
@@ -1001,15 +1234,22 @@ export function PantallaAfipSetup() {
                       Tu cuenta ya está vinculada con ARCA
                       {estadoGeneral?.ambiente ? ` en ${ETIQUETA_AMBIENTE[estadoGeneral.ambiente]}` : ''}.
                     </Text>
+                    {puedeFacturar && puntoVentaServidor != null && (
+                      <Text testID="afip-arca-conectado-punto-venta" style={{ color: tema.color.texto }}>
+                        Facturás con el punto de venta {puntoVentaServidor}.
+                      </Text>
+                    )}
                     {/* El intento que falló se informa, pero como nota al pie: lo que el usuario necesita
                         saber primero es que puede facturar. Sin esta línea el fallo desaparecería sin
                         dejar rastro, y quien acaba de tipear su clave merece saber que no prendió. */}
-                    {onboardingActual?.paso === 'fallido' && (
+                    {fallido && (
                       <Text testID="afip-arca-conectado-aviso-fallo" style={{ color: tema.color.textoTenue }}>
                         Tu último intento de vincular no se completó, pero la vinculación que ya tenías
-                        sigue funcionando.
+                        sigue funcionando.{accion !== null && onboardingActual?.motivo ? ` ${onboardingActual.motivo}` : ''}
                       </Text>
                     )}
+                    {fallido && avisoConBotones && accionesDeFalla()}
+                    {lineaErrorArca}
                     <FilaBotones
                       testID="afip-arca-conectado-botones"
                       botones={[
@@ -1084,25 +1324,14 @@ export function PantallaAfipSetup() {
 
                     {pasoArca === 3 && (
                       <View testID="afip-arca-paso-3" style={{ gap: tema.espacio.sm }}>
-                        <CampoTexto
-                          testID="afip-arca-usuario"
-                          etiqueta="Usuario de ARCA"
-                          valor={usuarioArca}
-                          onChange={setUsuarioArca}
-                          autoCapitalize="none"
-                        />
                         <CampoSecreto
                           testID="afip-arca-clave"
                           etiqueta="Clave fiscal"
                           valor={claveArca}
                           onChange={setClaveArca}
-                          aviso="Tu clave fiscal no se guarda. Se usa una sola vez para vincular tu cuenta con ARCA y se descarta."
+                          aviso={AVISO_CLAVE}
                         />
-                        {errorArca && (
-                          <Text testID="afip-arca-error" style={{ color: tema.color.peligro, fontSize: tema.tipo.chico }}>
-                            {errorArca}
-                          </Text>
-                        )}
+                        {lineaErrorArca}
                         <FilaBotones
                           testID="afip-arca-paso-3-botones"
                           botones={[
@@ -1116,7 +1345,7 @@ export function PantallaAfipSetup() {
                               etiqueta: enviandoArca ? 'Vinculando…' : 'Vincular',
                               variante: 'primario',
                               testID: 'afip-arca-vincular',
-                              deshabilitado: enviandoArca || usuarioArca.trim() === '' || claveArca === '',
+                              deshabilitado: enviandoArca || claveArca === '',
                               onPress: () => void vincularArcaHandler(),
                             },
                           ]}
@@ -1296,6 +1525,7 @@ export function PantallaAfipSetup() {
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   contenido: { flexGrow: 1 },
+  enlace: { alignSelf: 'flex-start', paddingVertical: 8 },
   etiquetaCuit: { fontSize: 10, letterSpacing: 1.2, textTransform: 'uppercase' },
   filaCuitBloqueado: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   chipsAmbiente: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

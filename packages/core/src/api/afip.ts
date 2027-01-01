@@ -292,7 +292,8 @@ export interface PerfilFiscal {
   ingresosBrutos: string;
   /** ISO `YYYY-MM-DD`. */
   inicioActividades: string;
-  puntoVenta: number;
+  /** `null` = todavía sin definir: lo busca o lo crea el alta (E1.176). */
+  puntoVenta: number | null;
   /** Archivar cada factura en el Drive del emprendedor. **Default `false`** — ver `normalizarPerfil`. */
   guardarEnDrive: boolean;
   /**
@@ -322,7 +323,20 @@ function leerCausaFallo(v: unknown): CausaFalloOnboarding | null {
  *  `desconocida` = no se pudo clasificar (NO se degrada a `servicio` «ante la duda»). */
 export type CausaFalloOnboarding = 'dato' | 'servicio' | 'desconocida';
 
+/** E1.177 · qué le toca hacer a la persona cuando el alta falló. Lo decide el servidor; la pantalla no
+ *  interpreta el motivo. Ausente/`null` = servidor anterior, o no hay nada que hacer. */
+export type AccionOnboarding = 'clave' | 'comprobar' | 'punto_venta';
+
+function leerAccion(v: unknown): AccionOnboarding | null {
+  return v === 'clave' || v === 'comprobar' || v === 'punto_venta' ? v : null;
+}
+
 export interface OnboardingProgreso {
+  accion?: AccionOnboarding | null;
+  /** Punto de venta con el que quedó (o se está comprobando) el alta. */
+  puntoVenta?: number | null;
+  /** Ambiente del alta: «comprobar» se pide para ése y no para otro. */
+  ambiente?: AmbienteAfip;
   paso: PasoOnboarding;
   motivo: string | null;
   /** Ausente/`null` = backend anterior al campo o alta sin fallo: no se afirma ninguna causa. */
@@ -345,6 +359,11 @@ export interface OnboardingProgreso {
 export type AmbienteAfip = 'dev' | 'prod';
 
 export interface EstadoAfip {
+  /**
+   * E1.177 · `null` = sin definir. 🔴 `undefined` NO es lo mismo: es un servidor anterior, que no manda la
+   * clave y guarda 1 si no recibe número, así que la pantalla tiene que mostrar el campo y mandarlo.
+   */
+  puntoVenta?: number | null;
   /**
    * El CUIT del emprendedor, resuelto por el backend con `primer_cuit()` cuando la llamada va sin
    * parámetro (desplegado el 2026-07-21).
@@ -481,7 +500,8 @@ export interface GuardarPerfilRequest {
   ingresosBrutos: string;
   /** ISO `YYYY-MM-DD`. */
   inicioActividades: string;
-  puntoVenta: number;
+  /** Ausente = no se manda: el servidor conserva el guardado. */
+  puntoVenta?: number;
   /** SM-N35 — `null`/ausente NO se manda: no mandar categoría sigue siendo válido (fail-soft). */
   categoriaMonotributo?: string | null;
 }
@@ -624,7 +644,7 @@ function normalizarPerfil(raw: {
   condicion_iva: string;
   ingresos_brutos: string;
   inicio_actividades: string;
-  punto_venta: number;
+  punto_venta: number | null;
   guardar_en_drive?: boolean;
   categoria_monotributo?: unknown;
 }): PerfilFiscal {
@@ -671,7 +691,7 @@ export async function guardarPerfil(perfil: GuardarPerfilRequest): Promise<ConDi
     condicion_iva: perfil.condicionIva,
     ingresos_brutos: perfil.ingresosBrutos,
     inicio_actividades: perfil.inicioActividades,
-    punto_venta: perfil.puntoVenta,
+    ...(perfil.puntoVenta != null ? { punto_venta: perfil.puntoVenta } : {}),
     // SM-N35: sólo si hay categoría válida. Omitirla es el estado por defecto y no rompe a nadie.
     ...(leerCategoriaMonotributo(perfil.categoriaMonotributo) != null
       ? { categoria_monotributo: perfil.categoriaMonotributo }
@@ -734,6 +754,35 @@ export async function conectarArca(
     const faltantes = faltantesDeDetail(detailCrudo(body));
     if (faltantes) throw new ErrorValidacionFiscal(faltantes);
   }
+  lanzarSiConflictoConMensaje(res.status, body);
+  return mapearErrorGenerico(res.status, body);
+}
+
+/** Un 409 con `mensaje` (`sin_perfil_fiscal`, `sin_certificado_afip`, `sin_punto_de_venta`) dice qué
+ *  falta: se muestra tal cual en vez del genérico. */
+function lanzarSiConflictoConMensaje(status: number, body: unknown): void {
+  const mensaje = status === 409 ? mensajeDeConflicto(body) : null;
+  if (mensaje) throw new ErrorValidacionFiscal([{ codigo: codigoDeConflicto(body) ?? '', campo: '', mensaje }]);
+}
+
+/** `POST /afip/comprobar` — vuelve a preguntarle a ARCA con lo ya guardado, sin pedir la clave. */
+export async function comprobarArca(params: {
+  cuit: string;
+  ambiente: AmbienteAfip;
+}): Promise<ConDisponibilidad<ConectarArcaResponse>> {
+  const res = await enviarAutenticado({
+    metodo: 'POST',
+    path: '/afip/comprobar',
+    headers: CABECERAS_JSON,
+    cuerpoJson: { cuit: params.cuit, ambiente: params.ambiente },
+  });
+  if (res.ok) {
+    const raw = (await res.json()) as { ok: boolean; workflow_id: string; mensaje: string };
+    return { status: 'ok', ok: raw.ok, workflowId: raw.workflow_id, mensaje: raw.mensaje };
+  }
+  if (res.status === 404 || res.status === 501) return { status: 'no_disponible' };
+  const body = await safeJson(res);
+  lanzarSiConflictoConMensaje(res.status, body);
   return mapearErrorGenerico(res.status, body);
 }
 
@@ -750,7 +799,18 @@ export async function estadoAfip(cuit?: string): Promise<ConDisponibilidad<Estad
       perfil_completo: boolean;
       puede_facturar: boolean;
       motivo_no_puede_facturar?: string | null;
-      onboarding: { paso: string; motivo: string | null; causa?: string | null; ws_autorizados: string[]; terminado: boolean; ok: boolean } | null;
+      onboarding: {
+        paso: string;
+        motivo: string | null;
+        causa?: string | null;
+        accion?: string | null;
+        punto_venta?: number | null;
+        ambiente?: string | null;
+        ws_autorizados: string[];
+        terminado: boolean;
+        ok: boolean;
+      } | null;
+      punto_venta?: number | null;
       // ⚠️ Los tres de abajo todavía NO los manda el backend (pedidos §2 y §3, verificado contra el
       // servicio vivo el 2026-07-21). Se leen igual, opcionales: cuando los suba, esta función los
       // propaga sola y la pantalla de Ajustes sale del modo degradado sin tocar una línea de UI.
@@ -776,11 +836,16 @@ export async function estadoAfip(cuit?: string): Promise<ConDisponibilidad<Estad
       ambiente: raw.ambiente,
       ambientesVinculados: raw.ambientes_vinculados,
       driveConectado: raw.drive_conectado,
+      puntoVenta: raw.punto_venta,
       onboarding: raw.onboarding
         ? {
             paso: raw.onboarding.paso as PasoOnboarding,
             motivo: raw.onboarding.motivo,
             causa: leerCausaFallo(raw.onboarding.causa),
+            accion: leerAccion(raw.onboarding.accion),
+            puntoVenta: raw.onboarding.punto_venta ?? null,
+            ambiente:
+              raw.onboarding.ambiente === 'dev' || raw.onboarding.ambiente === 'prod' ? raw.onboarding.ambiente : undefined,
             wsAutorizados: raw.onboarding.ws_autorizados,
             terminado: raw.onboarding.terminado,
             ok: raw.onboarding.ok,
