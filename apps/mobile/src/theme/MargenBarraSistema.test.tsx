@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { act, render, screen, fireEvent } from '@testing-library/react-native';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AccessibilityInfo, Dimensions, Keyboard, Platform, StyleSheet, Text } from 'react-native';
+import { Dimensions, Keyboard, Platform, StyleSheet, Text } from 'react-native';
 import * as Reanimated from 'react-native-reanimated';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,7 +15,7 @@ import { MargenBarraSistema, useMargenBarraSistema } from './MargenBarraSistema'
 import { ThemeProvider } from './ThemeProvider';
 import { SKINS, type NombreSkin } from './tokens';
 
-// E1.119 — la raíz le reserva lugar a la barra del sistema. E1.157 — y la barra se oculta según el ajuste.
+// E1.119 — la barra del sistema queda a la vista y la raíz le reserva lugar.
 
 const mockBarra = jest.fn((_props: { style?: string; hidden?: boolean }) => null);
 jest.mock('expo-navigation-bar', () => ({ NavigationBar: (props: { style?: string; hidden?: boolean }) => mockBarra(props) }));
@@ -42,13 +42,8 @@ function Sonda() {
 
 // Jest corre como iPhone, y el margen es sólo de Android.
 const plataforma = Platform.OS;
-const leerAjuste = jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled');
-const escucharAjuste = jest.spyOn(AccessibilityInfo, 'addEventListener');
 beforeEach(() => {
   Platform.OS = 'android';
-  mockBarra.mockClear();
-  leerAjuste.mockReset().mockResolvedValue(false);
-  escucharAjuste.mockReset().mockReturnValue({ remove: jest.fn() } as never);
 });
 afterEach(() => {
   Platform.OS = plataforma;
@@ -90,7 +85,7 @@ describe('MargenBarraSistema', () => {
     expect(screen.getByTestId('margen-real')).toHaveTextContent('0');
   });
 
-  it('el layout raíz lo monta: reserva el margen y oculta la barra con las animaciones prendidas', async () => {
+  it('el layout raíz lo monta: reserva el margen y pide la barra a la vista', async () => {
     const lib = require('react-native-safe-area-context').default ?? require('react-native-safe-area-context');
     const antes = lib.initialWindowMetrics.insets.bottom;
     lib.initialWindowMetrics.insets.bottom = 48;
@@ -99,7 +94,7 @@ describe('MargenBarraSistema', () => {
       await act(async () => new Promise((r) => setImmediate(r)));
       expect(reservas(screen.toJSON())).toContain(48);
       expect(screen.getByTestId('inset-adentro')).toHaveTextContent('0');
-      expect(mockBarra).toHaveBeenLastCalledWith({ style: 'dark', hidden: true });
+      expect(mockBarra).toHaveBeenLastCalledWith({ style: 'dark', hidden: false });
     } finally {
       lib.initialWindowMetrics.insets.bottom = antes;
     }
@@ -110,7 +105,7 @@ describe('BarraNavegacion', () => {
   it.each<[NombreSkin, string]>([
     ['claro', 'dark'],
     ['oscuro', 'light'],
-  ])('en la piel %s: botones %s y fondo del color de la piel', async (skin, style) => {
+  ])('en la piel %s: visible, botones %s y fondo del color de la piel', async (skin, style) => {
     await render(
       <ThemeProvider skinForzado={skin}>
         <MargenBarraSistema>
@@ -118,79 +113,23 @@ describe('BarraNavegacion', () => {
         </MargenBarraSistema>
       </ThemeProvider>,
     );
-    expect(mockBarra).toHaveBeenLastCalledWith({ style, hidden: true });
+    expect(mockBarra).toHaveBeenLastCalledWith({ style, hidden: false });
     const raiz = screen.toJSON() as unknown as Nodo;
     expect(StyleSheet.flatten(raiz.props.style as never)).toMatchObject({ backgroundColor: SKINS[skin].color.fondo });
   });
 
-  const barra = () => (
-    <ThemeProvider skinForzado="claro">
-      <BarraNavegacion />
-    </ThemeProvider>
-  );
-  const oculta = () => mockBarra.mock.lastCall?.[0].hidden;
-
-  it('mientras Android no contesta queda visible', async () => {
-    leerAjuste.mockReturnValue(new Promise(() => {}));
-    await render(barra());
-    expect(oculta()).toBe(false);
-  });
-
-  it('si la lectura del ajuste falla queda visible', async () => {
-    leerAjuste.mockRejectedValue(new Error('sin soporte'));
-    await render(barra());
-    expect(leerAjuste).toHaveBeenCalled();
-    expect(oculta()).toBe(false);
-  });
-
-  it.each([
-    [true, false],
-    [false, true],
-  ])('con las animaciones apagadas = %s, oculta = %s', async (apagadas, esperada) => {
-    leerAjuste.mockResolvedValue(apagadas);
-    await render(barra());
-    expect(oculta()).toBe(esperada);
-  });
-
-  const cambiarAjuste = (apagadas: boolean) =>
-    act(async () => {
-      for (const [evento, fn] of escucharAjuste.mock.calls as unknown as [string, (v: boolean) => void][]) {
-        if (evento === 'reduceMotionChanged') fn(apagadas);
-      }
-    });
-
-  it('cambia en vivo: apagar las animaciones la muestra y prenderlas la oculta', async () => {
-    await render(barra());
-    expect(oculta()).toBe(true);
-    await cambiarAjuste(true);
-    expect(oculta()).toBe(false);
-    await cambiarAjuste(false);
-    expect(oculta()).toBe(true);
-  });
-
-  it('un cambio en vivo no lo pisa la lectura inicial que llega tarde', async () => {
-    let contestar: (v: boolean) => void = () => {};
-    leerAjuste.mockReturnValue(new Promise<boolean>((r) => (contestar = r)));
-    await render(barra());
-    await cambiarAjuste(true);
-    await act(async () => contestar(false));
-    expect(oculta()).toBe(false);
-  });
-
-  it('🔴 un solo archivo toca la barra y la oculta sólo según el ajuste (E1.112: oculta puede comer toques)', () => {
+  it('🔴 nadie vuelve a pedir que se oculte la barra (E1.112: la oculta queda «fantasma» y come toques)', () => {
     const raiz = join(__dirname, '..', '..');
     const fuentes = ['app', 'src', 'plugins'].flatMap((dir) =>
       (readdirSync(join(raiz, dir), { recursive: true }) as string[])
         .filter((f) => /\.[jt]sx?$/.test(f) && !/\.test\./.test(f))
         .map((f) => join(dir, f)),
     );
-    // Un solo archivo toca la librería, con cualquier forma de importarla, y es el que decide según el ajuste.
+    // Un solo archivo toca la librería, con cualquier forma de importarla, y es el que la pide a la vista.
     const importan = fuentes.filter((f) => /['"`]expo-navigation-bar(\/[^'"`]*)?['"`]/.test(readFileSync(join(raiz, f), 'utf8')));
     expect(importan).toEqual([join('src', 'theme', 'BarraNavegacion.tsx')]);
     const unico = readFileSync(join(raiz, importan[0]!), 'utf8');
-    expect(unico.match(/\shidden=\{[^}]*\}|\shidden[\s/>]/g)).toEqual([' hidden={reducido === false}']);
-    expect(unico).toContain('const reducido = useMovimientoReducidoConocido();');
-    expect(unico).not.toMatch(/\.setHidden\(|setVisibilityAsync\(/);
+    expect(unico).not.toMatch(/\shidden(?!=\{false\})[\s=/>]|\.setHidden\(|setVisibilityAsync\(/);
 
     // La configuración nativa tampoco: ni el plugin con `hidden` ni la clave vieja de Expo.
     const { expo } = JSON.parse(readFileSync(join(raiz, 'app.json'), 'utf8'));
