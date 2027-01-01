@@ -8,7 +8,7 @@ describe('httpWeb — el corte de 20 s cubre también el cuerpo (E1.173)', () =>
 
   it('(ñ) si el cuerpo queda colgado, corta a los 20 s', async () => {
     vi.useFakeTimers();
-    global.fetch = vi.fn((_url: unknown, init?: { signal?: AbortSignal | null }) =>
+    globalThis.fetch = vi.fn((_url: unknown, init?: { signal?: AbortSignal | null }) =>
       Promise.resolve({
         ok: true,
         status: 200,
@@ -24,7 +24,7 @@ describe('httpWeb — el corte de 20 s cubre también el cuerpo (E1.173)', () =>
   });
 
   it('(ñ) un cuerpo que no es JSON falla recién cuando alguien lo pide', async () => {
-    global.fetch = vi.fn().mockImplementation(async () => ({ ok: false, status: 502, json: () => Promise.reject(new SyntaxError('no es JSON')) })) as unknown as typeof fetch;
+    globalThis.fetch = vi.fn().mockImplementation(async () => ({ ok: false, status: 502, json: () => Promise.reject(new SyntaxError('no es JSON')) })) as unknown as typeof fetch;
     const res = await pedir();
     expect(res.status).toBe(502);
     await expect(res.json()).rejects.toThrow('no es JSON');
