@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from temporalio import activity
@@ -18,6 +18,7 @@ import afip_factura_activities as act
 from afip_anulacion_workflow import AnulacionWorkflow
 from afip_factura_workflow import FacturaWorkflow
 from afip_gateway import AfipGateway, ErrorAfip, RechazoAfip
+from afip_comprobante_store import operacion_de
 from temporalio.exceptions import ApplicationError
 
 CUIT = "20111111112"
@@ -89,8 +90,38 @@ class Libro:
         self.filas: dict[tuple[int, int, int], dict] = {}
         self.pedidos: list[tuple[int, dict, bool]] = []
 
-    def anotar_pedido(self, *, nro, rechazado=False, **venta):
+    def anotar_pedido(self, *, nro, rechazado=False, descartado=False, idem_key=None, workflow_id=None,
+                      receptor_nombre="", **venta):
         self.pedidos.append((nro, venta, rechazado))
+        self.de_quien = [*getattr(self, "de_quien", []),
+                         (nro, venta, rechazado, descartado, idem_key, workflow_id, receptor_nombre)]
+
+    def pedidos_sin_resolver(self, *, ambiente):
+        saldo: dict[tuple, dict] = {}
+        for n, v, rechazado, descartado, clave, wf, nombre in getattr(self, "de_quien", []):
+            if clave and v["ambiente"] == ambiente and (v["tipo_cbte"], v["punto_venta"], n) not in self.filas:
+                p = saldo.setdefault((n, str(v), operacion_de(clave)), {
+                    "cuantos": 0, "descartado": False,
+                    "pedido": {**v, "nro": n, "operacion": operacion_de(clave), "idem_key": clave,
+                               "workflow_id": wf, "receptor_nombre": nombre, "avisado": [], "hace": timedelta(0)}})
+                p["cuantos"] += -1 if rechazado else 1
+                p["descartado"] = p["descartado"] or descartado
+        return [p["pedido"] for p in saldo.values() if p["cuantos"] > 0 and not p["descartado"]]
+
+    def anotar_recuperada(self, **numero):
+        pass
+
+    def anotar_avisado(self, **pedido):
+        pass
+
+    def anotar_vistas(self, **kw):
+        pass
+
+    def facturas_de_la_familia(self, *a, **kw):
+        return []
+
+    def recuperadas_sin_ver(self, **kw):
+        return []
 
     def nros_pedidos(self, **venta):
         saldo: dict[int, int] = {}
@@ -122,7 +153,7 @@ class Libro:
         propias = [x for x in iguales if idem_key and x[1].get("idem_key") == idem_key]
         i, f = (propias or iguales)[-1]
         return {"id": i, "punto_venta": f["punto_venta"], "nro": f["nro"],
-                "emitida_at": "2026-12-27T00:00:00+00:00", "propia": bool(propias)}
+                "emitida_at": "2026-12-27T00:00:00+00:00", "propia": bool(propias), "cuit": f["cuit"]}
 
     def nros_sin_registrar(self, *, cuit, tipo_cbte, punto_venta, desde, hasta, despues_de, tope,
                            ambiente=None):

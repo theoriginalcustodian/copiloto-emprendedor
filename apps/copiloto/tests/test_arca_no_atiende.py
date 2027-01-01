@@ -27,7 +27,7 @@ NUESTRA = ("Tuvimos un problema nuestro y no llegamos a pedirle nada a ARCA: no 
            "Probá de nuevo en unos minutos.")
 RECHAZO = "ARCA no aceptó el pedido y no se emitió nada: (11002) El punto de venta no está habilitado."
 SIN_CUENTA = "Tu cuenta de ARCA ya no está vinculada y no se emitió nada. Para emitir, volvé a vincularla."
-SIGUE = " Lo que cargaste sigue acá y podés reintentar."
+SIGUE = " Lo que cargaste sigue acá y podés reintentar: no sale dos veces."
 
 
 class Flujo:

@@ -1139,6 +1139,39 @@ def motivo_factura_repetida(punto_venta: int, nro: int) -> str:
             "Si es otra venta, emití otra igual; si era la misma, cancelá ésta.")
 
 
+_SI_ES_OTRA = "Si ésta es otra venta, emitila; si es la misma, cancelá ésta."
+
+
+def _nombrar(f: dict, cuit: str | None = None) -> str:
+    return (f"la {f['punto_venta']:05d}-{f['nro']:08d}"
+            + (f" del {f['fecha_emision']:%d/%m/%Y}" if f.get("fecha_emision") else "")
+            + (f", por ${f['total']}" if f.get("total") else "")
+            + (f" a {f['receptor_nombre']}" if f.get("receptor_nombre") else "")
+            + (f", con el CUIT {f['cuit']}" if cuit and f.get("cuit") not in (None, cuit) else ""))
+
+
+def motivo_puede_ser_la_misma(recuperadas: list[dict], familia: list[dict], igual: dict | None, cuit: str) -> str:
+    """La pregunta antes de emitir, cuando ésta puede ser la misma venta que otra ya facturada."""
+    partes = ["Todavía no emitimos ésta."]
+    for facturas, que in ((recuperadas, "Había salido y ARCA no nos lo había confirmado"),
+                          (familia, "Ya tiene factura el presupuesto que se corrigió"),
+                          ([igual] if igual else [], "Ya emitiste una igual")):
+        if facturas:
+            partes.append(f"{que}: {'; '.join(_nombrar(f, cuit) for f in reversed(facturas))}.")
+    return " ".join([*partes, _SI_ES_OTRA])
+
+
+def motivo_sin_respuesta(pedidos: list[dict]) -> str:
+    """La pregunta cuando ARCA ya no contesta por una factura que quedó en duda."""
+    return ("Todavía no emitimos ésta. Quedó en duda y ARCA ya no nos deja consultarla: "
+            f"{'; '.join(_nombrar(p) for p in pedidos)}. Fijate en la página de ARCA si salió. {_SI_ES_OTRA}")
+
+
+def arca_lo_rechazo(mensaje: str) -> bool:
+    """¿Contestó ARCA que no tiene o no deja ver ese comprobante, y no es que falló el servicio?"""
+    return re.search(r": \((\d{5}|602)\) ", mensaje) is not None
+
+
 # Lo que antepone el gateway cuando falla al pedir el último número; detrás va lo que llegó.
 _PEDIDO_DEL_NUMERO = "no se pudo obtener el último comprobante: "
 # El código cuenta sólo si abre el mensaje de ARCA: en otro lado, es parte de una página de error.
@@ -1176,6 +1209,14 @@ def motivo_de_no_emision(activity_type: str, tipo: str | None, detalle: str, *,
         return "factura_recuperada", (
             f"No emitimos otra: la factura {detalle}, con el mismo documento e importe, ya había salido "
             "y la agregamos a tus comprobantes. Si igual querés otra, cargala de nuevo y confirmá que es otra venta.")
+    if tipo == "FacturaRecuperadaDistinta":
+        return "factura_recuperada", (
+            f"No emitimos ésta: de este mismo pedido ya había salido la factura {detalle}, y la agregamos a tus "
+            "comprobantes. Si no es la que querías, anulala desde ahí y volvé a facturar.")
+    if tipo == "FacturaYaAnulada":
+        return "factura_recuperada", (
+            f"No emitimos ésta: de este mismo pedido ya había salido la factura {detalle}, y después se anuló. "
+            "Para emitir otra, volvé a facturar desde el principio.")
     if tipo == "ComprobantePorRevisar":
         return "comprobante_por_revisar", (
             f"No emitimos {comprobante} porque no pudimos asegurar que no exista ya: {detalle}. "
