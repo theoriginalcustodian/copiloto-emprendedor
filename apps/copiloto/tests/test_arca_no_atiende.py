@@ -3,17 +3,31 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from datetime import timedelta
 
 import pytest
 from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
-from temporalio.worker import Replayer, Worker
+from temporalio.worker import Replayer, UnsandboxedWorkflowRunner, Worker
 
 import afip_factura_activities as act
+import afip_factura_workflow as wf
 from afip_factura_workflow import FacturaWorkflow
-from afip_rules import motivo_de_no_iniciada
+from afip_gateway import ErrorAfip
+from afip_rules import motivo_de_no_emision, motivo_de_no_iniciada
 from test_dos_notas_de_credito import CUIT, emitir, factura, mundo  # noqa: F401 - fixture
 from test_factura_en_duda import HOY, PERFIL, facturas
+
+
+ARCA_CAIDA = ("ARCA no está respondiendo. Es un problema de su servicio, no de Odobi ni de tu factura. "
+              "No se emitió nada. Puede tardar horas en volver.")
+SIN_COMUNICACION = ("No pudimos comunicarnos con ARCA y no se emitió nada. No es por los datos de tu factura. "
+                    "El servicio puede tardar horas en volver.")
+NUESTRA = ("Tuvimos un problema nuestro y no llegamos a pedirle nada a ARCA: no se emitió nada. "
+           "Probá de nuevo en unos minutos.")
+RECHAZO = "ARCA no aceptó el pedido y no se emitió nada: (11002) El punto de venta no está habilitado."
+SIN_CUENTA = "Tu cuenta de ARCA ya no está vinculada y no se emitió nada. Para emitir, volvé a vincularla."
+SIGUE = " Lo que cargaste sigue acá y podés reintentar."
 
 
 class Flujo:
@@ -38,7 +52,7 @@ class Flujo:
         return self.ver(lambda e: e["terminado"])
 
 
-async def con_factura(guion, reserva=act.reservar_numero_comprobante):
+async def con_factura(guion, reserva=act.reservar_numero_comprobante, **del_worker):
     @activity.defn(name="cargar_contexto_factura")
     async def contexto(*a) -> dict:
         return {"tiene_certificado": True, "perfil": PERFIL}
@@ -50,7 +64,7 @@ async def con_factura(guion, reserva=act.reservar_numero_comprobante):
     async with await WorkflowEnvironment.start_time_skipping() as env:
         async with Worker(env.client, task_queue="q", workflows=[FacturaWorkflow],
                           activities=[contexto, pdf, act.emitir_comprobante, reserva,
-                                      act.buscar_emision_registrada]):
+                                      act.buscar_emision_registrada], **del_worker):
             i = uuid.uuid4().hex
             h = await env.client.start_workflow(FacturaWorkflow.run, args=["t", CUIT, i], id=i, task_queue="q")
             await h.signal("cargar_cliente", {"nombre": "X", "tipo_doc": 96, "nro_doc": "30111222"})
@@ -144,14 +158,12 @@ async def test_d_al_confirmar_de_nuevo_el_aviso_se_va_aunque_despues_la_frene_ot
     await con_factura(guion)
 
 
-@pytest.mark.parametrize("detalle,dice", [
-    ("no se pudo obtener el último comprobante: (11002) No habilitado\n<html>resto", "no se emitió nada: (11002) No habilitado"),
-    ("no se pudo obtener el último comprobante: <html>Ref (48213) gateway</html>", "No pudimos comunicarnos"),
-    ('no se pudo obtener el último comprobante: {"message": "(11002) x", "Auth": "y"}', "No pudimos comunicarnos"),
-    ("no se pudo obtener el último comprobante: (502) Error interno", "No pudimos comunicarnos")])
-def test_d_el_codigo_cuenta_solo_si_abre_el_mensaje_de_arca(detalle, dice):
-    aviso = motivo_de_no_iniciada(None, detalle)
-    assert dice in aviso and "html" not in aviso and "Auth" not in aviso
+@pytest.mark.parametrize("llego,dice", [
+    ("(11002) No habilitado\n<html>resto", "ARCA no aceptó el pedido y no se emitió nada: (11002) No habilitado."),
+    ("<html>Ref (48213) gateway</html>", SIN_COMUNICACION),
+    ('{"message": "(501) x", "Auth": "y"}', SIN_COMUNICACION)])
+def test_d_el_codigo_cuenta_solo_si_abre_el_mensaje_de_arca(llego, dice):
+    assert motivo_de_no_iniciada("ErrorAfip", "no se pudo obtener el último comprobante: " + llego) == dice
 
 
 @pytest.mark.asyncio
@@ -231,3 +243,73 @@ async def test_f_si_el_worker_se_corta_mientras_espera_sigue_igual(mundo):
             assert await f.espera(1) == antes and facturas(arca) == []
             assert (await f.confirmar(antes["token_confirmacion"]))["aceptado"]
             assert (await f.fin())["estado"] == "entregada" and facturas(arca) == [1]
+
+
+def falla_arca(texto):
+    def romper(arca, cred, mp):
+        def f(*a):
+            raise Exception(texto)
+        mp.setattr(arca, "getLastVoucher", f)
+    return romper
+
+
+def falta_la_clave_del_proveedor(arca, cred, mp):
+    def f(*a, **k):
+        raise ErrorAfip("falta AFIP_ACCESS_TOKEN en el env")
+    mp.setattr(act, "_gateway_factory", f)
+
+
+def falla_nuestra_base(arca, cred, mp):
+    def f(*a, **k):
+        raise RuntimeError("no hay conexión con la base")
+    mp.setattr(cred, "get", f)
+
+
+def sin_cuenta(arca, cred, mp):
+    mp.setattr(cred, "valor", None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("romper,texto", [
+    (falla_arca("(500) Error interno"), ARCA_CAIDA),
+    (falla_arca("(501) Error interno de base de datos"), ARCA_CAIDA),
+    (falla_arca("(502) Error interno"), ARCA_CAIDA),
+    (falla_arca("Los servidores de ARCA están congestionados, probá más tarde"), ARCA_CAIDA),
+    (falla_arca("Invalid XML"), SIN_COMUNICACION),
+    (falta_la_clave_del_proveedor, NUESTRA),
+    (falla_nuestra_base, NUESTRA),
+    (falla_arca("(11002) El punto de venta no está habilitado."), RECHAZO),
+    (sin_cuenta, SIN_CUENTA),
+], ids=["500", "501", "502", "congestion", "sin-comunicacion", "sin-clave", "nuestra-base", "rechazo", "sin-cuenta"])
+async def test_h_el_aviso_dice_de_quien_es_la_falla(mundo, romper, texto):
+    arca, _, cred = mundo
+
+    async def guion(f):
+        token = (await f.espera())["token_confirmacion"]
+        with pytest.MonkeyPatch.context() as mp:
+            romper(arca, cred, mp)
+            await f.confirmar(token)
+            assert (await f.espera(1))["aviso_no_salio"] == texto + SIGUE
+    await con_factura(guion)
+
+
+@pytest.mark.asyncio
+async def test_h_si_se_agota_el_tiempo_no_se_culpa_a_nadie(mundo, monkeypatch):
+    monkeypatch.setattr(wf, "TIMEOUT_CORTO", timedelta(seconds=1))
+
+    @activity.defn(name="reservar_numero_comprobante")
+    async def cuelga(*a) -> dict:
+        await asyncio.sleep(3)
+        return {}
+
+    async def guion(f):
+        await f.confirmar((await f.espera())["token_confirmacion"])
+        assert (await f.espera(1))["aviso_no_salio"] == SIN_COMUNICACION + SIGUE
+    await con_factura(guion, reserva=cuelga, workflow_runner=UnsandboxedWorkflowRunner())
+
+
+def test_h_la_anulacion_no_habla_de_lo_cargado():
+    codigo, texto = motivo_de_no_emision(
+        "reservar_numero_comprobante", "ErrorAfip", "no se pudo obtener el último comprobante: (501) x",
+        comprobante="la nota de crédito", repetir="Probá de nuevo")
+    assert (codigo, texto) == ("emision_no_iniciada", ARCA_CAIDA)

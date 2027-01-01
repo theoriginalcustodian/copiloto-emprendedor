@@ -1139,17 +1139,32 @@ def motivo_factura_repetida(punto_venta: int, nro: int) -> str:
             "Si es otra venta, emití otra igual; si era la misma, cancelá ésta.")
 
 
-# El código abre el mensaje de ARCA, detrás de lo que antepone el gateway. En otro lado, es parte de una página de error.
-_RECHAZO_DE_ARCA = re.compile(r"[^:(]+: (\((?:\d{5}|600|601)\) [^\r\n]+)")
+# Lo que antepone el gateway cuando falla al pedir el último número; detrás va lo que llegó.
+_PEDIDO_DEL_NUMERO = "no se pudo obtener el último comprobante: "
+# El código cuenta sólo si abre el mensaje de ARCA: en otro lado, es parte de una página de error.
+_RECHAZO_DE_ARCA = re.compile(r"\((?:\d{5}|600|601)\) [^\r\n]+")
+# Con éstos consta que la falla es de ARCA y no del pedido.
+_ARCA_CAIDA = re.compile(r"\((?:500|501|502)\)")
 
 
 def motivo_de_no_iniciada(tipo: str | None, detalle: str) -> str:
-    """No se llegó a pedir el comprobante. Un código de ARCA quiere decir que atiende: no es un corte."""
+    """No se llegó a pedir el comprobante. Dice de quién es la falla, y sólo culpa a ARCA cuando consta.
+
+    `tipo` None es que no hubo error de la activity: se agotó el tiempo."""
     if tipo == "SinCertificado":
         return "Tu cuenta de ARCA ya no está vinculada y no se emitió nada. Para emitir, volvé a vincularla."
-    if rechazo := _RECHAZO_DE_ARCA.match(detalle):
-        return f"ARCA no aceptó el pedido y no se emitió nada: {rechazo[1]}"
-    return "No pudimos comunicarnos con ARCA y no se emitió nada. Puede tardar horas en volver: probá más tarde."
+    if tipo == "ErrorAfip" and detalle.startswith(_PEDIDO_DEL_NUMERO):
+        mensaje = detalle.removeprefix(_PEDIDO_DEL_NUMERO)
+        if _ARCA_CAIDA.match(mensaje) or "Los servidores de ARCA están congestionados" in mensaje:
+            return ("ARCA no está respondiendo. Es un problema de su servicio, no de Odobi ni de tu factura. "
+                    "No se emitió nada. Puede tardar horas en volver.")
+        if rechazo := _RECHAZO_DE_ARCA.match(mensaje):
+            return f"ARCA no aceptó el pedido y no se emitió nada: {rechazo[0].rstrip('. ')}."
+    elif tipo is not None:
+        return ("Tuvimos un problema nuestro y no llegamos a pedirle nada a ARCA: no se emitió nada. "
+                "Probá de nuevo en unos minutos.")
+    return ("No pudimos comunicarnos con ARCA y no se emitió nada. No es por los datos de tu factura. "
+            "El servicio puede tardar horas en volver.")
 
 
 def motivo_de_no_emision(activity_type: str, tipo: str | None, detalle: str, *,

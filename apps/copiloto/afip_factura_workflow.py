@@ -585,7 +585,8 @@ class FacturaWorkflow:
 
     def _esperar_de_nuevo(self, exc: ActivityError) -> None:
         causa = exc.cause
-        self._aviso_no_salio = motivo_de_no_iniciada(self._tipo_de(exc), getattr(causa, "message", "") or "")
+        motivo = motivo_de_no_iniciada(self._tipo_de(exc), getattr(causa, "message", "") or "")
+        self._aviso_no_salio = f"{motivo} Lo que cargaste sigue acá y podés reintentar."
         self._intentos_sin_salir += 1
         self._confirmado = False
         self._estado = EstadoFactura.BORRADOR       # de EMITIENDO `_recalcular` no sale
