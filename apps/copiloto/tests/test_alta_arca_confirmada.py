@@ -338,10 +338,9 @@ def test_x_lo_de_otra_cuenta_no_confirma(g):
     g.anotar(True)
     g.facturar()
     creds = {"cert": g.cert, "ambiente": "prod"}
-    # El almacén de la otra sobre la conexión de ésta: sin el filtro por cuenta, RLS no lo taparía.
-    for conexion in (g.cuenta, g.ajena):
-        assert g.store(g.ajena, conexion).comprobacion(CUIT, creds, 9)["confirmado"] is False
-    assert g.store(g.ajena, g.cuenta).comprobacion(CUIT, creds, 1)["resultado"] is None
+    # El almacén de la otra sobre la conexión de ésta: ahí RLS deja ver lo de ésta y sólo el filtro lo tapa.
+    cruzado = g.store(g.ajena, g.cuenta).comprobacion(CUIT, creds, 1)
+    assert cruzado == {"confirmado": False, "resultado": None}
 
 
 @CON_BASE
