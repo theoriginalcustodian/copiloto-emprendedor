@@ -189,11 +189,19 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
         actual, condicion = int(perfil["punto_venta"] or 0), perfil["condicion_iva"]
         listo = {"ok": True, "motivo": None, "ambiente": ambiente, "ws_autorizados": ["wsfe"]}
         gateway = _gateway_factory(cuit, ambiente)
+        activo = lambda: (almacen.get(cuit) or {}).get("ambiente")
+        al_empezar = activo()
+
+        def sin_cambios() -> bool:
+            """El alta tarda minutos: si la persona cambió de ambiente en el medio, vale el que eligió."""
+            return activo() in (al_empezar, ambiente, None)
+
         guardada = almacen.get(cuit, ambiente)
         estado = _como_anda(cuit, ambiente, guardada, actual)
         renovar = estado in (NO_ANDA, NO_SE_SABE) or _por_vencer(guardada)
         if estado == ANDA and not renovar:
-            almacen.activar(cuit, ambiente)
+            if sin_cambios():
+                almacen.activar(cuit, ambiente)
             return listo
 
         nueva = None
@@ -207,7 +215,7 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
 
         def guardar() -> None:
             almacen.save(cuit, cert=nueva["cert"], key=nueva["key"], ambiente=ambiente,
-                         ws_autorizados=nueva["ws_autorizados"])
+                         ws_autorizados=nueva["ws_autorizados"], activar=sin_cambios())
 
         protegida = estado in (ANDA, NO_SE_SABE)    # hay algo que puede estar facturando
         if nueva and not protegida:
@@ -234,7 +242,8 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
         # Si la persona cambió el número mientras tanto, vale el suyo.
         if punto != actual and not perfiles.set_punto_venta(cuit, punto, esperado=actual):
             activity.logger.info("el punto de venta cambió durante el alta: queda el de la persona")
-        almacen.activar(cuit, ambiente)     # se factura con el ambiente que se acaba de vincular
+        if sin_cambios():
+            almacen.activar(cuit, ambiente)     # se factura con el ambiente que se acaba de vincular
         return listo
     finally:
         del clave

@@ -326,6 +326,23 @@ def test_habilitado_activa_el_ambiente_vinculado(monkeypatch, puntos):
     assert cred.activo[CUIT] == "prod"
 
 
+@pytest.mark.parametrize("dias", [300, 10], ids=["sin-renovar", "renovando"])
+def test_el_alta_no_cambia_el_ambiente_si_la_persona_lo_cambio_en_el_medio(monkeypatch, dias):
+    proveedor = Proveedor((pv(3),))
+    handoff, cred, _, _ = cuenta_que_factura(monkeypatch, proveedor, dias=dias)
+    cred.save(CUIT, cert="C", key="d", ambiente="dev", ws_autorizados=["wsfe"])
+    cred.activar(CUIT, "prod")
+    original = proveedor.getLastVoucher
+
+    def la_persona_pasa_a_pruebas(punto, tipo):
+        cred.activar(CUIT, "dev")
+        return original(punto, tipo)
+
+    proveedor.getLastVoucher = la_persona_pasa_a_pruebas
+    assert alta(handoff)["ok"] is True
+    assert cred.activo[CUIT] == "dev"
+
+
 def test_la_comprobacion_no_cambia_el_ambiente_que_eligio_la_persona(monkeypatch):
     handoff, cred, _, _ = cuenta_que_factura(monkeypatch, Proveedor((pv(3),)))
     cred.save(CUIT, cert="C", key="d", ambiente="dev", ws_autorizados=["wsfe"])
