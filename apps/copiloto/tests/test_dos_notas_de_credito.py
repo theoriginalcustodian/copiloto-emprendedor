@@ -89,8 +89,17 @@ class Libro:
         self.filas: dict[tuple[int, int, int], dict] = {}
         self.pedidos: list[tuple[int, dict, bool]] = []
 
-    def anotar_pedido(self, *, nro, rechazado=False, **venta):
+    def anotar_pedido(self, *, nro, rechazado=False, idem_key=None, receptor_nombre="", **venta):
         self.pedidos.append((nro, venta, rechazado))
+        self.de_quien = [*getattr(self, "de_quien", []), (nro, venta, rechazado, idem_key, receptor_nombre)]
+
+    def pedidos_sin_resolver(self, idem_key, *, ambiente):
+        saldo = {}
+        for n, v, rechazado, clave, nombre in getattr(self, "de_quien", []):
+            if clave == idem_key and v["ambiente"] == ambiente and (v["tipo_cbte"], v["punto_venta"], n) not in self.filas:
+                previo = saldo.setdefault((n, str(v)), [0, {**v, "nro": n, "receptor_nombre": nombre}])
+                previo[0] += -1 if rechazado else 1
+        return [p for cuantos, p in saldo.values() if cuantos > 0]
 
     def nros_pedidos(self, **venta):
         saldo: dict[int, int] = {}

@@ -28,6 +28,9 @@ class StoreEspia:
     def nros_pedidos(self, **kw):
         return []
 
+    def pedidos_sin_resolver(self, *a, **kw):
+        return []
+
     def anotar_pedido(self, **kw):
         pass
 

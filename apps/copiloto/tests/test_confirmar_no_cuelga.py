@@ -151,6 +151,9 @@ async def test_el_comprobante_adoptado_devuelve_su_vencimiento_de_cae(monkeypatc
         def nros_pedidos(self, **kw):
             return []
 
+        def pedidos_sin_resolver(self, *a, **kw):
+            return []
+
         def anotar_pedido(self, **kw):
             pass
 

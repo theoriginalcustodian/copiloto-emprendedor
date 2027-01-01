@@ -8,6 +8,7 @@ Aislamiento: filtro explícito por `cliente_id` en cada query (el worker usa el 
 """
 from __future__ import annotations
 
+import re
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -38,6 +39,16 @@ _ID_DEL_NUMERO = (f"(SELECT id FROM {_TABLE} WHERE {_NUMERO} AND {_VISIBLES} {_P
 
 class ComprobanteDeOtroPedido(RuntimeError):
     """La factura que se quiso registrar ya está en el libro a nombre de otro pedido."""
+
+
+def operacion_de(idem_key: str) -> str:
+    """La venta detrás de la clave: refacturar un presupuesto le cambia el `-r`, y sigue siendo el mismo."""
+    return re.sub(r"^(presu-[0-9]+)-r[0-9]+$", r"\1", idem_key)
+
+
+# Un número pedido sigue sin respuesta mientras no se hayan rechazado todos sus pedidos. Cada fila de
+# `emision` es un pedido o su rechazo: el número cuenta si hay más pedidos que rechazos.
+_SIN_RESPUESTA = "HAVING count(*) > 2 * count(*) FILTER (WHERE (e.datos->>'rechazado')::boolean)"
 
 
 class AfipComprobanteStore:
@@ -215,7 +226,8 @@ class AfipComprobanteStore:
         return "|".join(str(v) for v in (cuit, tipo_cbte, punto_venta, ambiente or "", int(doc_tipo or 0),
                                          int(doc_nro or 0), dos_decimales(total)))
 
-    def anotar_pedido(self, *, nro: int, rechazado: bool = False, **venta) -> None:
+    def anotar_pedido(self, *, nro: int, rechazado: bool = False, idem_key: str | None = None,
+                      receptor_nombre: str = "", **venta) -> None:
         """Deja escrito, ANTES de pedirle la factura a ARCA, con qué número se le pide; y después, con
         `rechazado`, si ARCA contestó que ese pedido no lo tomó.
 
@@ -224,7 +236,10 @@ class AfipComprobanteStore:
         """
         with closing(self._conn_factory()) as conn, conn.cursor() as cur:
             registrar_evento(cur, self._cid, entidad_tipo="emision", entidad_id=self._pedido(**venta),
-                             evento="creado", datos={"nro": nro, "rechazado": rechazado})
+                             evento="creado", datos={
+                                 "nro": nro, "rechazado": rechazado, "idem_key": idem_key and operacion_de(idem_key),
+                                 "receptor_nombre": receptor_nombre, **venta,
+                                 "total": dos_decimales(venta["total"])})
 
     def nros_pedidos(self, **venta) -> list[int]:
         """Los números con los que ya se pidió una factura igual y que no están en el libro, del más viejo
@@ -237,10 +252,27 @@ class AfipComprobanteStore:
                 f"AND NOT EXISTS (SELECT 1 FROM {_TABLE} c WHERE c.cliente_id=e.cliente_id AND c.cuit=%s "
                 f"AND c.tipo_cbte=%s AND c.punto_venta=%s AND c.ambiente IS NOT DISTINCT FROM %s "
                 f"AND c.nro=(e.datos->>'nro')::bigint) GROUP BY n "
-                f"HAVING count(*) > 2 * count(*) FILTER (WHERE (e.datos->>'rechazado')::boolean) ORDER BY n",
+                f"{_SIN_RESPUESTA} ORDER BY n",
                 (self._cid, self._pedido(**venta), venta["cuit"], venta["tipo_cbte"], venta["punto_venta"],
                  venta["ambiente"]))
             return [int(f[0]) for f in cur.fetchall()]
+
+    def pedidos_sin_resolver(self, idem_key: str, *, ambiente: str | None) -> list[dict]:
+        """Lo que ESTA operación ya le pidió a ARCA y no se sabe si salió, del más viejo al más nuevo, aunque
+        después hayan cambiado el cliente o el importe. De cada uno, lo anotado con el primer pedido."""
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
+            cur.execute(
+                f"SELECT (array_agg(e.datos ORDER BY e.id))[1] FROM uc_factory.copiloto_eventos e "
+                f"WHERE e.cliente_id=%s AND e.entidad_tipo='emision' AND e.evento='creado' "
+                f"AND e.datos->>'idem_key'=%s AND e.datos->>'ambiente' IS NOT DISTINCT FROM %s "
+                f"AND NOT EXISTS (SELECT 1 FROM {_TABLE} c WHERE c.cliente_id=e.cliente_id "
+                f"AND c.cuit=e.datos->>'cuit' AND c.tipo_cbte=(e.datos->>'tipo_cbte')::int "
+                f"AND c.punto_venta=(e.datos->>'punto_venta')::int AND c.nro=(e.datos->>'nro')::bigint "
+                f"AND c.ambiente IS NOT DISTINCT FROM e.datos->>'ambiente') "
+                f"GROUP BY e.entidad_id, e.datos->>'nro' "
+                f"{_SIN_RESPUESTA} ORDER BY min(e.id)",
+                (self._cid, operacion_de(idem_key), ambiente))
+            return [f[0] for f in cur.fetchall()]
 
     def por_idem_key(self, idem_key: str, *, ambiente: str | None = None) -> dict | None:
         """Dedup: ¿esta misma operación ya emitió un comprobante?

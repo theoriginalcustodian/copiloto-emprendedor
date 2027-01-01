@@ -88,7 +88,7 @@ SIN_REINTENTO_ARCHIVADO = RetryPolicy(maximum_attempts=1)
 
 # Con éstas la activity ya miró el libro: no hay nada más que buscar. `SinCertificado` no está, porque
 # sale antes de mirarlo y puede tocarle al reintento de una que ya salió.
-FALLAS_QUE_YA_DICEN = ("RechazoAfip", "FacturaRecuperada", "ComprobantePorRevisar")
+FALLAS_QUE_YA_DICEN = ("RechazoAfip", "FacturaRecuperada", "FacturaRecuperadaDistinta", "ComprobantePorRevisar")
 
 TEMPLATE_POR_TIPO = {11: "invoice-c", 6: "invoice-b", 1: "invoice-a"}
 
@@ -586,7 +586,7 @@ class FacturaWorkflow:
     def _esperar_de_nuevo(self, exc: ActivityError) -> None:
         causa = exc.cause
         motivo = motivo_de_no_iniciada(self._tipo_de(exc), getattr(causa, "message", "") or "")
-        self._aviso_no_salio = f"{motivo} Lo que cargaste sigue acá y podés reintentar."
+        self._aviso_no_salio = f"{motivo} Lo que cargaste sigue acá y podés reintentar: no sale dos veces."
         self._intentos_sin_salir += 1
         self._confirmado = False
         self._estado = EstadoFactura.BORRADOR       # de EMITIENDO `_recalcular` no sale
