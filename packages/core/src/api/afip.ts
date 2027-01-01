@@ -265,6 +265,10 @@ export interface EstadoFacturaResp {
   motivoCodigo: MotivoCodigo | null;
   /** Con valor, el servidor NO emitió y pregunta si es otra venta. `null`/ausente en cualquier otro caso. */
   repetida?: FacturaRepetida | null;
+  /** Cuántas veces se confirmó y no se pudo ni pedir el número: no salió y volvió a esperar. Ausente = 0. */
+  intentosSinSalir?: number;
+  /** Por qué no salió la última vez, mientras espera que se confirme de nuevo. */
+  avisoNoSalio?: string | null;
   /**
    * 🔴 **Flag EXPLÍCITO del workflow ("no voy a escribir nada más"), no una lista de estados.**
    * Cortar el polling por `estado` falla en los dos bordes y el backend ya los pagó: la factura se
@@ -855,6 +859,8 @@ interface EstadoFacturaRaw {
   motivo: string | null;
   motivo_codigo?: string | null;
   repetida?: { id: number; punto_venta: number; nro: number; emitida_at: string; token: string } | null;
+  intentos_sin_salir?: number;
+  aviso_no_salio?: string | null;
   terminado: boolean;
 }
 
@@ -909,6 +915,8 @@ function normalizarEstadoFactura(raw: EstadoFacturaRaw): EstadoFacturaResp {
     repetida: raw.repetida
       ? { id: raw.repetida.id, puntoVenta: raw.repetida.punto_venta, nro: raw.repetida.nro, emitidaAt: raw.repetida.emitida_at, token: raw.repetida.token }
       : null,
+    intentosSinSalir: raw.intentos_sin_salir,
+    avisoNoSalio: raw.aviso_no_salio,
     terminado: raw.terminado,
   };
 }
@@ -1644,6 +1652,18 @@ export function textoDeRepetida(estado: EstadoFacturaResp | null | undefined): s
   return estado.motivoCodigo === 'factura_repetida' && estado.motivo?.trim() ? estado.motivo : MOTIVO_REPETIDA;
 }
 
+/** ¿Un intento posterior a `antes` no salió? Distingue «volvió a esperar» de una lectura atrasada. */
+export function noSalioDesde(estado: EstadoFacturaResp, antes: Pick<EstadoFacturaResp, 'intentosSinSalir'> | null): boolean {
+  // Sin mirar en qué paso quedó: si entretanto venció una fecha, vuelve a pedir un dato y no a esperar.
+  return (
+    !confirmacionTomada(estado) && estado.estado !== 'cancelada' && (estado.intentosSinSalir ?? 0) > (antes?.intentosSinSalir ?? 0)
+  );
+}
+
+function noSalio(estado: EstadoFacturaResp): ConfirmarResultado {
+  return { emitida: false, motivo: estado.avisoNoSalio ?? undefined, estado };
+}
+
 function frenada(estado: EstadoFacturaResp): ConfirmarResultado {
   return { emitida: false, cambio: true, motivo: textoDeRepetida(estado)!, estado };
 }
@@ -1709,6 +1729,7 @@ export async function confirmarConTokenFresco(facturaId: string, vista: FacturaA
     const estado = await releerTrasConfirmar(facturaId);
     if (estado && confirmacionTomada(estado)) return { emitida: true, estado }; // entró, acá o en otro lado
     if (estado && repetidaSinVer(estado, mandada)) return frenada(estado); // entró y el servidor la frenó
+    if (estado && noSalioDesde(estado, previo)) return noSalio(estado);
     if (motivo !== null) return { emitida: false, motivo, estado };
     if (estado?.estado === 'cancelada') {
       return { emitida: false, motivo: estado.motivo?.trim() ? estado.motivo : MOTIVO_CANCELADA, estado };
@@ -1720,6 +1741,7 @@ export async function confirmarConTokenFresco(facturaId: string, vista: FacturaA
   if (!posterior) return { emitida: true };
 
   if (repetidaSinVer(posterior, mandada)) return frenada(posterior);
+  if (noSalioDesde(posterior, previo)) return noSalio(posterior);
 
   if (posterior.estado === 'esperando_confirmacion') {
     if (aceptado === true) return { emitida: true }; // la lectura llegó atrasada

@@ -12,6 +12,7 @@ import {
   cancelarFactura,
   conectarArca,
   confirmarConTokenFresco,
+  noSalioDesde,
   confirmarFactura,
   cambiarAmbiente,
   crearFactura,
@@ -992,6 +993,54 @@ describe('afip.ts', () => {
       const segunda = await confirmarConTokenFresco('f-1', res.estado!); // ya la vio: ahora sí
       expect(segunda.cambio).toBeUndefined();
       expect(enviadas()).toHaveLength(1);
+    });
+
+    describe('si ARCA no atiende, vuelve a esperar (E1.173)', () => {
+      const AVISO = 'No pudimos comunicarnos con ARCA. Lo que cargaste sigue acá.';
+      const noSalio = (intentos: number) =>
+        actual({ token_confirmacion: `tok-${intentos}`, aviso_no_salio: AVISO, intentos_sin_salir: intentos });
+
+      it('leída después de confirmar: no salió y lo dice; la siguiente manda el token nuevo', async () => {
+        const vista = await mostrada();
+        let lecturas = 0;
+        responder = (p) => respuesta(200, p.metodo === 'POST' ? { aceptado: true } : ++lecturas === 1 ? actual() : noSalio(1));
+        const res = await confirmarConTokenFresco('f-1', vista);
+        expect(res).toMatchObject({ emitida: false, motivo: AVISO });
+        expect(res.enDuda).toBeUndefined();
+        expect(res.estado!.avisoNoSalio).toBe(AVISO);
+        await confirmarConTokenFresco('f-1', res.estado!);
+        expect(JSON.stringify(enviadas().at(-1))).toContain('tok-1');
+      });
+
+      it('se perdió la respuesta de confirmar: tampoco queda en duda', async () => {
+        const vista = await mostrada();
+        let lecturas = 0;
+        responder = (p) => (p.metodo === 'POST' ? respuesta(503, {}) : respuesta(200, ++lecturas === 1 ? actual() : noSalio(1)));
+        const res = await confirmarConTokenFresco('f-1', vista);
+        expect(res).toMatchObject({ emitida: false, motivo: AVISO });
+        expect(res.enDuda).toBeUndefined();
+      });
+
+      it('una lectura atrasada, con los mismos intentos, no dice que no salió', async () => {
+        responder = () => respuesta(200, noSalio(1));
+        const vista = await estadoFactura('f-1');
+        responder = (p) => respuesta(200, p.metodo === 'POST' ? { aceptado: true } : noSalio(1));
+        expect((await confirmarConTokenFresco('f-1', vista)).emitida).toBe(true);
+      });
+
+      it('si además venció una fecha y volvió a pedir un dato, igual se sabe que no salió', async () => {
+        const vista = await mostrada();
+        let lecturas = 0;
+        responder = (p) =>
+          respuesta(200, p.metodo === 'POST' ? { aceptado: true } : ++lecturas === 1 ? actual() : { ...noSalio(1), estado: 'borrador', token_confirmacion: null });
+        expect(await confirmarConTokenFresco('f-1', vista)).toMatchObject({ emitida: false, motivo: AVISO });
+      });
+
+      it('un servidor anterior no manda el campo: todo como antes', async () => {
+        const vista = await mostrada();
+        expect(vista.intentosSinSalir).toBeUndefined();
+        expect(noSalioDesde(vista, null)).toBe(false);
+      });
     });
 
     it('sólo otra fecha de servicio: no confirma', async () => {
