@@ -563,7 +563,8 @@ export function TarjetaFacturaPropuesta({
 
             {noSalio != null && (
               <Text
-                testID={`${testID}-no-salio`}
+                // Literal, como en web: así lo ve el control de paridad. Nadie pasa otro `testID` a esta tarjeta.
+                testID="factura-propuesta-no-salio"
                 accessibilityRole="alert"
                 style={{ color: tema.color.texto, fontSize: tema.tipo.base }}
               >
