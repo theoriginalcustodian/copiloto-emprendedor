@@ -13,6 +13,8 @@ import {
   ETIQUETA_EMITIR_OTRA,
   ETIQUETA_ERA_LA_MISMA,
   ETIQUETA_REINTENTAR,
+  textoDeAmbiente,
+  type AmbienteAfip,
   etiquetaCondicionIva,
   FACTURA_EMITIENDO,
   facturaSalio,
@@ -108,7 +110,11 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   const [frenada, setFrenada] = useState<EstadoFacturaResp | null>(null);
   const [cancelando, setCancelando] = useState(false);
   const [eraLaMisma, setEraLaMisma] = useState(false);
-  const vista = frenada == null ? propuesta : { ...propuesta, repetida: frenada.repetida };
+  /** El ambiente que dice la tarjeta; `null` hasta la primera lectura. */
+  const [ambiente, setAmbiente] = useState<AmbienteAfip | null>(null);
+  /** Ya se miró una vez, bien o mal: antes no se dice nada del ambiente. */
+  const [miro, setMiro] = useState(false);
+  const vista = { ...propuesta, ambiente, ...(frenada == null ? {} : { repetida: frenada.repetida }) };
 
   /** La lectura con la que se confirmó, o la primera: contra ella se sabe si un intento no salió. */
   const recuerdo = useRef<EstadoFacturaResp | null>(null);
@@ -117,6 +123,7 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   /** El servidor no emitió: la tarjeta vuelve a preguntar. */
   function preguntar(leida: EstadoFacturaResp) {
     recuerdo.current = leida;
+    setAmbiente(leida.ambiente ?? null);
     setFrenada(leida);
     setEnDuda(false);
     setMotivo(null);
@@ -133,6 +140,7 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
       .then((leida) => {
         if (cancelado || !vale()) return;
         recuerdo.current ??= leida;
+        setAmbiente(leida.ambiente ?? null);
         if (confirmacionTomada(leida)) {
           setComprobante((previo) => previo ?? leida);
           setEstado('emitida');
@@ -147,6 +155,9 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
         // 404: terminó hace rato y ya no se puede consultar. Cualquier otra falla deja la tarjeta como estaba.
         if (cancelado || !(error instanceof ApiError) || error.status !== 404) return;
         setEstado((previo) => (previo === 'mostrando' ? 'no_disponible' : previo));
+      })
+      .finally(() => {
+        if (!cancelado) setMiro(true);
       });
     return () => {
       cancelado = true;
@@ -322,6 +333,9 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
         setEnDuda(false);
         setComprobante(res.estado ?? null);
         setEstado('emitida');
+      } else if (res.otroAmbiente && res.estado) {
+        preguntar(res.estado);
+        if (!res.estado.avisoNoSalio) setMotivo(res.motivo ?? null);
       } else if (res.cambio) {
         setCambio(true);
         setMotivo('Esta factura cambió después de este mensaje. Revisala en Facturación antes de emitirla.');
@@ -433,6 +447,12 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
         <p className="propuesta-card__factura-total" data-testid="factura-propuesta-total">
           Total: {propuesta.total}
         </p>
+
+        {lista && miro && (
+          <p className="propuesta-card__aviso" data-testid={`factura-propuesta-ambiente-${ambiente ?? 'desconocido'}`}>
+            {textoDeAmbiente(ambiente)}
+          </p>
+        )}
 
         {frenada?.avisoNoSalio && !enviando && !enDuda && (
           <p className="propuesta-card__aviso" data-testid="factura-propuesta-no-salio" role="alert">

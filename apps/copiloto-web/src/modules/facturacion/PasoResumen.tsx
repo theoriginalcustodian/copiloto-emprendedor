@@ -7,6 +7,7 @@ import {
   ETIQUETA_ERA_LA_MISMA,
   ETIQUETA_REINTENTAR,
   ETIQUETA_REINTENTAR_REAL,
+  textoDeAmbiente,
   textoDeRepetida,
   formatearFechaLarga,
   formatearCantidad,
@@ -104,7 +105,8 @@ export function PasoResumen({
     try {
       const resultado = await onConfirmar();
       // La pregunta por repetida ya se muestra aparte: no se repite como aviso.
-      const yaALaVista = resultado.motivo != null && (resultado.motivo === textoDeRepetida(resultado.estado) || resultado.motivo === resultado.estado?.avisoNoSalio);
+      const yaALaVista = resultado.motivo != null && (resultado.motivo === textoDeRepetida(resultado.estado) || resultado.motivo === resultado.estado?.avisoNoSalio ||
+          (resultado.otroAmbiente === true && !!resultado.estado?.avisoNoSalio));
       if (!resultado.emitida && !yaALaVista) {
         setAvisoNoOp(resultado.motivo ?? 'los datos cambiaron, revisá el resumen antes de confirmar');
       }
@@ -138,11 +140,7 @@ export function PasoResumen({
         data-testid={`${testID}-aviso-ambiente`}
       >
         <p data-testid={`${testID}-ambiente-${ambiente ?? 'desconocido'}`}>
-          {ambiente === 'prod'
-            ? 'Producción: esto emite un comprobante fiscal REAL a tu nombre. Anularlo requiere una nota de crédito.'
-            : ambiente === 'dev'
-              ? 'Homologación: es una factura de prueba, sin efecto fiscal.'
-              : 'No pudimos confirmar si tu cuenta está en Homologación (prueba, sin efecto fiscal) o Producción (comprobante fiscal real). Revisá Ajustes antes de confirmar.'}
+          {textoDeAmbiente(ambiente)}
         </p>
       </div>
 

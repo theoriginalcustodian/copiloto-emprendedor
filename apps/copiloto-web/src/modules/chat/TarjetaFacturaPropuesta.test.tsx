@@ -235,7 +235,7 @@ describe('TarjetaFacturaPropuesta', () => {
     expect(screen.getByTestId('factura-propuesta-emitir')).toHaveTextContent(/^Emitir la factura$/);
     fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
 
-    expect(mockConfirmar).toHaveBeenCalledWith('presu-12', propuesta());
+    expect(mockConfirmar).toHaveBeenCalledWith('presu-12', { ...propuesta(), ambiente: null });
     await waitFor(() => expect(screen.getByTestId('factura-propuesta-emitida')).toBeInTheDocument());
     expect(screen.getByTestId('factura-propuesta-emitida')).toHaveTextContent('Factura emitida.');
   });

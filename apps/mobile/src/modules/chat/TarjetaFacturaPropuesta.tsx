@@ -25,10 +25,12 @@ import {
   guardarItem,
   MOTIVO_CAMBIO,
   MOTIVO_EN_DUDA,
+  MOTIVO_OTRO_AMBIENTE,
   seSupoQueNoSalio,
   quitarItemYLeer,
   setCliente,
   setDatosVenta,
+  textoDeAmbiente,
   textoDeRepetida,
   tituloDeFacturaNoEmitida,
   type ChatMessage,
@@ -324,11 +326,17 @@ export function TarjetaFacturaPropuesta({
     try {
       const fresca = await consultarEstadoFactura(facturaId);
       const cambio = lectura == null || firmaDeEstado(fresca) !== firmaDeEstado(lectura);
+      // Sin lectura previa la tarjeta decía «no pudimos confirmar»: eso es lo mostrado.
+      const otroAmbiente = (lectura?.ambiente ?? null) !== (fresca.ambiente ?? null);
       aplicar(fresca);
       if (cambio) {
         // Si lo que cambió es que la frenó por repetida, la pregunta ya lo dice.
         const recienFrenada = textoDeRepetida(fresca) != null && fresca.repetida?.id !== lectura?.repetida?.id;
-        if (!recienFrenada) setMotivo(MOTIVO_CAMBIO);
+        if (!recienFrenada) {
+          if (!otroAmbiente) setMotivo(MOTIVO_CAMBIO);
+          // El aviso del servidor ya dice que no salió: no se repite.
+          else if (!fresca.avisoNoSalio) setMotivo(MOTIVO_OTRO_AMBIENTE);
+        }
         return;
       }
       recuerdo.current = fresca;
@@ -339,7 +347,12 @@ export function TarjetaFacturaPropuesta({
       if (res.emitida) {
         setAceptada(fresca.repetida?.id ?? null);
         marcarEmitida();
-      } else if (res.motivo == null || (res.motivo !== textoDeRepetida(res.estado) && res.motivo !== res.estado?.avisoNoSalio)) {
+      } else if (
+        res.motivo == null ||
+        (res.motivo !== textoDeRepetida(res.estado) &&
+          res.motivo !== res.estado?.avisoNoSalio &&
+          !(res.otroAmbiente && res.estado?.avisoNoSalio))
+      ) {
         setMotivo(res.motivo ?? 'No pudimos emitirla. Revisá el resumen antes de reintentar.');
       }
     } catch (error) {
@@ -557,6 +570,18 @@ export function TarjetaFacturaPropuesta({
               </FilaResumen>
             ))}
           </FranjaDatos>
+        )}
+
+        {/* En qué ambiente sale, arriba de los botones. Antes de la primera lectura no se afirma nada. */}
+        {lista && leyo && (
+          <View style={{ paddingVertical: 12, borderTopWidth: 1, borderColor: linea }}>
+            <Text
+              testID={`factura-propuesta-ambiente-${lectura?.ambiente ?? 'desconocido'}`}
+              style={{ color: lectura?.ambiente === 'prod' ? tema.color.peligro : tema.color.texto, fontSize: tema.tipo.chico }}
+            >
+              {textoDeAmbiente(lectura?.ambiente)}
+            </Text>
+          </View>
         )}
 
         {(lectura != null && lectura.faltantes.length > 0) || motivo != null || noSalio != null || lista ? (

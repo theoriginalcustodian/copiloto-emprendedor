@@ -36,8 +36,11 @@ import {
   obtenerComprobante,
   SinCertificadoError,
   crearTurno,
+  MOTIVO_OTRO_AMBIENTE,
+  firmaDeEstado,
 } from './afip';
 import { configurarApi } from './config';
+import { servidorRepetida, tokensDePrueba } from './facturaRepetida.fake';
 import { ApiError, SesionCambiadaError } from './errors';
 import type { HttpPort, PeticionHttp, RespuestaHttp } from './http';
 import type { AlmacenTokens } from './tokens';
@@ -590,6 +593,7 @@ describe('afip.ts', () => {
         motivo: null,
         motivoCodigo: null,
         repetida: null,
+        ambiente: null,
         terminado: true,
       });
     });
@@ -1175,6 +1179,7 @@ describe('afip.ts', () => {
           motivo: null,
           motivoCodigo: null,
           repetida: null,
+          ambiente: null,
           terminado: false,
         },
       });
@@ -1806,5 +1811,53 @@ describe('afip.ts — alta en ARCA con punto de venta y comprobación (E1.177)',
       (e: unknown) => e,
     )) as ErrorValidacionFiscal;
     expect(err.faltantes[0]?.mensaje).toBe('Primero guardá tus datos fiscales.');
+  });
+});
+
+describe('el ambiente que se mostró (E1.181)', () => {
+  function montar(ambiente: unknown) {
+    const s = servidorRepetida();
+    s.freno = null;
+    Object.assign(s.estado, { ambiente });
+    configurarApi({ http: s.http, tokens: tokensDePrueba });
+    return s;
+  }
+
+  it.each([['dev', 'dev'], ['prod', 'prod'], ['test', null], ['', null], [undefined, null], [null, null]])(
+    'normaliza %j a %j',
+    async (crudo, esperado) => {
+      montar(crudo);
+      expect((await estadoFactura('f-1')).ambiente).toBe(esperado);
+    },
+  );
+
+  it('cambia la firma del estado', async () => {
+    const s = montar('dev');
+    const antes = await estadoFactura('f-1');
+    Object.assign(s.estado, { ambiente: 'prod' });
+    expect(firmaDeEstado(await estadoFactura('f-1'))).not.toBe(firmaDeEstado(antes));
+  });
+
+  it.each([['dev', 'prod'], ['prod', 'dev'], [null, 'prod'], ['dev', null]])(
+    'mostraba %s y es %s: no hay ningún pedido de confirmar',
+    async (mostrado, actual) => {
+      const s = montar(mostrado);
+      const vista = await estadoFactura('f-1');
+      Object.assign(s.estado, { ambiente: actual });
+      const res = await confirmarConTokenFresco('f-1', vista);
+      expect(res).toMatchObject({ emitida: false, otroAmbiente: true, motivo: MOTIVO_OTRO_AMBIENTE });
+      expect(res.estado?.ambiente ?? null).toBe(actual);
+      expect(s.confirmados).toEqual([]);
+    },
+  );
+
+  it('ya tomada desde otro lado: dice emitida aunque el ambiente difiera', async () => {
+    const s = montar('dev');
+    const vista = await estadoFactura('f-1');
+    Object.assign(s.estado, { ambiente: 'prod', estado: 'emitiendo', token_confirmacion: null });
+    const res = await confirmarConTokenFresco('f-1', vista);
+    expect(res.emitida).toBe(true);
+    expect(res.otroAmbiente).toBeUndefined();
+    expect(s.confirmados).toEqual([]);
   });
 });
