@@ -391,12 +391,29 @@ def test_arca_no_contesta_no_emite(m):  # noqa: F811
 def test_un_rechazo_al_consultar_la_serie_en_la_que_se_va_a_emitir_no_emite(m):  # noqa: F811
     _perdida(m)
     arca = m.arca["prod"]
+    real = arca.getVoucherInfo
 
-    def rechazo(*_):
+    def rechazo_una_vez(*_):                                 # si no frenara, la consulta siguiente contestaría
+        arca.getVoucherInfo = real
         raise Exception("(10015) algo")
-    arca.getVoucherInfo = rechazo
+    arca.getVoucherInfo = rechazo_una_vez
     with pytest.raises(ErrorAfip):
-        pedir(m, factura(7.0), "otra")
+        pedir(m, factura(7.0), "otra", intentos=1)
+    assert facturas(arca) == [1]
+
+
+def test_una_falla_de_comunicacion_en_otra_serie_no_emite(m):  # noqa: F811
+    _perdida(m)
+    arca = m.arca["prod"]
+    ultimo = arca.getLastVoucher
+
+    def ultimo_de(pv, t):
+        if pv == 1:
+            raise Exception("timeout")
+        return ultimo(pv, t)                                 # la consulta por el número solo sí contestaría
+    arca.getLastVoucher = ultimo_de
+    with pytest.raises(ErrorAfip):
+        pedir(m, factura(7.0), "otra", pv=2)
     assert facturas(arca) == [1]
 
 
