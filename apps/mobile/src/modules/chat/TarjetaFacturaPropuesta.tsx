@@ -327,6 +327,8 @@ export function TarjetaFacturaPropuesta({
       }
       recuerdo.current = fresca;
       const res = await confirmarConTokenFresco(facturaId, fresca);
+      // Mientras se esperaba, otra lectura ya vio que este intento no salió: lo que vuelve es más viejo.
+      if (recuerdo.current !== fresca) return;
       if (res.enDuda) huboDuda.current = true;
       if (res.estado) aplicar(res.estado);
       if (res.emitida) {
@@ -477,7 +479,7 @@ export function TarjetaFacturaPropuesta({
   const lista = (lectura?.faltantes ?? propuesta.faltantes).length === 0;
   const apagados = ocupado || !leyo;
   // Mientras se vuelve a emitir, o sin saber si entró, no se afirma que no salió.
-  const noSalio = !enviando && motivo !== MOTIVO_EN_DUDA ? (lectura?.avisoNoSalio ?? null) : null;
+  const noSalio = !enviando && !huboDuda.current ? (lectura?.avisoNoSalio ?? null) : null;
 
   const documento = receptor != null && receptor.tipoDoc !== TIPO_DOC_CONSUMIDOR_FINAL ? receptor.nroDoc : null;
   const nombreCliente = (
@@ -566,6 +568,7 @@ export function TarjetaFacturaPropuesta({
                 // Literal, como en web: así lo ve el control de paridad. Nadie pasa otro `testID` a esta tarjeta.
                 testID="factura-propuesta-no-salio"
                 accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
                 style={{ color: tema.color.texto, fontSize: tema.tipo.base }}
               >
                 {noSalio}

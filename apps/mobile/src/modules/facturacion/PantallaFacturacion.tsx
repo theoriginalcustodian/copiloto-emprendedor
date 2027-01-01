@@ -527,6 +527,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
           const noSalio = noSalioDesde(nuevo, estadoFacturaActual);
           if (mirandoDuda && !frenada && !noSalio && !confirmacionTomada(nuevo) && nuevo.estado !== 'cancelada') return;
           if (frenada || noSalio) setFacturaEnDuda(null);
+          if (noSalio) noSalieron.current = nuevo;
           setEstadoFacturaActual(nuevo);
         })
         .catch(() => {
@@ -681,9 +682,11 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     [facturaId, anotar, verPasoGuardado, estadoFacturaActual],
   );
 
+  const noSalieron = useRef<EstadoFacturaResp | null>(null);
   const confirmarYEmitir = useCallback(async (): Promise<ConfirmarResultado> => {
     if (!facturaId || !estadoFacturaActual) return { emitida: false, motivo: 'no hay una factura activa' };
     let resultado: ConfirmarResultado;
+    noSalieron.current = null;
     try {
       resultado = await confirmarConTokenFresco(facturaId, estadoFacturaActual);
     } catch (error) {
@@ -692,6 +695,8 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     }
     // Se puede salir con «‹ Volver» y empezar otra mientras se confirma: si ya se muestra otra, no se toca nada.
     if (!vivo.current || facturaALaVista.current !== facturaId) return resultado;
+    const ya = noSalieron.current as EstadoFacturaResp | null;
+    if (ya) return { emitida: false, motivo: ya.avisoNoSalio ?? undefined, estado: ya };
     if (resultado.enDuda) setFacturaEnDuda(facturaId);
     if (resultado.estado && noSalioDesde(resultado.estado, estadoFacturaActual)) setFacturaEnDuda(null);
     if (resultado.estado) {
@@ -866,6 +871,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
             <View
               testID="facturacion-no-salio"
               accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
               style={{
                 backgroundColor: tema.color.superficieAlta,
                 borderColor: tema.color.borde,
@@ -891,6 +897,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
             onGuardarCliente={guardarClienteYActualizar}
             onConfirmar={confirmarYEmitir}
             onCancelar={cancelarYActualizar}
+            enDuda={enDuda}
             eraLaMisma={facturaId !== null && eraLaMisma === facturaId}
             onEditar={setPasoEdicion}
             onVolverResumen={() => setPasoEdicion(null)}
@@ -1064,6 +1071,7 @@ interface PasoActivoProps {
   onConfirmar: () => Promise<ConfirmarResultado>;
   onCancelar: () => Promise<void>;
   eraLaMisma: boolean;
+  enDuda: boolean;
   onEditar: (paso: PasoEditable) => void;
   onVolverResumen: () => void;
   onNuevaFactura: () => void;
@@ -1091,6 +1099,7 @@ function PasoActivo({
   onConfirmar,
   onCancelar,
   eraLaMisma,
+  enDuda,
   onEditar,
   onVolverResumen,
   onNuevaFactura,
@@ -1139,6 +1148,7 @@ function PasoActivo({
       return (
         <PasoResumen
           estado={estado}
+          enDuda={enDuda}
           ambiente={ambienteActivo}
           datosVenta={estado.datosVenta ?? datosVentaLocal}
           cliente={estado.receptor ?? clienteLocal}

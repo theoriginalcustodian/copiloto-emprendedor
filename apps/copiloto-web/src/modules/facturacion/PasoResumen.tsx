@@ -62,6 +62,7 @@ function documentoDe({ tipoDoc, nroDoc }: ReceptorInput): string {
  */
 export interface PasoResumenProps {
   estado: EstadoFacturaResp;
+  enDuda?: boolean;
   /** `null` = el backend no informó el ambiente. Ver el docstring de arriba: no se asume ninguno. */
   ambiente: AmbienteAfip | null;
   datosVenta: DatosVentaInput | null;
@@ -74,6 +75,7 @@ export interface PasoResumenProps {
 
 export function PasoResumen({
   estado,
+  enDuda = false,
   ambiente,
   datosVenta,
   cliente,
@@ -199,7 +201,7 @@ export function PasoResumen({
       )}
 
       {/* Mientras se vuelve a emitir, o sin saber si entró, no se afirma que no salió. */}
-      {estado.avisoNoSalio && !enviando && avisoNoOp !== MOTIVO_EN_DUDA && (
+      {estado.avisoNoSalio && !enviando && !enDuda && avisoNoOp !== MOTIVO_EN_DUDA && (
         <div className="paso-resumen__aviso-ambiente paso-resumen__aviso-ambiente--desconocido" data-testid={`${testID}-no-salio`} role="alert">
           <p>{estado.avisoNoSalio}</p>
         </div>
