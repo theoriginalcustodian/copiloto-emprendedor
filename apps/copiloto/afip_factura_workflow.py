@@ -43,6 +43,7 @@ with workflow.unsafe.imports_passed_through():
         condicion_emisor_soportada,
         determinar_tipo_comprobante,
         motivo_de_no_emision,
+        motivo_de_no_iniciada,
         motivo_factura_repetida,
         perfil_desde_dict,
         puede_emitir,
@@ -121,6 +122,12 @@ class FacturaWorkflow:
         # E1.118: la factura igual por la que se frenó, y el contenido que se comparó contra ella.
         self._repetida: dict | None = None
         self._contenido_repetida: tuple | None = None
+        # Cuántas veces se confirmó y no se pudo ni pedir el número. Distingue «volvió a esperar porque no salió» de una
+        # lectura atrasada, y cambia el token: una confirmación vieja que llega tarde no emite.
+        self._intentos_sin_salir = 0
+        # Por qué no salió la última. Va aparte de `motivo`, que pisan la pregunta por repetida, un dato rechazado o
+        # un toque viejo: el aviso sigue siendo cierto hasta que se confirme otra vez.
+        self._aviso_no_salio = ""
         # "El workflow no va a cambiar nada más", que NO es lo mismo que "el estado es terminal".
         # Derivar `terminado` del estado fallaba en los dos bordes: la factura se marca ENTREGADA
         # ANTES de archivarse en Drive (el cliente cortaba el polling y nunca veía el dato de Drive),
@@ -171,6 +178,8 @@ class FacturaWorkflow:
             "motivo": self._motivo,
             "motivo_codigo": self._motivo_codigo,
             "repetida": repetida,
+            "intentos_sin_salir": self._intentos_sin_salir,
+            "aviso_no_salio": None if self._cancelado or self._fin else self._aviso_no_salio or None,
             # `_fin`, no el estado: ver el comentario de `__init__`. El cliente poletea hasta que esto
             # sea True, así que tiene que significar "ya no falta nada", no "el estado suena final".
             "terminado": self._fin,
@@ -284,6 +293,7 @@ class FacturaWorkflow:
             return self._avisar("token_desactualizado",
                                 "la confirmación no corresponde a los datos actuales; revisá el resumen")
         self._confirmado = True
+        self._aviso_no_salio = ""
         self._motivo = self._motivo_codigo = None        # un rechazo anterior ya no vale
         return None
 
@@ -434,6 +444,12 @@ class FacturaWorkflow:
                 if self._tipo_de(exc) == "FacturaRepetida":
                     self._volver_a_preguntar(exc.cause.details[0])
                     continue
+                # No se llegó a pedir nada, sea por lo que sea: vuelve a esperar, con lo cargado, a que la persona
+                # confirme otra vez. Nunca se reintenta sola. `patched`: las que ya terminaron así se leen igual.
+                if (exc.activity_type == "reservar_numero_comprobante"
+                        and workflow.patched("seguir-si-arca-no-atiende")):
+                    self._esperar_de_nuevo(exc)
+                    continue
                 emision, falla = None, exc
                 # `patched`: consultar una factura cerrada repite su historia, y las viejas no tienen este paso.
                 if (isinstance(nro_reservado, dict) and self._tipo_de(exc) not in FALLAS_QUE_YA_DICEN
@@ -567,6 +583,15 @@ class FacturaWorkflow:
         self._estado = EstadoFactura.BORRADOR       # de EMITIENDO `_recalcular` no sale
         self._recalcular()
 
+    def _esperar_de_nuevo(self, exc: ActivityError) -> None:
+        causa = exc.cause
+        motivo = motivo_de_no_iniciada(self._tipo_de(exc), getattr(causa, "message", "") or "")
+        self._aviso_no_salio = f"{motivo} Lo que cargaste sigue acá y podés reintentar."
+        self._intentos_sin_salir += 1
+        self._confirmado = False
+        self._estado = EstadoFactura.BORRADOR       # de EMITIENDO `_recalcular` no sale
+        self._recalcular()
+
     def _contenido(self) -> tuple:
         return self._borrador.receptor, tuple(self._borrador.items)
 
@@ -604,6 +629,8 @@ class FacturaWorkflow:
             partes.append(self._borrador.datos_venta.fecha.isoformat())
         if self._repetida:
             partes.append(f"repetida-{self._repetida['id']}")     # el token anterior deja de valer
+        if self._intentos_sin_salir:
+            partes.append(f"intento-{self._intentos_sin_salir}")
         return ":".join(partes)
 
     def _total(self) -> Decimal:

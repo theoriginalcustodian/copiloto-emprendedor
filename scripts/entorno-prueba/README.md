@@ -42,7 +42,7 @@ el ingreso se ven en `http://127.0.0.1:<puerto web + 2>`.
 | Modelo | Reglas fijas por frase («gasté…», «factur…»). «falla del modelo» da error y «respuesta lenta» tarda 8 s |
 | Voz | El texto de `UC_ENTORNO_DIR/voz.txt` |
 | Foto de ticket | El JSON de `UC_ENTORNO_DIR/ticket.json` |
-| ARCA | CAE que empieza con `99`. Con `rechazo` o `caida` en `UC_ENTORNO_DIR/arca_falla.txt`, falla. Producción está prohibida |
+| ARCA | CAE que empieza con `99`. Con `rechazo` o `caida` en `UC_ENTORNO_DIR/arca_falla.txt`, falla al pedir el CAE; con `no_atiende`, al pedir el último número. Producción está prohibida |
 | MercadoPago | Conecta sin salir; los links de pago van a `/_prueba/mp/pagar/…` |
 | Aplicaciones conectadas | Ninguna está conectada |
 

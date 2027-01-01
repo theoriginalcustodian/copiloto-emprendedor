@@ -165,6 +165,8 @@ def _facturacion(afip):
             with _Libro() as d:
                 c = d.get(f"{self.afip.CUIT}|{int(p['PtoVta'])}|{int(p['CbteTipo'])}", {"ultimo": 0, "cbtes": {}})
             if operation == "FECompUltimoAutorizado":
+                if _leer("arca_falla.txt", "") == "no_atiende":
+                    raise Exception("ARCA no atiende (fingido por el entorno de prueba)")
                 return {"CbteNro": c["ultimo"]}
             if operation == "FECompConsultar":
                 return {"ResultGet": c["cbtes"].get(str(int(p["CbteNro"])))}
