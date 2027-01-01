@@ -12,6 +12,7 @@ import {
   cancelarFactura,
   conectarArca,
   confirmarConTokenFresco,
+  noSalioDesde,
   confirmarFactura,
   cambiarAmbiente,
   crearFactura,
@@ -33,6 +34,7 @@ import {
   MOTIVO_EN_DUDA,
   obtenerComprobante,
   SinCertificadoError,
+  crearTurno,
 } from './afip';
 import { configurarApi } from './config';
 import { ApiError, SesionCambiadaError } from './errors';
@@ -994,6 +996,54 @@ describe('afip.ts', () => {
       expect(enviadas()).toHaveLength(1);
     });
 
+    describe('si ARCA no atiende, vuelve a esperar (E1.173)', () => {
+      const AVISO = 'No pudimos comunicarnos con ARCA. Lo que cargaste sigue acá.';
+      const noSalio = (intentos: number) =>
+        actual({ token_confirmacion: `tok-${intentos}`, aviso_no_salio: AVISO, intentos_sin_salir: intentos });
+
+      it('leída después de confirmar: no salió y lo dice; la siguiente manda el token nuevo', async () => {
+        const vista = await mostrada();
+        let lecturas = 0;
+        responder = (p) => respuesta(200, p.metodo === 'POST' ? { aceptado: true } : ++lecturas === 1 ? actual() : noSalio(1));
+        const res = await confirmarConTokenFresco('f-1', vista);
+        expect(res).toMatchObject({ emitida: false, motivo: AVISO });
+        expect(res.enDuda).toBeUndefined();
+        expect(res.estado!.avisoNoSalio).toBe(AVISO);
+        await confirmarConTokenFresco('f-1', res.estado!);
+        expect(JSON.stringify(enviadas().at(-1))).toContain('tok-1');
+      });
+
+      it('se perdió la respuesta de confirmar: tampoco queda en duda', async () => {
+        const vista = await mostrada();
+        let lecturas = 0;
+        responder = (p) => (p.metodo === 'POST' ? respuesta(503, {}) : respuesta(200, ++lecturas === 1 ? actual() : noSalio(1)));
+        const res = await confirmarConTokenFresco('f-1', vista);
+        expect(res).toMatchObject({ emitida: false, motivo: AVISO });
+        expect(res.enDuda).toBeUndefined();
+      });
+
+      it('una lectura atrasada, con los mismos intentos, no dice que no salió', async () => {
+        responder = () => respuesta(200, noSalio(1));
+        const vista = await estadoFactura('f-1');
+        responder = (p) => respuesta(200, p.metodo === 'POST' ? { aceptado: true } : noSalio(1));
+        expect((await confirmarConTokenFresco('f-1', vista)).emitida).toBe(true);
+      });
+
+      it('si además venció una fecha y volvió a pedir un dato, igual se sabe que no salió', async () => {
+        const vista = await mostrada();
+        let lecturas = 0;
+        responder = (p) =>
+          respuesta(200, p.metodo === 'POST' ? { aceptado: true } : ++lecturas === 1 ? actual() : { ...noSalio(1), estado: 'borrador', token_confirmacion: null });
+        expect(await confirmarConTokenFresco('f-1', vista)).toMatchObject({ emitida: false, motivo: AVISO });
+      });
+
+      it('un servidor anterior no manda el campo: todo como antes', async () => {
+        const vista = await mostrada();
+        expect(vista.intentosSinSalir).toBeUndefined();
+        expect(noSalioDesde(vista, null)).toBe(false);
+      });
+    });
+
     it('sólo otra fecha de servicio: no confirma', async () => {
       const venta = { fecha: '2026-11-05', concepto: 2, condicion_venta: 'contado', fecha_servicio_desde: '2026-11-01' };
       responder = () => respuesta(200, actual({ datos_venta: venta }));
@@ -1159,7 +1209,7 @@ describe('afip.ts', () => {
 
     it('(b) confirma y falla la lectura: emitida, sin estado', async () => {
       responder = pasos(lista(), aceptada(), corte());
-      expect(await confirmarConTokenFresco('f-1', VISTA)).toEqual({ emitida: true });
+      expect(await confirmarConTokenFresco('f-1', VISTA)).toEqual({ emitida: true, estado: expect.objectContaining({ estado: 'emitiendo', tokenConfirmacion: null }) });
     });
 
     it('(c) la confirmación se corta y la lectura dice `emitiendo`: emitida', async () => {
@@ -1197,7 +1247,7 @@ describe('afip.ts', () => {
 
     it('(e) `aceptado` y la lectura atrasada: se le cree al `aceptado`', async () => {
       responder = pasos(lista(), aceptada(), lista());
-      expect(await confirmarConTokenFresco('f-1', VISTA)).toEqual({ emitida: true });
+      expect(await confirmarConTokenFresco('f-1', VISTA)).toEqual({ emitida: true, estado: expect.objectContaining({ estado: 'emitiendo', tokenConfirmacion: null }) });
     });
 
     it('(e) sin `aceptado`: como antes', async () => {
@@ -1205,10 +1255,10 @@ describe('afip.ts', () => {
       expect(await confirmarConTokenFresco('f-1', VISTA)).toMatchObject({ emitida: false });
     });
 
-    it('(f) 409 y falla la lectura que sigue: su motivo, sin estado', async () => {
+    it('(f) 409 y falla la lectura que sigue: su motivo, y queda en duda contra lo que se mandó', async () => {
       responder = pasos(lista(), conflicto(), corte());
       const result = await confirmarConTokenFresco('f-1', VISTA);
-      expect(result).toEqual({ emitida: false, motivo: 'revisá el resumen' });
+      expect(result).toEqual({ emitida: false, enDuda: true, motivo: 'revisá el resumen', estado: expect.objectContaining({ estado: 'esperando_confirmacion' }) });
     });
 
     it('(f) 404 al confirmar: lanza', async () => {
@@ -1626,5 +1676,42 @@ describe('avisosDelPaso: por qué no avanza', () => {
     expect(mismoReceptor(vacio, guardado)).toBe(true);
     expect(mismoReceptor({ ...vacio, nombre: 'Ana' }, guardado)).toBe(false);
     expect(mismoReceptor(vacio, null)).toBe(false);
+  });
+});
+
+describe('crearTurno — quién puede anotar lo leído (E1.173)', () => {
+  it('no lee mientras se confirma, y vuelve a leer después', async () => {
+    const turno = crearTurno();
+    let soltar!: () => void;
+    const confirmando = turno.confirmar(() => new Promise<void>((listo) => (soltar = listo)));
+    expect(turno.leer()).toBeNull();
+    // Un segundo `confirmar` que no hace nada no da por terminado el primero.
+    await turno.confirmar(async () => undefined);
+    expect(turno.leer()).toBeNull();
+    soltar();
+    await confirmando;
+    expect(turno.leer()).not.toBeNull();
+  });
+
+  it('descarta lo que se pidió antes de confirmar', async () => {
+    const turno = crearTurno();
+    const vieja = turno.leer()!;
+    await turno.confirmar(async () => undefined);
+    expect(vieja()).toBe(false);
+    expect(turno.leer()!()).toBe(true);
+  });
+
+  it('descarta lo que llega fuera de orden', () => {
+    const turno = crearTurno();
+    const primera = turno.leer()!;
+    const segunda = turno.leer()!;
+    expect(segunda()).toBe(true);
+    expect(primera()).toBe(false);
+  });
+
+  it('se suelta aunque la confirmación falle', async () => {
+    const turno = crearTurno();
+    await expect(turno.confirmar(() => Promise.reject(new Error('sin red')))).rejects.toThrow('sin red');
+    expect(turno.leer()).not.toBeNull();
   });
 });

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   ApiError,
   cancelarFactura,
   confirmacionTomada,
   confirmarConTokenFresco,
+  crearTurno,
   crearFactura,
   estadoAfip,
   TEXTO_FACTURACION_CONDICION_NO_SOPORTADA,
@@ -33,7 +34,7 @@ import {
   esSesionCambiada,
   MOTIVO_EN_DUDA,
   AVISO_ERA_LA_MISMA,
-  repetidaSinVer,
+  seSupoQueNoSalio,
 } from '@copiloto/core';
 
 import { Button, Skeleton } from '../../design-system';
@@ -247,8 +248,11 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
 
   const vivo = useRef(true);
   // La factura de la que no se sabe si la confirmación entró; vale sólo mientras sea la que se muestra.
-  const [facturaEnDuda, setFacturaEnDuda] = useState<string | null>(null);
-  const enDuda = facturaId !== null && facturaEnDuda === facturaId;
+  // `antes` es lo que devolvió la confirmación: contra eso, y no contra lo último leído, se sabe si no salió.
+  const [duda, setDuda] = useState<{ facturaId: string; antes: EstadoFacturaResp } | null>(null);
+  const enDuda = facturaId !== null && duda?.facturaId === facturaId;
+  // Uno por factura: la confirmación de una anterior no frena las lecturas de la que se muestra.
+  const turno = useMemo(crearTurno, [facturaId]);
   /** La factura que se canceló contestando «No, era la misma». */
   const [eraLaMisma, setEraLaMisma] = useState<string | null>(null);
   /** Frenada por repetida y su borrador ya no existe (404): no hay qué contestar, sólo salir. */
@@ -401,33 +405,40 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     if (!facturaId) return;
     // `entregada` también: llega con el PDF y antes de `terminado` (falta archivar la copia).
     const emitiendo = estadoFacturaActual !== null && confirmacionTomada(estadoFacturaActual);
-    const mirandoDuda =
-      enDuda &&
+    // Con «no se emitió» a la vista también se mira: puede salir desde otro lado, y el aviso pasaría a ser falso.
+    const antes = duda?.facturaId === facturaId ? duda.antes : estadoFacturaActual?.avisoNoSalio ? estadoFacturaActual : null;
+    const mirando =
+      antes !== null &&
       estadoFacturaActual !== null &&
       !confirmacionTomada(estadoFacturaActual) &&
       estadoFacturaActual.estado !== 'cancelada';
-    if (!mirandoDuda && (!emitiendo || estadoFacturaActual?.terminado === true)) return;
+    if (!mirando && (!emitiendo || estadoFacturaActual?.terminado === true)) return;
     let detenido = false;
     const intervalo = setInterval(() => {
+      const vale = turno.leer();
+      if (!vale) return;
       consultarEstadoFactura(facturaId)
         .then((nuevo) => {
-          if (detenido || !vivo.current) return;
+          if (detenido || !vivo.current || !vale()) return;
           // En duda la persona puede estar editando: una lectura atrasada no le pisa lo que ve.
           // Una `repetida` que no se había visto no es atrasada: la frenó, y se sabe que no salió.
-          const frenada = mirandoDuda && repetidaSinVer(nuevo, estadoFacturaActual);
-          if (mirandoDuda && !frenada && !confirmacionTomada(nuevo) && nuevo.estado !== 'cancelada') return;
-          if (frenada) setFacturaEnDuda(null);
+          if (mirando && !seSupoQueNoSalio(nuevo, antes) && !confirmacionTomada(nuevo) && nuevo.estado !== 'cancelada') return;
           setEstadoFacturaActual(nuevo);
         })
         .catch(() => {
           // Un fallo de red puntual no aborta el polling -- el próximo tick reintenta.
         });
-    }, mirandoDuda ? INTERVALO_EN_DUDA_MS : INTERVALO_POLL_EMISION_MS);
+    }, mirando ? INTERVALO_EN_DUDA_MS : INTERVALO_POLL_EMISION_MS);
     return () => {
       detenido = true;
       clearInterval(intervalo);
     };
-  }, [facturaId, enDuda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado, estadoFacturaActual?.repetida?.id]);
+  }, [facturaId, turno, duda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado, estadoFacturaActual?.repetida?.id, estadoFacturaActual?.intentosSinSalir]);
+
+  // Se supo que no salió: por el sondeo, por la confirmación o por la relectura de una edición.
+  useEffect(() => {
+    if (duda && estadoFacturaActual && seSupoQueNoSalio(estadoFacturaActual, duda.antes)) setDuda(null);
+  }, [duda, estadoFacturaActual]);
 
   /**
    * 6. La factura recién emitida entra en "Mis comprobantes" y en «Facturado este mes».
@@ -544,7 +555,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     if (!facturaId || !estadoFacturaActual) return { emitida: false, motivo: 'no hay una factura activa' };
     let resultado: ConfirmarResultado;
     try {
-      resultado = await confirmarConTokenFresco(facturaId, estadoFacturaActual);
+      resultado = await turno.confirmar(() => confirmarConTokenFresco(facturaId, estadoFacturaActual));
     } catch (error) {
       if (esSesionCambiada(error)) throw error;
       if (estadoFacturaActual.repetida != null && error instanceof ApiError && error.status === 404) setBorradorPerdido(facturaId);
@@ -552,13 +563,10 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     }
     // «Nueva factura» está a la vista mientras se confirma: si ya se muestra otra, no se toca nada.
     if (!vivo.current || facturaALaVista.current !== facturaId) return resultado;
-    if (resultado.enDuda) setFacturaEnDuda(facturaId);
     if (resultado.estado) {
+      if (resultado.enDuda) setDuda({ facturaId, antes: resultado.estado });
+      else if (resultado.emitida) setDuda(null);
       setEstadoFacturaActual(resultado.estado);
-    } else if (resultado.emitida) {
-      setEstadoFacturaActual((actual) =>
-        actual && !confirmacionTomada(actual) ? { ...actual, estado: 'emitiendo', tokenConfirmacion: null } : actual,
-      );
     }
     return resultado;
   }, [facturaId, estadoFacturaActual, enDuda]);
@@ -663,6 +671,13 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
           <Skeleton height={64} radius={16} />
         </div>
       ) : (
+        <>
+        {/* Venció un dato y no hay resumen: el porqué va arriba del paso que falta. */}
+        {estadoFacturaActual.avisoNoSalio && !enDuda && ['datos_venta', 'items', 'cliente'].includes(pasoBackend) && (
+          <div className="paso-resumen__aviso-ambiente paso-resumen__aviso-ambiente--desconocido" data-testid="facturacion-no-salio" role="alert">
+            <p>{estadoFacturaActual.avisoNoSalio}</p>
+          </div>
+        )}
         <PasoActivo
           pasoBackend={pasoBackend}
           pasoEdicion={pasoEdicion}
@@ -677,6 +692,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
           onGuardarCliente={guardarClienteYActualizar}
           onConfirmar={confirmarYEmitir}
           onCancelar={cancelarYActualizar}
+          enDuda={enDuda}
           eraLaMisma={facturaId !== null && eraLaMisma === facturaId}
           onEditar={setPasoEdicion}
           onVolverResumen={() => setPasoEdicion(null)}
@@ -687,6 +703,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
           }}
           onConfigurar={onConfigurar}
         />
+        </>
       )}
 
       {/* «Te deben» + «Mis comprobantes»: dos secciones FIJAS de la pantalla, junto con el wizard/gate
@@ -831,6 +848,7 @@ interface PasoActivoProps {
   onConfirmar: () => Promise<ConfirmarResultado>;
   onCancelar: () => Promise<void>;
   eraLaMisma: boolean;
+  enDuda: boolean;
   onEditar: (paso: PasoEditable) => void;
   onVolverResumen: () => void;
   onNuevaFactura: () => void;
@@ -862,6 +880,7 @@ function PasoActivo({
   onConfirmar,
   onCancelar,
   eraLaMisma,
+  enDuda,
   onEditar,
   onVolverResumen,
   onNuevaFactura,
@@ -905,6 +924,7 @@ function PasoActivo({
       return (
         <PasoResumen
           estado={estado}
+          enDuda={enDuda}
           ambiente={ambienteActivo}
           datosVenta={estado.datosVenta ?? datosVentaLocal}
           cliente={estado.receptor ?? clienteLocal}

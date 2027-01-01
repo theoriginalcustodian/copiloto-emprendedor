@@ -64,6 +64,13 @@ import {
 
 import { PantallaFacturacion } from './PantallaFacturacion';
 
+/** Como el de verdad: con `emitida` o `enDuda` siempre vuelve el estado contra el que comparar. */
+const seMando = (r: Awaited<ReturnType<typeof confirmarConTokenFresco>>): typeof confirmarConTokenFresco => async (_id, vista) => ({
+  ...r,
+  estado: r.estado ?? ({ ...vista, ...(r.emitida ? { estado: 'emitiendo', tokenConfirmacion: null } : {}) } as never),
+});
+
+
 const mockCrearFactura = vi.mocked(crearFactura);
 const mockEstadoAfip = vi.mocked(estadoAfip);
 const mockEsperarEstadoEstable = vi.mocked(esperarEstadoEstable);
@@ -718,7 +725,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('(i) confirmada sin estado: paso «emitiendo» y, con el CAE, el comprobante', async () => {
-    vi.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: true });
+    vi.mocked(confirmarConTokenFresco).mockImplementation(seMando({ emitida: true }));
     await montarEnResumen();
     await confirmar();
 
@@ -733,7 +740,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
     vi.mocked(esperarEstadoEstable).mockResolvedValue({ convergio: true, estado: vieja });
     const nueva = { ...enResumen(), total: '999.00', receptor: { condicionIva: 5, tipoDoc: 96, nroDoc: '30111222', nombre: 'Cliente Nuevo', domicilio: '' } };
     vi.mocked(confirmarConTokenFresco).mockResolvedValueOnce({ emitida: false, cambio: true, motivo: 'cambió', estado: nueva });
-    vi.mocked(confirmarConTokenFresco).mockResolvedValue({ emitida: true });
+    vi.mocked(confirmarConTokenFresco).mockImplementation(seMando({ emitida: true }));
     await montarEnResumen();
     await confirmar();
     expect(confirmarConTokenFresco).toHaveBeenLastCalledWith(expect.any(String), vieja);
@@ -746,7 +753,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('(j) en duda: el motivo en el resumen y después el comprobante', async () => {
-    vi.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    vi.mocked(confirmarConTokenFresco).mockImplementation(seMando(EN_DUDA));
     await montarEnResumen();
     await confirmar();
 
@@ -757,7 +764,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('(j2) en duda y editando, una lectura atrasada no pisa lo que se ve', async () => {
-    vi.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    vi.mocked(confirmarConTokenFresco).mockImplementation(seMando(EN_DUDA));
     await montarEnResumen();
     await confirmar();
     await tocar('facturacion-paso-resumen-editar');
@@ -771,7 +778,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('(j3) en duda y cancelada: paso «cancelada» y ninguna consulta más', async () => {
-    vi.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    vi.mocked(confirmarConTokenFresco).mockImplementation(seMando(EN_DUDA));
     await montarEnResumen();
     await confirmar();
     mockLeer.mockResolvedValue(estadoMock({ estado: 'cancelada' }));
@@ -785,7 +792,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   it('(k) si lanza: el texto de siempre; con una duda previa, la duda', async () => {
     vi.mocked(confirmarConTokenFresco)
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(EN_DUDA)
+      .mockImplementationOnce(seMando(EN_DUDA))
       .mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await montarEnResumen();
     await confirmar();
@@ -797,7 +804,7 @@ describe('PantallaFacturacion — sin saber si salió (E1.55)', () => {
   });
 
   it('(l) en duda y «Nueva factura»: ninguna consulta más, de la anterior ni de la nueva', async () => {
-    vi.mocked(confirmarConTokenFresco).mockResolvedValue(EN_DUDA);
+    vi.mocked(confirmarConTokenFresco).mockImplementation(seMando(EN_DUDA));
     await montarEnResumen();
     await confirmar();
     await tocar('facturacion-nueva-factura-pill');
@@ -1208,7 +1215,7 @@ describe('PantallaFacturacion — las listas tras emitir (E1.107)', () => {
     emitida = false;
     vi.mocked(estadoAfip).mockResolvedValue(estadoAfipMock({ cuit: CUIT_E }));
     vi.mocked(esperarEstadoEstable).mockResolvedValue({ convergio: true, estado: enResumen() });
-    vi.mocked(confirmarConTokenFresco).mockReset().mockResolvedValue({ emitida: true });
+    vi.mocked(confirmarConTokenFresco).mockReset().mockImplementation(seMando({ emitida: true }));
     mockLeer.mockReset().mockResolvedValue(estadoMock({ estado: 'emitiendo' }));
     vi.mocked(listarComprobantes).mockReset().mockImplementation(async () => ({
       status: 'ok',
