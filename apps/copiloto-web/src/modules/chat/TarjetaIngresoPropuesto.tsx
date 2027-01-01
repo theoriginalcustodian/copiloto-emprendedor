@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { formatearImporte, type FaltanteIngreso, type IngresoPropuesto } from '@copiloto/core';
+import { formatearImporte, type ChatMessage, type FaltanteIngreso, type IngresoPropuesto } from '@copiloto/core';
 
 import { Recibo, Surface } from '../../design-system';
 import { FormularioIngreso } from '../ingresos/FormularioIngreso';
@@ -38,7 +38,7 @@ import './chat.css';
  * Un MOUNT futuro (reload) sin pasar por `onListo` también resuelve bien: lee la marca ya escrita por
  * `onGuardado` y salta directo al Tile terminal con el monto/faltan correctos.
  */
-type Estado = 'editando' | 'guardado' | 'descartado';
+type Estado = 'editando' | 'guardado' | 'descartado' | 'en_duda';
 
 type Resolucion =
   | { estado: 'guardado'; monto: string | null; faltan: FaltanteIngreso[] }
@@ -69,30 +69,55 @@ export interface TarjetaIngresoPropuestoProps {
   propuesta: IngresoPropuesto;
   /** El `id` del `ChatMessage` que trae esta card — clave del guard cross-reload. */
   mensajeId: string;
+  /** `mensaje.ingresoResuelto`. Ausente = sigue abierta. */
+  resuelto?: ChatMessage['ingresoResuelto'];
+  /** Guarda la resolución en el mensaje. */
+  onResolver?: (resuelto: NonNullable<ChatMessage['ingresoResuelto']>) => void;
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  idClave?: string;
 }
 
-export function TarjetaIngresoPropuesto({ propuesta, mensajeId }: TarjetaIngresoPropuestoProps) {
+export function TarjetaIngresoPropuesto({
+  propuesta,
+  mensajeId,
+  resuelto: enMensaje,
+  onResolver,
+  altaSinConfirmar,
+  onAltaSinConfirmar,
+  idClave,
+}: TarjetaIngresoPropuestoProps) {
   // Sólo lee al MONTAR — un guardado que ocurre en esta misma sesión no fuerza este `estado` (ver
   // docstring de arriba). Un mount posterior (reload) sí lo va a encontrar ya escrito.
-  const [estado, setEstado] = useState<Estado>(() => leerResolucion(mensajeId)?.estado ?? 'editando');
+  const [estado, setEstado] = useState<Estado>(
+    () => enMensaje?.estado ?? leerResolucion(mensajeId)?.estado ?? 'editando',
+  );
   // A diferencia de `estado`, este SÍ se mantiene al día en la sesión viva (`onGuardado` lo
   // actualiza) — así, cuando `onListo` fuerza la transición a 'guardado', el Tile terminal muestra
   // el monto/faltan reales y no el `null`/`[]` que tendría de haberse leído sólo al montar.
   const [resuelto, setResuelto] = useState<Resolucion | null>(() => leerResolucion(mensajeId));
 
-  if (estado === 'guardado') {
-    const monto = resuelto?.estado === 'guardado' ? resuelto.monto : null;
-    const faltan = resuelto?.estado === 'guardado' ? resuelto.faltan : [];
+  // Guardado el ingreso, el formulario sigue en pantalla para completarlo; «no» y la duda sí la cierran.
+  const cerrada = enMensaje?.estado === 'descartado' || enMensaje?.estado === 'en_duda' ? enMensaje.estado : estado;
+
+  if (cerrada === 'en_duda') {
+    return <Recibo testId="ingreso-propuesto-en-duda" titulo="No sabemos si se guardó: mirá en Ingresos." />;
+  }
+
+  if (cerrada === 'guardado') {
+    const monto = resuelto?.estado === 'guardado' ? resuelto.monto : enMensaje?.estado === 'guardado' ? enMensaje.monto : null;
+    // Sin la marca local no se sabe qué faltó: no se afirma que estén todos.
+    const faltan = resuelto?.estado === 'guardado' ? resuelto.faltan : null;
     return (
       <Recibo
         testId="ingreso-propuesto-guardado"
         tono="exito"
-        titulo={`Ingreso anotado${monto != null ? `: ${formatearImporte(monto)}` : ''}${faltan.length === 0 ? ', con todos los datos.' : '.'}`}
+        titulo={`Ingreso anotado${monto ? `: ${formatearImporte(monto)}` : ''}${faltan?.length === 0 ? ', con todos los datos.' : '.'}`}
       />
     );
   }
 
-  if (estado === 'descartado') {
+  if (cerrada === 'descartado') {
     return (
       <Recibo testId="ingreso-propuesto-descartado" titulo="No lo anotamos." />
     );
@@ -103,6 +128,13 @@ export function TarjetaIngresoPropuesto({ propuesta, mensajeId }: TarjetaIngreso
       <Surface variant="card" blur className="propuesta-card">
         <p className="propuesta-card__aviso">Esto entendí. Revisalo y tocá Anotar que me pagaron — todavía no lo guardé.</p>
         <FormularioIngreso
+          altaSinConfirmar={altaSinConfirmar}
+          onAltaSinConfirmar={onAltaSinConfirmar}
+          idClave={idClave}
+          onEnDuda={() => {
+            setEstado('en_duda');
+            onResolver?.({ estado: 'en_duda' });
+          }}
           origen="voz"
           mensajeId={mensajeId}
           iniciales={{
@@ -116,11 +148,13 @@ export function TarjetaIngresoPropuesto({ propuesta, mensajeId }: TarjetaIngreso
             const r: Resolucion = { estado: 'guardado', monto: ingreso.monto, faltan: ingreso.falta ?? [] };
             guardarResolucion(mensajeId, r);
             setResuelto(r);
+            onResolver?.({ estado: 'guardado', monto: ingreso.monto ?? '' });
           }}
           onListo={() => setEstado('guardado')}
           onCancelar={() => {
             guardarResolucion(mensajeId, { estado: 'descartado' });
             setEstado('descartado');
+            onResolver?.({ estado: 'descartado' });
           }}
         />
       </Surface>

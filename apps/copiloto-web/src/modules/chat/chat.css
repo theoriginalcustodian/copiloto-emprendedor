@@ -111,6 +111,12 @@
   padding: 4px 16px 16px;
 }
 
+/* Sin esto la caja de la lista virtualizada se aplasta, el margen de abajo deja de contar y el final
+   queda detrás del campo de texto. */
+.chat-messages > * {
+  flex-shrink: 0;
+}
+
 .chat-messages__empty {
   font-family: var(--font-mono);
   color: var(--mono);
@@ -1056,4 +1062,42 @@ a.artifact:focus-visible {
 
 .sheet-conexion__acciones > * {
   flex: 1;
+}
+
+/* Lo que la app contesta bajo un mensaje propio, y sus botones. */
+.chat-nota {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  max-width: 82%;
+  padding: 6px 16px 0;
+  text-align: right;
+}
+.chat-nota__texto,
+.chat-sin-guardar {
+  margin: 0;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.chat-nota__texto {
+  color: var(--text);
+}
+.chat-nota__opciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.chat-sin-guardar {
+  color: var(--label);
+  padding: 4px 16px 0;
+}
+
+/* El campo de texto flota sobre la lista: al traer algo a la vista se le deja ese lugar. */
+.chat-nota,
+.chat-sin-guardar,
+.formulario-gasto__pregunta-caja {
+  scroll-margin-bottom: calc(var(--dock-alto, 84px) + 12px);
 }

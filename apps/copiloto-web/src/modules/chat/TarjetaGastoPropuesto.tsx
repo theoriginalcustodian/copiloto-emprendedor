@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { formatearImporte, type GastoPropuesto } from '@copiloto/core';
+import { formatearImporte, type ChatMessage, type GastoPropuesto } from '@copiloto/core';
 
 import { Recibo, Surface } from '../../design-system';
 import { FormularioGasto } from '../gastos/FormularioGasto';
@@ -25,7 +25,7 @@ import './chat.css';
  * Guard cross-reload: mismo mecanismo que `TarjetaPresupuestoPropuesto` (ver `resolucionCardPropuesta.ts`),
  * prefijo propio para no compartir namespace con otra card.
  */
-type Estado = 'editando' | 'guardado' | 'descartado';
+type Estado = 'editando' | 'guardado' | 'descartado' | 'en_duda';
 
 type Resolucion = { estado: 'guardado'; monto: string | null } | { estado: 'descartado' };
 
@@ -48,14 +48,36 @@ export interface TarjetaGastoPropuestoProps {
   propuesta: GastoPropuesto;
   /** El `id` del `ChatMessage` que trae esta card — clave del guard cross-reload. */
   mensajeId: string;
+  /** `mensaje.gastoResuelto`. Ausente = sigue abierta. */
+  resuelto?: ChatMessage['gastoResuelto'];
+  /** Guarda la resolución en el mensaje. */
+  onResolver?: (resuelto: NonNullable<ChatMessage['gastoResuelto']>) => void;
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  idClave?: string;
 }
 
-export function TarjetaGastoPropuesto({ propuesta, mensajeId }: TarjetaGastoPropuestoProps) {
-  const [estado, setEstado] = useState<Estado>(() => leerResolucion(mensajeId)?.estado ?? 'editando');
-  const [monto, setMonto] = useState<string | null>(() => {
+export function TarjetaGastoPropuesto({
+  propuesta,
+  mensajeId,
+  resuelto,
+  onResolver,
+  altaSinConfirmar,
+  onAltaSinConfirmar,
+  idClave,
+}: TarjetaGastoPropuestoProps) {
+  const [local, setEstado] = useState<Estado>(() => leerResolucion(mensajeId)?.estado ?? 'editando');
+  const [montoLocal, setMonto] = useState<string | null>(() => {
     const previa = leerResolucion(mensajeId);
     return previa?.estado === 'guardado' ? previa.monto : null;
   });
+  // Manda lo que dice el mensaje.
+  const estado = resuelto?.estado ?? local;
+  const monto = (resuelto?.estado === 'guardado' && resuelto.monto) || montoLocal;
+
+  if (estado === 'en_duda') {
+    return <Recibo testId="gasto-propuesto-en-duda" titulo="No sabemos si se guardó: mirá en Gastos." />;
+  }
 
   if (estado === 'guardado') {
     return (
@@ -83,15 +105,24 @@ export function TarjetaGastoPropuesto({ propuesta, mensajeId }: TarjetaGastoProp
         <FormularioGasto
           origen={propuesta.origen}
           mensajeId={mensajeId}
+          altaSinConfirmar={altaSinConfirmar}
+          onAltaSinConfirmar={onAltaSinConfirmar}
+          idClave={idClave}
           iniciales={inicialesDeGasto(propuesta)}
           onCreado={(g) => {
             guardarResolucion(mensajeId, { estado: 'guardado', monto: g.monto });
             setMonto(g.monto);
             setEstado('guardado');
+            onResolver?.({ estado: 'guardado', monto: g.monto });
           }}
           onCancelar={() => {
             guardarResolucion(mensajeId, { estado: 'descartado' });
             setEstado('descartado');
+            onResolver?.({ estado: 'descartado' });
+          }}
+          onEnDuda={() => {
+            setEstado('en_duda');
+            onResolver?.({ estado: 'en_duda' });
           }}
         />
       </Surface>

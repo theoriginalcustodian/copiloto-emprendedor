@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { sufijoArchivado, type DatosCliente, type DuplicadoCliente } from '@copiloto/core';
+import { sufijoArchivado, type ChatMessage, type DatosCliente, type DuplicadoCliente } from '@copiloto/core';
 
 import { Recibo, Surface } from '../../design-system';
 import { FormularioCliente } from '../clientes/FormularioCliente';
@@ -40,7 +40,8 @@ type Estado =
   | { fase: 'editando' }
   | { fase: 'guardado'; nombre: string }
   | { fase: 'ya_existe'; duenoNombre: string | null; duenoId: number | null }
-  | { fase: 'descartado' };
+  | { fase: 'descartado' }
+  | { fase: 'en_duda' };
 
 type Resolucion =
   | { estado: 'guardado'; nombre: string }
@@ -79,6 +80,18 @@ function estadoInicial(mensajeId: string): Estado {
   return { fase: 'descartado' };
 }
 
+const nombreDeDueno = (duplicado: DuplicadoCliente): string | null =>
+  // El agregado viaja dentro del nombre.
+  duplicado.dueno?.nombre ? `${duplicado.dueno.nombre}${sufijoArchivado(duplicado.dueno)}` : null;
+
+function estadoDelMensaje(resuelto: NonNullable<ChatMessage['clienteResuelto']>): Estado {
+  if (resuelto.estado === 'guardado') return { fase: 'guardado', nombre: resuelto.cliente.nombre };
+  if (resuelto.estado === 'ya_existe') {
+    return { fase: 'ya_existe', duenoNombre: nombreDeDueno(resuelto.duplicado), duenoId: resuelto.duplicado.dueno?.id ?? null };
+  }
+  return { fase: resuelto.estado };
+}
+
 export interface TarjetaClientePropuestoProps {
   propuesta: DatosCliente;
   /**
@@ -93,6 +106,13 @@ export interface TarjetaClientePropuestoProps {
    * archivo: es `(id: number) => void`, DISTINTO del `onAbrirCliente` que este componente le pasa a
    * `FormularioCliente` más abajo. Sin este prop, `ya_existe` no ofrece el botón. */
   onAbrirCliente?: (id: number) => void;
+  /** `mensaje.clienteResuelto`. Ausente = sigue abierta. */
+  resuelto?: ChatMessage['clienteResuelto'];
+  /** Guarda la resolución en el mensaje. */
+  onResolver?: (resuelto: NonNullable<ChatMessage['clienteResuelto']>) => void;
+  altaSinConfirmar?: boolean;
+  onAltaSinConfirmar?: (sinConfirmar: boolean) => void;
+  idClave?: string;
 }
 
 export function TarjetaClientePropuesto({
@@ -100,8 +120,19 @@ export function TarjetaClientePropuesto({
   texto,
   mensajeId,
   onAbrirCliente,
+  resuelto,
+  onResolver,
+  altaSinConfirmar,
+  onAltaSinConfirmar,
+  idClave,
 }: TarjetaClientePropuestoProps) {
-  const [estado, setEstado] = useState<Estado>(() => estadoInicial(mensajeId));
+  const [local, setEstado] = useState<Estado>(() => estadoInicial(mensajeId));
+  // Manda lo que dice el mensaje.
+  const estado = resuelto ? estadoDelMensaje(resuelto) : local;
+
+  if (estado.fase === 'en_duda') {
+    return <Recibo testId="cliente-propuesto-en-duda" titulo="No sabemos si se guardó: mirá en Clientes." />;
+  }
 
   if (estado.fase === 'guardado') {
     return (
@@ -141,12 +172,11 @@ export function TarjetaClientePropuesto({
   const dicho = texto?.trim();
 
   function onDuplicado(duplicado: DuplicadoCliente) {
-    const nombre = duplicado.dueno?.nombre;
-    // El agregado viaja dentro del nombre: el formato guardado de la resolución no cambia.
-    const duenoNombre = nombre ? `${nombre}${sufijoArchivado(duplicado.dueno)}` : null;
+    const duenoNombre = nombreDeDueno(duplicado);
     const duenoId = duplicado.dueno?.id ?? null;
     guardarResolucion(mensajeId, { estado: 'ya_existe', duenoNombre, duenoId });
     setEstado({ fase: 'ya_existe', duenoNombre, duenoId });
+    onResolver?.({ estado: 'ya_existe', duplicado });
   }
 
   return (
@@ -157,9 +187,17 @@ export function TarjetaClientePropuesto({
         <FormularioCliente
           iniciales={propuesta}
           mensajeId={mensajeId}
+          altaSinConfirmar={altaSinConfirmar}
+          onAltaSinConfirmar={onAltaSinConfirmar}
+          idClave={idClave}
+          onEnDuda={() => {
+            setEstado({ fase: 'en_duda' });
+            onResolver?.({ estado: 'en_duda' });
+          }}
           onGuardado={(cliente) => {
             guardarResolucion(mensajeId, { estado: 'guardado', nombre: cliente.nombre });
             setEstado({ fase: 'guardado', nombre: cliente.nombre });
+            onResolver?.({ estado: 'guardado', cliente });
           }}
           onDuplicado={onDuplicado}
           // El homónimo (por NOMBRE) se resuelve DENTRO del propio `FormularioCliente` (`forzar` /
@@ -169,6 +207,7 @@ export function TarjetaClientePropuesto({
           onCancelar={() => {
             guardarResolucion(mensajeId, { estado: 'descartado' });
             setEstado({ fase: 'descartado' });
+            onResolver?.({ estado: 'descartado' });
           }}
         />
       </Surface>

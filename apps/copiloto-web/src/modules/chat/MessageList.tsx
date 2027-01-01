@@ -1,8 +1,21 @@
-import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type MutableRefObject,
+} from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
 import {
   avisosDeEnvio,
+  bloqueoDeCorreccion,
+  idOriginal,
+  nombreDeTarjeta,
+  sanitizarHitlRespondido,
+  tarjetasAbiertas,
+  type PatchTarjeta,
   type AvisoDeEnvio,
   idMensajeSinConfirmar,
   leerClientePropuesto,
@@ -15,7 +28,8 @@ import {
   separadoresDeDia,
 } from '@copiloto/core';
 
-import { Recibo } from '../../design-system';
+import { Button, Recibo } from '../../design-system';
+import type { ReplyCard } from '../../lib/api';
 import { Marca } from '../../design-system/Marca';
 import { Bubble } from './Bubble';
 import { ChipArmarFactura } from './ChipArmarFactura';
@@ -28,6 +42,8 @@ import { TarjetaFacturaPropuesta } from './TarjetaFacturaPropuesta';
 import { TarjetaGastoPropuesto } from './TarjetaGastoPropuesto';
 import { TarjetaIngresoPropuesto } from './TarjetaIngresoPropuesto';
 import { TarjetaPresupuestoPropuesto } from './TarjetaPresupuestoPropuesto';
+import { ACOMODAR_MS } from '../ingresos/TarjetaIngreso';
+import { anotarPreguntaCerrada, borradorDe, useALaVista } from './tarjetasMontadas';
 import type { ChatMessage, SendStatus } from './useChat';
 import './chat.css';
 
@@ -72,6 +88,89 @@ export interface MessageListProps {
    * no aplica al chat de Soporte, que tiene su propio `emptyHint` sin ejemplos que mostrar. Default
    * `true` (comportamiento previo del chat general, sin cambios). */
   mostrarEjemplos?: boolean;
+  /** Guarda en el mensaje cómo terminó su tarjeta. Sin esto (chat de soporte) no hay tarjetas que guardar. */
+  onResolverTarjeta?: (mensajeId: string, patch: PatchTarjeta) => void;
+  /** El botón de una pregunta de la app («¿Cuál guardo?»). */
+  onResponder?: (mensajeId: string, tarjetaId: string) => void;
+  /** La lista deja acá cómo desplazarse hasta una tarjeta que no está montada. */
+  mostrarRef?: MutableRefObject<((mensajeId: string) => void) | null>;
+}
+
+/** «Sin guardar: …» bajo las respuestas posteriores a una tarjeta que sigue abierta. */
+function recordatorios(messages: readonly ChatMessage[]): ReadonlyMap<string, string> {
+  const abiertas = new Map(
+    tarjetasAbiertas(messages)
+      .filter((t) => t.regla.si === 'guardar')
+      .map((t) => [t.id, t]),
+  );
+  const textos = new Map<string, string>();
+  const pendientes: string[] = [];
+  for (const m of messages) {
+    if (m.role !== 'assistant') continue;
+    const abierta = abiertas.get(m.id);
+    if (abierta) pendientes.push(nombreDeTarjeta({ tipo: abierta.tipo, data: { ...abierta.data, ...borradorDe(m.id) } }));
+    else if (pendientes.length > 0 && m.card?.kind !== 'actividad_registrada') {
+      textos.set(m.id, `Sin guardar: ${pendientes.join(', ')}`);
+    }
+  }
+  return textos;
+}
+
+const notasDe = (messages: readonly ChatMessage[]): ReadonlyMap<string, string> =>
+  new Map(messages.flatMap((m) => (m.nota ? [[m.id, m.nota.texto] as const] : [])));
+
+function Recordatorio({ texto }: { texto: string }) {
+  return (
+    <p className="chat-sin-guardar" data-testid="chat-sin-guardar">
+      {texto}
+    </p>
+  );
+}
+
+/** Lo que la app contesta bajo un mensaje. Los botones esperan a que la pantalla se acomode. */
+function NotaDeRespuesta({
+  nota,
+  aparece,
+  onElegir,
+}: {
+  nota: NonNullable<ChatMessage['nota']>;
+  aparece: () => boolean;
+  onElegir: (tarjetaId: string) => void;
+}) {
+  const [quieta, setQuieta] = useState(false);
+  const hayOpciones = (nota.opciones?.length ?? 0) > 0;
+  const caja = useALaVista<HTMLDivElement>(nota.texto, aparece);
+  useEffect(() => {
+    if (!hayOpciones) return;
+    const t = setTimeout(() => setQuieta(true), ACOMODAR_MS);
+    return () => {
+      clearTimeout(t);
+      anotarPreguntaCerrada();
+    };
+  }, [hayOpciones]);
+  return (
+    <div ref={caja} className="chat-nota" data-testid="chat-nota">
+      <p className="chat-nota__texto" role="alert">
+        {nota.texto}
+      </p>
+      {hayOpciones && (
+        <div className="chat-nota__opciones" data-testid="chat-nota-opciones">
+          {nota.opciones!.map((o) => (
+            <Button
+              key={o.id}
+              type="button"
+              variant="cancel"
+              disabled={!quieta}
+              onClick={() => onElegir(o.id)}
+              data-testid={`chat-nota-opcion-${o.id}`}
+            >
+              {o.etiqueta}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -97,6 +196,9 @@ export function MessageList({
   onAbrirCliente,
   onFacturar,
   mostrarEjemplos = true,
+  onResolverTarjeta,
+  onResponder,
+  mostrarRef,
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastScrollTopRef = useRef(0);
@@ -125,6 +227,27 @@ export function MessageList({
   const idSinConfirmar = idMensajeSinConfirmar(messages, sendStatus);
   // Una vez por lista, no por fila.
   const avisos = useMemo(() => avisosDeEnvio(messages), [messages]);
+  // Una card de confirmar que quedó atrás no ofrece sus botones.
+  const visibles = useMemo(() => sanitizarHitlRespondido(messages), [messages]);
+  const sinGuardar = recordatorios(messages); // lo corregido a mano vive fuera de `messages`
+
+  useEffect(() => {
+    if (!mostrarRef) return;
+    mostrarRef.current = (mensajeId) => {
+      const index = messages.findIndex((m) => m.id === mensajeId);
+      if (index >= 0) virtualizer.scrollToIndex(index, { align: 'center' });
+    };
+    return () => {
+      mostrarRef.current = null;
+    };
+  }, [messages, virtualizer, mostrarRef]);
+
+  // Las notas que ya estaban: volver a montar su fila no las trae a la vista. Este efecto corre después de los de
+  // las filas, así que la nota recién llegada todavía no figura cuando su fila pregunta.
+  const notasVistas = useRef(notasDe(messages));
+  useEffect(() => {
+    notasVistas.current = notasDe(messages);
+  }, [messages]);
 
   useEffect(() => {
     // Con la lista virtualizada ya no hay un sentinela al fondo que `scrollIntoView` — el propio
@@ -207,7 +330,7 @@ export function MessageList({
 
       <div style={{ position: 'relative', height: virtualizer.getTotalSize(), width: '100%' }}>
         {virtualizer.getVirtualItems().map((virtualRow) => {
-          const message = messages[virtualRow.index];
+          const message = visibles[virtualRow.index];
           return (
             <div
               key={virtualRow.key}
@@ -228,12 +351,20 @@ export function MessageList({
               )}
               <FilaMensaje
                 message={message}
+                notaAparece={() => notasVistas.current.get(message.id) !== message.nota?.texto}
                 sinConfirmar={message.id === idSinConfirmar}
                 aviso={avisos.get(message.id)}
                 onChoice={onChoice}
                 onAbrirCliente={onAbrirCliente}
                 onFacturar={onFacturar}
+                onResolverTarjeta={onResolverTarjeta}
+                onResponder={onResponder}
+                idClave={idOriginal(messages, message.id)}
+                bloqueo={message.role === 'assistant' ? bloqueoDeCorreccion(messages, message.id) : null}
               />
+              {sinGuardar.has(message.id) && (
+                <Recordatorio texto={sinGuardar.get(message.id)!} />
+              )}
             </div>
           );
         })}
@@ -244,19 +375,69 @@ export function MessageList({
 
 interface FilaMensajeProps {
   message: ChatMessage;
+  /** Su nota acaba de llegar, y no es que la fila se volvió a montar. */
+  notaAparece: () => boolean;
   sinConfirmar: boolean;
   aviso?: AvisoDeEnvio;
   onChoice: (value: string, label: string, messageId?: string) => void;
   onAbrirCliente?: (id: number) => void;
   onFacturar?: (facturaId: string) => void;
+  onResolverTarjeta?: (mensajeId: string, patch: PatchTarjeta) => void;
+  onResponder?: (mensajeId: string, tarjetaId: string) => void;
+  /** El mensaje de la primera tarjeta: la corregida hereda su clave de reintento. */
+  idClave: string;
+  bloqueo: string | null;
 }
 
 /** Una fila de la lista — mismo árbol de decisión que antes, ahora aislado para que `measureElement`
  * mida exactamente el contenido de ESTA fila (no el scroller entero). */
-function FilaMensaje({ message, sinConfirmar, aviso, onChoice, onAbrirCliente, onFacturar }: FilaMensajeProps) {
+function FilaMensaje({
+  message,
+  notaAparece,
+  sinConfirmar,
+  aviso,
+  onChoice,
+  onAbrirCliente,
+  onFacturar,
+  onResolverTarjeta,
+  onResponder,
+  idClave,
+  bloqueo,
+}: FilaMensajeProps) {
   if (message.role === 'user') {
-    return <Bubble role="user" text={message.text} porVoz={message.porVoz} aviso={aviso} recibido={!sinConfirmar && !message.noEnviado && !message.sinAcuse} />;
+    return (
+      <>
+        <Bubble
+          role="user"
+          text={message.text}
+          porVoz={message.porVoz}
+          aviso={aviso}
+          recibido={!sinConfirmar && !message.noEnviado && !message.sinAcuse && !message.soloLocal}
+        />
+        {message.nota && <NotaDeRespuesta nota={message.nota} aparece={notaAparece} onElegir={(id) => onResponder?.(message.id, id)} />}
+      </>
+    );
   }
+
+  if (message.reemplazadaPor) return (
+      <div data-testid="tarjeta-corregida">
+        <Recibo testId="recibo-corregida" titulo="Corregida más abajo." />
+      </div>
+    );
+  if (bloqueo != null) return (
+      <div data-testid="tarjeta-bloqueada">
+        <Recibo testId="recibo-bloqueada" titulo={bloqueo} />
+      </div>
+    );
+
+  const resolver = onResolverTarjeta ? (patch: PatchTarjeta) => onResolverTarjeta(message.id, patch) : undefined;
+  // Lo que las cuatro tarjetas que dan un alta necesitan del mensaje.
+  const alta = {
+    mensajeId: message.id,
+    idClave,
+    altaSinConfirmar: message.altaSinConfirmar,
+    onAltaSinConfirmar: (si: boolean) => resolver?.({ altaSinConfirmar: si ? true : undefined }),
+  };
 
   // Ninguna card `*_propuesto` lleva `choices` (mismo motivo en las 4: `classifyChoices` las
   // ignoraría y caerían en `Bubble` lisa — el emprendedor vería sólo el texto y ningún lugar donde
@@ -265,16 +446,25 @@ function FilaMensaje({ message, sinConfirmar, aviso, onChoice, onAbrirCliente, o
   // presupuesto → factura).
   const gastoPropuesto = leerGastoPropuesto(message.card);
   if (gastoPropuesto) {
-    return <TarjetaGastoPropuesto propuesta={gastoPropuesto} mensajeId={message.id} />;
+    return (
+      <TarjetaGastoPropuesto
+        {...alta}
+        propuesta={gastoPropuesto}
+        resuelto={message.gastoResuelto}
+        onResolver={(gastoResuelto) => resolver?.({ gastoResuelto })}
+      />
+    );
   }
 
   const clientePropuesto = leerClientePropuesto(message.card);
   if (clientePropuesto) {
     return (
       <TarjetaClientePropuesto
+        {...alta}
         propuesta={clientePropuesto}
+        resuelto={message.clienteResuelto}
+        onResolver={(clienteResuelto) => resolver?.({ clienteResuelto })}
         texto={message.text}
-        mensajeId={message.id}
         onAbrirCliente={onAbrirCliente}
       />
     );
@@ -282,12 +472,26 @@ function FilaMensaje({ message, sinConfirmar, aviso, onChoice, onAbrirCliente, o
 
   const ingresoPropuesto = leerIngresoPropuesto(message.card);
   if (ingresoPropuesto) {
-    return <TarjetaIngresoPropuesto propuesta={ingresoPropuesto} mensajeId={message.id} />;
+    return (
+      <TarjetaIngresoPropuesto
+        {...alta}
+        propuesta={ingresoPropuesto}
+        resuelto={message.ingresoResuelto}
+        onResolver={(ingresoResuelto) => resolver?.({ ingresoResuelto })}
+      />
+    );
   }
 
   const presupuestoPropuesto = leerPresupuestoPropuesto(message.card);
   if (presupuestoPropuesto) {
-    return <TarjetaPresupuestoPropuesto propuesta={presupuestoPropuesto} mensajeId={message.id} />;
+    return (
+      <TarjetaPresupuestoPropuesto
+        {...alta}
+        propuesta={presupuestoPropuesto}
+        resuelto={message.presupuestoResuelto}
+        onResolver={(presupuestoResuelto) => resolver?.({ presupuestoResuelto })}
+      />
+    );
   }
 
   const facturaPropuesta = leerFacturaPropuesta(message.card);
@@ -317,6 +521,10 @@ function FilaMensaje({ message, sinConfirmar, aviso, onChoice, onAbrirCliente, o
 
   if (kind === 'hitl') {
     const hitlProps = buildHitlCardProps(message, onChoice);
+    // Contestada escribiendo y no con el botón: no hay rótulo de botón que mostrar.
+    if (hitlProps.resuelta && hitlProps.resuelta.titulo === '') {
+      hitlProps.resuelta = { titulo: 'Respondida en el chat', tono: 'neutro' };
+    }
     return <HitlCard {...hitlProps} />;
   }
 
@@ -327,7 +535,7 @@ function FilaMensaje({ message, sinConfirmar, aviso, onChoice, onAbrirCliente, o
 
   return (
     <div className="chat-message-group">
-      <Bubble role="assistant" text={message.text} card={message.card} />
+      <Bubble role="assistant" text={message.text} card={message.card as ReplyCard | undefined} />
       {recibo && (
         <Recibo
           testId="recibo-ejecutado"

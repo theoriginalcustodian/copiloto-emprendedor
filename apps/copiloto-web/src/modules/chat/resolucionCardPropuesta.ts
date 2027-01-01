@@ -14,6 +14,8 @@
  * vuelve a mostrarse editable, que es el comportamiento de ANTES del guard, nunca un crash.
  */
 
+import type { ChatMessage } from '@copiloto/core';
+
 export function claveResolucionCard(prefix: string, mensajeId: string): string {
   return `${prefix}:${mensajeId}`;
 }
@@ -55,6 +57,53 @@ const PREFIJOS_RESOLUCION_CARD = [
   PREFIJO_RESOLUCION_CLIENTE,
   PREFIJO_RESOLUCION_INGRESO,
 ] as const;
+
+type Marca = Record<string, unknown>;
+
+/** El tipo de tarjeta, el campo del mensaje donde vive hoy la resolución y cómo se lee la marca vieja. */
+const MARCAS_VIEJAS: Record<string, { prefijo: string; campo: keyof ChatMessage; leer: (m: Marca) => object | null }> = {
+  gasto_propuesto: {
+    prefijo: PREFIJO_RESOLUCION_GASTO,
+    campo: 'gastoResuelto',
+    leer: (m) => (m.estado === 'guardado' ? { estado: 'guardado', monto: typeof m.monto === 'string' ? m.monto : '' } : null),
+  },
+  ingreso_propuesto: {
+    prefijo: PREFIJO_RESOLUCION_INGRESO,
+    campo: 'ingresoResuelto',
+    leer: (m) => (m.estado === 'guardado' ? { estado: 'guardado', monto: typeof m.monto === 'string' ? m.monto : '' } : null),
+  },
+  cliente_propuesto: {
+    prefijo: PREFIJO_RESOLUCION_CLIENTE,
+    campo: 'clienteResuelto',
+    leer: (m) => {
+      if (m.estado === 'guardado') return { estado: 'guardado', cliente: { nombre: m.nombre } };
+      if (m.estado !== 'ya_existe') return null;
+      const dueno = m.duenoId == null && m.duenoNombre == null ? null : { id: m.duenoId, nombre: m.duenoNombre };
+      return { estado: 'ya_existe', duplicado: { por: 'documento', dueno } };
+    },
+  },
+  presupuesto_propuesto: {
+    prefijo: PREFIJO_RESOLUCION_PRESUPUESTO,
+    campo: 'presupuestoResuelto',
+    leer: (m) => (m.estado === 'guardado' ? { estado: 'guardado', numero: typeof m.numero === 'number' ? m.numero : null } : null),
+  },
+};
+
+/**
+ * La marca que antes se guardaba aparte pasa al mensaje: sin eso el núcleo vería abierta una tarjeta ya
+ * guardada, y un «sí» la contestaría. La clave vieja no se borra.
+ */
+export function migrarMarcasViejas(mensajes: ChatMessage[]): ChatMessage[] {
+  return mensajes.map((mensaje) => {
+    const vieja = MARCAS_VIEJAS[mensaje.card?.kind ?? ''];
+    if (!vieja || mensaje[vieja.campo]) return mensaje;
+    const marca = leerResolucionCardCruda(claveResolucionCard(vieja.prefijo, mensaje.id));
+    if (typeof marca !== 'object' || marca === null) return mensaje;
+    const m = marca as Marca;
+    const resuelta = m.estado === 'descartado' ? { estado: 'descartado' } : vieja.leer(m);
+    return resuelta ? { ...mensaje, [vieja.campo]: resuelta } : mensaje;
+  });
+}
 
 /**
  * PODA (BL-V32) — el guard A nunca borraba (`claveResolucionCard`/`guardarResolucionCard` no tienen
