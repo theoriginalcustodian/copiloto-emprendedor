@@ -277,6 +277,7 @@ def _recuperar_las_de_otras_ventas(cliente_id: str, gateway, store, pendientes: 
                 ultimos[serie] = gateways[p["cuit"]].ultimo_comprobante(punto_venta=serie[1], tipo_cbte=serie[2])
             info = _salio(gateways[p["cuit"]], store, p, ultimos[serie])
         except _SinComprobante:
+            # ARCA no dice qué factura es ese número: no se sabe si salió, y la persona decide.
             sin_respuesta.append(p)
             continue
         except ErrorAfip as exc:
