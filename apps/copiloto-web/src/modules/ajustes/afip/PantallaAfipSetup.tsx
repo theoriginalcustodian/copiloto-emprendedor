@@ -954,12 +954,7 @@ export function PantallaAfipSetup() {
                     value={claveArca}
                     onChange={(e) => setClaveArca(e.target.value)}
                   />
-                  <p
-                    className="afip-setup-bloque__texto afip-setup-bloque__texto--tenue"
-                    data-testid="afip-arca-clave-aviso"
-                  >
-                    {AVISO_CLAVE}
-                  </p>
+                  <p className="afip-setup-bloque__texto afip-setup-bloque__texto--tenue">{AVISO_CLAVE}</p>
                 </label>
                 {lineaErrorArca}
                 <div className="afip-setup-bloque__acciones" data-testid="afip-arca-paso-3-botones">

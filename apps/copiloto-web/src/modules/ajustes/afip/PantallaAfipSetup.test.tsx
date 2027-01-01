@@ -716,8 +716,7 @@ describe('E1.177 — alta en ARCA (web)', () => {
     expect(id('afip-arca-clave')).toHaveValue('');
     expect(id('afip-arca-error')).toBeInTheDocument();
     expect(screen.queryByTestId('afip-arca-usuario')).toBeNull();
-    expect(id('afip-arca-clave-aviso')).toHaveTextContent('Tiene que ser de nivel 3.');
-    expect(id('afip-arca-clave-aviso')).toHaveTextContent('No se emite ninguna factura.');
+    expect(screen.getByText(/Tiene que ser de nivel 3\./)).toHaveTextContent('No se emite ninguna factura.');
   });
 
   it('(j) la clave tampoco queda después de enviar bien', async () => {
