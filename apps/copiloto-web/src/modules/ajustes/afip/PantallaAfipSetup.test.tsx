@@ -574,7 +574,8 @@ describe('E1.177 — alta en ARCA (web)', () => {
   it('(a) abrir con un alta en curso muestra el avance, no el formulario, y termina sola', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await abrir({ onboarding: { paso: 'verificando', terminado: false } });
-    expect(id('afip-arca-progreso-paso')).toHaveTextContent(
+    // `abrir` espera el perfil, no el estado: se espera el avance antes de mirarlo.
+    expect(await screen.findByTestId('afip-arca-progreso-paso')).toHaveTextContent(
       'Estamos esperando que ARCA lo habilite. Podés cerrar: seguimos solos.',
     );
     expect(screen.queryByTestId('afip-arca-paso-1')).toBeNull();
@@ -763,6 +764,8 @@ describe('E1.177 — alta en ARCA (web)', () => {
   it('(k) pasado el tope de 40 min sigue ofreciendo consultar', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await abrir({ onboarding: EN_ALTA });
+    // Sin el avance a la vista el sondeo todavía no arrancó y el reloj adelantado no lo cuenta.
+    await screen.findByTestId('afip-arca-progreso-paso');
     await avanzar(39 * 60 * 1000);
     expect(screen.queryByTestId('afip-arca-progreso-tardando')).toBeNull();
     await avanzar(60 * 1000);
@@ -812,6 +815,7 @@ describe('E1.177 — alta en ARCA (web)', () => {
             if (sinRed) throw new TypeError('red');
             if (p.path.startsWith('/afip/estado')) return respuesta(200, estado);
             if (p.path === '/afip/conectar') return conectar();
+            if (p.path === '/afip/perfil') return respuesta(200, { ok: true });
             return respuesta(404, {});
           },
         },
@@ -937,6 +941,55 @@ describe('E1.177 — alta en ARCA (web)', () => {
         tocar('afip-arca-comprobar');
       });
       expect(id('afip-arca-error')).toHaveTextContent('No pudimos comprobar tu cuenta');
+    });
+
+    const falloDeRenovacion = () => ({
+      ...estado,
+      conectado: true,
+      puede_facturar: true,
+      onboarding: fallo({ accion: 'clave', motivo: 'Dejamos el que ya tenías.' }),
+    });
+
+    it('ya factura, renueva y el alta falla: el motivo se ve sin reabrir', async () => {
+      await abrirCortable({ conectado: true, puede_facturar: true, ambientes_vinculados: ['prod'] });
+      tocar('afip-arca-reconectar');
+      conectar = async () => {
+        estado = { ...estado, onboarding: EN_CURSO };
+        return respuesta(200, { ok: true, workflow_id: 'w', mensaje: 'Vinculando.' });
+      };
+      await enviarClave();
+      estado = falloDeRenovacion();
+      await avanzar(3000);
+      expect(id('afip-arca-conectado-aviso-fallo')).toHaveTextContent('Dejamos el que ya tenías.');
+    });
+
+    it('lo mismo con corte y sin red hasta que terminó: el motivo se ve al volver', async () => {
+      await abrirCortable({ conectado: true, puede_facturar: true, ambientes_vinculados: ['prod'] });
+      tocar('afip-arca-reconectar');
+      conectar = async () => {
+        sinRed = true;
+        return corte();
+      };
+      await enviarClave();
+      estado = falloDeRenovacion();
+      sinRed = false;
+      await avanzar(3000);
+      expect(id('afip-arca-conectado-aviso-fallo')).toHaveTextContent('Dejamos el que ya tenías.');
+    });
+
+    it('si el pedido llegó tarde, después de decir que no arrancó, el error se borra', async () => {
+      await abrirCortable();
+      conectar = corte;
+      await enviarClave();
+      await avanzar(0);
+      expect(id('afip-arca-error')).toHaveTextContent(ERROR_ENVIO);
+      estado = { ...estado, onboarding: EN_CURSO };
+      await act(async () => {
+        tocar('afip-perfil-guardar');
+      });
+      await avanzar(0);
+      expect(id('afip-arca-progreso-paso')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
     });
 
     it('(r) comprueba en el ambiente del alta, no en el activo', async () => {

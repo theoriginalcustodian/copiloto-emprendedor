@@ -414,7 +414,7 @@ export function PantallaAfipSetup() {
       onboarding !== null && (!onboarding.terminado || firmaDelAvance(onboarding) !== antesDelEnvio.current);
     if (!llego) {
       setErrorArca(generico);
-    } else if (onboarding.paso === 'habilitado') {
+    } else if (onboarding.terminado) {
       setMostrarFormularioArca(false);
     }
   }
@@ -529,9 +529,7 @@ export function PantallaAfipSetup() {
       if (res.estado.onboarding?.terminado) {
         setPoleando(false);
         setAvisoAlta(null);
-        if (res.estado.onboarding.paso === 'habilitado') {
-          setMostrarFormularioArca(false);
-        }
+        setMostrarFormularioArca(false);
       }
     };
 

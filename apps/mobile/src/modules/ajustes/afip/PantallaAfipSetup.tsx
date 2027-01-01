@@ -640,7 +640,7 @@ export function PantallaAfipSetup() {
       onboarding !== null && (!onboarding.terminado || firmaDelAvance(onboarding) !== antesDelEnvio.current);
     if (!llego) {
       setErrorArca(generico);
-    } else if (onboarding.paso === 'habilitado') {
+    } else if (onboarding.terminado) {
       setMostrarFormularioArca(false);
     }
   }
@@ -774,14 +774,9 @@ export function PantallaAfipSetup() {
       if (res.estado.onboarding?.terminado) {
         setPoleando(false);
         setAvisoAlta(null);
-        if (res.estado.onboarding.paso === 'habilitado') {
-          // Éxito: sale del modo "formulario" para que el bloque vuelva a mostrar el resumen
-          // "ya conectado" en vez de reaparecer con el paso 3 (usuario/clave vacíos) tal como
-          // había quedado antes del envío -- ver la rama `!mostrarFormularioArca && conectado`.
-          setMostrarFormularioArca(false);
-        }
-        // `fallido` NO toca `mostrarFormularioArca`: esa rama se renderiza aparte (ver el `||` del
-        // nivel superior) y "Rehacer" es quien decide cuándo volver a mostrar el formulario.
+        // Termine bien o mal se sale del formulario: si no, una cuenta que ya factura vuelve al paso de la
+        // clave vacío y la falla no se ve. «Rehacer» es quien vuelve a mostrarlo.
+        setMostrarFormularioArca(false);
       }
     };
 

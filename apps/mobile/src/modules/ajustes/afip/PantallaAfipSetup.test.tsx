@@ -1580,6 +1580,44 @@ describe('PantallaAfipSetup', () => {
         expect(conectarArca).toHaveBeenCalledWith(expect.objectContaining({ ambiente: 'prod' }));
       });
 
+      const falloDeRenovacion = () =>
+        vinculada({ onboarding: fallo({ accion: 'clave', motivo: 'Dejamos el que ya tenías.' }) });
+
+      it('ya factura, renueva y el alta falla: el motivo se ve sin reabrir', async () => {
+        jest.mocked(conectarArca).mockResolvedValue({ status: 'ok', ok: true, workflowId: 'w', mensaje: 'Vinculando.' });
+        await abrir({ conectado: true, puedeFacturar: true });
+        await fireEvent.press(screen.getByTestId('afip-arca-reconectar'));
+        jest.mocked(estadoAfip).mockResolvedValue(enCurso());
+        await enviarClave();
+        jest.mocked(estadoAfip).mockResolvedValue(falloDeRenovacion());
+        await avanzar(3000);
+        expect(screen.getByTestId('afip-arca-conectado-aviso-fallo')).toHaveTextContent('Dejamos el que ya tenías.', { exact: false });
+      });
+
+      it('lo mismo con corte y sin red hasta que terminó: el motivo se ve al volver', async () => {
+        jest.mocked(conectarArca).mockRejectedValue(new Error('red'));
+        await abrir({ conectado: true, puedeFacturar: true });
+        await fireEvent.press(screen.getByTestId('afip-arca-reconectar'));
+        jest.mocked(estadoAfip).mockRejectedValue(new Error('red'));
+        await enviarClave();
+        jest.mocked(estadoAfip).mockResolvedValue(falloDeRenovacion());
+        await avanzar(3000);
+        expect(screen.getByTestId('afip-arca-conectado-aviso-fallo')).toHaveTextContent('Dejamos el que ya tenías.', { exact: false });
+      });
+
+      it('si el pedido llegó tarde, después de decir que no arrancó, el error se borra', async () => {
+        jest.mocked(conectarArca).mockRejectedValue(new Error('red'));
+        await abrir({});
+        await enviarClave();
+        await avanzar(0);
+        expect(screen.getByTestId('afip-arca-error')).toHaveTextContent(ERROR_ENVIO);
+        jest.mocked(estadoAfip).mockResolvedValue(enCurso());
+        await fireEvent.press(screen.getByTestId('afip-perfil-guardar'));
+        await avanzar(0);
+        expect(screen.getByTestId('afip-arca-progreso-paso')).toBeTruthy();
+        expect(screen.queryByText(ERROR_ENVIO)).toBeNull();
+      });
+
       it('(r) comprueba en el ambiente del alta, no en el activo', async () => {
         await abrir({ ambiente: 'prod', onboarding: fallo({ accion: 'comprobar', ambiente: 'dev' }) });
         await fireEvent.press(screen.getByTestId('afip-arca-comprobar'));
