@@ -249,6 +249,12 @@ def test_adversarial_afip_conectar_post(frontdoor):
     _hostil(frontdoor, lambda c, **kw: c.post("/afip/conectar", **kw))
 
 
+def test_adversarial_afip_comprobar_post(frontdoor):
+    """POST /afip/comprobar: sin identidad -> 401; con el token de A y el cliente_id/recurso de B
+    inyectados por query y header -> el servidor sólo opera como A."""
+    _hostil(frontdoor, lambda c, **kw: c.post("/afip/comprobar", **kw))
+
+
 def test_adversarial_afip_estado_get(frontdoor):
     """GET /afip/estado: sin identidad -> 401; con el token de A y el cliente_id/recurso de B
     inyectados por query y header -> el servidor sólo opera como A."""

@@ -47,6 +47,13 @@ class _Cred:
     def activar(self, cuit, ambiente): self.activaciones.append((cuit, ambiente)); return True
 
 
+class _PerfilGuardado:
+    """En producción `/afip/conectar` exige el perfil fiscal guardado."""
+
+    def get(self, cuit):
+        return {"cuit": cuit, "condicion_iva": "monotributo", "punto_venta": 0}
+
+
 def _armar(con_wiring=True):
     handoff, cred, arranques = _Handoff(), _Cred(), []
     require_claims = make_require_claims(secret=SECRET)
@@ -57,7 +64,7 @@ def _armar(con_wiring=True):
     kwargs = {"es_admin_dep": es_admin_dep} if con_wiring else {}
     afip = create_afip_app(
         require_tenant=lambda: TENANT,
-        perfil_store_factory=lambda cid: None, cred_store_factory=lambda cid: cred,
+        perfil_store_factory=lambda cid: _PerfilGuardado(), cred_store_factory=lambda cid: cred,
         handoff_factory=lambda cid: handoff,
         start_onboarding=lambda cid, cuit, handle, ambiente="dev": (arranques.append(ambiente), "wf")[1],
         **kwargs)

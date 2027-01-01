@@ -11,3 +11,9 @@ CREATE INDEX IF NOT EXISTS copiloto_eventos_tenant_ix
 CREATE INDEX IF NOT EXISTS copiloto_eventos_alta_ix
   ON uc_factory.copiloto_eventos (cliente_id, entidad_tipo, entidad_id, id)
   WHERE evento = 'creado';
+
+-- Sirve `AfipCredentialStore.comprobacion` (cada `GET /afip/estado`): sin él, una cuenta sin confirmar
+-- recorre todos sus eventos. Parcial: son pocas filas por cuenta.
+CREATE INDEX IF NOT EXISTS copiloto_eventos_alta_arca_ix
+  ON uc_factory.copiloto_eventos (cliente_id, entidad_id, ocurrido_en DESC)
+  WHERE entidad_tipo = 'alta_arca';

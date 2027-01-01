@@ -61,7 +61,9 @@ from soporte_feedback_activities import (
     clasificar_y_encolar_feedback, procesar_feedback_pendiente_de_tenant, set_soporte_feedback_deps)
 from soporte_feedback_workflow import SoporteFeedbackWorkflow
 from afip_comprobante_store import AfipComprobanteStore
-from afip_credential_store import AfipCredentialStore, AfipPerfilStore, AfipSecretHandoff
+from afip_credential_store import (AfipCredentialStore, AfipPerfilStore, AfipSecretHandoff,
+                                   purgar_claves_vencidas)
+from log_estructurado import log_error
 from afip_factura_activities import (
     archivar_factura_en_drive, buscar_comprobante, cargar_contexto_factura, emitir_comprobante,
     buscar_emision_registrada, generar_pdf_comprobante, listar_comprobantes, marcar_comprobante_anulado,
@@ -366,9 +368,11 @@ def build_worker_config(env: Mapping[str, str], conn_factory: Callable, client=N
     # `COPILOTO_FERNET_KEY` —no `MP_FERNET_KEY`— justamente para que su nombre no mienta sobre eso:
     # deuda saldada el 2026-07-21 (ver `crypto.py`). Rotarla es no-destructivo vía COPILOTO_FERNET_KEYS.
     set_onboarding_deps(
-        lambda cuit, ambiente="dev": AfipGateway(cuit=cuit, production=(ambiente == "prod")),
+        lambda cuit, ambiente="dev", cert=None, key=None: AfipGateway(
+            cuit=cuit, cert=cert, key=key, production=(ambiente == "prod")),
         lambda cliente_id: AfipCredentialStore(conn_factory, cliente_id, crypto),
         lambda cliente_id: AfipSecretHandoff(conn_factory, cliente_id, crypto),
+        lambda cliente_id: AfipPerfilStore(conn_factory, cliente_id),
     )
 
     # Emisión/anulación: el gateway acá SÍ se construye con el certificado del tenant (a diferencia
@@ -463,6 +467,19 @@ def build_worker_config(env: Mapping[str, str], conn_factory: Callable, client=N
             "context_factory": ctx_factory}
 
 
+PURGA_CLAVES_CADA_S = 300
+
+
+async def purgar_claves_cada(conn_factory: Callable, cada_s: float = PURGA_CLAVES_CADA_S) -> None:
+    """Higiene del traspaso de la clave: cada `cada_s` segundos borra lo vencido de todas las cuentas."""
+    while True:
+        try:
+            await asyncio.to_thread(purgar_claves_vencidas, conn_factory)
+        except Exception as exc:  # noqa: BLE001 -- el ciclo no muere por una pasada fallida
+            log_error(exc, workflow="purgar_claves_vencidas")
+        await asyncio.sleep(cada_s)
+
+
 async def main() -> None:
     db_url = os.environ["DATABASE_URL"]
     minconn = int(os.environ.get("COPILOTO_DB_POOL_MIN", "10"))
@@ -488,7 +505,7 @@ async def main() -> None:
                       interceptors=[CapturaDeErroresInterceptor(fabrica_desde(conn_factory))],
                       **aplicar_capacidad(os.environ)):
         print(f"AGENT_B worker up on {AGENT_B_TASK_QUEUE}", flush=True)
-        await asyncio.Event().wait()
+        await purgar_claves_cada(conn_factory)
 
 
 if __name__ == "__main__":

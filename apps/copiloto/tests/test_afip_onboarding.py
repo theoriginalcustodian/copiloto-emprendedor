@@ -63,21 +63,49 @@ class PerfilStoreFake:
     def get(self, cuit):
         return self.datos.get(cuit)
 
+    def set_punto_venta(self, cuit, punto_venta, *, esperado) -> bool:
+        if (self.datos.get(cuit) or {}).get("punto_venta") != esperado:
+            return False
+        self.datos[cuit]["punto_venta"] = punto_venta
+        return True
+
+
+def _guardar_perfil(perfil):
+    perfil.save(CUIT, razon_social="X", domicilio_comercial="Y", condicion_iva="monotributo",
+                ingresos_brutos="1", inicio_actividades=date(2020, 1, 1), punto_venta=1)
+    return perfil
+
 
 class CredStoreFake:
     def __init__(self):
         self.datos = {}
+        self.comprobaciones = []
         self.activo = {}   # cuit -> ambiente activo (en el real lo garantiza un índice único parcial)
 
-    def save(self, cuit, *, cert, key, ambiente="dev", ws_autorizados=None, activar=True):
+    def save(self, cuit, *, cert, key, ambiente="dev", ws_autorizados=None):
+        nueva = (cuit, ambiente) not in self.datos
         self.datos[(cuit, ambiente)] = {"cert": cert, "key": key, "ambiente": ambiente,
                                         "ws_autorizados": ws_autorizados or []}
-        if activar:
+        if nueva:       # igual que el real: renovar no toca el activo
             self.activo[cuit] = ambiente
+
+    def activar(self, cuit, ambiente) -> bool:
+        if (cuit, ambiente) not in self.datos:
+            return False
+        self.activo[cuit] = ambiente
+        return True
 
     def get(self, cuit, ambiente=None):
         amb = ambiente if ambiente is not None else self.activo.get(cuit)
         return self.datos.get((cuit, amb)) if amb else None
+
+    def anotar_comprobacion(self, cuit, ambiente, punto_venta, *, cert, sirve, resultado=None, preguntado=None):
+        self.comprobaciones.append(((cuit, ambiente, punto_venta, cert), resultado, sirve))
+
+    def comprobacion(self, cuit, creds, punto_venta):
+        suyas = [c for c in self.comprobaciones if c[0] == (cuit, creds["ambiente"], punto_venta or 0, creds["cert"])]
+        sirve = [s for _, _, s in suyas if s is not None]
+        return {"confirmado": bool(sirve and sirve[-1]), "resultado": suyas[-1][1] if suyas else None}
 
     def ambientes_vinculados(self, cuit):
         return sorted(a for (c, a) in self.datos if c == cuit)
@@ -109,11 +137,21 @@ class GatewayFake:
         v = "OK" if self.estado_ok else "DOWN"
         return {"AppServer": v, "DbServer": v, "AuthServer": v}
 
+    def ultimo_comprobante(self, *, punto_venta, tipo_cbte):
+        if not self.estado_ok:
+            raise RuntimeError("timeout: ARCA no responde")
+        return 0
+
+    def listar_puntos_de_venta(self, *, usuario, clave):
+        return [{"numero": 1, "nombre": "Odobi", "activo": True,
+                 "sistema": "Factura Electronica - Monotributo - Web Services"}]
+
 
 @pytest.fixture
 def piezas():
     handoff, perfil, cred, gateway = HandoffFake(), PerfilStoreFake(), CredStoreFake(), GatewayFake()
-    acts.set_onboarding_deps(lambda cuit, ambiente="dev": gateway, lambda cid: cred, lambda cid: handoff)
+    acts.set_onboarding_deps(lambda cuit, ambiente="dev", cert=None, key=None: gateway,
+                             lambda cid: cred, lambda cid: handoff, lambda cid: perfil)
     return handoff, perfil, cred, gateway
 
 
@@ -239,6 +277,9 @@ def test_puede_facturar_exige_certificado_Y_perfil(cliente, piezas):
 
     perfil.save(CUIT, razon_social="X", domicilio_comercial="Y", condicion_iva="monotributo",
                 ingresos_brutos="1", inicio_actividades=date(2020, 1, 1), punto_venta=1)
+    assert client.get(f"/afip/estado?cuit={CUIT}").json()["puede_facturar"] is False    # falta que ARCA conteste
+
+    cred.anotar_comprobacion(CUIT, cred.get(CUIT)["ambiente"], 1, cert="c", sirve=True)
     assert client.get(f"/afip/estado?cuit={CUIT}").json()["puede_facturar"] is True
 
 
@@ -248,7 +289,8 @@ def test_puede_facturar_exige_certificado_Y_perfil(cliente, piezas):
 
 
 def test_alta_guarda_el_certificado_cifrado_y_no_devuelve_secretos(piezas):
-    handoff, _, cred, _ = piezas
+    handoff, perfil, cred, _ = piezas
+    _guardar_perfil(perfil)
     handle = handoff.stash(ClaveFiscal(CLAVE))
 
     res = acts._dar_de_alta_sync(TENANT, CUIT, handle)
@@ -267,7 +309,8 @@ def test_alta_con_handle_vencido_no_explota_y_reporta_el_motivo(piezas):
 
 def test_el_alta_usa_la_clave_para_ambas_llamadas_de_afipsdk(piezas):
     """AfipSDK pide la clave tanto para el certificado como para autorizar el WS: un solo consume."""
-    handoff, _, _, gateway = piezas
+    handoff, perfil, _, gateway = piezas
+    _guardar_perfil(perfil)
     handle = handoff.stash(ClaveFiscal(CLAVE))
     acts._dar_de_alta_sync(TENANT, CUIT, handle)
     assert gateway.claves_vistas == [CLAVE]
@@ -285,13 +328,15 @@ def test_verificacion_falla_si_wsfe_no_esta_autorizado(piezas):
 
 
 def test_verificacion_ok(piezas):
-    _, _, cred, _ = piezas
+    _, perfil, cred, _ = piezas
+    _guardar_perfil(perfil)
     cred.save(CUIT, cert="c", key="k", ws_autorizados=["wsfe"])
     assert acts._verificar_habilitacion_sync(TENANT, CUIT)["habilitado"] is True
 
 
 def test_verificacion_detecta_ws_degradado(piezas):
-    _, _, cred, gateway = piezas
+    _, perfil, cred, gateway = piezas
+    _guardar_perfil(perfil)
     cred.save(CUIT, cert="c", key="k", ws_autorizados=["wsfe"])
     gateway.estado_ok = False
     assert acts._verificar_habilitacion_sync(TENANT, CUIT)["habilitado"] is False
@@ -388,79 +433,28 @@ async def test_el_workflow_termina_en_fallido_si_el_alta_falla(temporal):
 
 # ── El certificado huérfano: el peor desenlace del alta ──────────────────────────────────────────
 
-def test_el_certificado_se_guarda_ANTES_de_autorizar_el_web_service(monkeypatch):
-    """EL TEST QUE IMPORTA. Mide el daño: si falla la autorización, ¿nos quedamos con el certificado?
+def test_el_certificado_no_se_guarda_si_falla_la_autorizacion_y_el_reintento_no_se_traba():
+    """Un certificado sin autorizar no se guarda ni se reusa: el reintento crea otro con un alias nuevo,
+    así que el que quedó en ARCA no traba el alta."""
+    gateway = GatewayContador("timeout del RPA de AfipSDK")
+    handoff, cred = _montar(gateway)
 
-    El certificado ya existe EN AFIP —efecto externo, irreversible— y la clave fiscal ya se consumió
-    (es one-shot). Con el `save` después de autorizar, un timeout del RPA dejaba un certificado
-    huérfano que este sistema no conocía y obligaba al usuario a gastar OTRA clave fiscal, contra un
-    alias que además ya estaba tomado.
-    """
-    import afip_onboarding_activities as act
+    with pytest.raises(RuntimeError, match="timeout del RPA"):
+        _alta(handoff)
+    assert cred.guardados == [] and cred.get(CUIT, "dev") is None
 
-    guardados: list = []
-
-    class Gateway:
-        def crear_certificado(self, **kw):
-            return {"cert": "CERT", "key": "KEY"}
-
-        def autorizar_web_service(self, **kw):
-            raise RuntimeError("timeout del RPA de AfipSDK")
-
-    class Cred:
-        def get(self, cuit, ambiente=None):
-            return None
-
-        def save(self, cuit, **kw):
-            guardados.append(kw.get("ws_autorizados"))
-
-    class Clave:
-        def revelar(self):
-            return "clave"
-
-    monkeypatch.setattr(act, "_gateway_factory", lambda *a, **k: Gateway())
-    monkeypatch.setattr(act, "_cred_store_factory", lambda cid: Cred())
-    monkeypatch.setattr(act, "_handoff_factory",
-                        lambda cid: type("H", (), {"consume": lambda self, h: Clave()})())
-
-    res = act._dar_de_alta_sync("t1", CUIT, "handle-1")
-
-    assert guardados == [[]], "el certificado se perdió: quedó huérfano en AFIP"
-    assert res["ok"] is False
-    assert res["motivo"] == "certificado_ok_falta_autorizar_wsfe", (
-        "el motivo tiene que distinguirse de 'no pasó nada': el certificado está y el reintento lo reusa")
+    assert _alta(handoff)["ok"] is True
+    assert (gateway.certificados, gateway.autorizaciones) == (2, 2)
+    assert len(set(gateway.alias)) == 2, "cada intento usa un alias nuevo"
 
 
-def test_control_el_camino_feliz_guarda_wsfe_autorizado(monkeypatch):
-    """Control diferencial: si el `save` previo fuera el único, la credencial quedaría para siempre
-    con `ws_autorizados=[]` y el tenant no podría facturar nunca."""
-    import afip_onboarding_activities as act
+def test_control_el_camino_feliz_guarda_wsfe_autorizado():
+    """Control diferencial: sin `ws_autorizados=["wsfe"]` el tenant no podría facturar nunca."""
+    handoff, cred = _montar(GatewayContador())
 
-    guardados: list = []
+    res = _alta(handoff)
 
-    class Gateway:
-        def crear_certificado(self, **kw):
-            return {"cert": "CERT", "key": "KEY"}
-
-        def autorizar_web_service(self, **kw):
-            return {"ok": True}
-
-    class Cred:
-        def get(self, cuit, ambiente=None):
-            return None
-
-        def save(self, cuit, **kw):
-            guardados.append(kw.get("ws_autorizados"))
-
-    monkeypatch.setattr(act, "_gateway_factory", lambda *a, **k: Gateway())
-    monkeypatch.setattr(act, "_cred_store_factory", lambda cid: Cred())
-    monkeypatch.setattr(act, "_handoff_factory",
-                        lambda cid: type("H", (), {
-                            "consume": lambda self, h: type("C", (), {"revelar": lambda s: "x"})()})())
-
-    res = act._dar_de_alta_sync("t1", CUIT, "handle-1")
-
-    assert guardados == [[], ["wsfe"]], "el segundo save (con wsfe) es el que habilita a facturar"
+    assert [g["ws_autorizados"] for g in cred.guardados] == [["wsfe"]], "este save es el que habilita"
     assert res["ok"] is True
 
 
@@ -516,6 +510,7 @@ def test_SME1_control_positivo_monotributo_con_certificado_y_perfil_puede_factur
     cred.save(CUIT, cert="c", key="k", ws_autorizados=["wsfe"])
     perfil.save(CUIT, razon_social="X", domicilio_comercial="Y", condicion_iva="monotributo",
                 ingresos_brutos="1", inicio_actividades=date(2020, 1, 1), punto_venta=1)
+    cred.anotar_comprobacion(CUIT, cred.get(CUIT)["ambiente"], 1, cert="c", sirve=True)
     estado = client.get(f"/afip/estado?cuit={CUIT}").json()
     assert estado["puede_facturar"] is True
     assert estado["motivo_no_puede_facturar"] is None
@@ -636,7 +631,7 @@ def test_N35_control_negativo_el_default_de_pydantic_NO_trae_las_claves_del_clie
     (sin `campo`), es decir, la que el cliente degradaba a strings vacíos. Si este test pasara a verde con
     `campo`, el handler se habría vuelto global."""
     client, _ = cliente
-    r = client.post("/afip/conectar", json={})
+    r = client.post("/afip/ajustes", json={})
     assert r.status_code == 422
     assert all("campo" not in e and "type" in e for e in r.json()["detail"])
 
@@ -653,10 +648,6 @@ def test_N35_campo_faltante_se_marca_faltante_y_el_perfil_valido_sigue_en_200(cl
 # E1.3: reintentar el alta con el certificado que ya está guardado
 # ---------------------------------------------------------------------------
 
-SIN_AUTORIZAR = {"ok": False, "motivo": "certificado_ok_falta_autorizar_wsfe",
-                 "ambiente": "dev", "ws_autorizados": []}
-
-
 class GatewayContador(GatewayFake):
     """Cuenta las llamadas; `error_auth` es la lista de errores que devuelve la autorización, en orden."""
 
@@ -665,8 +656,10 @@ class GatewayContador(GatewayFake):
         self.errores_auth = list(errores_auth)
         self.certificados = 0
         self.autorizaciones = 0
+        self.alias = []
 
     def crear_certificado(self, **kw):
+        self.alias.append(kw["alias"])
         self.certificados += 1
         return super().crear_certificado(**kw)
 
@@ -689,7 +682,9 @@ class CredStoreEspia(CredStoreFake):
 
 def _montar(gateway, cred=None):
     handoff, cred = HandoffFake(), cred or CredStoreEspia()
-    acts.set_onboarding_deps(lambda cuit, ambiente="dev": gateway, lambda cid: cred, lambda cid: handoff)
+    perfil = _guardar_perfil(PerfilStoreFake())
+    acts.set_onboarding_deps(lambda cuit, ambiente="dev", cert=None, key=None: gateway,
+                             lambda cid: cred, lambda cid: handoff, lambda cid: perfil)
     return handoff, cred
 
 
@@ -697,27 +692,28 @@ def _alta(handoff, clave=CLAVE, ambiente="dev"):
     return acts._dar_de_alta_sync(TENANT, CUIT, handoff.stash(ClaveFiscal(clave)), ambiente)
 
 
-def test_E13_el_reintento_reusa_el_certificado_guardado_y_no_crea_otro():
+def test_E13_el_reintento_no_se_traba_ni_reusa_el_certificado_a_medias():
     cert = _certificado(365)
     gateway = GatewayContador("timeout del RPA", cert=(cert, "KEY-1"))
     handoff, cred = _montar(gateway)
 
-    assert _alta(handoff) == SIN_AUTORIZAR
+    with pytest.raises(RuntimeError, match="timeout del RPA"):
+        _alta(handoff)
     res = _alta(handoff, clave="otra-clave")
 
     assert res["ok"] is True
-    assert (gateway.certificados, gateway.autorizaciones) == (1, 2)
+    assert (gateway.certificados, gateway.autorizaciones) == (2, 2)
+    assert len(set(gateway.alias)) == 2
     guardado = cred.get(CUIT, "dev")
     assert (guardado["cert"], guardado["key"], guardado["ws_autorizados"]) == (cert, "KEY-1", ["wsfe"])
-    assert [g["ws_autorizados"] for g in cred.guardados] == [[], ["wsfe"]]
+    assert [g["ws_autorizados"] for g in cred.guardados] == [["wsfe"]]
 
 
 @pytest.mark.parametrize("cert_guardado,autorizados", [
     (lambda: _certificado(-1), []),            # (b) vencido
     (lambda: "esto no es un PEM", []),         # (c) ilegible
-    (lambda: _certificado(365), ["wsfe"]),     # (d) ya autorizado: como hasta hoy
 ])
-def test_E13_no_reusa_un_certificado_vencido_ilegible_o_ya_autorizado(cert_guardado, autorizados):
+def test_E13_no_reusa_un_certificado_vencido_o_ilegible(cert_guardado, autorizados):
     nuevo = _certificado(700)
     gateway = GatewayContador(cert=(nuevo, "KEY-NUEVA"))
     handoff, cred = _montar(gateway)
@@ -729,6 +725,19 @@ def test_E13_no_reusa_un_certificado_vencido_ilegible_o_ya_autorizado(cert_guard
     assert (cred.get(CUIT, "dev")["cert"], cred.get(CUIT, "dev")["key"]) == (nuevo, "KEY-NUEVA")
 
 
+def test_E176_un_certificado_que_anda_no_se_toca():
+    """(d) ya autorizado, vigente y ARCA contesta con él: no se crea ni se guarda nada (E1.176)."""
+    gateway = GatewayContador(cert=(_certificado(700), "KEY-NUEVA"))
+    handoff, cred = _montar(gateway)
+    viejo = _certificado(365)
+    cred.save(CUIT, cert=viejo, key="KEY-VIEJA", ws_autorizados=["wsfe"])
+
+    assert _alta(handoff)["ok"] is True
+
+    assert (gateway.certificados, gateway.autorizaciones) == (0, 0)
+    assert (cred.get(CUIT, "dev")["cert"], cred.get(CUIT, "dev")["key"]) == (viejo, "KEY-VIEJA")
+
+
 def test_E13_sin_nada_guardado_el_camino_es_el_de_siempre():
     gateway = GatewayContador(cert=(_certificado(365), "K"))
     handoff, cred = _montar(gateway)
@@ -736,7 +745,7 @@ def test_E13_sin_nada_guardado_el_camino_es_el_de_siempre():
     assert _alta(handoff)["ok"] is True
 
     assert gateway.certificados == 1
-    assert [g["ws_autorizados"] for g in cred.guardados] == [[], ["wsfe"]]
+    assert [g["ws_autorizados"] for g in cred.guardados] == [["wsfe"]]
 
 
 def test_E13_no_reusa_el_certificado_de_otro_ambiente():
@@ -751,7 +760,7 @@ def test_E13_no_reusa_el_certificado_de_otro_ambiente():
 
 
 @pytest.mark.asyncio
-async def test_E13_reintento_con_clave_mala_se_dice_como_dato_y_no_pierde_el_certificado(temporal):
+async def test_E13_reintento_con_clave_mala_se_dice_como_dato_y_no_traba_el_siguiente(temporal):
     from temporalio.worker import Worker
 
     from afip_onboarding_workflow import AfipOnboardingWorkflow
@@ -778,7 +787,9 @@ async def test_E13_reintento_con_clave_mala_se_dice_como_dato_y_no_pierde_el_cer
     assert (clave_mala["causa"], clave_mala["motivo"]) == (
         "dato", "La clave fiscal o el usuario no son correctos. Revisalos y probá de nuevo.")
     assert tercero["ok"] is True
-    assert gateway.certificados == 1
+    assert gateway.certificados == 3
+    assert len(set(gateway.alias)) == 3
+    assert [g["ws_autorizados"] for g in cred.guardados] == [["wsfe"]]
     assert cred.get(CUIT, "dev")["cert"] == cert
 
 
@@ -855,7 +866,7 @@ def _textos(nodo):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("falla", ["createCert", "createWSAuth"])
+@pytest.mark.parametrize("falla", ["create-cert-dev", "auth-web-service-dev"], ids=["crear", "autorizar"])
 async def test_E13_la_clave_escapada_en_json_no_llega_al_history_ni_al_log(temporal, caplog, falla):
     """ARCA devuelve el pedido en el cuerpo del error: la clave vuelve escapada, no literal."""
     from temporalio.worker import Worker
@@ -872,13 +883,10 @@ async def test_E13_la_clave_escapada_en_json_no_llega_al_history_ni_al_log(tempo
             pedido = {"password": password}
             raise Exception(f"400 {json.dumps(pedido)} {json.dumps(pedido, ensure_ascii=False)} {password}")
 
-        def createCert(self, usuario, password, alias):
-            if falla == "createCert":
-                self._fallar(password)
-            return {"cert": "CERT", "key": "KEY"}
-
-        def createWSAuth(self, usuario, password, alias, wsid):
-            self._fallar(password)
+        def createAutomation(self, automatizacion, params, wait=True):
+            if automatizacion == falla:
+                self._fallar(params["password"])
+            return {"id": "1", "status": "complete", "data": {"cert": "CERT", "key": "KEY"}}
 
     handoff, _ = _montar(AfipGateway(cuit=CUIT, access_token="token-de-test", cliente_factory=Cliente))
     cola = f"afip-test-{uuid.uuid4()}"
