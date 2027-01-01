@@ -105,12 +105,19 @@ def test_purgar_borra_solo_las_de_su_cuenta_aun_sin_la_proteccion_de_la_base(cue
         conn.close()
 
 
+class _PerfilGuardado:
+    """En producción `/afip/conectar` exige el perfil fiscal guardado."""
+
+    def get(self, cuit):
+        return {"cuit": cuit, "condicion_iva": "monotributo", "punto_venta": 0}
+
+
 def _app(conn_de_tenant, start_onboarding) -> FastAPI:
     async def require_tenant(x_t: str = Header()) -> str:
         return x_t
 
     afip = create_afip_app(
-        require_tenant=require_tenant, perfil_store_factory=lambda cid: None, cred_store_factory=lambda cid: None,
+        require_tenant=require_tenant, perfil_store_factory=lambda cid: _PerfilGuardado(), cred_store_factory=lambda cid: None,
         handoff_factory=lambda cid: _store(conn_de_tenant, cid), start_onboarding=start_onboarding,
         consultar_onboarding=lambda *a, **k: None)
     app = FastAPI()

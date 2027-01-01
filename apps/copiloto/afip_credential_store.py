@@ -27,6 +27,9 @@ from typing import Callable
 
 from cryptography import x509
 
+from contexto_tenant import conexion_con_tenant, tenant
+from log_estructurado import log_error
+
 _SCHEMA = "uc_factory"
 _T_CRED = f"{_SCHEMA}.afip_credentials"
 _T_PERFIL = f"{_SCHEMA}.afip_perfil"
@@ -255,9 +258,11 @@ class AfipPerfilStore:
         self._cid = cliente_id
 
     def save(self, cuit: str, *, razon_social: str, domicilio_comercial: str, condicion_iva: str,
-             ingresos_brutos: str, inicio_actividades: date, punto_venta: int,
+             ingresos_brutos: str, inicio_actividades: date, punto_venta: int | None = None,
              categoria_monotributo: str | None = None) -> None:
-        """SM-N36: `categoria_monotributo` sólo tiene sentido con `condicion_iva == 'monotributo'`.
+        """`punto_venta` en `None` conserva el guardado; si no hay, queda en 0, que es «sin definir».
+
+        SM-N36: `categoria_monotributo` sólo tiene sentido con `condicion_iva == 'monotributo'`.
         - condición distinta de monotributo => se LIMPIA (NULL): una categoría colgada de un responsable
           inscripto produciría un `tope` calculado contra algo que ya no tiene, y llegaría como número correcto.
         - monotributo y `None` => se CONSERVA la ya guardada (un cliente viejo que no manda el campo no
@@ -269,17 +274,18 @@ class AfipPerfilStore:
                 f"INSERT INTO {_T_PERFIL} "
                 f"(cliente_id, cuit, razon_social, domicilio_comercial, condicion_iva, "
                 f"ingresos_brutos, inicio_actividades, punto_venta, categoria_monotributo) "
-                f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                f"VALUES (%s,%s,%s,%s,%s,%s,%s,COALESCE(%s,0),%s) "
                 f"ON CONFLICT (cliente_id, cuit) DO UPDATE SET "
                 f"razon_social=EXCLUDED.razon_social, domicilio_comercial=EXCLUDED.domicilio_comercial, "
                 f"condicion_iva=EXCLUDED.condicion_iva, ingresos_brutos=EXCLUDED.ingresos_brutos, "
-                f"inicio_actividades=EXCLUDED.inicio_actividades, punto_venta=EXCLUDED.punto_venta, "
+                f"inicio_actividades=EXCLUDED.inicio_actividades, "
+                f"punto_venta=COALESCE(%s, {_T_PERFIL}.punto_venta), "
                 f"categoria_monotributo=CASE WHEN EXCLUDED.condicion_iva = 'monotributo' "
                 f"THEN COALESCE(EXCLUDED.categoria_monotributo, {_T_PERFIL}.categoria_monotributo) "
                 f"ELSE NULL END, updated_at=now()",
                 (self._cid, cuit, razon_social, domicilio_comercial, condicion_iva,
                  ingresos_brutos, inicio_actividades, punto_venta,
-                 categoria_monotributo if es_mono else None))
+                 categoria_monotributo if es_mono else None, punto_venta))
 
     def get(self, cuit: str) -> dict | None:
         conn = self._conn_factory()
@@ -295,6 +301,15 @@ class AfipPerfilStore:
                   "ingresos_brutos", "inicio_actividades", "punto_venta", "guardar_en_drive",
                   "categoria_monotributo")
         return dict(zip(campos, row))
+
+    def set_punto_venta(self, cuit: str, punto_venta: int, *, esperado: int) -> bool:
+        """El punto de venta que dejó listo el alta. `False` si ya no es el `esperado`: lo cambió la persona."""
+        conn = self._conn_factory()
+        with conn.cursor() as cur:
+            cur.execute(f"UPDATE {_T_PERFIL} SET punto_venta=%s, updated_at=now() "
+                        f"WHERE cliente_id=%s AND cuit=%s AND punto_venta=%s",
+                        (punto_venta, self._cid, cuit, esperado))
+            return cur.rowcount > 0
 
     def ultimo_cuit(self) -> str | None:
         """El CUIT del perfil que ESTE tenant guardó último. Para quien todavía no vinculó ARCA: no dice
@@ -391,3 +406,31 @@ class AfipSecretHandoff:
     def _borrar_vencidas(self, cur) -> int:
         cur.execute(f"DELETE FROM {_T_HANDOFF} WHERE cliente_id=%s AND expira_at <= now()", (self._cid,))
         return cur.rowcount or 0
+
+
+LOTE_CUENTAS_A_PURGAR = 500
+
+
+def purgar_claves_vencidas(conn_factory: Callable) -> int:
+    """Borra lo vencido de TODAS las cuentas; devuelve cuántas filas. No lee el secreto.
+
+    La base aísla por cuenta (RLS forzado): una sentencia sin cuenta declarada no borra nada, así que se
+    recorre `tenants` (la única tabla sin `FORCE`) y se borra una cuenta por vez con la suya. La falla de
+    una cuenta queda registrada y no corta a las demás."""
+    conectar = conexion_con_tenant(conn_factory)
+    borradas, desde = 0, None
+    while True:
+        with conectar() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT cliente_id::text FROM {_SCHEMA}.tenants "
+                        "WHERE (%s::uuid IS NULL OR cliente_id > %s::uuid) ORDER BY cliente_id LIMIT %s",
+                        (desde, desde, LOTE_CUENTAS_A_PURGAR))
+            cuentas = [r[0] for r in cur.fetchall()]
+        for cliente_id in cuentas:
+            try:
+                with tenant(cliente_id):
+                    borradas += AfipSecretHandoff(conectar, cliente_id, None).purgar_vencidos()
+            except Exception as exc:  # noqa: BLE001
+                log_error(exc, workflow="purgar_claves_vencidas", cliente_id=cliente_id)
+        if len(cuentas) < LOTE_CUENTAS_A_PURGAR:
+            return borradas
+        desde = cuentas[-1]

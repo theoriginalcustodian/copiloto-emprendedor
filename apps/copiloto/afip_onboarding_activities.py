@@ -17,119 +17,197 @@ from __future__ import annotations
 
 from latido import con_latido
 import asyncio
-from datetime import datetime, timezone
+import time
+import unicodedata
+import uuid
+from datetime import datetime, timedelta, timezone
 
 from temporalio import activity
 
 from afip_credential_store import (CertificadoIlegible, autorizado_para_facturar,
                                    vencimiento_del_certificado)
-from afip_onboarding_workflow import CAUSA_DATO, _causa_de_codigo
+from afip_rules import TipoComprobante
 
 _gateway_factory = None
 _cred_store_factory = None
 _handoff_factory = None
+_perfil_store_factory = None
 
 # [VERIFICADO 2026-07-21 contra AFIP real] SIN guiones: AfipSDK rechaza el alta con
 # `{"alias":"El campo Alias del certificado solo puede contener letras y numeros"}`.
 # El valor anterior ("copiloto-emprendedor") habría fallado en la PRIMERA alta real de un usuario.
-ALIAS_CERT = "copilotoemprendedor"
+PREFIJO_ALIAS = "odobi"
+NOMBRE_PUNTO_VENTA = "Odobi"
+# Códigos del proveedor. Exento no está en su lista: se crea a mano.
+SISTEMA_POR_CONDICION = {"monotributo": "MAW"}
+CONDICIONES = ("monotributo", "exento")     # como aparecen en el rótulo del sistema
+
+ANDA, FALLA_EL_PUNTO, NO_SE_SABE, NO_ANDA = "anda", "falla_el_punto", "no_se_sabe", "no_anda"
+PUNTO_NO_HABILITADO = "(11002)"
+SIN_SERVICIO = ("(500)", "(501)", "(502)", "congestionad", "timed out", "timeout", "too long", "connection",
+                "invalid xml")
+DIAS_PARA_RENOVAR = 30      # desde cuando «Mi día» avisa
+INTENTOS_ANTES_DE_REEMPLAZAR, PAUSA_ANTES_DE_REEMPLAZAR_S = 4, 20
 
 
-def set_onboarding_deps(gateway_factory, cred_store_factory, handoff_factory) -> None:
+def set_onboarding_deps(gateway_factory, cred_store_factory, handoff_factory, perfil_store_factory) -> None:
     """Inyecta las fábricas per-tenant. SYNC, se llama en el composition root del worker.
 
     - `gateway_factory(cuit)` -> AfipGateway
     - `cred_store_factory(cliente_id)` -> AfipCredentialStore
     - `handoff_factory(cliente_id)` -> AfipSecretHandoff
     """
-    global _gateway_factory, _cred_store_factory, _handoff_factory
-    _gateway_factory, _cred_store_factory, _handoff_factory = (
-        gateway_factory, cred_store_factory, handoff_factory)
+    global _gateway_factory, _cred_store_factory, _handoff_factory, _perfil_store_factory
+    _gateway_factory, _cred_store_factory, _handoff_factory, _perfil_store_factory = (
+        gateway_factory, cred_store_factory, handoff_factory, perfil_store_factory)
 
 
-def _certificado_reusable(creds: dict | None) -> bool:
-    """¿Hay un certificado guardado, sin autorizar y vigente, para terminar el alta sin crear otro?
+def _sin_tildes(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if not unicodedata.combining(c))
 
-    Ya autorizado → se pide uno nuevo, como siempre (es una renovación o un alta repetida).
-    """
-    if not creds or autorizado_para_facturar(creds):
+
+def _sirve(punto: dict, condicion: str) -> bool:
+    """¿Se puede facturar con él desde una aplicación? El que creamos se reconoce por su nombre aunque ARCA
+    cambie el rótulo del sistema, salvo que el rótulo diga que es de otra condición."""
+    sistema = _sin_tildes(punto["sistema"])
+    if not punto["activo"] or any(c in sistema for c in CONDICIONES if c != condicion):
         return False
+    return (_sin_tildes(punto["nombre"]).strip() == _sin_tildes(NOMBRE_PUNTO_VENTA)
+            or ("web service" in sistema and condicion in sistema))
+
+
+def _elegir(puntos: list[dict], condicion: str, actual: int) -> int | None:
+    """El que ya usa la cuenta, si sirve; si no, el de número más bajo."""
+    sirven = sorted(p["numero"] for p in puntos if _sirve(p, condicion))
+    return actual if actual in sirven else next(iter(sirven), None)
+
+
+def _punto_de_venta_listo(gateway, cuit: str, clave: str, condicion: str, actual: int,
+                          conservar: bool) -> int | None:
+    """Busca uno que sirva o lo crea. `None`: hay que crearlo a mano, porque el proveedor no ofrece ese tipo.
+
+    `conservar`: la cuenta ya facturaba y no se pudo saber si su punto anda. Si sigue activo no se cambia,
+    aunque su rótulo no se reconozca.
+    """
+    puntos = gateway.listar_puntos_de_venta(usuario=cuit, clave=clave)
+    if conservar and any(p["numero"] == actual and p["activo"] for p in puntos):
+        return actual
+    elegido = _elegir(puntos, condicion, actual)
+    if elegido is not None or condicion not in SISTEMA_POR_CONDICION:
+        return elegido
+    # Un número dado de baja no se puede volver a usar: se cuentan todos.
+    numero = max((p["numero"] for p in puntos), default=0) + 1
+    try:
+        gateway.crear_punto_de_venta(usuario=cuit, clave=clave, numero=numero,
+                                     sistema=SISTEMA_POR_CONDICION[condicion], nombre=NOMBRE_PUNTO_VENTA)
+    except Exception:
+        # Pudo crearse aunque la respuesta no haya llegado: se vuelve a mirar antes de darlo por fallido.
+        elegido = _elegir(gateway.listar_puntos_de_venta(usuario=cuit, clave=clave), condicion, 0)
+        if elegido is None:
+            raise
+        return elegido
+    return numero
+
+
+def _ultimo_numero(cuit: str, ambiente: str, creds: dict, punto: int) -> int:
+    return _gateway_factory(cuit, ambiente, creds["cert"], creds["key"]).ultimo_comprobante(
+        punto_venta=punto, tipo_cbte=TipoComprobante.FACTURA_C)
+
+
+def _como_anda(cuit: str, ambiente: str, creds: dict | None, punto: int) -> str:
+    """Qué se sabe de la vinculación guardada, preguntándole a ARCA lo mismo que al facturar."""
+    if punto < 1 or not autorizado_para_facturar(creds):
+        return NO_ANDA
+    try:
+        _ultimo_numero(cuit, ambiente, creds, punto)
+    except Exception as exc:  # noqa: BLE001
+        texto = str(exc).lower()
+        if PUNTO_NO_HABILITADO in texto:
+            return FALLA_EL_PUNTO
+        return NO_SE_SABE if any(s in texto for s in SIN_SERVICIO) else NO_ANDA
+    return ANDA
+
+
+def _por_vencer(creds: dict) -> bool:
     try:
         vence = vencimiento_del_certificado(creds["cert"])
     except CertificadoIlegible:
-        # No es tragarse el error: un PEM que no se puede leer no sirve para autorizar, y la salida
-        # correcta es pedir uno nuevo, que además lo reemplaza en la base.
-        return False
-    return vence > datetime.now(timezone.utc)
+        return True    # uno que no se puede leer se reemplaza
+    return vence - datetime.now(timezone.utc) < timedelta(days=DIAS_PARA_RENOVAR)
+
+
+def _contesta(cuit: str, ambiente: str, creds: dict, punto: int) -> bool:
+    for intento in range(INTENTOS_ANTES_DE_REEMPLAZAR):
+        if intento:
+            time.sleep(PAUSA_ANTES_DE_REEMPLAZAR_S)
+        if _como_anda(cuit, ambiente, creds, punto) == ANDA:
+            return True
+    return False
 
 
 def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "dev") -> dict:
-    """Consume el secreto, genera el certificado, autoriza wsfe y guarda todo cifrado.
+    """Deja la cuenta lista para facturar: certificado autorizado y punto de venta.
 
-    Devuelve un dict SIN datos sensibles: ni la clave, ni el certificado, ni la key privada. El
-    certificado ya quedó guardado cifrado; el workflow sólo necesita saber si salió bien.
+    Devuelve un dict SIN datos sensibles: ni la clave, ni el certificado, ni la key privada.
 
-    NO es reintentable por diseño: el secreto es one-shot. Si esto falla a mitad, la clave ya se
-    consumió y un reintento automático encontraría el handle vacío. Es preferible que el usuario
-    reingrese la clave a mantener un secreto fiscal vivo en la base esperando un reintento.
+    Lo que anda no se toca: si ARCA contesta con lo guardado, termina ahí; si hay que renovarlo, el nuevo
+    lo reemplaza recién cuando contesta. NO es reintentable: la clave es de un solo uso. Cada certificado
+    lleva un nombre nuevo, así que un intento cortado no traba al siguiente.
     """
-    handoff = _handoff_factory(cliente_id)
-    clave = handoff.consume(handle)
+    clave = _handoff_factory(cliente_id).consume(handle)
     if clave is None:
-        # El handle venció (TTL 15 min), ya se usó, o no es de este tenant. Los tres casos se ven igual
-        # desde afuera a propósito: no confirmamos la existencia de un handle ajeno.
         return {"ok": False, "motivo": "handle_invalido_o_vencido"}
-
     try:
-        # El certificado se emite CONTRA UN AMBIENTE: el de homologación no sirve en producción ni al
-        # revés. Por eso el ambiente viaja hasta acá en vez de decidirse al facturar.
+        perfiles, almacen = _perfil_store_factory(cliente_id), _cred_store_factory(cliente_id)
+        perfil = perfiles.get(cuit)
+        if not perfil:
+            return {"ok": False, "motivo": "sin_perfil_fiscal"}
+        actual, condicion = int(perfil["punto_venta"] or 0), perfil["condicion_iva"]
+        listo = {"ok": True, "motivo": None, "ambiente": ambiente, "ws_autorizados": ["wsfe"]}
         gateway = _gateway_factory(cuit, ambiente)
-        cred_store = _cred_store_factory(cliente_id)
-        guardada = cred_store.get(cuit, ambiente)
-        if _certificado_reusable(guardada):
-            # Un intento anterior creó y guardó el certificado y no llegó a autorizarlo: sólo falta
-            # la autorización. Crear otro chocaría con el alias ya tomado.
-            cert, key = guardada["cert"], guardada["key"]
-        else:
-            cert_data = gateway.crear_certificado(
-                usuario=cuit, clave=clave.revelar(), alias=ALIAS_CERT)
+        guardada = almacen.get(cuit, ambiente)
+        estado = _como_anda(cuit, ambiente, guardada, actual)
+        renovar = estado in (NO_ANDA, NO_SE_SABE) or _por_vencer(guardada)
+        if estado == ANDA and not renovar:
+            return listo
 
-            cert = cert_data.get("cert")
-            key = cert_data.get("key")
-            if not (cert and key):
+        nueva = None
+        if renovar:
+            alias = f"{PREFIJO_ALIAS}{uuid.uuid4().hex[:12]}"
+            creado = gateway.crear_certificado(usuario=cuit, clave=clave.revelar(), alias=alias)
+            if not (creado.get("cert") and creado.get("key")):
                 return {"ok": False, "motivo": "afipsdk_no_devolvio_certificado"}
+            gateway.autorizar_web_service(usuario=cuit, clave=clave.revelar(), alias=alias, wsid="wsfe")
+            nueva = {"cert": creado["cert"], "key": creado["key"], "ws_autorizados": ["wsfe"]}
 
-            # 🔴 **Se guarda ANTES de autorizar, no después.** El certificado ya existe EN AFIP —efecto
-            # externo e irreversible— y la clave fiscal ya se consumió (es one-shot). Si
-            # `autorizar_web_service` falla —el RPA de AfipSDK tarda ~2 min por llamada y un timeout
-            # alcanza— y no estuviera guardado, quedaría un certificado huérfano en AFIP que este
-            # sistema no conoce, con el alias ya tomado.
-            #
-            # Guardarlo con `ws_autorizados=[]` dice la verdad —tengo el certificado, todavía no la
-            # autorización— y es lo que permite que el próximo intento lo reuse.
-            cred_store.save(cuit, cert=cert, key=key, ambiente=ambiente, ws_autorizados=[])
+        def guardar() -> None:
+            almacen.save(cuit, cert=nueva["cert"], key=nueva["key"], ambiente=ambiente,
+                         ws_autorizados=nueva["ws_autorizados"])
 
-        try:
-            gateway.autorizar_web_service(
-                usuario=cuit, clave=clave.revelar(), alias=ALIAS_CERT, wsid="wsfe")
-        except Exception as exc:  # noqa: BLE001
-            activity.logger.error(
-                "certificado creado y guardado para %s, pero falló la autorización de wsfe: %s",
-                cuit, exc)
-            if _causa_de_codigo(str(exc)) == CAUSA_DATO:
-                # La clave o el usuario están mal: eso es lo que hay que decirle, para que corrija.
-                raise
-            # Motivo PROPIO, distinguible de "no pasó nada": el certificado está guardado, así que el
-            # reintento sólo rehace la autorización. Igual necesita la clave fiscal otra vez, porque
-            # no se guarda.
-            return {"ok": False, "motivo": "certificado_ok_falta_autorizar_wsfe",
-                    "ambiente": ambiente, "ws_autorizados": []}
-
-        cred_store.save(cuit, cert=cert, key=key, ambiente=ambiente, ws_autorizados=["wsfe"])
-        return {"ok": True, "motivo": None, "ambiente": ambiente, "ws_autorizados": ["wsfe"]}
+        protegida = estado in (ANDA, NO_SE_SABE)    # hay algo que puede estar facturando
+        if nueva and not protegida:
+            guardar()
+        punto = actual
+        if ambiente != "prod":
+            punto = actual or 1      # homologación acepta cualquiera: no se busca ni se crea
+        elif estado != ANDA:
+            try:
+                punto = _punto_de_venta_listo(gateway, cuit, clave.revelar(), condicion, actual,
+                                              conservar=estado == NO_SE_SABE)
+            except Exception as exc:  # noqa: BLE001
+                activity.logger.error("sin punto de venta listo: %s", exc)
+                return {**listo, "ok": False, "motivo": f"punto_de_venta_pendiente: {exc}"}
+            if punto is None:
+                return {**listo, "ok": False, "motivo": "punto_de_venta_a_mano"}
+        if nueva and protegida:
+            if not _contesta(cuit, ambiente, nueva, punto):
+                return {**listo, "ok": False, "motivo": "se_conserva_la_anterior"}
+            guardar()
+        # Si la persona cambió el número mientras tanto, vale el suyo.
+        if punto != actual and not perfiles.set_punto_venta(cuit, punto, esperado=actual):
+            activity.logger.info("el punto de venta cambió durante el alta: queda el de la persona")
+        return listo
     finally:
-        # Defensa en profundidad: el `consume` ya borró la fila, pero si algo cambia en el futuro esto
-        # garantiza que no quede un secreto vivo por un camino de excepción.
         del clave
 
 
@@ -148,18 +226,25 @@ async def dar_de_alta_afip(cliente_id: str, cuit: str, handle: str, ambiente: st
 
 
 def _verificar_habilitacion_sync(cliente_id: str, cuit: str, ambiente: str = "dev") -> dict:
-    """¿El tenant quedó realmente en condiciones de facturar? Se pregunta al sistema, no a la memoria."""
+    """¿Se puede facturar? Se pide el último número con ESTE certificado y ESTE punto de venta: el estado
+    del servidor de ARCA no mira ninguno de los dos."""
     creds = _cred_store_factory(cliente_id).get(cuit, ambiente)
     if not creds:
         return {"habilitado": False, "motivo": "sin_certificado"}
-    if "wsfe" not in (creds.get("ws_autorizados") or []):
+    if not autorizado_para_facturar(creds):
         return {"habilitado": False, "motivo": "wsfe_no_autorizado"}
+    perfil = _perfil_store_factory(cliente_id).get(cuit) or {}
+    punto = int(perfil.get("punto_venta") or 0)
+    if punto < 1:
+        return {"habilitado": False, "motivo": "punto_de_venta_a_mano"}
     try:
-        estado = _gateway_factory(cuit, ambiente).estado_servicio()
+        _ultimo_numero(cuit, ambiente, creds, punto)
     except Exception as exc:  # noqa: BLE001
-        return {"habilitado": False, "motivo": f"ws_inaccesible: {exc}"}
-    ok = all(estado.get(k) == "OK" for k in ("AppServer", "DbServer", "AuthServer"))
-    return {"habilitado": ok, "motivo": None if ok else f"ws_degradado: {estado}"}
+        a_mano = (PUNTO_NO_HABILITADO in str(exc) and ambiente == "prod"
+                  and perfil["condicion_iva"] not in SISTEMA_POR_CONDICION)
+        return {"habilitado": False, "punto_venta": punto,
+                "motivo": "punto_de_venta_a_mano" if a_mano else f"sin_confirmar: {exc}"}
+    return {"habilitado": True, "motivo": None, "punto_venta": punto}
 
 
 @activity.defn
