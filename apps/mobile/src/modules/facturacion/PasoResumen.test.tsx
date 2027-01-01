@@ -164,3 +164,55 @@ describe('PasoResumen — la cantidad', () => {
     expect(screen.queryByText(/2\.00 ×/)).toBeNull();
   });
 });
+
+describe('PasoResumen — no salió (E1.173)', () => {
+  it('el aviso va en un recuadro arriba de la pregunta por repetida', async () => {
+    const estado = {
+      ...ESTADO_LISTO,
+      avisoNoSalio: 'No se emitió nada.',
+      intentosSinSalir: 1,
+      motivoCodigo: 'factura_repetida',
+      motivo: '¿Es otra venta?',
+      repetida: { id: 1 },
+    } as unknown as EstadoFacturaResp;
+    await render(
+      <ThemeProvider>
+        <PasoResumen
+          estado={estado}
+          ambiente="dev"
+          datosVenta={null}
+          cliente={null}
+          onConfirmar={async () => ({ emitida: false })}
+          onCancelar={async () => {}}
+          onEditar={() => {}}
+        />
+      </ThemeProvider>,
+    );
+    const ids = screen.getAllByTestId(/-(no-salio|repetida)$/).map((n) => n.props.testID);
+    expect(ids).toEqual(['facturacion-paso-resumen-no-salio', 'facturacion-paso-resumen-repetida']);
+  });
+
+  it.each([
+    ['dev', 'No se emitió nada.', null, 'Reintentar'],
+    ['prod', 'No se emitió nada.', null, 'Reintentar factura real'],
+    ['prod', 'No se emitió nada.', { id: 1 }, 'Emitir otra igual'],
+    ['prod', null, null, 'Emitir factura real'],
+    ['dev', null, null, 'Confirmar y emitir'],
+  ] as const)('(l) %s, aviso %s, repetida %o: «%s»', async (ambiente, avisoNoSalio, repetida, rotulo) => {
+    const estado = { ...ESTADO_LISTO, avisoNoSalio, repetida } as unknown as EstadoFacturaResp;
+    await render(
+      <ThemeProvider>
+        <PasoResumen
+          estado={estado}
+          ambiente={ambiente}
+          datosVenta={null}
+          cliente={null}
+          onConfirmar={async () => ({ emitida: false })}
+          onCancelar={async () => {}}
+          onEditar={() => {}}
+        />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText(rotulo)).toBeTruthy();
+  });
+});
