@@ -79,12 +79,14 @@ def _guardar_perfil(perfil):
 class CredStoreFake:
     def __init__(self):
         self.datos = {}
+        self.comprobaciones = []
         self.activo = {}   # cuit -> ambiente activo (en el real lo garantiza un índice único parcial)
 
-    def save(self, cuit, *, cert, key, ambiente="dev", ws_autorizados=None, activar=True):
+    def save(self, cuit, *, cert, key, ambiente="dev", ws_autorizados=None):
+        nueva = (cuit, ambiente) not in self.datos
         self.datos[(cuit, ambiente)] = {"cert": cert, "key": key, "ambiente": ambiente,
                                         "ws_autorizados": ws_autorizados or []}
-        if activar:
+        if nueva:       # igual que el real: renovar no toca el activo
             self.activo[cuit] = ambiente
 
     def activar(self, cuit, ambiente) -> bool:
@@ -96,6 +98,14 @@ class CredStoreFake:
     def get(self, cuit, ambiente=None):
         amb = ambiente if ambiente is not None else self.activo.get(cuit)
         return self.datos.get((cuit, amb)) if amb else None
+
+    def anotar_comprobacion(self, cuit, ambiente, punto_venta, *, cert, sirve, resultado=None, preguntado=None):
+        self.comprobaciones.append(((cuit, ambiente, punto_venta, cert), resultado, sirve))
+
+    def comprobacion(self, cuit, creds, punto_venta):
+        suyas = [c for c in self.comprobaciones if c[0] == (cuit, creds["ambiente"], punto_venta or 0, creds["cert"])]
+        sirve = [s for _, _, s in suyas if s is not None]
+        return {"confirmado": bool(sirve and sirve[-1]), "resultado": suyas[-1][1] if suyas else None}
 
     def ambientes_vinculados(self, cuit):
         return sorted(a for (c, a) in self.datos if c == cuit)
@@ -267,6 +277,9 @@ def test_puede_facturar_exige_certificado_Y_perfil(cliente, piezas):
 
     perfil.save(CUIT, razon_social="X", domicilio_comercial="Y", condicion_iva="monotributo",
                 ingresos_brutos="1", inicio_actividades=date(2020, 1, 1), punto_venta=1)
+    assert client.get(f"/afip/estado?cuit={CUIT}").json()["puede_facturar"] is False    # falta que ARCA conteste
+
+    cred.anotar_comprobacion(CUIT, cred.get(CUIT)["ambiente"], 1, cert="c", sirve=True)
     assert client.get(f"/afip/estado?cuit={CUIT}").json()["puede_facturar"] is True
 
 
@@ -497,6 +510,7 @@ def test_SME1_control_positivo_monotributo_con_certificado_y_perfil_puede_factur
     cred.save(CUIT, cert="c", key="k", ws_autorizados=["wsfe"])
     perfil.save(CUIT, razon_social="X", domicilio_comercial="Y", condicion_iva="monotributo",
                 ingresos_brutos="1", inicio_actividades=date(2020, 1, 1), punto_venta=1)
+    cred.anotar_comprobacion(CUIT, cred.get(CUIT)["ambiente"], 1, cert="c", sirve=True)
     estado = client.get(f"/afip/estado?cuit={CUIT}").json()
     assert estado["puede_facturar"] is True
     assert estado["motivo_no_puede_facturar"] is None

@@ -42,6 +42,9 @@ class _Creds:
     def primer_cuit(self):
         return CUIT if self.activo else None
 
+    def comprobacion(self, cuit, creds, punto_venta):
+        return {"confirmado": False, "resultado": None}
+
 
 class _Perfil:
     def get(self, cuit):

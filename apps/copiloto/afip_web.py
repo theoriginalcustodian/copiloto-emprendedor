@@ -21,6 +21,7 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from actividad_al_hilo import SESSION_ID_MAX
 from afip_credential_store import ClaveFiscal, autorizado_para_facturar
+from afip_onboarding_workflow import avance_guardado
 from afip_rules import (CODIGO_CONDICION_NO_SOPORTADA, CondicionEmisor, PerfilFiscal,
                         condicion_emisor_soportada, rango_fechas_permitido,
                         validar_cuit, validar_perfil)
@@ -380,6 +381,9 @@ def create_afip_app(
         try:
             workflow_id, ya_habia = await _arrancar(cliente_id, body.cuit, handle, ambiente)
             arrancado = not ya_habia
+            # El ambiente cambia cuando la persona lo pide. Si todavía no está vinculado no hace nada: queda
+            # activo al guardarse por primera vez.
+            await asyncio.to_thread(cred_store_factory(cliente_id).activar, body.cuit, ambiente)
         finally:
             if not arrancado:                  # nadie va a usar esta clave
                 await asyncio.to_thread(handoff_factory(cliente_id).descartar, handle)
@@ -400,9 +404,9 @@ def create_afip_app(
         perfil = await asyncio.to_thread(perfil_store_factory(cliente_id).get, body.cuit)
         if not (perfil and perfil.get("punto_venta")):
             raise conflicto(SIN_PUNTO_DE_VENTA, "Falta el número de punto de venta.")
+        workflow_id, _ = await _arrancar(cliente_id, body.cuit, "", ambiente)
         # El ambiente cambia cuando la persona lo pide, no cuando ARCA conteste.
         await asyncio.to_thread(cred_store_factory(cliente_id).activar, body.cuit, ambiente)
-        workflow_id, _ = await _arrancar(cliente_id, body.cuit, "", ambiente)
         return {"ok": True, "workflow_id": workflow_id, "ambiente": ambiente,
                 "mensaje": "Estamos comprobando tu cuenta con ARCA. Puede demorar unos minutos."}
 
@@ -853,12 +857,13 @@ def create_afip_app(
         # Es el del PROPIO tenant (el store filtra por cliente_id + RLS): nunca el de otro.
         cuit_vinculado = None if (creds or vinculados) else await asyncio.to_thread(cred_store.primer_cuit)
         punto_venta = (perfil or {}).get("punto_venta") or None
-        # Mientras se comprueba, o si la comprobación quedó sin confirmar, todavía no se sabe si puede
-        # facturar. El avance de OTRO ambiente no dice nada del activo.
-        avance = progreso or {}
-        sin_saber = (avance.get("ambiente") in (None, (creds or {}).get("ambiente"))
-                     and (avance.get("paso") == "verificando"
-                          or avance.get("accion") in ("comprobar", "punto_venta")))
+        # Lo que se sabe de ARCA está guardado y no depende del avance, que se borra o puede no contestar.
+        comprobada = (await asyncio.to_thread(cred_store.comprobacion, cuit, creds, punto_venta) if creds
+                      else {"confirmado": False})
+        if ((progreso is None or progreso.get("ok")) and autorizado_para_facturar(creds)
+                and not comprobada["confirmado"]):
+            progreso = avance_guardado(comprobada["resultado"], punto_venta=punto_venta, ambiente=creds["ambiente"],
+                                       vencido=comprobada.get("vencido", False))
         return {
             "cuit": cuit,
             "punto_venta": punto_venta,
@@ -868,7 +873,7 @@ def create_afip_app(
             "ambientes_vinculados": vinculados,
             "perfil_completo": bool(perfil),
             "puede_facturar": (autorizado_para_facturar(creds) and punto_venta is not None
-                               and condicion_soportada and not sin_saber),
+                               and condicion_soportada and comprobada["confirmado"]),
             "motivo_no_puede_facturar": None if condicion_soportada else CODIGO_CONDICION_NO_SOPORTADA,
             "onboarding": progreso,
             # TRES estados, no dos: True / False / None. `None` es "no pude averiguarlo" (Composio no

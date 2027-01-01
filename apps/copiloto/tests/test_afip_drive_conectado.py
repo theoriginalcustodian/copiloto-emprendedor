@@ -27,6 +27,9 @@ class CredsFake:
     def ambientes_vinculados(self, cuit):
         return ["dev"]
 
+    def comprobacion(self, cuit, creds, punto_venta):
+        return {"confirmado": True, "resultado": None}
+
 
 class PerfilFake:
     def ultimo_cuit(self):

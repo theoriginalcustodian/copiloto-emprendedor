@@ -15,6 +15,7 @@ from temporalio.testing import WorkflowEnvironment
 from afip_credential_store import AfipSecretHandoff, ClaveFiscal
 from afip_web import create_afip_app
 from web import make_start_onboarding
+from test_afip_onboarding import CredStoreFake
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="requiere Postgres (DATABASE_URL)")
 
@@ -117,7 +118,7 @@ def _app(conn_de_tenant, start_onboarding) -> FastAPI:
         return x_t
 
     afip = create_afip_app(
-        require_tenant=require_tenant, perfil_store_factory=lambda cid: _PerfilGuardado(), cred_store_factory=lambda cid: None,
+        require_tenant=require_tenant, perfil_store_factory=lambda cid: _PerfilGuardado(), cred_store_factory=lambda cid: CredStoreFake(),
         handoff_factory=lambda cid: _store(conn_de_tenant, cid), start_onboarding=start_onboarding,
         consultar_onboarding=lambda *a, **k: None)
     app = FastAPI()

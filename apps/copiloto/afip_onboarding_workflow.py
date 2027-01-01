@@ -176,6 +176,21 @@ def _causa_de_codigo(codigo: str) -> str:
     return _clasificar(codigo)[0]
 
 
+def resultado_de_codigo(codigo: str) -> dict:
+    return {"motivo": _motivo_de_codigo(codigo), "causa": _causa_de_codigo(codigo),
+            "accion": _accion_de_codigo(codigo)}
+
+
+def avance_guardado(resultado: dict | None, *, punto_venta: int | None, ambiente: str,
+                    vencido: bool = False) -> dict:
+    """El avance de una cuenta vinculada y sin confirmar, cuando el alta ya se borró: lo último que se supo."""
+    if vencido:
+        resultado = resultado_de_codigo(f"{SIN_CONFIRMAR}: {CERTIFICADO_RECHAZADO}")
+    resultado = resultado or resultado_de_codigo(SIN_CONFIRMAR if punto_venta else PUNTO_PENDIENTE)
+    return {"paso": "fallido", "terminado": True, "ok": False, **resultado, "punto_venta": punto_venta,
+            "ambiente": ambiente, "ws_autorizados": ["wsfe"]}
+
+
 @workflow.defn
 class AfipOnboardingWorkflow:
     def __init__(self) -> None:

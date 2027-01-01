@@ -35,6 +35,9 @@ class CredStoreFake:
     def ambientes_vinculados(self, cuit):
         return sorted(self._creds)
 
+    def comprobacion(self, cuit, creds, punto_venta):
+        return {"confirmado": False, "resultado": None}
+
     def activar(self, cuit, ambiente):
         self.activaciones.append((cuit, ambiente))
         if ambiente not in self._creds:

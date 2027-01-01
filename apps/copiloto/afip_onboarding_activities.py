@@ -25,7 +25,8 @@ from datetime import datetime, timedelta, timezone
 from temporalio import activity
 
 from afip_credential_store import (CertificadoIlegible, autorizado_para_facturar,
-                                   vencimiento_del_certificado, emision_del_certificado)
+                                   emision_del_certificado, vencimiento_del_certificado)
+from afip_onboarding_workflow import resultado_de_codigo
 from afip_rules import TipoComprobante
 
 _gateway_factory = None
@@ -67,12 +68,18 @@ def _sin_tildes(texto: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if not unicodedata.combining(c))
 
 
+def _descartado(punto: dict, condicion: str) -> bool:
+    """Seguro que no sirve: dado de baja, de «Factura en Línea» o de otra condición."""
+    sistema = _sin_tildes(punto["sistema"])
+    return (not punto["activo"] or "en linea" in sistema
+            or any(c in sistema for c in CONDICIONES if c != condicion))
+
+
 def _sirve(punto: dict, condicion: str) -> bool:
     """¿Se puede facturar con él desde una aplicación? El que creamos se reconoce por su nombre aunque ARCA
     cambie el rótulo del sistema, salvo que el rótulo diga que es de otra condición."""
     sistema = _sin_tildes(punto["sistema"])
-    if (not punto["activo"] or "en linea" in sistema
-            or any(c in sistema for c in CONDICIONES if c != condicion)):
+    if _descartado(punto, condicion):
         return False
     return (_sin_tildes(punto["nombre"]).strip() == _sin_tildes(NOMBRE_PUNTO_VENTA)
             or ("web service" in sistema and condicion in sistema))
@@ -92,7 +99,7 @@ def _punto_de_venta_listo(gateway, cuit: str, clave: str, condicion: str, actual
     aunque su rótulo no se reconozca.
     """
     puntos = gateway.listar_puntos_de_venta(usuario=cuit, clave=clave)
-    if conservar and any(p["numero"] == actual and p["activo"] for p in puntos):
+    if conservar and any(p["numero"] == actual and not _descartado(p, condicion) for p in puntos):
         return actual
     elegido = _elegir(puntos, condicion, actual)
     if elegido is not None or condicion not in SISTEMA_POR_CONDICION:
@@ -123,11 +130,15 @@ def _rechaza_el_certificado(texto: str, pem: str) -> bool:
         return True
     if "cms.cert" not in texto:
         return False
+    return not _recien_emitido(pem)
+
+
+def _recien_emitido(pem: str) -> bool:
     try:
         emitido = emision_del_certificado(pem)
     except CertificadoIlegible:
-        return True     # sin fecha de emisión no hay demora que esperar: se pide la clave, y se ve
-    return datetime.now(timezone.utc) - emitido >= timedelta(hours=HORAS_DE_PROPAGACION)
+        return False    # sin fecha de emisión no hay demora que esperar: se pide la clave, y se ve
+    return datetime.now(timezone.utc) - emitido < timedelta(hours=HORAS_DE_PROPAGACION)
 
 
 def _vencido(pem: str) -> bool:
@@ -189,20 +200,26 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
         actual, condicion = int(perfil["punto_venta"] or 0), perfil["condicion_iva"]
         listo = {"ok": True, "motivo": None, "ambiente": ambiente, "ws_autorizados": ["wsfe"]}
         gateway = _gateway_factory(cuit, ambiente)
-        activo = lambda: (almacen.get(cuit) or {}).get("ambiente")
-        al_empezar = activo()
-
-        def sin_cambios() -> bool:
-            """El alta tarda minutos: si la persona cambió de ambiente en el medio, vale el que eligió."""
-            return activo() in (al_empezar, ambiente, None)
-
         guardada = almacen.get(cuit, ambiente)
+        preguntado = datetime.now(timezone.utc)
+
+        def anotar(punto: int, cert: str, sirve: bool | None, resultado: dict | None = None) -> None:
+            """Anotar no puede tirar un alta ya hecha ni cambiar su motivo: si falla, queda en el registro."""
+            try:
+                almacen.anotar_comprobacion(cuit, ambiente, punto, cert=cert, sirve=sirve, resultado=resultado,
+                                            preguntado=preguntado)
+            except Exception as exc:  # noqa: BLE001
+                activity.logger.error("no se pudo anotar la comprobación: %s", type(exc).__name__)
+
         estado = _como_anda(cuit, ambiente, guardada, actual)
-        renovar = estado in (NO_ANDA, NO_SE_SABE) or _por_vencer(guardada)
+        if estado == ANDA:
+            anotar(actual, guardada["cert"], True)
+        # Uno recién creado que todavía no contesta: otro tendría la misma demora.
+        demorado = estado == NO_SE_SABE and _recien_emitido(guardada["cert"])
+        renovar = not demorado and (estado in (NO_ANDA, NO_SE_SABE) or _por_vencer(guardada))
+        vencida = guardada is not None and _vencido(guardada["cert"])
         if estado == ANDA and not renovar:
-            if sin_cambios():
-                almacen.activar(cuit, ambiente)
-            return listo
+            return listo        # el ambiente activo no se toca: lo cambia el pedido de la persona
 
         nueva = None
         if renovar:
@@ -215,35 +232,41 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
 
         def guardar() -> None:
             almacen.save(cuit, cert=nueva["cert"], key=nueva["key"], ambiente=ambiente,
-                         ws_autorizados=nueva["ws_autorizados"], activar=sin_cambios())
+                         ws_autorizados=nueva["ws_autorizados"])
 
-        protegida = estado in (ANDA, NO_SE_SABE)    # hay algo que puede estar facturando
+        protegida = estado in (ANDA, NO_SE_SABE) and not vencida    # hay algo que puede estar facturando
         if nueva and not protegida:
             guardar()
         punto = actual
+
+        def falta(motivo: str) -> dict:
+            """Se guarda junto al resultado: el avance del alta se borra y lo que falta tiene que seguir a la vista."""
+            vigente = almacen.get(cuit, ambiente)
+            if vigente:
+                anotar(actual, vigente["cert"], None, resultado_de_codigo(motivo))
+            return {**listo, "ok": False, "motivo": motivo}
+
         if ambiente != "prod":
             punto = actual or 1      # homologación acepta cualquiera: no se busca ni se crea
         elif estado != ANDA:
             try:
                 punto = _punto_de_venta_listo(gateway, cuit, clave.revelar(), condicion, actual,
-                                              conservar=estado == NO_SE_SABE or (
-                                                  guardada is not None and _vencido(guardada["cert"])))
+                                              conservar=estado == NO_SE_SABE or (vencida and estado == NO_ANDA))
             except Exception as exc:  # noqa: BLE001
                 activity.logger.error("sin punto de venta listo: %s", exc)
                 # Con algo que puede estar facturando no falta el punto: no se pudo revisar y queda todo igual.
                 codigo = "sin_revisar" if protegida else "punto_de_venta_pendiente"
-                return {**listo, "ok": False, "motivo": f"{codigo}: {exc}"}
+                return falta(f"{codigo}: {exc}")
             if punto is None:
-                return {**listo, "ok": False, "motivo": "punto_de_venta_a_mano"}
+                return falta("punto_de_venta_a_mano")
         if nueva and protegida:
             if not _contesta(cuit, ambiente, nueva, punto):
-                return {**listo, "ok": False, "motivo": "se_conserva_la_anterior"}
+                return falta("se_conserva_la_anterior")
             guardar()
+            anotar(punto, nueva["cert"], True)      # ya contestó: no queda sin confirmar hasta la comprobación
         # Si la persona cambió el número mientras tanto, vale el suyo.
         if punto != actual and not perfiles.set_punto_venta(cuit, punto, esperado=actual):
             activity.logger.info("el punto de venta cambió durante el alta: queda el de la persona")
-        if sin_cambios():
-            almacen.activar(cuit, ambiente)     # se factura con el ambiente que se acaba de vincular
         return listo
     finally:
         del clave
@@ -266,7 +289,8 @@ async def dar_de_alta_afip(cliente_id: str, cuit: str, handle: str, ambiente: st
 def _verificar_habilitacion_sync(cliente_id: str, cuit: str, ambiente: str = "dev") -> dict:
     """¿Se puede facturar? Se pide el último número con ESTE certificado y ESTE punto de venta: el estado
     del servidor de ARCA no mira ninguno de los dos."""
-    creds = _cred_store_factory(cliente_id).get(cuit, ambiente)
+    almacen = _cred_store_factory(cliente_id)
+    creds = almacen.get(cuit, ambiente)
     if not creds:
         return {"habilitado": False, "motivo": "sin_certificado"}
     if not autorizado_para_facturar(creds):
@@ -275,6 +299,7 @@ def _verificar_habilitacion_sync(cliente_id: str, cuit: str, ambiente: str = "de
     punto = int(perfil.get("punto_venta") or 0)
     if punto < 1:
         return {"habilitado": False, "motivo": "punto_de_venta_a_mano"}
+    preguntado = datetime.now(timezone.utc)
     try:
         _ultimo_numero(cuit, ambiente, creds, punto)
     except Exception as exc:  # noqa: BLE001
@@ -282,8 +307,12 @@ def _verificar_habilitacion_sync(cliente_id: str, cuit: str, ambiente: str = "de
                   and perfil["condicion_iva"] not in SISTEMA_POR_CONDICION)
         rechazado = _rechaza_el_certificado(str(exc).lower(), creds["cert"])
         codigo = "sin_confirmar: certificado_rechazado" if rechazado else "sin_confirmar"
-        return {"habilitado": False, "punto_venta": punto,
-                "motivo": "punto_de_venta_a_mano" if a_mano else f"{codigo}: {exc}"}
+        motivo = "punto_de_venta_a_mano" if a_mano else f"{codigo}: {exc}"
+        es_un_no = rechazado or PUNTO_NO_HABILITADO in str(exc)
+        almacen.anotar_comprobacion(cuit, ambiente, punto, cert=creds["cert"], sirve=False if es_un_no else None,
+                                    resultado=resultado_de_codigo(motivo), preguntado=preguntado)
+        return {"habilitado": False, "punto_venta": punto, "motivo": motivo}
+    almacen.anotar_comprobacion(cuit, ambiente, punto, cert=creds["cert"], sirve=True, preguntado=preguntado)
     # No activa nada: lo hace el pedido de la persona. Esto corre hasta 15 minutos después.
     return {"habilitado": True, "motivo": None, "punto_venta": punto}
 

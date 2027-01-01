@@ -320,9 +320,14 @@ def test_b_reintentar_una_cuenta_nueva_sin_punto_no_crea_otro_certificado(monkey
 
 @pytest.mark.parametrize("puntos", [(pv(3),), (pv(3, EN_LINEA, baja=True),)], ids=["anda", "punto-de-baja"])
 def test_habilitado_activa_el_ambiente_vinculado(monkeypatch, puntos):
-    handoff, cred, _, _ = cuenta_que_factura(monkeypatch, Proveedor(puntos))
+    handoff, cred, perfiles, _ = cuenta_que_factura(monkeypatch, Proveedor(puntos))
     cred.save(CUIT, cert=_certificado(300), key="d", ambiente="dev", ws_autorizados=["wsfe"])
-    assert alta(handoff)["ok"] is True
+    cred.activar(CUIT, "dev")
+    r = Rutas()
+    r.cred["a"], r.perfiles["a"], r.handoff = cred, perfiles, handoff
+    pedido = {"cuit": CUIT, "usuario": CUIT, "clave_fiscal": CLAVE, "ambiente": "prod"}
+    assert r.http.post("/afip/conectar", json=pedido).status_code == 200
+    assert acts._dar_de_alta_sync(TENANT, CUIT, r.arrancados[0][2], "prod")["ok"] is True
     assert cred.activo[CUIT] == "prod"
 
 
@@ -346,6 +351,7 @@ def test_el_alta_no_cambia_el_ambiente_si_la_persona_lo_cambio_en_el_medio(monke
 def test_la_comprobacion_no_cambia_el_ambiente_que_eligio_la_persona(monkeypatch):
     handoff, cred, _, _ = cuenta_que_factura(monkeypatch, Proveedor((pv(3),)))
     cred.save(CUIT, cert="C", key="d", ambiente="dev", ws_autorizados=["wsfe"])
+    cred.activar(CUIT, "dev")
     assert acts._verificar_habilitacion_sync(TENANT, CUIT, "prod")["habilitado"] is True
     assert cred.activo[CUIT] == "dev"
 
@@ -354,6 +360,7 @@ def test_j_pedir_comprobar_activa_ese_ambiente_en_el_momento():
     r = Rutas()
     r.vinculada()
     r.cred["a"].save(CUIT, cert="C", key="k", ambiente="dev", ws_autorizados=["wsfe"])
+    r.cred["a"].activar(CUIT, "dev")
     assert r.http.post("/afip/comprobar", json={"cuit": CUIT, "ambiente": "prod"}).status_code == 200
     assert r.cred["a"].activo[CUIT] == "prod"
 
@@ -699,23 +706,20 @@ def test_j_comprobar_en_homologacion_es_solo_para_administradores():
     assert r.http.post("/afip/comprobar", json={"cuit": CUIT, "ambiente": "dev"}).status_code == 403
 
 
-@pytest.mark.parametrize("punto,progreso,puede", [
-    (3, None, True),
-    (0, None, False),
-    (3, {"paso": "verificando", "accion": None}, False),
-    (3, {"paso": "fallido", "accion": "comprobar"}, False),
-    (3, {"paso": "fallido", "accion": "punto_venta"}, False),
-    (3, {"paso": "fallido", "accion": "clave"}, True),           # el hecho gana sobre el último intento
-    (3, {"paso": "dando_de_alta", "accion": None}, True),
-    (3, {"paso": "consulta_no_disponible"}, True),
-    (3, {"paso": "verificando", "ambiente": "dev"}, True),       # otro ambiente no dice nada del activo
-])
-def test_j_puede_facturar_segun_el_acuerdo(punto, progreso, puede):
+@pytest.mark.parametrize("punto", [0, 3])
+@pytest.mark.parametrize("confirmado", [False, True])
+@pytest.mark.parametrize("progreso", [None, {"paso": "verificando"}, {"paso": "fallido", "accion": "comprobar"},
+                                      {"paso": "fallido", "accion": "punto_venta"},
+                                      {"paso": "fallido", "accion": "clave"}, {"paso": "dando_de_alta"}, {"paso": "consulta_no_disponible"},
+                                      {"paso": "verificando", "ambiente": "dev"}])
+def test_j_puede_facturar_sale_de_lo_confirmado_y_no_del_avance(punto, confirmado, progreso):
     r = Rutas()
     r.vinculada(punto=punto)
-    r.progreso = progreso and {"ambiente": "prod", **progreso}
+    r.progreso = progreso and {"ambiente": "prod", "accion": None, **progreso}
+    if confirmado:
+        r.cred["a"].anotar_comprobacion(CUIT, "prod", 3, cert="c", sirve=True)
     estado = r.estado()
-    assert (estado["conectado"], estado["puede_facturar"]) == (True, puede)
+    assert (estado["conectado"], estado["puede_facturar"]) == (True, confirmado and punto == 3)
 
 
 # ── (k) higiene del traspaso de la clave ────────────────────────────────────────────────────────

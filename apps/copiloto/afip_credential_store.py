@@ -20,15 +20,19 @@ nunca ve el secreto.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
+from contextlib import closing, contextmanager
 from datetime import date, datetime, timezone
 from typing import Callable
 
 from cryptography import x509
 
 from contexto_tenant import conexion_con_tenant, tenant
+from evento_store import registrar_evento
 from log_estructurado import log_error
+from presupuesto_store import _transaccion
 
 _SCHEMA = "uc_factory"
 _T_CRED = f"{_SCHEMA}.afip_credentials"
@@ -71,6 +75,11 @@ def _leer_certificado(pem: str | bytes):
         return x509.load_pem_x509_certificate(crudo)
     except Exception as exc:  # noqa: BLE001 — cualquier fallo de parseo es el MISMO estado accionable
         raise CertificadoIlegible(str(exc)) from exc
+
+
+def _huella(cert: str) -> str:
+    return hashlib.sha256(cert.encode()).hexdigest()[:16]
+
 
 TTL_HANDOFF_SEGUNDOS = 900  # 15 minutos: alcanza de sobra para el RPA de AfipSDK
 
@@ -117,30 +126,42 @@ class AfipCredentialStore:
         self._crypto = crypto
 
     def save(self, cuit: str, *, cert: str, key: str, ambiente: str = "dev",
-             ws_autorizados: list[str] | None = None, activar: bool = True) -> None:
-        """Guarda (o pisa) la credencial DE ESE ambiente. Por defecto la deja activa: quien acaba de
-        vincular un ambiente quiere usarlo, y dejarlo inactivo en silencio sería una sorpresa."""
+             ws_autorizados: list[str] | None = None) -> None:
+        """Guarda (o pisa) la credencial DE ESE ambiente.
+
+        Un ambiente queda activo al vincularse por primera vez. Renovar uno que ya estaba no toca cuál está
+        activo: eso lo elige la persona, con `activar`."""
         if ambiente not in AMBIENTES:
             raise ValueError(f"ambiente inválido: {ambiente!r} (esperado {AMBIENTES})")
-        conn = self._conn_factory()
-        with conn.cursor() as cur:
-            if activar:
-                # Primero se apaga la otra: el índice único parcial rechazaría dos activas.
-                cur.execute(
-                    f"UPDATE {_T_CRED} SET activo=false "
-                    f"WHERE cliente_id=%s AND cuit=%s AND ambiente<>%s AND activo",
-                    (self._cid, cuit, ambiente))
+        # `ws_autorizados` es jsonb: el provisioner no admite arrays nativos (`text[]` no está en
+        # su allowlist de tipos), así que va serializado. Postgres castea el string a jsonb solo.
+        datos = (self._crypto.encrypt(cert), self._crypto.encrypt(key), json.dumps(list(ws_autorizados or [])))
+        with self._eligiendo(cuit) as cur:
             cur.execute(
-                f"INSERT INTO {_T_CRED} "
-                f"(cliente_id, cuit, cert_enc, key_enc, ambiente, activo, ws_autorizados) "
-                f"VALUES (%s,%s,%s,%s,%s,%s,%s) "
-                f"ON CONFLICT (cliente_id, cuit, ambiente) DO UPDATE SET "
-                f"cert_enc=EXCLUDED.cert_enc, key_enc=EXCLUDED.key_enc, "
-                f"activo=EXCLUDED.activo, ws_autorizados=EXCLUDED.ws_autorizados, updated_at=now()",
-                # `ws_autorizados` es jsonb: el provisioner no admite arrays nativos (`text[]` no está en
-                # su allowlist de tipos), así que va serializado. Postgres castea el string a jsonb solo.
-                (self._cid, cuit, self._crypto.encrypt(cert), self._crypto.encrypt(key),
-                 ambiente, activar, json.dumps(list(ws_autorizados or []))))
+                f"UPDATE {_T_CRED} SET cert_enc=%s, key_enc=%s, ws_autorizados=%s, updated_at=now() "
+                f"WHERE cliente_id=%s AND cuit=%s AND ambiente=%s", (*datos, self._cid, cuit, ambiente))
+            if cur.rowcount:
+                return
+            cur.execute(
+                f"INSERT INTO {_T_CRED} (cert_enc, key_enc, ws_autorizados, cliente_id, cuit, ambiente, activo) "
+                f"VALUES (%s,%s,%s,%s,%s,%s,false)", (*datos, self._cid, cuit, ambiente))
+            self._dejar_activo(cur, cuit, ambiente)
+
+    @contextmanager
+    def _eligiendo(self, cuit: str):
+        """Una transacción, de a una por cuenta y CUIT: dos cambios a la vez no chocan ni dejan ninguno activo."""
+        conn = self._conn_factory()
+        with _transaccion(conn), conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                        (f"afip_credentials:{self._cid}:{cuit}",))
+            yield cur
+
+    def _dejar_activo(self, cur, cuit: str, ambiente: str) -> None:
+        # Apagar ANTES de prender: al revés, el índice único parcial rechaza el segundo activo.
+        cur.execute(f"UPDATE {_T_CRED} SET activo=false "
+                    f"WHERE cliente_id=%s AND cuit=%s AND ambiente<>%s AND activo", (self._cid, cuit, ambiente))
+        cur.execute(f"UPDATE {_T_CRED} SET activo=true, updated_at=now() "
+                    f"WHERE cliente_id=%s AND cuit=%s AND ambiente=%s", (self._cid, cuit, ambiente))
 
     def get(self, cuit: str, ambiente: str | None = None) -> dict | None:
         """La credencial ACTIVA (default) o la de un ambiente puntual.
@@ -222,22 +243,62 @@ class AfipCredentialStore:
         llamador tiene que mandar al usuario a vincularlo, no fallar con un 500."""
         if ambiente not in AMBIENTES:
             raise ValueError(f"ambiente inválido: {ambiente!r} (esperado {AMBIENTES})")
-        conn = self._conn_factory()
-        with conn.cursor() as cur:
+        with self._eligiendo(cuit) as cur:
             cur.execute(
                 f"SELECT 1 FROM {_T_CRED} WHERE cliente_id=%s AND cuit=%s AND ambiente=%s",
                 (self._cid, cuit, ambiente))
             if cur.fetchone() is None:
                 return False
-            # Apagar ANTES de prender: al revés, el índice único parcial rechaza el segundo activo.
-            cur.execute(
-                f"UPDATE {_T_CRED} SET activo=false "
-                f"WHERE cliente_id=%s AND cuit=%s AND ambiente<>%s AND activo",
-                (self._cid, cuit, ambiente))
-            cur.execute(
-                f"UPDATE {_T_CRED} SET activo=true, updated_at=now() "
-                f"WHERE cliente_id=%s AND cuit=%s AND ambiente=%s", (self._cid, cuit, ambiente))
+            self._dejar_activo(cur, cuit, ambiente)
         return True
+
+    def anotar_comprobacion(self, cuit: str, ambiente: str, punto_venta: int, *, cert: str, sirve: bool | None,
+                            resultado: dict | None = None, preguntado: datetime | None = None) -> None:
+        """Qué contestó ARCA la última vez con ESE certificado y ESE punto de venta. `sirve=None`: no se sabe.
+        `resultado`: lo que se le dice a la persona, ya traducido; nunca el texto del proveedor.
+        `preguntado`: cuándo se consultó; una respuesta que llega tarde no gana sobre una consulta posterior."""
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
+            registrar_evento(cur, self._cid, entidad_tipo="alta_arca", entidad_id=f"{cuit}|{ambiente}",
+                             evento="comprobada", ocurrido_en=preguntado,
+                             datos={"punto_venta": punto_venta, "cert": _huella(cert),
+                                    "sirve": sirve, "resultado": resultado})
+
+    def comprobacion(self, cuit: str, creds: dict, punto_venta: int | None) -> dict:
+        """`{"confirmado", "resultado"}` del certificado activo con ese punto de venta.
+
+        Confirmado es que lo último definido fue un sí, o que se facturó con los dos después de eso. Una
+        respuesta dudosa no cambia lo que se sabía. El avance del alta se borra: esto queda."""
+        try:
+            desde = emision_del_certificado(creds["cert"])
+            if vencimiento_del_certificado(creds["cert"]) <= datetime.now(timezone.utc):
+                return {"confirmado": False, "resultado": None, "vencido": True}
+        except CertificadoIlegible:
+            desde = None    # sin fecha de emisión ninguna factura se le atribuye: confirma sólo lo que ARCA conteste
+        punto, ambiente = punto_venta or 0, creds["ambiente"]
+        ultima = ("SELECT datos->'sirve', datos->'resultado', ocurrido_en FROM uc_factory.copiloto_eventos "
+                  "WHERE cliente_id=%s AND entidad_tipo='alta_arca' AND entidad_id=%s "
+                  "AND (datos->>'punto_venta')::int=%s AND datos->>'cert'=%s {} "
+                  "ORDER BY ocurrido_en DESC, id DESC LIMIT 1")
+        clave = (self._cid, f"{cuit}|{ambiente}", punto, _huella(creds["cert"]))
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
+            cur.execute(ultima.format(""), clave)
+            _, resultado, _ = cur.fetchone() or (None, None, None)
+            cur.execute(ultima.format("AND datos->>'sirve' IS NOT NULL"), clave)
+            sirve, definido, cuando = cur.fetchone() or (None, None, None)
+            if sirve:
+                return {"confirmado": True, "resultado": resultado}
+            # Las filas viejas no dicen su ambiente: valen si la cuenta tiene uno solo vinculado.
+            cur.execute(
+                f"SELECT EXISTS (SELECT 1 FROM uc_factory.afip_comprobantes WHERE cliente_id=%s AND cuit=%s "
+                f"AND punto_venta=%s AND created_at >= %s AND (%s::timestamptz IS NULL OR created_at > %s) "
+                f"AND (ambiente=%s OR (ambiente IS NULL AND NOT EXISTS (SELECT 1 FROM {_T_CRED} "
+                f"WHERE cliente_id=%s AND cuit=%s AND ambiente<>%s))))",
+                (self._cid, cuit, punto, desde, cuando, cuando, ambiente, self._cid, cuit, ambiente))
+            facturo = cur.fetchone()[0]
+        # Una duda después de un «no» no tapa qué hacer con ese «no».
+        if definido and (resultado or {}).get("accion") == "comprobar":
+            resultado = definido
+        return {"confirmado": facturo, "resultado": resultado}
 
     def primer_cuit(self) -> str | None:
         """El CUIT más recientemente vinculado por ESTE tenant (MVP: un CUIT por emprendedor)."""
