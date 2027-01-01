@@ -74,6 +74,14 @@ FIXTURES: dict[str, tuple[str, str]] = {
     # -- las otras 2 fixtures de ConversationWorkflow no pasan por esta rama.
     "motor/backend/agent/fixtures/history_gate_card_sobrevive_confirm.json": (
         "backend.agent.conversation_workflow", "ConversationWorkflow"),
+    # E1.176: altas grabadas con el código anterior, sin la marca `insistir-al-comprobar`.
+    "apps/copiloto/tests/fixtures/history_alta_habilitada.json": (
+        "afip_onboarding_workflow", "AfipOnboardingWorkflow"),
+    "apps/copiloto/tests/fixtures/history_alta_fallida.json": (
+        "afip_onboarding_workflow", "AfipOnboardingWorkflow"),
+    # E1.176: la verificación falló en sus tres intentos. Sin la marca, el código nuevo pondría un temporizador.
+    "apps/copiloto/tests/fixtures/history_alta_verificacion_rota.json": (
+        "afip_onboarding_workflow", "AfipOnboardingWorkflow"),
     # E1.29: anulación completa (espera, confirmación, NC, marcado y PDF).
     "apps/copiloto/tests/fixtures/history_anulacion_confirmada.json": (
         "afip_anulacion_workflow", "AnulacionWorkflow"),
@@ -83,7 +91,6 @@ FIXTURES: dict[str, tuple[str, str]] = {
 # Sacar una entrada de acá exige agregar su fixture a FIXTURES en el MISMO cambio -- si no, el test
 # de abajo la vuelve a marcar como sin clasificar.
 SIN_FIXTURE_TODAVIA: dict[str, str] = {
-    "AfipOnboardingWorkflow": "de una sola vez por tenant, volumen bajo, se corre a demanda",
     "AutosanacionWorkflow": "global, sin HITL ni ramas por tool-call -- superficie chica",
     "GrafoBarridoWorkflow": "E1.24b: una corrida trabada se corta sola en 6 horas y la siguiente retoma "
         "desde los cursores",

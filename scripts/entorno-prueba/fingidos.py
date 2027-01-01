@@ -201,12 +201,34 @@ class ArcaDePrueba:
         self.cuit = self.CUIT = cuit
         self.ElectronicBilling = _facturacion(self)
 
-    def createCert(self, usuario, clave, alias):
-        cert, key = _certificado(self.cuit)
-        return {"cert": cert, "key": key}
+    # Las cuatro corridas del alta, con la forma que documenta el proveedor. Terminan en la primera consulta.
+    def createAutomation(self, automatizacion, params, wait=True):
+        datos = self._correr(automatizacion, params)
+        ident = uuid.uuid4().hex
+        with _Libro() as d:
+            d.setdefault("corridas", {})[ident] = datos
+        return {"id": ident, "status": "in_process"}
 
-    def createWSAuth(self, usuario, clave, alias, wsid):
-        return {"status": "ok"}
+    def getAutomationDetails(self, ident, wait=True):
+        with _Libro() as d:
+            return {"id": ident, "status": "complete", "data": d["corridas"][ident]}
+
+    def _correr(self, automatizacion, params):
+        if automatizacion.startswith("create-cert-"):
+            cert, key = _certificado(self.cuit)
+            return {"cert": cert, "key": key}
+        if automatizacion.startswith("auth-web-service-"):
+            return {"status": "created"}
+        with _Libro() as d:
+            puntos = d.setdefault("puntos", {}).setdefault(self.cuit, [])
+            if automatizacion == "create-sales-point":
+                puntos.append({"number": str(params["numero"]), "displayName": params["nombreFantasia"],
+                               "system": "Factura Electronica - Monotributo - Web Services",
+                               "deactivated": False, "blocked": False})
+                return {"status": "created"}
+            if automatizacion == "list-sales-points":
+                return list(puntos)
+        raise NotImplementedError(f"el proveedor de prueba no atiende {automatizacion}")
 
 
 def _construir_arca(gw):

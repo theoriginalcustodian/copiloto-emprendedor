@@ -99,7 +99,7 @@ def test_todo_lo_que_usa_el_gateway_existe_igual_en_la_biblioteca_y_en_el_de_men
     from afip import Afip
 
     llamadas = _llamadas_del_gateway()
-    assert {"createCert", "ElectronicBilling.createVoucher"} <= {ruta for ruta, _ in llamadas}, "el barrido no encontró las llamadas"
+    assert {"createAutomation", "ElectronicBilling.createVoucher"} <= {ruta for ruta, _ in llamadas}, "el barrido no encontró las llamadas"
     for ruta, llamada in llamadas:
         for cliente in (Afip({"CUIT": int(CUIT)}), fingidos.ArcaDePrueba(CUIT)):
             try:

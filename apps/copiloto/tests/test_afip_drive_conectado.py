@@ -27,13 +27,16 @@ class CredsFake:
     def ambientes_vinculados(self, cuit):
         return ["dev"]
 
+    def comprobacion(self, cuit, creds, punto_venta):
+        return {"confirmado": True, "resultado": None}
+
 
 class PerfilFake:
     def ultimo_cuit(self):
         return None
 
     def get(self, cuit):
-        return {"cuit": CUIT, "razon_social": "X", "condicion_iva": "monotributo"}
+        return {"cuit": CUIT, "razon_social": "X", "condicion_iva": "monotributo", "punto_venta": 1}
 
 
 class GatewayConectado:

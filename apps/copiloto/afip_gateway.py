@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Protocol
@@ -26,6 +27,11 @@ from urllib.parse import unquote_plus
 CLAVE_EMISION_CAE = "CAE"
 CLAVE_EMISION_CAE_VTO = "CAEFchVto"
 CLAVES_EMISION_WS = frozenset({CLAVE_EMISION_CAE, CLAVE_EMISION_CAE_VTO})
+
+
+# El proveedor corta cada corrida a los dos minutos; el margen es para la última consulta.
+ESPERA_AUTOMATIZACION_S = 150
+PAUSA_AUTOMATIZACION_S = 5
 
 
 class ErrorAfip(RuntimeError):
@@ -221,17 +227,57 @@ class AfipGateway:
         ⚠️ `clave` es la clave fiscal. Entra por parámetro, se usa, y no se guarda en ningún lado —
         tampoco en el atributo de la instancia.
         """
-        try:
-            return self.cliente.createCert(usuario, clave, alias)
-        except Exception as exc:  # noqa: BLE001
-            raise ErrorAfip(f"falló la generación del certificado: {_sin_clave(exc, clave)}") from None
+        return self._automatizar(f"create-cert-{self._sufijo}", usuario=usuario, clave=clave, alias=alias) or {}
 
     def autorizar_web_service(self, *, usuario: str, clave: str, alias: str, wsid: str = "wsfe") -> dict:
         """Vincula el certificado con el web service (sin esto el certificado no puede facturar)."""
+        return self._automatizar(f"auth-web-service-{self._sufijo}", usuario=usuario, clave=clave,
+                                 alias=alias, service=wsid) or {}
+
+    @property
+    def _sufijo(self) -> str:
+        return "prod" if self._production else "dev"
+
+    def listar_puntos_de_venta(self, *, usuario: str, clave: str) -> list[dict]:
+        """Los puntos de venta del CUIT, de cualquier sistema, también los dados de baja."""
+        datos = self._automatizar("list-sales-points", usuario=usuario, clave=clave)
+        if not isinstance(datos, list) or not all(isinstance(p, dict) and str(p.get("number", "")).isdigit()
+                                                  for p in datos):
+            raise ErrorAfip("ARCA devolvió una lista de puntos de venta que no se entiende")
+        return [{"numero": int(p["number"]), "nombre": str(p.get("displayName") or ""),
+                 "sistema": str(p.get("system") or ""),
+                 "activo": not (p.get("deactivated") or p.get("blocked"))} for p in datos]
+
+    def crear_punto_de_venta(self, *, usuario: str, clave: str, numero: int, sistema: str, nombre: str) -> None:
+        self._automatizar("create-sales-point", usuario=usuario, clave=clave,
+                          numero=numero, sistema=sistema, nombreFantasia=nombre)
+
+    def _automatizar(self, automatizacion: str, *, usuario: str, clave: str, **params: Any) -> Any:
+        """Corre una automatización y espera su final.
+
+        No usa la espera de la librería: sólo mira `complete`, así que un `error` con su motivo terminaba
+        en «Waiting for too long». El proveedor corta cada corrida a los dos minutos.
+        """
         try:
-            return self.cliente.createWSAuth(usuario, clave, alias, wsid)
+            corrida = self.cliente.createAutomation(
+                automatizacion, {"cuit": self._cuit, "username": usuario, "password": clave, **params}, False)
+            hasta = time.monotonic() + ESPERA_AUTOMATIZACION_S
+            while corrida.get("status") not in ("complete", "error"):
+                if time.monotonic() > hasta:
+                    raise TimeoutError("timeout esperando la automatización")
+                time.sleep(PAUSA_AUTOMATIZACION_S)
+                try:
+                    corrida = self.cliente.getAutomationDetails(corrida["id"], False)
+                except Exception:  # noqa: BLE001 -- es una lectura: un corte se repite hasta el tope
+                    if time.monotonic() > hasta:
+                        raise
         except Exception as exc:  # noqa: BLE001
-            raise ErrorAfip(f"falló la autorización de {wsid}: {_sin_clave(exc, clave)}") from None
+            raise ErrorAfip(f"falló {automatizacion}: {_sin_clave(exc, clave)}") from None
+        if corrida["status"] == "error":
+            datos = corrida.get("data")
+            motivo = (datos.get("message") if isinstance(datos, dict) else datos) or "sin detalle"
+            raise ErrorAfip(f"falló {automatizacion}: {_sin_clave(Exception(str(motivo)), clave)}")
+        return corrida.get("data")
 
     # -- escrituras ---------------------------------------------------------
 

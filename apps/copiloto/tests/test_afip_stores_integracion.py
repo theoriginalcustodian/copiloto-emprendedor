@@ -569,6 +569,9 @@ def test_adversarial_E13_el_alta_no_reusa_el_certificado_de_otra_cuenta(
     cuit = "20111111112"
     ajeno, propio = _certificado(365), _certificado(700)
     AfipCredentialStore(conn_de_tenant(tenant_b), tenant_b, CryptoFake()).save(cuit, cert=ajeno, key="key-b")
+    AfipPerfilStore(conn_de_tenant(tenant_a), tenant_a).save(
+        cuit, razon_social="A", domicilio_comercial="Calle 1", condicion_iva="monotributo",
+        ingresos_brutos="1", inicio_actividades=date(2020, 1, 1), punto_venta=1)
     creados = []
 
     class Gateway:
@@ -584,6 +587,8 @@ def test_adversarial_E13_el_alta_no_reusa_el_certificado_de_otra_cuenta(
                         lambda cid: AfipCredentialStore(conn_de_tenant(cid), cid, CryptoFake()))
     monkeypatch.setattr(acts, "_handoff_factory", lambda cid: type("H", (), {
         "consume": lambda self, h: ClaveFiscal("clave-de-a")})())
+    monkeypatch.setattr(acts, "_perfil_store_factory",
+                        lambda cid: AfipPerfilStore(conn_de_tenant(cid), cid))
 
     assert acts._dar_de_alta_sync(tenant_a, cuit, "h")["ok"] is True
 

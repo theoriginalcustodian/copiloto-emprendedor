@@ -268,7 +268,8 @@ def make_consultar_onboarding(temporal_client) -> Callable:
             log_error(exc, workflow="consultar_onboarding", cliente_id=cliente_id,
                       extra={"costura": "onboarding_describe"})
             return {"paso": PASO_CONSULTA_NO_DISPONIBLE, "terminado": False, "ok": False,
-                    "motivo": _MOTIVO_CONSULTA_NO_DISPONIBLE, "causa": "servicio", "ws_autorizados": []}
+                    "motivo": _MOTIVO_CONSULTA_NO_DISPONIBLE, "causa": "servicio", "accion": None,
+                    "punto_venta": None, "ws_autorizados": []}
         if not altas:
             return None
         descripcion, handle = max(altas, key=lambda alta: alta[0].start_time)
@@ -284,10 +285,10 @@ def make_consultar_onboarding(temporal_client) -> Callable:
 
         if progreso is None:
             return ({"paso": "dando_de_alta", "terminado": False, "ok": False, "motivo": None,
-                     "causa": None, "ws_autorizados": []} if vivo else
+                     "causa": None, "accion": None, "punto_venta": None, "ws_autorizados": []} if vivo else
                     {"paso": "fallido", "terminado": True, "ok": False,
-                     "motivo": _MOTIVO_ALTA_INTERRUMPIDA, "causa": "servicio",
-                     "ws_autorizados": []})
+                     "motivo": _MOTIVO_ALTA_INTERRUMPIDA, "causa": "servicio", "accion": "clave",
+                     "punto_venta": None, "ws_autorizados": []})
 
         # Una ejecución MUERTA sigue respondiendo queries: devuelve el último estado del replay. Si el
         # workflow murió por una excepción antes de marcarse como terminado, ese estado dice "en
@@ -298,7 +299,9 @@ def make_consultar_onboarding(temporal_client) -> Callable:
         # contradice. Cubre además timeout, terminate y cancel, que el try/except del workflow no
         # puede atrapar: honesto por construcción, no por que cada camino de error se acuerde.
         if not vivo and not progreso.get("terminado"):
-            progreso = {**progreso, "paso": "fallido", "terminado": True, "ok": False,
+            # Cortado al comprobar, lo creado ya está guardado: no hace falta la clave.
+            accion = "comprobar" if progreso.get("paso") == "verificando" else "clave"
+            progreso = {**progreso, "paso": "fallido", "terminado": True, "ok": False, "accion": accion,
                         "motivo": progreso.get("motivo") or _MOTIVO_ALTA_INTERRUMPIDA,
                         "causa": progreso.get("causa") or "servicio"}
         return progreso
