@@ -400,6 +400,8 @@ def create_afip_app(
         perfil = await asyncio.to_thread(perfil_store_factory(cliente_id).get, body.cuit)
         if not (perfil and perfil.get("punto_venta")):
             raise conflicto(SIN_PUNTO_DE_VENTA, "Falta el número de punto de venta.")
+        # El ambiente cambia cuando la persona lo pide, no cuando ARCA conteste.
+        await asyncio.to_thread(cred_store_factory(cliente_id).activar, body.cuit, ambiente)
         workflow_id, _ = await _arrancar(cliente_id, body.cuit, "", ambiente)
         return {"ok": True, "workflow_id": workflow_id, "ambiente": ambiente,
                 "mensaje": "Estamos comprobando tu cuenta con ARCA. Puede demorar unos minutos."}

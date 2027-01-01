@@ -119,7 +119,7 @@ def _ultimo_numero(cuit: str, ambiente: str, creds: dict, punto: int) -> int:
 def _rechaza_el_certificado(texto: str, pem: str) -> bool:
     """¿La respuesta dice sin duda que ese certificado no sirve? Todo lo demás (caídas, respuestas raras,
     «(600)», un `cms.cert` de uno recién emitido) es «no se sabe», y lo que anda no se toca."""
-    if "revocado" in texto or "cms.cert.expired" in texto:
+    if _vencido(pem) or "revocado" in texto or "cms.cert.expired" in texto:
         return True
     if "cms.cert" not in texto:
         return False
@@ -218,7 +218,8 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
         elif estado != ANDA:
             try:
                 punto = _punto_de_venta_listo(gateway, cuit, clave.revelar(), condicion, actual,
-                                              conservar=estado == NO_SE_SABE)
+                                              conservar=estado == NO_SE_SABE or (
+                                                  guardada is not None and _vencido(guardada["cert"])))
             except Exception as exc:  # noqa: BLE001
                 activity.logger.error("sin punto de venta listo: %s", exc)
                 # Con algo que puede estar facturando no falta el punto: no se pudo revisar y queda todo igual.
@@ -256,8 +257,7 @@ async def dar_de_alta_afip(cliente_id: str, cuit: str, handle: str, ambiente: st
 def _verificar_habilitacion_sync(cliente_id: str, cuit: str, ambiente: str = "dev") -> dict:
     """¿Se puede facturar? Se pide el último número con ESTE certificado y ESTE punto de venta: el estado
     del servidor de ARCA no mira ninguno de los dos."""
-    almacen = _cred_store_factory(cliente_id)
-    creds = almacen.get(cuit, ambiente)
+    creds = _cred_store_factory(cliente_id).get(cuit, ambiente)
     if not creds:
         return {"habilitado": False, "motivo": "sin_certificado"}
     if not autorizado_para_facturar(creds):
@@ -271,11 +271,11 @@ def _verificar_habilitacion_sync(cliente_id: str, cuit: str, ambiente: str = "de
     except Exception as exc:  # noqa: BLE001
         a_mano = (PUNTO_NO_HABILITADO in str(exc) and ambiente == "prod"
                   and perfil["condicion_iva"] not in SISTEMA_POR_CONDICION)
-        rechazado = _vencido(creds["cert"]) or _rechaza_el_certificado(str(exc).lower(), creds["cert"])
+        rechazado = _rechaza_el_certificado(str(exc).lower(), creds["cert"])
         codigo = "sin_confirmar: certificado_rechazado" if rechazado else "sin_confirmar"
         return {"habilitado": False, "punto_venta": punto,
                 "motivo": "punto_de_venta_a_mano" if a_mano else f"{codigo}: {exc}"}
-    almacen.activar(cuit, ambiente)     # «habilitado» es del ambiente con el que se va a facturar
+    # No activa nada: lo hace el pedido de la persona. Esto corre hasta 15 minutos después.
     return {"habilitado": True, "motivo": None, "punto_venta": punto}
 
 

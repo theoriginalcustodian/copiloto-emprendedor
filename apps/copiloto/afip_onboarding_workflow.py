@@ -43,6 +43,7 @@ ESPERAS_COMPROBACION = tuple(timedelta(seconds=s) for s in (30, 60, 120, 240, 48
 SIN_CONFIRMAR = "sin_confirmar"
 PUNTO_PENDIENTE = "punto_de_venta_pendiente"
 PUNTO_A_MANO = "punto_de_venta_a_mano"
+SIN_REVISAR = "sin_revisar"
 # Rechazos del certificado que no se arreglan esperando: hay que crear otro, o sea pedir la clave.
 CERTIFICADO_RECHAZADO = "certificado_rechazado"      # lo decide la activity, que ve el certificado
 
@@ -73,7 +74,7 @@ _MOTIVOS_CONOCIDOS = (
     ("certificado_ok_falta_autorizar_wsfe", CAUSA_SERVICIO,
      "Tu certificado quedó creado, pero no llegamos a habilitar la facturación electrónica. Volvé a "
      "ingresar tu clave fiscal para terminar: no la guardamos."),
-    ("sin_revisar", CAUSA_SERVICIO,
+    (SIN_REVISAR, CAUSA_SERVICIO,
      "No pudimos revisar tu cuenta con ARCA, así que dejamos todo como estaba. Probá de nuevo más tarde."),
     ("sin_perfil_fiscal", CAUSA_DATO, "Primero guardá tus datos fiscales."),
     ("se_conserva_la_anterior", CAUSA_SERVICIO,
@@ -118,14 +119,24 @@ _MOTIVO_GENERICO = ("No pudimos vincular tu cuenta con ARCA. Probá de nuevo; si
                     "escribinos.")
 
 
+_QUE_QUEDO = (
+    (PUNTO_PENDIENTE, "Tu cuenta quedó vinculada, pero falta el punto de venta."),
+    (SIN_REVISAR, "No pudimos revisar tu cuenta con ARCA, así que dejamos todo como estaba."),
+)
+
+
 def _clasificar(codigo: str) -> tuple[str, str]:
     """(causa, texto para el usuario) de un código/excepción de fallo. Ante lo no reconocido la causa
     es `desconocida`, NO `servicio`: degradar «ante la duda» al caso benigno es afirmar lo que no se
     midió, y la app dejaría de ofrecer corregir un dato que quizá sí estaba mal."""
     texto = codigo.lower()
-    if texto.startswith(f"{PUNTO_PENDIENTE}:"):
-        causa, copy = _clasificar(codigo[len(PUNTO_PENDIENTE) + 1:])
-        return causa, f"Tu cuenta quedó vinculada, pero falta el punto de venta. {copy}"
+    # Lo que quedó sin hacer no tapa el motivo del proveedor: puede haber algo que la persona tiene que corregir.
+    for prefijo, que_paso in _QUE_QUEDO:
+        if texto.startswith(f"{prefijo}:"):
+            causa, copy = _clasificar(codigo[len(prefijo) + 1:])
+            if prefijo == SIN_REVISAR and copy == _MOTIVO_GENERICO:
+                break       # sin motivo reconocido vale el texto propio de «no pudimos revisar»
+            return causa, f"{que_paso} {copy}"
     for patron, causa, copy in _MOTIVOS_CONOCIDOS:
         if patron in texto:
             return causa, copy

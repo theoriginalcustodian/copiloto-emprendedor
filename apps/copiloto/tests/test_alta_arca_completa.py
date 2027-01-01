@@ -326,11 +326,43 @@ def test_habilitado_activa_el_ambiente_vinculado(monkeypatch, puntos):
     assert cred.activo[CUIT] == "prod"
 
 
-def test_comprobar_que_da_bien_activa_el_ambiente(monkeypatch):
+def test_la_comprobacion_no_cambia_el_ambiente_que_eligio_la_persona(monkeypatch):
     handoff, cred, _, _ = cuenta_que_factura(monkeypatch, Proveedor((pv(3),)))
     cred.save(CUIT, cert="C", key="d", ambiente="dev", ws_autorizados=["wsfe"])
     assert acts._verificar_habilitacion_sync(TENANT, CUIT, "prod")["habilitado"] is True
-    assert cred.activo[CUIT] == "prod"
+    assert cred.activo[CUIT] == "dev"
+
+
+def test_j_pedir_comprobar_activa_ese_ambiente_en_el_momento():
+    r = Rutas()
+    r.vinculada()
+    r.cred["a"].save(CUIT, cert="C", key="k", ambiente="dev", ws_autorizados=["wsfe"])
+    assert r.http.post("/afip/comprobar", json={"cuit": CUIT, "ambiente": "prod"}).status_code == 200
+    assert r.cred["a"].activo[CUIT] == "prod"
+
+
+@pytest.mark.parametrize("corrida", ["list-", "create-sales"])
+@pytest.mark.parametrize("motivo,espera", [
+    ("Falta cargar un domicilio en ARCA", "domicilio"), ('No fue posible abrir el servicio "x".', "nivel 3")])
+def test_g_el_motivo_llega_tambien_al_reintentar_con_el_certificado_demorado(monkeypatch, corrida, motivo,
+                                                                             espera):
+    proveedor = Proveedor(falla={corrida: motivo})
+    handoff, _, _ = armar(monkeypatch, proveedor)
+    assert espera in wf._motivo_de_codigo(alta(handoff)["motivo"])
+    proveedor.rechazo = "(600) ValidacionDeToken: lista de relaciones"
+    assert espera in wf._motivo_de_codigo(alta(handoff)["motivo"])
+
+
+@pytest.mark.parametrize("texto", [
+    "(600) ValidacionDeToken", "Computador no autorizado a acceder al servicio", "Bad Gateway"])
+def test_f_el_alta_no_conserva_un_certificado_vencido(monkeypatch, texto):
+    proveedor = Proveedor((pv(3, "Rotulo raro"),), rechazo=texto)
+    handoff, cred, perfiles, _ = cuenta_que_factura(monkeypatch, proveedor)
+    vencido = _emitido_hace(48, vence_en=timedelta(hours=-1))
+    cred.save(CUIT, cert=vencido, key="v", ambiente="prod", ws_autorizados=["wsfe"])
+    assert alta(handoff)["motivo"] != "se_conserva_la_anterior"
+    assert cred.get(CUIT, "prod")["cert"] != vencido
+    assert perfiles.get(CUIT)["punto_venta"] == 3       # su punto activo no se cambia
 
 
 def test_un_corte_al_consultar_el_avance_no_tira_el_alta(monkeypatch):
