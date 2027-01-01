@@ -111,10 +111,12 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
 
   /** La lectura con la que se confirmó, o la primera: contra ella se sabe si un intento no salió. */
   const recuerdo = useRef<EstadoFacturaResp | null>(null);
+  const preguntas = useRef(0);
 
   /** El servidor no emitió: la tarjeta vuelve a preguntar. */
   function preguntar(leida: EstadoFacturaResp) {
     recuerdo.current = leida;
+    preguntas.current += 1;
     setFrenada(leida);
     setEnDuda(false);
     setMotivo(null);
@@ -303,7 +305,9 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
     setMotivo(null);
     if (frenada != null) recuerdo.current = frenada;
     try {
+      const antes = preguntas.current;
       const res = await confirmarConTokenFresco(propuesta.facturaId, vista);
+      if (preguntas.current !== antes) return;
       if (res.enDuda) setEnDuda(true);
       // No salió. Se sabe por el motivo y no por el `id`: tras editar puede ser la misma factura de antes.
       if (res.estado && !res.emitida && res.motivo != null && (res.motivo === textoDeRepetida(res.estado) || res.motivo === res.estado.avisoNoSalio)) {
