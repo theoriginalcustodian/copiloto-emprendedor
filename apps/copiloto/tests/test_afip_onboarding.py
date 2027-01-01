@@ -87,6 +87,12 @@ class CredStoreFake:
         if activar:
             self.activo[cuit] = ambiente
 
+    def activar(self, cuit, ambiente) -> bool:
+        if (cuit, ambiente) not in self.datos:
+            return False
+        self.activo[cuit] = ambiente
+        return True
+
     def get(self, cuit, ambiente=None):
         amb = ambiente if ambiente is not None else self.activo.get(cuit)
         return self.datos.get((cuit, amb)) if amb else None

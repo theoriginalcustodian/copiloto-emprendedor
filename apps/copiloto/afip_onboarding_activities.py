@@ -44,8 +44,9 @@ CONDICIONES = ("monotributo", "exento")     # como aparecen en el rótulo del si
 
 ANDA, FALLA_EL_PUNTO, NO_SE_SABE, NO_ANDA = "anda", "falla_el_punto", "no_se_sabe", "no_anda"
 PUNTO_NO_HABILITADO = "(11002)"
-SIN_SERVICIO = ("(500)", "(501)", "(502)", "congestionad", "timed out", "timeout", "too long", "connection",
-                "invalid xml")
+# Lo único que dice sin duda que el certificado guardado no sirve. Todo lo demás (caídas, respuestas raras,
+# rechazos que ARCA también da mientras propaga) es «no se sabe», y lo que anda no se toca.
+CERTIFICADO_MUERTO = ("cms.cert", "revocado")
 DIAS_PARA_RENOVAR = 30      # desde cuando «Mi día» avisa
 INTENTOS_ANTES_DE_REEMPLAZAR, PAUSA_ANTES_DE_REEMPLAZAR_S = 4, 20
 
@@ -70,7 +71,8 @@ def _sirve(punto: dict, condicion: str) -> bool:
     """¿Se puede facturar con él desde una aplicación? El que creamos se reconoce por su nombre aunque ARCA
     cambie el rótulo del sistema, salvo que el rótulo diga que es de otra condición."""
     sistema = _sin_tildes(punto["sistema"])
-    if not punto["activo"] or any(c in sistema for c in CONDICIONES if c != condicion):
+    if (not punto["activo"] or "en linea" in sistema
+            or any(c in sistema for c in CONDICIONES if c != condicion)):
         return False
     return (_sin_tildes(punto["nombre"]).strip() == _sin_tildes(NOMBRE_PUNTO_VENTA)
             or ("web service" in sistema and condicion in sistema))
@@ -116,16 +118,17 @@ def _ultimo_numero(cuit: str, ambiente: str, creds: dict, punto: int) -> int:
 
 def _como_anda(cuit: str, ambiente: str, creds: dict | None, punto: int) -> str:
     """Qué se sabe de la vinculación guardada, preguntándole a ARCA lo mismo que al facturar."""
-    if punto < 1 or not autorizado_para_facturar(creds):
+    if not autorizado_para_facturar(creds):
         return NO_ANDA
     try:
-        _ultimo_numero(cuit, ambiente, creds, punto)
+        # Sin punto anotado igual se pregunta: lo que importa saber es si el certificado sirve.
+        _ultimo_numero(cuit, ambiente, creds, max(punto, 1))
     except Exception as exc:  # noqa: BLE001
         texto = str(exc).lower()
         if PUNTO_NO_HABILITADO in texto:
             return FALLA_EL_PUNTO
-        return NO_SE_SABE if any(s in texto for s in SIN_SERVICIO) else NO_ANDA
-    return ANDA
+        return NO_ANDA if any(m in texto for m in CERTIFICADO_MUERTO) else NO_SE_SABE
+    return ANDA if punto >= 1 else FALLA_EL_PUNTO
 
 
 def _por_vencer(creds: dict) -> bool:
@@ -169,6 +172,7 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
         estado = _como_anda(cuit, ambiente, guardada, actual)
         renovar = estado in (NO_ANDA, NO_SE_SABE) or _por_vencer(guardada)
         if estado == ANDA and not renovar:
+            almacen.activar(cuit, ambiente)
             return listo
 
         nueva = None
@@ -196,7 +200,9 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
                                               conservar=estado == NO_SE_SABE)
             except Exception as exc:  # noqa: BLE001
                 activity.logger.error("sin punto de venta listo: %s", exc)
-                return {**listo, "ok": False, "motivo": f"punto_de_venta_pendiente: {exc}"}
+                # Con algo que puede estar facturando no falta el punto: no se pudo revisar y queda todo igual.
+                codigo = "sin_revisar" if protegida else "punto_de_venta_pendiente"
+                return {**listo, "ok": False, "motivo": f"{codigo}: {exc}"}
             if punto is None:
                 return {**listo, "ok": False, "motivo": "punto_de_venta_a_mano"}
         if nueva and protegida:
@@ -206,6 +212,7 @@ def _dar_de_alta_sync(cliente_id: str, cuit: str, handle: str, ambiente: str = "
         # Si la persona cambió el número mientras tanto, vale el suyo.
         if punto != actual and not perfiles.set_punto_venta(cuit, punto, esperado=actual):
             activity.logger.info("el punto de venta cambió durante el alta: queda el de la persona")
+        almacen.activar(cuit, ambiente)     # se factura con el ambiente que se acaba de vincular
         return listo
     finally:
         del clave
@@ -228,7 +235,8 @@ async def dar_de_alta_afip(cliente_id: str, cuit: str, handle: str, ambiente: st
 def _verificar_habilitacion_sync(cliente_id: str, cuit: str, ambiente: str = "dev") -> dict:
     """¿Se puede facturar? Se pide el último número con ESTE certificado y ESTE punto de venta: el estado
     del servidor de ARCA no mira ninguno de los dos."""
-    creds = _cred_store_factory(cliente_id).get(cuit, ambiente)
+    almacen = _cred_store_factory(cliente_id)
+    creds = almacen.get(cuit, ambiente)
     if not creds:
         return {"habilitado": False, "motivo": "sin_certificado"}
     if not autorizado_para_facturar(creds):
@@ -244,6 +252,7 @@ def _verificar_habilitacion_sync(cliente_id: str, cuit: str, ambiente: str = "de
                   and perfil["condicion_iva"] not in SISTEMA_POR_CONDICION)
         return {"habilitado": False, "punto_venta": punto,
                 "motivo": "punto_de_venta_a_mano" if a_mano else f"sin_confirmar: {exc}"}
+    almacen.activar(cuit, ambiente)     # «habilitado» es del ambiente con el que se va a facturar
     return {"habilitado": True, "motivo": None, "punto_venta": punto}
 
 

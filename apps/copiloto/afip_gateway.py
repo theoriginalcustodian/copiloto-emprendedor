@@ -266,7 +266,11 @@ class AfipGateway:
                 if time.monotonic() > hasta:
                     raise TimeoutError("timeout esperando la automatización")
                 time.sleep(PAUSA_AUTOMATIZACION_S)
-                corrida = self.cliente.getAutomationDetails(corrida["id"], False)
+                try:
+                    corrida = self.cliente.getAutomationDetails(corrida["id"], False)
+                except Exception:  # noqa: BLE001 -- es una lectura: un corte se repite hasta el tope
+                    if time.monotonic() > hasta:
+                        raise
         except Exception as exc:  # noqa: BLE001
             raise ErrorAfip(f"falló {automatizacion}: {_sin_clave(exc, clave)}") from None
         if corrida["status"] == "error":

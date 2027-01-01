@@ -73,6 +73,8 @@ _MOTIVOS_CONOCIDOS = (
     ("certificado_ok_falta_autorizar_wsfe", CAUSA_SERVICIO,
      "Tu certificado quedó creado, pero no llegamos a habilitar la facturación electrónica. Volvé a "
      "ingresar tu clave fiscal para terminar: no la guardamos."),
+    ("sin_revisar", CAUSA_SERVICIO,
+     "No pudimos revisar tu cuenta con ARCA, así que dejamos todo como estaba. Probá de nuevo más tarde."),
     ("sin_perfil_fiscal", CAUSA_DATO, "Primero guardá tus datos fiscales."),
     ("se_conserva_la_anterior", CAUSA_SERVICIO,
      "ARCA todavía no reconoce el certificado nuevo, así que dejamos el que ya tenías. Probá de nuevo más "

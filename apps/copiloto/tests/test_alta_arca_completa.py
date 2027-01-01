@@ -266,6 +266,99 @@ def test_e_un_corte_al_crear_el_certificado_no_traba_el_intento_siguiente(monkey
     assert len(set(proveedor.alias)) == 2
 
 
+# ── sólo un rechazo inequívoco dice que lo guardado no anda ─────────────────────────────────────
+
+PASAJERAS = ["<html><h1>503 Service Temporarily Unavailable</h1></html>", "Bad Gateway", "504 Gateway Time-out",
+             "[Errno -3] Temporary failure in name resolution", "Expecting value: line 1 column 1 (char 0)",
+             "EOF occurred in violation of protocol", "Internal Server Error", "Too Many Requests",
+             "(600) ValidacionDeToken: Error al verificar hash", "Computador no autorizado a acceder al servicio"]
+
+
+def falla_una_vez(proveedor, texto):
+    original, veces = proveedor.getLastVoucher, []
+
+    def consulta(punto, tipo):
+        veces.append(1)
+        if len(veces) == 1:
+            raise Exception(texto)
+        return original(punto, tipo)
+
+    proveedor.getLastVoucher = consulta
+
+
+@pytest.mark.parametrize("texto", PASAJERAS)
+def test_d_una_falla_que_no_es_rechazo_no_reemplaza_el_certificado_ni_cambia_el_punto(monkeypatch, texto):
+    proveedor = Proveedor((pv(3, "Rotulo raro"),), nuevo_no_vale=True)
+    handoff, cred, perfiles, antes = cuenta_que_factura(monkeypatch, proveedor)
+    falla_una_vez(proveedor, texto)
+    alta(handoff)
+    assert cred.get(CUIT, "prod") == antes
+    assert (perfiles.get(CUIT)["punto_venta"], proveedor.corrio("create-sales-point")) == (3, 0)
+
+
+def test_d_un_certificado_revocado_se_reemplaza_sin_esperar(monkeypatch):
+    proveedor = Proveedor((pv(3),), nuevo_no_vale=True)
+    handoff, cred, _, antes = cuenta_que_factura(monkeypatch, proveedor)
+    falla_una_vez(proveedor, "cms.cert.expired: certificado revocado")
+    assert alta(handoff)["ok"] is True
+    assert cred.get(CUIT, "prod")["cert"] != antes["cert"]
+
+
+def test_b_reintentar_una_cuenta_nueva_sin_punto_no_crea_otro_certificado(monkeypatch):
+    proveedor = Proveedor(falla={"create-sales-point": "Falta cargar un domicilio"})
+    handoff, _, _ = armar(monkeypatch, proveedor)
+    assert alta(handoff)["ok"] is False
+    assert alta(handoff)["ok"] is False
+    proveedor.falla = {}
+    assert alta(handoff)["ok"] is True
+    assert proveedor.corrio("create-cert") == 1
+
+
+@pytest.mark.parametrize("puntos", [(pv(3),), (pv(3, EN_LINEA, baja=True),)], ids=["anda", "punto-de-baja"])
+def test_habilitado_activa_el_ambiente_vinculado(monkeypatch, puntos):
+    handoff, cred, _, _ = cuenta_que_factura(monkeypatch, Proveedor(puntos))
+    cred.save(CUIT, cert=_certificado(300), key="d", ambiente="dev", ws_autorizados=["wsfe"])
+    assert alta(handoff)["ok"] is True
+    assert cred.activo[CUIT] == "prod"
+
+
+def test_comprobar_que_da_bien_activa_el_ambiente(monkeypatch):
+    handoff, cred, _, _ = cuenta_que_factura(monkeypatch, Proveedor((pv(3),)))
+    cred.save(CUIT, cert="C", key="d", ambiente="dev", ws_autorizados=["wsfe"])
+    assert acts._verificar_habilitacion_sync(TENANT, CUIT, "prod")["habilitado"] is True
+    assert cred.activo[CUIT] == "prod"
+
+
+def test_un_corte_al_consultar_el_avance_no_tira_el_alta(monkeypatch):
+    proveedor = Proveedor()
+    handoff, _, _ = armar(monkeypatch, proveedor)
+    original, veces = proveedor.getAutomationDetails, []
+
+    def consulta(ident, wait=True):
+        veces.append(1)
+        if len(veces) == 1:
+            raise Exception("Connection reset by peer")
+        return original(ident, wait)
+
+    proveedor.getAutomationDetails = consulta
+    assert alta(handoff)["ok"] is True
+    assert proveedor.corrio("create-cert") == 1
+
+
+def test_a_uno_llamado_odobi_de_factura_en_linea_no_sirve(monkeypatch):
+    handoff, _, perfiles = armar(monkeypatch, Proveedor((pv(1, EN_LINEA, "Odobi"),)))
+    alta(handoff)
+    assert perfiles.get(CUIT)["punto_venta"] == 2
+
+
+def test_g_sin_poder_revisar_una_cuenta_que_factura_no_dice_que_falta_el_punto(monkeypatch):
+    proveedor = Proveedor((pv(3),), caida=True, falla={"list-sales-points": "congestionados"})
+    handoff, cred, _, antes = cuenta_que_factura(monkeypatch, proveedor)
+    motivo = wf._motivo_de_codigo(alta(handoff)["motivo"])
+    assert cred.get(CUIT, "prod") == antes
+    assert "dejamos todo como estaba" in motivo
+
+
 # ── homologación, cambios en el medio y sin perfil ──────────────────────────────────────────────
 
 def test_homologacion_no_lista_ni_crea_y_guarda_uno(monkeypatch):
