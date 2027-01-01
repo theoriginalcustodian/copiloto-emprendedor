@@ -205,6 +205,7 @@ describe('PantallaFacturacion (mobile) — confirmar con mala conexión (E1.173)
       await pasar(20);
     },
     clienteEscrito: () => String(screen.getByTestId('facturacion-paso-cliente-nombre-input').props.value),
+    preguntando: () => ver('facturacion-paso-resumen-repetida'),
     enDuda: () => screen.queryByText(/No sabemos si la factura sali/) != null,
     ve: () => ({ aviso: ver('facturacion-paso-resumen-no-salio'), emitiendo: ver('facturacion-paso-emitiendo'), emitida: ver('facturacion-comprobante-cae'), boton: habilitado('facturacion-paso-resumen-confirmar') }),
   };

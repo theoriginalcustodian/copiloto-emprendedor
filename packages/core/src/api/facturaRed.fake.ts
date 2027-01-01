@@ -147,6 +147,8 @@ export interface Pantalla {
   otraFactura?: () => Promise<void>;
   escribirCliente?: (texto: string) => Promise<void>;
   clienteEscrito?: () => string;
+  /** ¿Se está preguntando por la factura repetida? */
+  preguntando?: () => boolean;
   enDuda(): boolean;
   ve(): { aviso: boolean; emitiendo: boolean; emitida: boolean; boton: boolean };
 }
@@ -403,6 +405,32 @@ export function casosDeRed(p: Pantalla, it: Armar, expect: Esperar) {
       await editar();
       await largo(70000);
       bien(w);
+    });
+  }
+
+  if (p.editar && p.preguntando) {
+    const editar = p.editar;
+    const preguntando = p.preguntando;
+    caso('(w) repetida tras el reintento, y una edición cruzada con un sondeo lento: la pregunta no vuelve', async () => {
+      const w = await empezar({}, [{ tipo: 'corte', d: 100 }, { tipo: 'repetida', d: 1 }]);
+      await p.tocar();
+      await largo(6000);
+      await p.tocar();
+      await largo(5000);
+      expect(preguntando()).toBe(true);
+      await largo(12000);
+      let demorada = false;
+      w.red = (t) => {
+        if (t === 'get' && !demorada) {
+          demorada = true;
+          return { vuelta: 3000 };
+        }
+        return {};
+      };
+      for (let i = 0; i < 20 && !demorada; i += 1) await p.pasar(500);
+      await editar();
+      await largo(20000);
+      expect(preguntando()).toBe(false);
     });
   }
 

@@ -189,6 +189,7 @@ describe('PantallaFacturacion (web) — confirmar con mala conexión (E1.173)', 
       await pasar(20);
     },
     clienteEscrito: () => (screen.getByTestId('facturacion-paso-cliente-nombre') as HTMLInputElement).value,
+    preguntando: () => ver('facturacion-paso-resumen-repetida'),
     enDuda: () => screen.queryByText(/No sabemos si la factura sali/) != null,
     ve: () => ({ aviso: ver('facturacion-paso-resumen-no-salio'), emitiendo: ver('facturacion-paso-emitiendo'), emitida: ver('facturacion-comprobante-cae'), boton: habilitado('facturacion-paso-resumen-confirmar') }),
   };

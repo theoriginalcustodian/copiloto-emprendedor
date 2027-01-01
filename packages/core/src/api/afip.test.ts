@@ -34,6 +34,7 @@ import {
   MOTIVO_EN_DUDA,
   obtenerComprobante,
   SinCertificadoError,
+  crearTurno,
 } from './afip';
 import { configurarApi } from './config';
 import { ApiError, SesionCambiadaError } from './errors';
@@ -1675,5 +1676,42 @@ describe('avisosDelPaso: por qué no avanza', () => {
     expect(mismoReceptor(vacio, guardado)).toBe(true);
     expect(mismoReceptor({ ...vacio, nombre: 'Ana' }, guardado)).toBe(false);
     expect(mismoReceptor(vacio, null)).toBe(false);
+  });
+});
+
+describe('crearTurno — quién puede anotar lo leído (E1.173)', () => {
+  it('no lee mientras se confirma, y vuelve a leer después', async () => {
+    const turno = crearTurno();
+    let soltar!: () => void;
+    const confirmando = turno.confirmar(() => new Promise<void>((listo) => (soltar = listo)));
+    expect(turno.leer()).toBeNull();
+    // Un segundo `confirmar` que no hace nada no da por terminado el primero.
+    await turno.confirmar(async () => undefined);
+    expect(turno.leer()).toBeNull();
+    soltar();
+    await confirmando;
+    expect(turno.leer()).not.toBeNull();
+  });
+
+  it('descarta lo que se pidió antes de confirmar', async () => {
+    const turno = crearTurno();
+    const vieja = turno.leer()!;
+    await turno.confirmar(async () => undefined);
+    expect(vieja()).toBe(false);
+    expect(turno.leer()!()).toBe(true);
+  });
+
+  it('descarta lo que llega fuera de orden', () => {
+    const turno = crearTurno();
+    const primera = turno.leer()!;
+    const segunda = turno.leer()!;
+    expect(segunda()).toBe(true);
+    expect(primera()).toBe(false);
+  });
+
+  it('se suelta aunque la confirmación falle', async () => {
+    const turno = crearTurno();
+    await expect(turno.confirmar(() => Promise.reject(new Error('sin red')))).rejects.toThrow('sin red');
+    expect(turno.leer()).not.toBeNull();
   });
 });

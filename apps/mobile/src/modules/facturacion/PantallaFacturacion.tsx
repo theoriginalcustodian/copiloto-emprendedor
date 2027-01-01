@@ -540,7 +540,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       detenido = true;
       clearInterval(intervalo);
     };
-  }, [facturaId, turno, duda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado, estadoFacturaActual?.intentosSinSalir]);
+  }, [facturaId, turno, duda, estadoFacturaActual?.estado, estadoFacturaActual?.terminado, estadoFacturaActual?.repetida?.id, estadoFacturaActual?.intentosSinSalir]);
 
   // Se supo que no salió: por el sondeo, por la confirmación o por la relectura de una edición.
   useEffect(() => {
