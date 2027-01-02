@@ -110,10 +110,8 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
   const [frenada, setFrenada] = useState<EstadoFacturaResp | null>(null);
   const [cancelando, setCancelando] = useState(false);
   const [eraLaMisma, setEraLaMisma] = useState(false);
-  /** El ambiente que dice la tarjeta; `null` hasta la primera lectura. */
-  const [ambiente, setAmbiente] = useState<AmbienteAfip | null>(null);
-  /** Ya se miró una vez, bien o mal: antes no se dice nada del ambiente. */
-  const [miro, setMiro] = useState(false);
+  /** El ambiente que dice la tarjeta. `undefined`: todavía no dijo nada, y no se puede emitir. `null`: dijo que no se sabe. */
+  const [ambiente, setAmbiente] = useState<AmbienteAfip | null | undefined>(undefined);
   const vista = { ...propuesta, ambiente, ...(frenada == null ? {} : { repetida: frenada.repetida }) };
 
   /** La lectura con la que se confirmó, o la primera: contra ella se sabe si un intento no salió. */
@@ -157,7 +155,8 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
         setEstado((previo) => (previo === 'mostrando' ? 'no_disponible' : previo));
       })
       .finally(() => {
-        if (!cancelado) setMiro(true);
+        // Falló: se dice que no se sabe. Si ya había uno a la vista, queda.
+        if (!cancelado) setAmbiente((previo) => (previo === undefined ? null : previo));
       });
     return () => {
       cancelado = true;
@@ -448,7 +447,7 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
           Total: {propuesta.total}
         </p>
 
-        {lista && miro && (
+        {(lista || pregunta != null) && ambiente !== undefined && (
           <p className="propuesta-card__aviso" data-testid={`factura-propuesta-ambiente-${ambiente ?? 'desconocido'}`}>
             {textoDeAmbiente(ambiente)}
           </p>
@@ -483,7 +482,7 @@ export function TarjetaFacturaPropuesta({ propuesta, mensajeId, onCompletarAMano
             <Button
               variant="primary"
               onClick={() => void emitir()}
-              disabled={enviando || cancelando}
+              disabled={ambiente === undefined || enviando || cancelando}
               data-testid="factura-propuesta-emitir"
             >
               {enviando ? 'Emitiendo…' : pregunta != null ? ETIQUETA_EMITIR_OTRA : frenada?.avisoNoSalio ? ETIQUETA_REINTENTAR : 'Emitir la factura'}

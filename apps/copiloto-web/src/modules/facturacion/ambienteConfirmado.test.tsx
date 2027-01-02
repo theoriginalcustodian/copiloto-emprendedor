@@ -127,3 +127,52 @@ it('tarjeta: sin la primera lectura no afirma un ambiente; al tocar lo muestra y
   expect(s.emitidas).toBe(1);
   vi.useRealTimers();
 });
+
+// La primera lectura es la que le da a la tarjeta qué decir: mientras no volvió no dijo nada, y no se puede emitir.
+it.each([
+  ['prod', 'vuelve', 'prod'], [undefined, 'vuelve', 'desconocido'], ['prod', 'se corta', 'desconocido'],
+])('tarjeta: la primera lectura tarda (%s) y %s: no manda nada sin haber dicho el ambiente', async (a, como, dice) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const s = servidorRepetida();
+  s.freno = null;
+  Object.assign(s.estado, { ambiente: a });
+  let soltar!: () => void;
+  const lenta = new Promise<void>((ok, mal) => (soltar = como === 'vuelve' ? ok : () => mal(new Error('se cortó'))));
+  let lecturas = 0;
+  const enviar: typeof s.http.enviar = async (pedido) => {
+    if (pedido.metodo === 'GET' && (lecturas += 1) === 1) await lenta; // sólo la primera; las demás contestan enseguida
+    return s.http.enviar(pedido);
+  };
+  configurarApi({ http: { enviar }, tokens: tokensDePrueba });
+  render(PANTALLAS.tarjeta.ver());
+  const pasar = () => act(() => vi.advanceTimersByTimeAsync(50));
+  const tocar = async () => { fireEvent.click(screen.getByTestId('factura-propuesta-emitir')); await pasar(); };
+  await pasar();
+  await tocar();
+  await tocar();
+  expect(screen.queryByTestId(/^factura-propuesta-ambiente-/)).toBeNull();
+  expect(s.confirmados).toEqual([]);
+  await act(async () => soltar());
+  await pasar();
+  screen.getByTestId(`factura-propuesta-ambiente-${dice}`);
+  await tocar();
+  if (como === 'se corta') { // recién ahora se sabe que es real: se dice y se vuelve a preguntar
+    expect(s.confirmados).toEqual([]);
+    screen.getByTestId('factura-propuesta-ambiente-prod');
+    await tocar();
+  }
+  expect(s.confirmados).toEqual(['tok-1']);
+  expect(s.emitidas).toBe(1);
+  vi.useRealTimers();
+});
+
+it('tarjeta: si pregunta por una repetida y además falta un dato, el botón de emitir nunca está sin el ambiente a la vista', async () => {
+  const s = servidorRepetida();
+  s.frenar();
+  Object.assign(s.estado, { ambiente: 'prod', faltantes: [{ codigo: 'x', campo: 'fecha', mensaje: 'Falta la fecha' }] });
+  configurarApi({ http: s.http, tokens: tokensDePrueba });
+  render(PANTALLAS.tarjeta.ver());
+  await screen.findByTestId('factura-propuesta-repetida');
+  expect(screen.getByTestId('factura-propuesta-emitir')).toBeEnabled();
+  screen.getByTestId('factura-propuesta-ambiente-prod');
+});

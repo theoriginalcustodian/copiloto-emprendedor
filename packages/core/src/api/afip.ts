@@ -1723,7 +1723,7 @@ export interface FacturaALaVista {
   cliente?: { razonSocial: string | null; cuit: string | null } | null;
   /** La factura repetida que ya se le mostró; con ella a la vista, tocar es «emitir otra igual». */
   repetida?: FacturaRepetida | null;
-  /** El ambiente que decía la pantalla. Sin él no se confirma: se muestra y se pregunta. */
+  /** El ambiente que decía la pantalla; `null` si decía que no se sabe. Sin el dato no se confirma: no dijo nada. */
   ambiente?: AmbienteAfip | null;
 }
 
@@ -1843,7 +1843,7 @@ export async function confirmarConTokenFresco(facturaId: string, vista: FacturaA
   if (repetidaSinVer(previo, vista)) return frenada(previo);
   const token = previo.repetida ? previo.repetida.token : previo.tokenConfirmacion;
   if (!token) return { emitida: false, motivo: 'la factura no está lista para emitir', estado: previo };
-  if ((vista.ambiente ?? null) !== (previo.ambiente ?? null)) {
+  if (vista.ambiente !== (previo.ambiente ?? null)) {
     return { emitida: false, otroAmbiente: true, motivo: MOTIVO_OTRO_AMBIENTE, estado: previo };
   }
   if (!esLaMostrada(vista, previo)) return { emitida: false, cambio: true, motivo: MOTIVO_CAMBIO, estado: previo };

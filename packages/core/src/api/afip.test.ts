@@ -968,7 +968,7 @@ describe('afip.ts', () => {
     });
   });
 
-  const VISTA = { items: [], total: '0.00', receptor: null, datosVenta: null };
+  const VISTA = { items: [], total: '0.00', receptor: null, datosVenta: null, ambiente: null };
 
   describe('confirmarConTokenFresco — sólo lo que se mostró (E1.59)', () => {
     const CABLE = { clave: 'c-1', descripcion: 'Cable', cantidad: '1', precio_unitario: '100', subtotal: '100.00' };
@@ -1067,7 +1067,7 @@ describe('afip.ts', () => {
     ])('la propuesta del chat, %s', async (_, cliente, over, sale) => {
       responder = () => respuesta(200, actual(over));
       const items = [{ descripcion: 'Cable', cantidad: '1', precioUnitario: '100.0' }];
-      await confirmarConTokenFresco('f-1', { items, total: '100', cliente });
+      await confirmarConTokenFresco('f-1', { items, total: '100', cliente, ambiente: null });
       expect(enviadas()).toHaveLength(sale ? 1 : 0);
     });
   });
@@ -1850,6 +1850,13 @@ describe('el ambiente que se mostró (E1.181)', () => {
       expect(s.confirmados).toEqual([]);
     },
   );
+
+  it.each(['dev', 'prod', undefined])('la pantalla no dijo ningún ambiente (%s en el servidor): no manda nada', async (actual) => {
+    const s = montar(actual);
+    const { ambiente: _sinDecir, ...vista } = await estadoFactura('f-1');
+    expect(await confirmarConTokenFresco('f-1', vista)).toMatchObject({ emitida: false, otroAmbiente: true });
+    expect(s.confirmados).toEqual([]);
+  });
 
   it('ya tomada desde otro lado: dice emitida aunque el ambiente difiera', async () => {
     const s = montar('dev');
