@@ -118,7 +118,7 @@ def por_la_app(m, conn_de_tenant, guion):  # noqa: F811
 
     @activity.defn(name="cargar_contexto_factura")
     async def contexto(*_):
-        return {"tiene_certificado": True, "perfil": dict(PERFIL)}
+        return {"tiene_certificado": True, "ambiente": act._ambiente_activo(*_[:2]) or "dev", "perfil": dict(PERFIL)}
 
     async def correr():
         async with await WorkflowEnvironment.start_time_skipping() as env:
@@ -674,7 +674,7 @@ def pdfs(monkeypatch):
     hechos = []
 
     @activity.defn(name="generar_pdf_comprobante")
-    async def anotar(cid, cuit, tpl, params, nro, tipo, pv):
+    async def anotar(cid, cuit, tpl, params, nro, tipo, pv, ambiente=None):
         hechos.append((cuit, pv, nro))
         return {}
     monkeypatch.setattr(sys.modules[__name__], "pdf", anotar)

@@ -55,7 +55,7 @@ class Flujo:
 async def con_factura(guion, reserva=act.reservar_numero_comprobante, **del_worker):
     @activity.defn(name="cargar_contexto_factura")
     async def contexto(*a) -> dict:
-        return {"tiene_certificado": True, "perfil": PERFIL}
+        return {"tiene_certificado": True, "ambiente": act._ambiente_activo(*a[:2]) or "dev", "perfil": PERFIL}
 
     @activity.defn(name="generar_pdf_comprobante")
     async def pdf(*a) -> dict:
@@ -216,7 +216,7 @@ async def test_f_si_el_worker_se_corta_mientras_espera_sigue_igual(mundo):
 
     @activity.defn(name="cargar_contexto_factura")
     async def contexto(*a) -> dict:
-        return {"tiene_certificado": True, "perfil": PERFIL}
+        return {"tiene_certificado": True, "ambiente": act._ambiente_activo(*a[:2]) or "dev", "perfil": PERFIL}
 
     @activity.defn(name="generar_pdf_comprobante")
     async def pdf(*a) -> dict:

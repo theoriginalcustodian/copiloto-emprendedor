@@ -141,6 +141,11 @@ def test_a_de_un_presupuesto_sale_una_sola(libre, conn_de_tenant, caso):  # noqa
 
         if caso == "homologacion":
             credencial(libre, conn_de_tenant, "dev")
+            await b.h.signal("cargar_datos_venta", CARGA)
+            await b.listo()
+            await b.confirmar()                               # se abrió en producción: lo avisa y vuelve a preguntar
+            otra_vez = await b.esperar(lambda e: e["intentos_sin_salir"])
+            assert otra_vez["ambiente"] == "dev" and not facturas(libre.arca["dev"])
             assert (await _emitir(b))["estado"] == "entregada" and len(facturas(libre.arca["dev"])) == 1
             credencial(libre, conn_de_tenant, "prod")
             fid, b = await abrir()

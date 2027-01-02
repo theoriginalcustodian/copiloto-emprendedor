@@ -67,6 +67,12 @@ FIXTURES: dict[str, tuple[str, str]] = {
     # E1.172: cerrada en `rechazada` porque ARCA no atendió al pedir el número. Sin `seguir-si-arca-no-atiende`.
     "apps/copiloto/tests/fixtures/history_factura_arca_no_atiende.json": (
         "afip_factura_workflow", "FacturaWorkflow"),
+    # E1.180: confirmada y entregada antes de que el ambiente se comparara. Sin la marca `salir-en-el-ambiente-confirmado`.
+    "apps/copiloto/tests/fixtures/history_factura_antes_del_ambiente.json": (
+        "afip_factura_workflow", "FacturaWorkflow"),
+    # E1.180: la cuenta cambió de ambiente con la factura abierta: aviso, segunda confirmación y entregada. Con la marca.
+    "apps/copiloto/tests/fixtures/history_factura_otro_ambiente.json": (
+        "afip_factura_workflow", "FacturaWorkflow"),
     "motor/backend/agent/fixtures/history_conv_en_vuelo_con_narra_guardrail.json": (
         "backend.agent.conversation_workflow", "ConversationWorkflow"),
     # H-A3-4 (Ola 3): history que atraviesa la rama del CONFIRM-REENTRY cuando la conexión se cae
