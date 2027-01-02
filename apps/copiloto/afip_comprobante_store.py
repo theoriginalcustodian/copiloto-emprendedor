@@ -69,6 +69,9 @@ _RECUPERADA = ("concat_ws('|', f.cuit, f.tipo_cbte, f.punto_venta, f.nro, COALES
                "AND entidad_tipo='emision' AND evento='recuperada')")
 
 
+_PERSONA = "ltrim(CASE WHEN length(doc_nro)=11 THEN substr(doc_nro, 3, 8) ELSE doc_nro END, '0')"
+
+
 _FAMILIA = ("WITH RECURSIVE familia(id) AS (SELECT %s::bigint UNION "
             "SELECT CASE WHEN p.id=familia.id THEN p.reemplaza_a ELSE p.id END "
             "FROM uc_factory.copiloto_presupuestos p JOIN familia ON familia.id IN (p.id, p.reemplaza_a) "
@@ -366,6 +369,20 @@ class AfipComprobanteStore:
                 f"AND NOT {_CON_NOTA} ORDER BY id DESC",
                 (int(operacion[6:]), self._cid, self._cid, ambiente, ESTADO_ANULADA, list(NOTAS_CREDITO),
                  int(operacion[6:])))
+            return [self._para_preguntar(f) for f in cur.fetchall()]
+
+    def parecidas_desde(self, desde: datetime, *, ambiente: str | None, doc_tipo: int | None, doc_nro: str, total,
+                        despues_de_id: int = 0, sin_documento: int = 99, menos: set[int] = frozenset()) -> list[dict]:
+        """Las vigentes registradas desde `desde` que pueden ser la misma venta: la misma persona con cualquier importe
+        (su DNI es el del medio de su CUIT o CUIL), o el mismo importe si alguna de las dos va sin documento. Dos clientes distintos con igual importe no lo son."""
+        with closing(self._conn_factory()) as conn, conn.cursor() as cur:
+            cur.execute(
+                f"SELECT id, punto_venta, nro, created_at, fecha_emision, total, receptor_nombre, cuit "
+                f"FROM {_TABLE} f WHERE cliente_id=%s AND {_VISIBLES} AND estado<>%s AND tipo_cbte <> ALL(%s) "
+                f"AND created_at >= %s AND id > %s AND id <> ALL(%s::bigint[]) AND (doc_tipo<>%s AND {_PERSONA} = %s "
+                f"OR total=%s AND %s IN (doc_tipo, %s)) AND NOT {_CON_NOTA} ORDER BY id DESC LIMIT 6",
+                (self._cid, ambiente, ESTADO_ANULADA, list(NOTAS_CREDITO), desde, despues_de_id, list(menos), sin_documento,
+                 (doc_nro[2:10] if len(doc_nro) == 11 else doc_nro).lstrip("0"), Decimal(str(total)), sin_documento, doc_tipo))
             return [self._para_preguntar(f) for f in cur.fetchall()]
 
     @staticmethod

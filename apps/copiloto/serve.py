@@ -59,6 +59,7 @@ from actividad_al_hilo import make_publicar_actividad
 from web import (create_web_app, make_abrir_borrador_de_presupuesto, make_asegurar_tareas, make_confirmar_anulacion,
                  make_cancelar_factura, make_confirmar_factura, make_consultar_anulacion,
                  make_consultar_factura,
+                 make_listar_facturas_pendientes,
                  make_consultar_onboarding, make_iniciar_anulacion, make_iniciar_factura,
                  make_signal_anulacion, make_signal_factura, make_start_onboarding,
                  make_start_refresh)
@@ -177,6 +178,7 @@ async def _serve() -> None:
         comprobante_store_factory=lambda cid: AfipComprobanteStore(conn_factory, cid),
         cobro_store_factory=lambda cid: CobroStore(conn_factory, cid),
         iniciar_factura=make_iniciar_factura(client),
+        listar_pendientes=make_listar_facturas_pendientes(client),
         consultar_factura=make_consultar_factura(client),
         signal_factura=make_signal_factura(client),
         confirmar_factura=make_confirmar_factura(client),
