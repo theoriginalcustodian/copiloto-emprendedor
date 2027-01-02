@@ -76,6 +76,7 @@ export function servidorRepetida() {
     if (p.path === '/afip/estado' || p.path.startsWith('/afip/estado?')) {
       return respuesta(200, { cuit: '20111111112', conectado: true, ws_autorizados: ['wsfe'], perfil_completo: true, puede_facturar: true, ambiente: 'dev', onboarding: null });
     }
+    if (p.path === '/afip/facturas/pendientes') return respuesta(200, { facturas: [], sin_leer: 0, hay_mas: false });
     if (p.path.endsWith('/confirmar')) {
       const { token } = p.cuerpoJson as { token: string };
       s.confirmados.push(token);

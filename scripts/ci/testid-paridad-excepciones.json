@@ -1,6 +1,36 @@
 {
   "_leeme": "Excepciones de BL-Q1 v2 (paridad testID/data-testid, POR PANTALLA). El ESCANEO de ids y su agrupamiento por pantalla es siempre del script testid_paridad.py -- lo unico manual aca es declarar que un id unilateral, en su pantalla, esta aceptado, con motivo y fecha. La clave es 'pantalla::id', no el id solo (dos ids iguales en pantallas distintas NO son la misma excepcion). TRINQUETE: una excepcion cuyo id ya no existe en ningun lado, o que ya tiene su par en la misma pantalla, hace fallar el gate ('sacala del baseline') -- este archivo solo puede achicarse. Agregar una entrada nueva sin triage real (copiar el baseline) es hacer trampa al gate: cada entrada nueva necesita su propio motivo, no el generico del 2026-09-22.",
   "excepciones": {
+    "modules/facturacion::facturacion-volver-confirmar": {
+      "en": [
+        "apps/copiloto-web/src/modules/facturacion/PantallaFacturacion.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2027-01-02",
+      "id": "facturacion-volver-confirmar",
+      "motivo": "E1.182: la pregunta de «Volver a la lista» es sólo de la web. En la app se sale con «‹ Volver» o «atrás» y pregunta el sistema (useSinGuardar), que no lleva testID.",
+      "pantalla": "modules/facturacion"
+    },
+    "modules/facturacion::facturacion-volver-pregunta": {
+      "en": [
+        "apps/copiloto-web/src/modules/facturacion/PantallaFacturacion.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2027-01-02",
+      "id": "facturacion-volver-pregunta",
+      "motivo": "E1.182: la pregunta de «Volver a la lista» es sólo de la web. En la app se sale con «‹ Volver» o «atrás» y pregunta el sistema (useSinGuardar), que no lleva testID.",
+      "pantalla": "modules/facturacion"
+    },
+    "modules/facturacion::facturacion-volver-seguir": {
+      "en": [
+        "apps/copiloto-web/src/modules/facturacion/PantallaFacturacion.tsx"
+      ],
+      "falta_en": "mobile",
+      "fecha": "2027-01-02",
+      "id": "facturacion-volver-seguir",
+      "motivo": "E1.182: la pregunta de «Volver a la lista» es sólo de la web. En la app se sale con «‹ Volver» o «atrás» y pregunta el sistema (useSinGuardar), que no lleva testID.",
+      "pantalla": "modules/facturacion"
+    },
     "app/raiz::pantalla-ticket-sin-id": {
       "en": [
         "apps/mobile/app/soporte-ticket.tsx"

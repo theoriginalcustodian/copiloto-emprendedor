@@ -272,6 +272,8 @@ export interface EstadoFacturaResp {
   intentosSinSalir?: number;
   /** Por qué no salió la última vez, mientras espera que se confirme de nuevo. */
   avisoNoSalio?: string | null;
+  /** Hasta cuándo se guarda sin emitirse. `null`/ausente: no vence, o el servidor no lo dice. Fuera de la firma. */
+  vence?: string | null;
   /** El ambiente en que sale si se confirma este estado. `null`: el servidor no lo sabe, y la pantalla lo dice. */
   ambiente?: AmbienteAfip | null;
   /**
@@ -932,6 +934,7 @@ interface EstadoFacturaRaw {
   intentos_sin_salir?: number;
   aviso_no_salio?: string | null;
   ambiente?: string | null;
+  vence?: string | null;
   terminado: boolean;
 }
 
@@ -989,6 +992,7 @@ function normalizarEstadoFactura(raw: EstadoFacturaRaw): EstadoFacturaResp {
     intentosSinSalir: raw.intentos_sin_salir,
     avisoNoSalio: raw.aviso_no_salio,
     ambiente: raw.ambiente === 'prod' || raw.ambiente === 'dev' ? raw.ambiente : null,
+    vence: raw.vence,
     terminado: raw.terminado,
   };
 }
@@ -1194,6 +1198,146 @@ function motivoDeRechazo(error: unknown): string | null {
  * `cancelada`, un estado TERMINAL (`ESTADOS_TERMINALES` en `afip_rules.py`). */
 export async function cancelarFactura(facturaId: string): Promise<{ ok: true }> {
   return apiClient.post<{ ok: true }>(`/afip/facturas/${encodeURIComponent(facturaId)}/cancelar`);
+}
+
+// ---------------------------------------------------------------------------
+// «Pendientes de emitir»: las facturas cargadas que no salieron.
+// ---------------------------------------------------------------------------
+
+/** Unión ABIERTA: un valor desconocido se trata como `sin_terminar`, sin inventar qué pasó. */
+export type SituacionPendiente = 'no_salio' | 'sin_terminar' | 'emitiendo' | 'vencida' | (string & {});
+
+export interface FacturaPendiente {
+  facturaId: string;
+  situacion: SituacionPendiente;
+  /** `null` = no se sabe. */
+  cliente: string | null;
+  total: string | null;
+  aviso: string | null;
+  vence: string | null;
+}
+
+export interface FacturasPendientes {
+  facturas: FacturaPendiente[];
+  /** Cuántas no se pudieron consultar. */
+  sinLeer: number;
+  /** Hay más de las que se leyeron. */
+  hayMas: boolean;
+}
+
+interface FacturaPendienteRaw {
+  factura_id: string;
+  situacion: string;
+  cliente?: string | null;
+  total?: string | null;
+  aviso?: string | null;
+  vence?: string | null;
+}
+
+/** `GET /afip/facturas/pendientes`. 404 = servidor anterior (`no_disponible`); 503 = no se pudo leer, sube. */
+export async function facturasPendientes(): Promise<ConDisponibilidad<FacturasPendientes>> {
+  try {
+    const raw = await apiClient.get<{ facturas: FacturaPendienteRaw[]; sin_leer?: number; hay_mas?: boolean }>(
+      '/afip/facturas/pendientes',
+    );
+    return {
+      status: 'ok',
+      facturas: raw.facturas.map((f) => ({
+        facturaId: f.factura_id,
+        situacion: f.situacion,
+        cliente: f.cliente || null,
+        total: f.total || null,
+        aviso: f.aviso || null,
+        vence: f.vence || null,
+      })),
+      sinLeer: raw.sin_leer ?? 0,
+      hayMas: raw.hay_mas === true,
+    };
+  } catch (err) {
+    if (esNoDisponible(err)) return { status: 'no_disponible' };
+    throw err;
+  }
+}
+
+const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'] as const;
+
+/** «el lunes 4/1 a las 18:30», hora de Argentina (UTC-3, sin horario de verano). `''` si no es una fecha.
+ *  Sin `Intl`: Hermes no garantiza la base de husos (ver `chat/separadoresFecha.ts`). */
+export function textoDePlazo(vence: string): string {
+  const ms = Date.parse(vence);
+  if (Number.isNaN(ms)) return '';
+  const f = new Date(ms - 3 * 60 * 60 * 1000);
+  const minutos = String(f.getUTCMinutes()).padStart(2, '0');
+  return `el ${DIAS_SEMANA[f.getUTCDay()]} ${f.getUTCDate()}/${f.getUTCMonth() + 1} a las ${f.getUTCHours()}:${minutos}`;
+}
+
+export const TITULO_PENDIENTES = 'Pendientes de emitir';
+export const TEXTO_PENDIENTES_SIN_LECTURA = 'No pudimos leer tus facturas pendientes.';
+export const ETIQUETA_VOLVER_A_LEER = 'Volver a leer';
+export const TEXTO_HAY_MAS_PENDIENTES = 'Hay más facturas sin terminar que las que se ven acá.';
+export const textoDeSinLeer = (cuantas: number): string => `Hay ${cuantas} que no pudimos leer ahora.`;
+export const ETIQUETA_VOLVER_A_LA_LISTA = 'Volver a la lista';
+export const ETIQUETA_SEGUIR_ACA = 'Seguir acá';
+export const TEXTO_VOLVER_CON_PASO_ABIERTO =
+  'Si escribiste algo en este paso y no lo guardaste, se pierde. Lo ya guardado queda en «Pendientes de emitir».';
+export const TEXTO_FACTURA_YA_NO_ESTA = 'Esta factura ya no está. Fijate en Mis comprobantes si salió.';
+export const TEXTO_FACTURA_VENCIDA = 'Esta factura venció sin emitirse. Si todavía no la facturaste, cargala de nuevo.';
+export const TITULO_SALIR_SIN_EMITIR = '¿Salir sin emitirla?';
+
+/** La pregunta al salir de una factura guardada en el servidor. `''` si la fecha no se entiende. */
+export function textoDeSalirSinEmitir(vence: string): string {
+  const plazo = textoDePlazo(vence);
+  return plazo && `Queda en «${TITULO_PENDIENTES}» hasta ${plazo}.`;
+}
+
+export interface FilaPendiente {
+  facturaId: string;
+  cliente: string;
+  total: string | null;
+  /** Qué pasa, en renglones. */
+  renglones: string[];
+  /** `null` = no hay nada que abrir. */
+  boton: string | null;
+}
+
+/** Sin las que esta pantalla vio salir o terminar después de pedir la lista (`terminadas`: id y último pedido de entonces;
+ *  `aLaVista`: la que recién terminó). Un pedido posterior manda: el mismo id puede reabrirse desde un presupuesto. */
+export function sinLasTerminadas(
+  lista: { pedido: number; facturas: readonly FacturaPendiente[] },
+  terminadas: Readonly<Record<string, number>>,
+  aLaVista: string | null,
+): FacturaPendiente[] {
+  return lista.facturas.filter((f) => lista.pedido > (terminadas[f.facturaId] ?? (f.facturaId === aLaVista ? Infinity : -1)));
+}
+
+/** Orden y textos de la sección, iguales en web y app. `total` va crudo: lo formatea cada pantalla. */
+export function filasDePendientes(facturas: readonly FacturaPendiente[]): FilaPendiente[] {
+  const vence = (f: FacturaPendiente) => (f.vence ? Date.parse(f.vence) : NaN) || Number.MAX_SAFE_INTEGER;
+  const grupo = (f: FacturaPendiente) => (f.situacion === 'no_salio' ? 0 : 1);
+  return [...facturas]
+    .sort((a, b) => grupo(a) - grupo(b) || vence(a) - vence(b))
+    .map((f) => {
+      const plazo = f.vence ? textoDePlazo(f.vence) : '';
+      const guarda = plazo ? `Se guarda hasta ${plazo}.` : null;
+      const base = { facturaId: f.facturaId, cliente: f.cliente ?? 'Sin cliente', total: f.total };
+      const renglones = (...r: (string | null)[]) => r.filter((x): x is string => !!x);
+      switch (f.situacion) {
+        case 'no_salio':
+          return { ...base, renglones: renglones('Pendiente de emitir', f.aviso, guarda), boton: ETIQUETA_REINTENTAR };
+        case 'emitiendo':
+          return { ...base, renglones: ['Se está emitiendo.'], boton: 'Ver' };
+        case 'vencida':
+          return {
+            ...base,
+            renglones: [
+              `Venció sin emitirse${plazo ? ` ${plazo}` : ''}. Si todavía no la facturaste, cargala de nuevo.`,
+            ],
+            boton: null,
+          };
+        default:
+          return { ...base, renglones: [guarda ? `Sin terminar. ${guarda}` : 'Sin terminar.'], boton: 'Seguir' };
+      }
+    });
 }
 
 // ---------------------------------------------------------------------------

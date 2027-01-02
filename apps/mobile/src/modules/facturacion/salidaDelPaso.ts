@@ -6,6 +6,8 @@ export interface SalidaPaso {
   cargado: boolean;
   /** No se sabe si la confirmación entró: no se agrega ninguna salida, salvo la vuelta al resumen. */
   enDuda: boolean;
+  /** Hasta cuándo el servidor guarda esta factura; `null` = no lo dice o no vence. */
+  vence?: string | null;
   /** A dónde lleva «atrás»: el listado, o el presupuesto o el chat que trajo la factura. */
   alSalir: () => void;
 }
@@ -19,6 +21,7 @@ export function useSalidaDelPaso(
     sucio: cambios || (alResumen == null && salida?.cargado === true),
     // Editando sin cambios, «atrás» vuelve al resumen sin preguntar, pero dejar la pantalla sí.
     sucioAlSalir: salida?.cargado,
+    quedaHasta: !cambios && salida?.vence ? salida.vence : undefined,
     ocupado,
     alCerrar: alResumen ?? salida?.alSalir ?? (() => {}),
     activo: salida != null && (alResumen != null || !salida.enDuda),

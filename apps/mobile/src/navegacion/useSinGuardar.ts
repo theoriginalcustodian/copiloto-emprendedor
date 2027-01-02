@@ -2,12 +2,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Alert, BackHandler } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 
+import { textoDeSalirSinEmitir, TITULO_SALIR_SIN_EMITIR } from '@copiloto/core';
+
 /** Lo que un formulario le cuenta a su marco para no perder lo cargado al salir (E1.85). */
 export interface FormularioAbierto {
   sucio: boolean;
   ocupado: boolean;
   /** Se pierde al dejar la pantalla («‹ Volver», arrastre, `useSalidaCuidada`) pero no con «atrás». */
   sucioAlSalir?: boolean;
+  /** Lo cargado queda guardado en el servidor hasta esta fecha y no hay nada sin guardar acá: salir no lo pierde. */
+  quedaHasta?: string;
   /** El cierre propio del formulario: a dónde va «atrás». */
   alCerrar: () => void;
 }
@@ -23,7 +27,7 @@ export interface RegistroSinGuardar {
 export const ContextoSinGuardar = createContext<RegistroSinGuardar | null>(null);
 
 /** `activo: false` = todavía no hay formulario a la vista (la nota de «Tu día» cerrada). */
-export function useSinGuardar({ sucio, sucioAlSalir, ocupado, alCerrar, activo = true }: FormularioAbierto & { activo?: boolean }) {
+export function useSinGuardar({ sucio, sucioAlSalir, quedaHasta, ocupado, alCerrar, activo = true }: FormularioAbierto & { activo?: boolean }) {
   const registro = useContext(ContextoSinGuardar);
   useEffect(() => {
     if (registro == null || !activo) return;
@@ -31,7 +35,7 @@ export function useSinGuardar({ sucio, sucioAlSalir, ocupado, alCerrar, activo =
   }, [registro, activo]);
   // En cada render: `alCerrar` suele ser una función nueva y tiene que ser la última.
   useEffect(() => {
-    if (activo) registro?.publicar({ sucio, sucioAlSalir, ocupado, alCerrar });
+    if (activo) registro?.publicar({ sucio, sucioAlSalir, quedaHasta, ocupado, alCerrar });
   });
 }
 
@@ -58,19 +62,21 @@ export function useGuardiaDeSalida(enfocada: boolean) {
   const preguntaAlArrastrar = useSharedValue(false);
 
   const preguntar = useCallback((descartar: () => void) => {
+    const quedaHasta = formulario.current?.quedaHasta;
+    const queda = quedaHasta ? textoDeSalirSinEmitir(quedaHasta) : '';
     if (preguntando.current) return;
     preguntando.current = true;
     const soltar = () => {
       preguntando.current = false;
     };
     Alert.alert(
-      '¿Salir sin guardar?',
-      'Se pierde lo que cargaste.',
+      queda ? TITULO_SALIR_SIN_EMITIR : '¿Salir sin guardar?',
+      queda || 'Se pierde lo que cargaste.',
       [
         { text: 'Seguir cargando', style: 'cancel', onPress: soltar },
         {
-          text: 'Descartar',
-          style: 'destructive',
+          text: queda ? 'Salir' : 'Descartar',
+          style: queda ? 'default' : 'destructive',
           onPress: () => {
             soltar();
             descartar();
