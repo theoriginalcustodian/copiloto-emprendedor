@@ -62,6 +62,10 @@ function servidor() {
     hayMas: false,
     /** `null` = contesta bien. */
     listaFalla: null as null | number,
+    /** Demora de cada pedido de la lista, en orden. */
+    demorasLista: [] as number[],
+    /** El servidor sigue trayendo la que ya se emitió. */
+    atraso: false,
     facturas: {} as Record<string, ReturnType<typeof factura>>,
     demora: {} as Record<string, number>,
     confirmados: [] as string[],
@@ -76,7 +80,11 @@ function servidor() {
     }
     if (p.path === '/afip/facturas/pendientes') {
       if (s.listaFalla !== null) return respuesta(s.listaFalla, {});
-      return respuesta(200, { facturas: s.lista, sin_leer: s.sinLeer, hay_mas: s.hayMas });
+      // Lo que había al pedirla: una respuesta lenta llega vieja.
+      const foto = [...s.lista];
+      const demora = s.demorasLista.shift();
+      if (demora) await dormir(demora);
+      return respuesta(200, { facturas: foto, sin_leer: s.sinLeer, hay_mas: s.hayMas });
     }
     if (p.path === '/afip/facturas' && p.metodo === 'POST') {
       s.creadas += 1;
@@ -90,7 +98,7 @@ function servidor() {
     if (resto === '/confirmar') {
       s.confirmados.push(id!);
       Object.assign(f!, { estado: 'entregada', terminado: true, token_confirmacion: null, vence: null, resultado: { ok: true, duplicado: false, cae: '74', cae_vto: '2027-01-14', nro: 46, tipo_cbte: 11, punto_venta: 1 } });
-      s.lista = s.lista.filter((x) => x.factura_id !== id);
+      if (!s.atraso) s.lista = s.lista.filter((x) => x.factura_id !== id);
       return respuesta(200, { ok: true, aceptado: true });
     }
     if (resto === '/cliente') {
@@ -196,6 +204,59 @@ describe('PantallaFacturacion (mobile) — pendientes de emitir (E1.182)', () =>
     s.lista = [];
     await pasar(2500);
     expect(ver(LISTA)).toBeNull();
+  });
+
+  it('(d) al volver a la lista se relee otra vez a los 2 segundos, sin que nadie toque nada', async () => {
+    pendiente('a');
+    await montar();
+    await abrir('a');
+    await atras();
+    await pasar(500);
+    expect(ver(`${LISTA}-fila-a`)).toBeTruthy();
+    s.lista = [];
+    await pasar(2000);
+    expect(ver(LISTA)).toBeNull();
+  });
+
+  it('(d) una respuesta vieja de la lista no pisa a una más nueva', async () => {
+    s.lista = [fila('vieja', 'sin_terminar')];
+    s.demorasLista = [3000];
+    await montar();
+    s.lista = [fila('nueva', 'sin_terminar')];
+    await act(async () => mockAlEnfocar.actual?.());
+    await pasar(4000);
+    expect(ver(`${LISTA}-fila-nueva`)).toBeTruthy();
+    expect(ver(`${LISTA}-fila-vieja`)).toBeNull();
+  });
+
+  it.each([
+    ['cancelada', 'facturacion-cancelada', { estado: 'cancelada', terminado: true, token_confirmacion: null, vence: null }],
+    ['vencida', 'facturacion-cancelada', { estado: 'cancelada', motivo_codigo: 'dictado_vencido', terminado: true, token_confirmacion: null, vence: null }],
+  ])('(h) %s y a la vista, tocar su fila vieja la vuelve a mostrar, sin quedar cargando', async (_caso, donde, estado) => {
+    s.lista = [fila('a', 'sin_terminar')];
+    s.facturas.a = factura('Cliente a', estado);
+    await montar();
+    await abrir('a');
+    expect(ver(donde)).toBeTruthy();
+    await abrir('a');
+    await pasar(1000);
+    expect(ver(donde)).toBeTruthy();
+    expect(ver('facturacion-cargando')).toBeNull();
+    expect(s.leidas.filter((x) => x === 'a')).toHaveLength(2);
+  });
+
+  it('(h) recién emitida y a la vista, tocar su fila vieja muestra el comprobante, sin quedar cargando', async () => {
+    s.atraso = true;
+    pendiente('a');
+    await montar();
+    await abrir('a');
+    await tocar(`${BASE}-confirmar`);
+    await pasar(3000);
+    await abrir('a');
+    await pasar(1000);
+    expect(ver('facturacion-comprobante')).toBeTruthy();
+    expect(ver('facturacion-cargando')).toBeNull();
+    expect(s.confirmados).toEqual(['a']);
   });
 
   it('(d) se relee al volver a la pantalla y al deslizar', async () => {

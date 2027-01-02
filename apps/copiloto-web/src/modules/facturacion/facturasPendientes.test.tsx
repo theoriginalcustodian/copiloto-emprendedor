@@ -53,6 +53,10 @@ function servidor() {
     hayMas: false,
     /** `null` = contesta bien. */
     listaFalla: null as null | number,
+    /** Demora de cada pedido de la lista, en orden. */
+    demorasLista: [] as number[],
+    /** El servidor sigue trayendo la que ya se emitió. */
+    atraso: false,
     facturas: {} as Record<string, ReturnType<typeof factura>>,
     demora: {} as Record<string, number>,
     demoraConfirmar: 0,
@@ -69,7 +73,11 @@ function servidor() {
     }
     if (p.path === '/afip/facturas/pendientes') {
       if (s.listaFalla !== null) return respuesta(s.listaFalla, {});
-      return respuesta(200, { facturas: s.lista, sin_leer: s.sinLeer, hay_mas: s.hayMas });
+      // Lo que había al pedirla: una respuesta lenta llega vieja.
+      const foto = [...s.lista];
+      const demora = s.demorasLista.shift();
+      if (demora) await dormir(demora);
+      return respuesta(200, { facturas: foto, sin_leer: s.sinLeer, hay_mas: s.hayMas });
     }
     if (p.path === '/afip/facturas' && p.metodo === 'POST') {
       s.creadas += 1;
@@ -85,7 +93,7 @@ function servidor() {
       await dormir(s.demoraConfirmar);
       if (s.cortarConfirmar) throw new Error('se cortó la red');
       Object.assign(f!, { estado: 'entregada', terminado: true, token_confirmacion: null, vence: null, resultado: { ok: true, duplicado: false, cae: '74', cae_vto: '2027-01-14', nro: 46, tipo_cbte: 11, punto_venta: 1 } });
-      s.lista = s.lista.filter((x) => x.factura_id !== id);
+      if (!s.atraso) s.lista = s.lista.filter((x) => x.factura_id !== id);
       return respuesta(200, { ok: true, aceptado: true });
     }
     if (p.metodo !== 'GET') return respuesta(404, {});
@@ -252,6 +260,29 @@ describe('PantallaFacturacion (web) — pendientes de emitir (E1.182)', () => {
     await pasar(20000);
     expect(screen.getByTestId(`${BASE}-aviso-no-op`)).toHaveTextContent('No sabemos');
     expect(ver(VOLVER)).toBeNull();
+  });
+
+  it('(d) al volver a la lista se relee otra vez a los 2 segundos, sin que nadie toque nada', async () => {
+    pendiente('a');
+    await montar();
+    await abrir('a');
+    await tocar(VOLVER);
+    await pasar(500);
+    expect(ver(`${LISTA}-fila-a`)).not.toBeNull();
+    s.lista = [];
+    await pasar(2000);
+    expect(ver(LISTA)).toBeNull();
+  });
+
+  it('(d) una respuesta vieja de la lista no pisa a una más nueva', async () => {
+    s.lista = [fila('vieja', 'sin_terminar')];
+    s.demorasLista = [3000];
+    await montar();
+    s.lista = [fila('nueva', 'sin_terminar')];
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    await pasar(4000);
+    expect(ver(`${LISTA}-fila-nueva`)).not.toBeNull();
+    expect(ver(`${LISTA}-fila-vieja`)).toBeNull();
   });
 
   it('(e) si no se pudo leer lo dice, conserva lo mostrado y «Volver a leer» la trae; con 404 no hay sección', async () => {

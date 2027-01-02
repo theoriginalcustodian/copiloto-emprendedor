@@ -770,6 +770,8 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       reiniciarAsistente();
       setFacturaId(id);
       setIdAdoptado(id);
+      // Puede ser la que ya estaba adoptada (se la terminó y se toca su fila vieja): se la lee igual.
+      setRelectura((t) => t + 1);
       setVista('wizard');
     },
     [reiniciarAsistente],
