@@ -93,9 +93,11 @@ no_salio = lambda e: e["intentos_sin_salir"] and e["estado"] == "esperando_confi
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ventana", [timedelta(hours=24), timedelta(days=5)])
-async def test_la_que_no_salio_se_lista_sale_solo_al_confirmar_y_deja_la_lista(mundo, monkeypatch, ventana):
-    monkeypatch.setattr(wf, "VENTANA_SIN_SALIR", ventana)
+@pytest.mark.parametrize("otra", [None, timedelta(hours=24)], ids=["el-plazo-de-verdad", "otro-plazo"])
+async def test_la_que_no_salio_se_lista_sale_solo_al_confirmar_y_deja_la_lista(mundo, monkeypatch, otra):
+    if otra:
+        monkeypatch.setattr(wf, "VENTANA_SIN_SALIR", otra)
+    ventana = otra or timedelta(days=5)       # lo que eligió el dueño para la que no salió
     arca, _, _ = mundo
     async with casa() as c:
         a, b, vacia, otra = (await c.abrir(), await c.abrir(precio="7"), await c.abrir(cargar=False),
@@ -113,6 +115,8 @@ async def test_la_que_no_salio_se_lista_sale_solo_al_confirmar_y_deja_la_lista(m
         falta = datetime.fromisoformat(f["vence"]) - datetime.now().astimezone()
         assert ventana - timedelta(minutes=1) < falta <= ventana
         assert por_id[b]["situacion"] == "sin_terminar" and por_id[b]["aviso"] is None
+        falta = datetime.fromisoformat(por_id[b]["vence"]) - datetime.now().astimezone()
+        assert timedelta(hours=23) < falta <= timedelta(hours=24)    # la que se dejó a medias no cambia
         assert [x["factura_id"] for x in (await c.listar("t-2"))["facturas"]] == [otra]
         arca.caida = 0
         await asyncio.sleep(1)

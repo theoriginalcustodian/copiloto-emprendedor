@@ -63,9 +63,9 @@ TIMEOUT_CORTO = timedelta(seconds=60)
 # BL-B2: ventana de vida del borrador esperando confirmación. Un dictado abandonado no puede quedar
 # «abierto» para siempre (el link directo y el turno 2 lo reanudarían con datos de otro día).
 VENTANA_VIDA_BORRADOR = timedelta(hours=24)
-# Lo que se guarda una que no salió, desde el último intento. Cambiarlo con facturas ya publicadas pide `patched`: el
+# Lo que se guarda una que no salió, desde el último intento: 5 días. Cambiarlo con facturas ya publicadas pide `patched`: el
 # reloj de las abiertas ya corre con el valor de antes y `vence` diría otra cosa.
-VENTANA_SIN_SALIR = timedelta(hours=24)
+VENTANA_SIN_SALIR = timedelta(days=5)
 MOTIVO_CODIGO_VENCIDO = "dictado_vencido"
 # SM-H2: confirmar sobre una propuesta cancelada / cancelar sobre una ya emitida. Códigos propios,
 # distinguibles entre sí y de «no existe» (404): la app ramifica por el código, no por el texto.
