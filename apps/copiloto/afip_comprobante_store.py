@@ -372,16 +372,16 @@ class AfipComprobanteStore:
             return [self._para_preguntar(f) for f in cur.fetchall()]
 
     def parecidas_desde(self, desde: datetime, *, ambiente: str | None, doc_tipo: int | None, doc_nro: str, total,
-                        despues_de_id: int = 0, sin_documento: int = 99) -> list[dict]:
+                        despues_de_id: int = 0, sin_documento: int = 99, menos: set[int] = frozenset()) -> list[dict]:
         """Las vigentes registradas desde `desde` que pueden ser la misma venta: la misma persona con cualquier importe
         (su DNI es el del medio de su CUIT o CUIL), o el mismo importe si alguna de las dos va sin documento. Dos clientes distintos con igual importe no lo son."""
         with closing(self._conn_factory()) as conn, conn.cursor() as cur:
             cur.execute(
                 f"SELECT id, punto_venta, nro, created_at, fecha_emision, total, receptor_nombre, cuit "
                 f"FROM {_TABLE} f WHERE cliente_id=%s AND {_VISIBLES} AND estado<>%s AND tipo_cbte <> ALL(%s) "
-                f"AND created_at >= %s AND id > %s AND (doc_tipo<>%s AND {_PERSONA} = %s "
+                f"AND created_at >= %s AND id > %s AND id <> ALL(%s::bigint[]) AND (doc_tipo<>%s AND {_PERSONA} = %s "
                 f"OR total=%s AND %s IN (doc_tipo, %s)) AND NOT {_CON_NOTA} ORDER BY id DESC LIMIT 6",
-                (self._cid, ambiente, ESTADO_ANULADA, list(NOTAS_CREDITO), desde, despues_de_id, sin_documento,
+                (self._cid, ambiente, ESTADO_ANULADA, list(NOTAS_CREDITO), desde, despues_de_id, list(menos), sin_documento,
                  (doc_nro[2:10] if len(doc_nro) == 11 else doc_nro).lstrip("0"), Decimal(str(total)), sin_documento, doc_tipo))
             return [self._para_preguntar(f) for f in cur.fetchall()]
 

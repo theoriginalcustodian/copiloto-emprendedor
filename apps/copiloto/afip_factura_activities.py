@@ -484,12 +484,13 @@ def _frenar_si_es_repetida(store, cuit: str, payload: dict, ambiente: str, idem_
     parecidas = []
     if esperaba and desde:      # no salió y quedó pendiente: la misma venta pudo cargarse aparte con otro importe o sin documento
         vistas = ya | {f["id"] for f in familia} | ({igual["id"]} if igual else set())
-        parecidas = [f for f in store.parecidas_desde(
+        parecidas = store.parecidas_desde(
             datetime.fromisoformat(desde), ambiente=ambiente, doc_tipo=doc_tipo, doc_nro=str(payload.get("DocNro") or ""),
-            total=payload.get("ImpTotal"), despues_de_id=aceptada) if f["id"] not in vistas]
+            total=payload.get("ImpTotal"), despues_de_id=aceptada, menos=vistas)
     if parecidas:
         _preguntar(max([*recuperadas, *familia, *parecidas, *([igual] if igual else [])], key=lambda f: f["id"]),
-                   motivo_puede_ser_la_misma(recuperadas, familia, igual, cuit, parecidas))
+                   motivo_puede_ser_la_misma(recuperadas, familia, igual if igual and igual["id"] not in ya | {f["id"] for f in familia} else None,
+                                             cuit, parecidas))
     if recuperadas or familia or igual and igual["cuit"] != cuit:
         ya |= {f["id"] for f in familia}
         _preguntar(max([*recuperadas, *familia, *([igual] if igual else [])], key=lambda f: f["id"]),

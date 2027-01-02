@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -307,6 +308,72 @@ async def test_si_temporal_no_contesta_al_listar_es_503():
     with pytest.raises(HTTPException) as e:
         await web.make_listar_facturas_pendientes(Caido())("t")
     assert e.value.status_code == 503
+
+
+async def _sacar(c, cid, **k):
+    """Carga y emite contestando «es otra» a lo que pregunte."""
+    b = await c.abrir(cid, **k)
+    e = await c.emitir(b, lambda x: x["terminado"] or x["repetida"], cid)
+    while not e["terminado"]:
+        t = e["repetida"]["token"]
+        assert (await c.confirmar(cid, b, t))["aceptado"]
+        e = await c.hasta(b, lambda x: x["terminado"] or x["repetida"] and x["repetida"]["token"] != t, cid)
+    assert e["estado"] == "entregada", e
+
+
+def _nombradas(motivo):
+    return [int(n) for n in re.findall(r"00001-(\d{8})", motivo)]
+
+
+async def _pendiente_que_no_salio(c, m, arca):
+    a = await c.abrir(m.cid)
+    arca.caida = 99
+    await c.emitir(a, no_salio, m.cid)
+    arca.caida = 0
+    return a
+
+
+@pytest.mark.asyncio
+async def test_con_una_igual_y_mas_de_cinco_parecidas_tambien_dice_que_hay_mas(m, monkeypatch):
+    for v in ("VENTANA_REPETIDA", "VENTANA_REPETIDA_SIN_DOCUMENTO"):
+        monkeypatch.setattr(act, v, timedelta(0))
+    arca = m.arca[act._ambiente_activo(m.cid, CUIT)]
+    async with casa() as c:
+        a = await _pendiente_que_no_salio(c, m, arca)
+        for precio in ("200", "201", "202", "203", "204", "205", "100"):     # seis parecidas y, la última, una igual
+            await _sacar(c, m.cid, precio=precio)
+        e = await c.emitir(a, lambda x: x["terminado"] or x["repetida"], m.cid)
+        assert sorted(_nombradas(e["motivo"])) == [2, 3, 4, 5, 6, 7] and "Hay más" in e["motivo"], e["motivo"]
+
+
+@pytest.mark.asyncio
+async def test_una_igual_que_ademas_es_recuperada_se_nombra_una_vez(m, monkeypatch):
+    """Una parecida salió bien y una igual quedó sin respuesta: se recupera al confirmar la pendiente."""
+    for v in ("VENTANA_REPETIDA", "VENTANA_REPETIDA_SIN_DOCUMENTO"):
+        monkeypatch.setattr(act, v, timedelta(0))
+    arca = m.arca[act._ambiente_activo(m.cid, CUIT)]
+    async with casa() as c:
+        a = await _pendiente_que_no_salio(c, m, arca)
+        await _sacar(c, m.cid, precio="200")
+        real = arca.createVoucher
+
+        def crear_y_cortar(data):
+            arca.perder = 1
+            try:
+                return real(data)
+            finally:
+                arca.caida = 99
+
+        arca.createVoucher = crear_y_cortar
+        e = await c.emitir(await c.abrir(m.cid), lambda x: x["terminado"] or x["repetida"], m.cid)
+        assert e["estado"] == "rechazada", e
+        del arca.createVoucher
+        arca.caida = arca.perder = 0
+        x = await c.abrir(m.cid, cliente=BETO, precio="7")            # al emitir otra se recupera la que quedó en duda
+        assert (await c.emitir(x, lambda y: y["terminado"] or y["repetida"], m.cid))["repetida"]
+        await c.cancelar(m.cid, x)
+        e = await c.emitir(a, lambda y: y["terminado"] or y["repetida"], m.cid)
+        assert sorted(_nombradas(e["motivo"])) == [1, 2] and len(facturas(arca)) == 2, e["motivo"]
 
 
 def test_si_hay_mas_de_cinco_parecidas_lo_dice():
