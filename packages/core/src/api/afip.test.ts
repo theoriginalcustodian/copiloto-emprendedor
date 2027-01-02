@@ -38,6 +38,9 @@ import {
   crearTurno,
   MOTIVO_OTRO_AMBIENTE,
   firmaDeEstado,
+  facturasPendientes,
+  filasDePendientes,
+  textoDePlazo,
 } from './afip';
 import { configurarApi } from './config';
 import { servidorRepetida, tokensDePrueba } from './facturaRepetida.fake';
@@ -1866,5 +1869,43 @@ describe('el ambiente que se mostró (E1.181)', () => {
     expect(res.emitida).toBe(true);
     expect(res.otroAmbiente).toBeUndefined();
     expect(s.confirmados).toEqual([]);
+  });
+});
+
+describe('pendientes de emitir (E1.182)', () => {
+  const contestar = (status: number, body: unknown) => {
+    const http: HttpPort = { enviar: async () => ({ ok: status < 300, status, json: async () => body }) };
+    configurarApi({ http, tokens: tokensDePrueba });
+  };
+
+  it('(k) normaliza lo que falta y no inventa un total', async () => {
+    contestar(200, { facturas: [{ factura_id: 'a', situacion: 'otra', cliente: null, total: null }] });
+    await expect(facturasPendientes()).resolves.toEqual({
+      status: 'ok',
+      sinLeer: 0,
+      hayMas: false,
+      facturas: [{ facturaId: 'a', situacion: 'otra', cliente: null, total: null, aviso: null, vence: null }],
+    });
+  });
+
+  it('(k) 404 es «no está»; 503 es un error, no una lista vacía', async () => {
+    contestar(404, {});
+    await expect(facturasPendientes()).resolves.toEqual({ status: 'no_disponible' });
+    contestar(503, {});
+    await expect(facturasPendientes()).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('(k) el plazo se dice con el día y la hora de Argentina, también de noche', () => {
+    // Martes 5/1 en UTC: en Argentina todavía es lunes 4.
+    expect(textoDePlazo('2027-01-05T01:30:00+00:00')).toBe('el lunes 4/1 a las 22:30');
+    expect(textoDePlazo('2027-01-04T03:05:00Z')).toBe('el lunes 4/1 a las 0:05');
+    expect(textoDePlazo('mañana')).toBe('');
+  });
+
+  it('(k) una fecha que no se entiende no dice plazo', () => {
+    const [fila] = filasDePendientes([
+      { facturaId: 'a', situacion: 'sin_terminar', cliente: null, total: '0.00', aviso: null, vence: 'x' },
+    ]);
+    expect(fila).toMatchObject({ renglones: ['Sin terminar.'], total: '0.00', boton: 'Seguir' });
   });
 });

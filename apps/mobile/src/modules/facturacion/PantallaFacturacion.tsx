@@ -6,6 +6,10 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { RefreshControl } from 'react-native-gesture-handler';
 
 import {
+  ApiError,
+  ETIQUETA_VOLVER_A_LA_LISTA,
+  TEXTO_FACTURA_VENCIDA,
+  TEXTO_FACTURA_YA_NO_ESTA,
   cancelarFactura,
   confirmacionTomada,
   confirmarConTokenFresco,
@@ -66,6 +70,7 @@ import type { SalidaPaso } from './salidaDelPaso';
 import { ResumenFacturado, type ResumenFacturadoHandle } from './ResumenFacturado';
 import { SeccionMeDeben, type SeccionMeDebenHandle } from './SeccionMeDeben';
 import { SeccionMisComprobantes, type SeccionMisComprobantesHandle } from './SeccionMisComprobantes';
+import { SeccionPendientes, type SeccionPendientesHandle } from './SeccionPendientes';
 import { TarjetaComprobante } from './TarjetaComprobante';
 
 const INTERVALO_POLL_EMISION_MS = 1500;
@@ -241,6 +246,9 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   const [sinComprobantes, setSinComprobantes] = useState(true);
   const refComprobantes = useRef<SeccionMisComprobantesHandle>(null);
   const refMeDeben = useRef<SeccionMeDebenHandle>(null);
+  const refPendientes = useRef<SeccionPendientesHandle>(null);
+  /** La factura que el servidor dice que ya no existe (404 al abrirla). */
+  const [yaNoEsta, setYaNoEsta] = useState<string | null>(null);
   const refResumen = useRef<ResumenFacturadoHandle>(null);
   /** Abrir un comprobante deja sin efecto al que «Te deben» todavía estaba pidiendo. */
   const abrirDetalle = useCallback((c: Comprobante) => {
@@ -406,9 +414,10 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       if (estado.receptor) setClienteLocal(estado.receptor);
       if (estado.datosVenta) setDatosVentaLocal(estado.datosVenta);
       setCreandoBorrador(false);
-    })().catch(() => {
+    })().catch((error: unknown) => {
       if (!cancelado && vivo.current) {
-        setErrorBorrador(true);
+        if (error instanceof ApiError && error.status === 404) setYaNoEsta(idAdoptado);
+        else setErrorBorrador(true);
         setCreandoBorrador(false);
       }
     });
@@ -580,6 +589,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
         refComprobantes.current?.recargar(),
         refMeDeben.current?.recargar(),
         refResumen.current?.recargar(),
+        refPendientes.current?.recargar(),
       ]);
     } finally {
       if (vivo.current) setRefrescandoLista(false);
@@ -730,6 +740,8 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     setFacturaId(null);
     // Corta la lectura del borrador adoptado: si llega tarde no pisa al nuevo.
     setIdAdoptado(null);
+    setCreandoBorrador(false);
+    setYaNoEsta(null);
     setCargado(false);
     setEstadoFacturaActual(null);
     setDatosVentaLocal(null);
@@ -750,6 +762,18 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     reiniciarAsistente();
     setVista('listado');
   }, [reiniciarAsistente]);
+
+  /** Abre una factura de «Pendientes», en el paso en que esté. No emite. */
+  const abrirPendiente = useCallback(
+    (id: string) => {
+      if (hayCapturaEnCurso()) return;
+      reiniciarAsistente();
+      setFacturaId(id);
+      setIdAdoptado(id);
+      setVista('wizard');
+    },
+    [reiniciarAsistente],
+  );
 
   // SM-P19 (orden 2026-11-06) — la card de factura se PRELLENA DENTRO de la función, sin pasar por el chat (mismo camino
   // que Gastos/Ingresos/Presupuestos/Clientes: `dictado:factura`). El backend PROPONE un borrador (nunca emite) y devuelve
@@ -832,6 +856,13 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
             texto="No pudimos verificar tu estado de facturación."
             onReintentar={() => setGate({ tipo: 'verificando', cuit: gate.cuit })}
           />
+        ) : facturaId !== null && yaNoEsta === facturaId ? (
+          <View testID="facturacion-ya-no-esta" style={{ gap: tema.espacio.md }}>
+            <Text style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>{TEXTO_FACTURA_YA_NO_ESTA}</Text>
+            <FilaBotones
+              botones={[{ etiqueta: ETIQUETA_VOLVER_A_LA_LISTA, onPress: volverAlListado, testID: 'facturacion-volver-lista' }]}
+            />
+          </View>
         ) : errorBorrador ? (
           <View testID="facturacion-error-borrador" style={{ gap: tema.espacio.sm }}>
             <Text style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
@@ -897,6 +928,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
                 ? {
                     cargado,
                     enDuda,
+                    vence: estadoFacturaActual.vence,
                     // La que trajo un presupuesto o el chat vuelve a donde se estaba.
                     alSalir: facturaId === facturaIdInicial ? () => router.back() : volverAlListado,
                   }
@@ -929,6 +961,9 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
                   etiqueta="Nueva factura"
                 />
               </View>
+            )}
+            {gate.tipo === 'listo' && (
+              <SeccionPendientes ref={refPendientes} visible={sinFacturaEnCurso} onAbrir={abrirPendiente} />
             )}
             {/* Las listas tampoco están con una factura a medio armar: el detalle que abren tapa la pregunta de salida. */}
             {(sinFacturaEnCurso || gate.tipo !== 'listo') && (
@@ -1182,9 +1217,15 @@ function PasoActivo({
     case 'cancelada':
       return (
         <View testID="facturacion-cancelada" style={{ gap: tema.espacio.md }}>
-          <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.grande }}>
-            Factura cancelada
-          </Text>
+          {estado.motivoCodigo === 'dictado_vencido' ? (
+            <Text testID="facturacion-vencida" style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
+              {TEXTO_FACTURA_VENCIDA}
+            </Text>
+          ) : (
+            <Text style={{ color: tema.color.texto, fontFamily: tema.fuente.uiSemibold, fontSize: tema.tipo.grande }}>
+              Factura cancelada
+            </Text>
+          )}
           {eraLaMisma && (
             <Text testID="facturacion-cancelada-era-la-misma" style={{ color: tema.color.texto, fontSize: tema.tipo.base }}>
               {AVISO_ERA_LA_MISMA}

@@ -947,3 +947,48 @@
   color: var(--text);
   margin: 0;
 }
+
+/* ---------- Pendientes de emitir ---------- */
+.facturacion-pendientes,
+.facturacion-pendientes__fallo,
+.facturacion-volver__pregunta {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.facturacion-pendientes__fila {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--label) 8%, transparent);
+  font-family: var(--font-body);
+  color: var(--text);
+}
+
+.facturacion-pendientes__cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.facturacion-pendientes__renglon,
+.facturacion-volver__pregunta p {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.facturacion-volver {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}

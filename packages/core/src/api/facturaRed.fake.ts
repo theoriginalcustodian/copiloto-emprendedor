@@ -83,6 +83,7 @@ export function crearMundo() {
           return respuesta(200, { cuit: '20111111112', conectado: true, ws_autorizados: ['wsfe'], perfil_completo: true, puede_facturar: true, ambiente: 'dev', onboarding: null });
         }
         if (!p.path.startsWith('/afip/facturas/')) return respuesta(404, {});
+        if (p.path === '/afip/facturas/pendientes') return respuesta(200, { facturas: [], sin_leer: 0, hay_mas: false });
         const tipo: Pedido = p.path.endsWith('/confirmar') ? 'confirmar' : p.path.endsWith('/cancelar') ? 'cancelar' : p.metodo === 'GET' ? 'get' : 'editar';
         w.cuenta[tipo] += 1;
         const plan = w.red(tipo, w.cuenta[tipo]);

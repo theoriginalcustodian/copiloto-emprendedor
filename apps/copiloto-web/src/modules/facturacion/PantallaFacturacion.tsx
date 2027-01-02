@@ -34,6 +34,11 @@ import {
   MOTIVO_EN_DUDA,
   AVISO_ERA_LA_MISMA,
   seSupoQueNoSalio,
+  ETIQUETA_SEGUIR_ACA,
+  ETIQUETA_VOLVER_A_LA_LISTA,
+  TEXTO_FACTURA_VENCIDA,
+  TEXTO_FACTURA_YA_NO_ESTA,
+  TEXTO_VOLVER_CON_PASO_ABIERTO,
 } from '@copiloto/core';
 
 import { Button, Skeleton } from '../../design-system';
@@ -49,6 +54,7 @@ import { PasoResumen } from './PasoResumen';
 import { ResumenFacturacion, type ResumenFacturacionHandle } from './ResumenFacturacion';
 import { SeccionMeDeben, type SeccionMeDebenHandle } from './SeccionMeDeben';
 import { SeccionMisComprobantes, type SeccionMisComprobantesHandle } from './SeccionMisComprobantes';
+import { SeccionPendientes } from './SeccionPendientes';
 import { TarjetaComprobante } from './TarjetaComprobante';
 import { useDictadoFuncion } from '../voz/useDictadoFuncion';
 import './facturacion.css';
@@ -116,6 +122,9 @@ function nombreMesActual(): string {
 }
 
 type PasoEditable = Extract<PasoVisible, 'datos_venta' | 'items' | 'cliente'>;
+
+const PASOS_TERMINADOS: ReadonlySet<PasoVisible> = new Set<PasoVisible>(['comprobante', 'rechazada', 'cancelada', 'configurar_rechazo']);
+const PASOS_DE_CARGA: ReadonlySet<PasoVisible> = new Set<PasoVisible>(['datos_venta', 'items', 'cliente']);
 
 /** Lo que un pedido dejó para mostrar. */
 interface Anotacion {
@@ -240,6 +249,12 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   /** `idem_key` en vuelo -- ver docstring de `leerClaveIdemGuardada` más arriba. */
   const claveIdem = useRef<string | null>(null);
 
+  /** La factura que el servidor dice que ya no existe (404 al abrirla). */
+  const [yaNoEsta, setYaNoEsta] = useState<string | null>(null);
+  /** La factura cuya confirmación está esperando esta pantalla: mientras tanto no se ofrece irse. */
+  const [confirmando, setConfirmando] = useState<string | null>(null);
+  const [preguntaVolver, setPreguntaVolver] = useState(false);
+
   const vivo = useRef(true);
   // La factura de la que no se sabe si la confirmación entró; vale sólo mientras sea la que se muestra.
   // `antes` es lo que devolvió la confirmación: contra eso, y no contra lo último leído, se sabe si no salió.
@@ -304,9 +319,10 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       if (estado.receptor) setClienteLocal(estado.receptor);
       if (estado.datosVenta) setDatosVentaLocal(estado.datosVenta);
       setCreandoBorrador(false);
-    })().catch(() => {
+    })().catch((error: unknown) => {
       if (!cancelado && vivo.current) {
-        setErrorBorrador(true);
+        if (error instanceof ApiError && error.status === 404) setYaNoEsta(borradorAdoptar.id);
+        else setErrorBorrador(true);
         setCreandoBorrador(false);
       }
     });
@@ -314,19 +330,6 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       cancelado = true;
     };
   }, [borradorAdoptar]);
-
-  /** «Completar a mano» de la propuesta dictada: se sigue sobre el MISMO borrador, en el wizard. */
-  const completarAMano = useCallback(
-    (id: string) => {
-      dictado.limpiar();
-      refMeDeben.current?.olvidarApertura();
-      setFacturaId(id);
-      setEstadoFacturaActual(null);
-      setVista('wizard');
-      setBorradorAdoptar({ id });
-    },
-    [dictado],
-  );
 
   // 3. Gate pasado, vista wizard y sin factura activa -> crear el borrador y esperar a que el estado
   // se estabilice. `vista !== 'wizard'` es el guard de H-A4-5: sin él, este efecto crea un borrador
@@ -548,12 +551,16 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   const confirmarYEmitir = useCallback(async (): Promise<ConfirmarResultado> => {
     if (!facturaId || !estadoFacturaActual) return { emitida: false, motivo: 'no hay una factura activa' };
     let resultado: ConfirmarResultado;
+    setConfirmando(facturaId);
     try {
       resultado = await turno.confirmar(() => confirmarConTokenFresco(facturaId, estadoFacturaActual));
     } catch (error) {
       if (esSesionCambiada(error)) throw error;
       if (estadoFacturaActual.repetida != null && error instanceof ApiError && error.status === 404) setBorradorPerdido(facturaId);
       return { emitida: false, motivo: enDuda ? MOTIVO_EN_DUDA : 'No pudimos emitirla. Probá de nuevo.' };
+    } finally {
+      // En el mismo lote que la duda de abajo: no hay un instante sin ninguna de las dos.
+      setConfirmando((c) => (c === facturaId ? null : c));
     }
     // «Nueva factura» está a la vista mientras se confirma: si ya se muestra otra, no se toca nada.
     if (!vivo.current || facturaALaVista.current !== facturaId) return resultado;
@@ -587,12 +594,8 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     }
   }, [facturaId, actualizarEstado, estadoFacturaActual]);
 
-  /**
-   * Entra al wizard y arranca un borrador nuevo. Es el ÚNICO camino de entrada (H-A4-5): lo usa tanto
-   * el pill "Nueva factura" del listado (arrancar desde cero) como los botones "Nueva factura" de los
-   * estados terminales (comprobante/rechazada/cancelada, hacer otra) -- misma acción, dos lugares.
-   */
-  const nuevaFactura = useCallback(() => {
+  /** Suelta la factura a la vista: nada de ella queda para la que venga. */
+  const reiniciar = useCallback(() => {
     // Ni la factura que «Te deben» estaba pidiendo se abre encima de la nueva.
     refMeDeben.current?.olvidarApertura();
     // Ya desde acá, sin esperar al render: lo que conteste la anterior no se anota.
@@ -600,15 +603,60 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
     setFacturaId(null);
     // Corta la lectura del borrador adoptado: si llega tarde no pisa al nuevo.
     setBorradorAdoptar(null);
+    setCreandoBorrador(false);
     setEstadoFacturaActual(null);
     setDatosVentaLocal(null);
     setClienteLocal(null);
     setPasoEdicion(null);
+    setYaNoEsta(null);
+    setPreguntaVolver(false);
     // Si lo que falló fue crear el borrador, nada de lo de arriba vuelve a disparar el efecto 3.
     if (errorBorrador) setReintentoBorrador((t) => t + 1);
     setErrorBorrador(false);
-    setVista('wizard');
   }, [errorBorrador]);
+
+  /**
+   * Entra al wizard y arranca un borrador nuevo. Lo usa tanto el pill "Nueva factura" del listado como los
+   * botones "Nueva factura" de los estados terminales -- misma acción, dos lugares (H-A4-5).
+   */
+  const nuevaFactura = useCallback(() => {
+    reiniciar();
+    setVista('wizard');
+  }, [reiniciar]);
+
+  /** Abre una factura que ya existe (de «Pendientes» o «Completar a mano»), en el paso en que esté. No emite. */
+  const abrirFactura = useCallback(
+    (id: string) => {
+      reiniciar();
+      setFacturaId(id);
+      setBorradorAdoptar({ id });
+      setVista('wizard');
+    },
+    [reiniciar],
+  );
+
+  const volverAlListado = useCallback(() => {
+    reiniciar();
+    setVista('listado');
+  }, [reiniciar]);
+
+  /** «Completar a mano» de la propuesta dictada: se sigue sobre el MISMO borrador, en el wizard. */
+  const completarAMano = useCallback(
+    (id: string) => {
+      dictado.limpiar();
+      abrirFactura(id);
+    },
+    [dictado, abrirFactura],
+  );
+
+  const noEsta = facturaId !== null && yaNoEsta === facturaId;
+  const pasoMostrado = pasoBackend === 'resumen' && pasoEdicion != null ? pasoEdicion : pasoBackend;
+  /** No hay una factura a medio armar en pantalla. */
+  const sinFacturaEnCurso = vista === 'listado' || (pasoBackend != null && PASOS_TERMINADOS.has(pasoBackend));
+  // Con la confirmación propia en vuelo, o sin saber si entró, no se ofrece irse.
+  const puedeVolver = vista === 'wizard' && !noEsta && !enDuda && !(facturaId !== null && confirmando === facturaId);
+  const cargandoUnPaso = !creandoBorrador && !errorBorrador && pasoMostrado != null && PASOS_DE_CARGA.has(pasoMostrado);
+  useEffect(() => setPreguntaVolver(false), [pasoMostrado]);
 
   const cuitConocido = gate.tipo === 'listo' || gate.tipo === 'bloqueado' ? gate.cuit : null;
 
@@ -623,6 +671,29 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
         <span className="facturacion-screen__nombre">Facturación</span>
         <span className="facturacion-screen__periodo">{nombreMesActual()}</span>
       </header>
+
+      {puedeVolver &&
+        (preguntaVolver && cargandoUnPaso ? (
+          <div className="facturacion-volver__pregunta" data-testid="facturacion-volver-pregunta" role="alert">
+            <p>{TEXTO_VOLVER_CON_PASO_ABIERTO}</p>
+            <Button variant="ghost" onClick={() => setPreguntaVolver(false)} data-testid="facturacion-volver-seguir">
+              {ETIQUETA_SEGUIR_ACA}
+            </Button>
+            <Button variant="cancel" onClick={volverAlListado} data-testid="facturacion-volver-confirmar">
+              {ETIQUETA_VOLVER_A_LA_LISTA}
+            </Button>
+          </div>
+        ) : (
+          <div className="facturacion-volver">
+            <Button
+              variant="ghost"
+              onClick={() => (cargandoUnPaso ? setPreguntaVolver(true) : volverAlListado())}
+              data-testid="facturacion-volver-lista"
+            >
+              {ETIQUETA_VOLVER_A_LA_LISTA}
+            </Button>
+          </div>
+        ))}
 
       {gate.tipo === 'verificando' ? (
         <div className="facturacion-screen__loading" data-testid="facturacion-cargando">
@@ -641,6 +712,13 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
         <p className="facturacion-screen__empty" data-testid="facturacion-error-estado">
           No pudimos verificar tu estado de facturación. Probá de nuevo.
         </p>
+      ) : noEsta ? (
+        <div className="facturacion-screen__placeholder" data-testid="facturacion-ya-no-esta">
+          <p>{TEXTO_FACTURA_YA_NO_ESTA}</p>
+          <Button onClick={volverAlListado} data-testid="facturacion-volver-lista">
+            {ETIQUETA_VOLVER_A_LA_LISTA}
+          </Button>
+        </div>
       ) : errorBorrador ? (
         <div className="facturacion-screen__error-borrador" data-testid="facturacion-error-borrador">
           <p>{facturaId !== null && borradorAdoptar?.id === facturaId ? 'No pudimos abrir esta factura.' : 'No pudimos iniciar una factura nueva.'}</p>
@@ -707,6 +785,8 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       {cuitConocido && (
         <>
           <ResumenFacturacion ref={refResumen} />
+
+          {gate.tipo === 'listo' && <SeccionPendientes visible={sinFacturaEnCurso} onAbrir={abrirFactura} />}
 
           <SeccionMeDeben ref={refMeDeben} onVerDetalle={abrirDetalle} />
 
@@ -954,7 +1034,11 @@ function PasoActivo({
     case 'cancelada':
       return (
         <div className="facturacion-screen__placeholder" data-testid="facturacion-cancelada">
-          <h2 className="facturacion-screen__placeholder-titulo">Factura cancelada</h2>
+          {estado.motivoCodigo === 'dictado_vencido' ? (
+            <p data-testid="facturacion-vencida">{TEXTO_FACTURA_VENCIDA}</p>
+          ) : (
+            <h2 className="facturacion-screen__placeholder-titulo">Factura cancelada</h2>
+          )}
           {eraLaMisma && <p data-testid="facturacion-cancelada-era-la-misma">{AVISO_ERA_LA_MISMA}</p>}
           <Button onClick={onNuevaFactura} data-testid="facturacion-cancelada-nueva">
             Nueva factura
