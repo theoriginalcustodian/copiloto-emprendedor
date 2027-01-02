@@ -9,6 +9,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { StyleSheet, Text, View } from 'react-native';
 
 import {
+  ETIQUETA_REINTENTAR,
   ETIQUETA_VOLVER_A_LEER,
   facturasPendientes,
   filasDePendientes,
@@ -126,7 +127,7 @@ export const SeccionPendientes = forwardRef<SeccionPendientesHandle, SeccionPend
             {f.boton != null && (
               <FilaBotones
                 testID={`facturacion-pendientes-botones-${f.facturaId}`}
-                botones={[{ etiqueta: f.boton, onPress: () => onAbrir(f.facturaId), testID: `facturacion-pendientes-abrir-${f.facturaId}` }]}
+                botones={[{ etiqueta: f.boton, variante: f.boton === ETIQUETA_REINTENTAR ? 'primario' : 'secundario', onPress: () => onAbrir(f.facturaId), testID: `facturacion-pendientes-abrir-${f.facturaId}` }]}
               />
             )}
           </View>

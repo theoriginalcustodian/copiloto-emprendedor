@@ -213,6 +213,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   // La card se monta al FINAL de la pantalla, detrás del dock sticky: en navegador real (SM-P13) quedaba
   // fuera de pantalla sin ninguna señal. Al aparecer una propuesta nueva se la trae a la vista.
   const refTarjetaDictado = useRef<HTMLDivElement>(null);
+  const refPantalla = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (dictado.propuesta == null) return;
     refTarjetaDictado.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
@@ -631,6 +632,8 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
       setFacturaId(id);
       setBorradorAdoptar({ id });
       setVista('wizard');
+      // La factura se arma arriba y se la abre desde más abajo: sin esto queda fuera de la vista.
+      if (refPantalla.current) refPantalla.current.scrollTop = 0;
     },
     [reiniciar],
   );
@@ -661,7 +664,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
   const cuitConocido = gate.tipo === 'listo' || gate.tipo === 'bloqueado' ? gate.cuit : null;
 
   return (
-    <div className="facturacion-screen dock-host" data-testid="pantalla-facturacion">
+    <div className="facturacion-screen dock-host" data-testid="pantalla-facturacion" ref={refPantalla}>
       {/* Anatomía de función (Tarea 3, CLAUDE.md §5): stack con nombre + período, calcado de
           `.fn-stack .atras` del mockup fuente. El nombre migra del `<h1>` de sección a esta card
           blanca -- mismo tratamiento que `GastosScreen`. Web no lleva "Volver ‹": Rail/TabBar

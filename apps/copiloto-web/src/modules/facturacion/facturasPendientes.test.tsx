@@ -159,7 +159,14 @@ describe('PantallaFacturacion (web) — pendientes de emitir (E1.182)', () => {
     pendiente('a');
     pendiente('b');
     await montar();
+    // La factura se arma arriba de la pantalla: al abrirla desde la lista hay que llevar la vista ahí.
+    let altura = 900;
+    Object.defineProperty(screen.getByTestId('pantalla-facturacion'), 'scrollTop', {
+      get: () => altura,
+      set: (v: number) => (altura = v),
+    });
     await abrir('b');
+    expect(altura).toBe(0);
     expect(screen.getByTestId(`${BASE}-item-0`)).toHaveTextContent('Trabajo de Cliente b');
     expect(screen.getByTestId(`${BASE}-no-salio`)).toHaveTextContent(AVISO);
     expect(ver(`${BASE}-ambiente-prod`)).not.toBeNull();

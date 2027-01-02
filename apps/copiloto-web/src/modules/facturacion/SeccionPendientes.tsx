@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  ETIQUETA_REINTENTAR,
   ETIQUETA_VOLVER_A_LEER,
   facturasPendientes,
   filasDePendientes,
@@ -91,7 +92,7 @@ export function SeccionPendientes({ visible, onAbrir }: { visible: boolean; onAb
             </p>
           ))}
           {f.boton != null && (
-            <Button variant="ghost" onClick={() => onAbrir(f.facturaId)} data-testid={`facturacion-pendientes-abrir-${f.facturaId}`}>
+            <Button variant={f.boton === ETIQUETA_REINTENTAR ? 'primary' : 'ghost'} onClick={() => onAbrir(f.facturaId)} data-testid={`facturacion-pendientes-abrir-${f.facturaId}`}>
               {f.boton}
             </Button>
           )}
