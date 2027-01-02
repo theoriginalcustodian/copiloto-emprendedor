@@ -1150,14 +1150,18 @@ def _nombrar(f: dict, cuit: str | None = None) -> str:
             + (f", con el CUIT {f['cuit']}" if cuit and f.get("cuit") not in (None, cuit) else ""))
 
 
-def motivo_puede_ser_la_misma(recuperadas: list[dict], familia: list[dict], igual: dict | None, cuit: str) -> str:
+def motivo_puede_ser_la_misma(recuperadas: list[dict], familia: list[dict], igual: dict | None, cuit: str,
+                              parecidas: list[dict] = ()) -> str:
     """La pregunta antes de emitir, cuando ésta puede ser la misma venta que otra ya facturada."""
     partes = ["Todavía no emitimos ésta."]
     for facturas, que in ((recuperadas, "Había salido y ARCA no nos lo había confirmado"),
                           (familia, "Ya tiene factura el presupuesto que se corrigió"),
-                          ([igual] if igual else [], "Ya emitiste una igual")):
+                          ([igual] if igual else [], "Ya emitiste una igual"),
+                          (parecidas[:5], "Mientras ésta esperaba salió otra parecida")):
         if facturas:
             partes.append(f"{que}: {'; '.join(_nombrar(f, cuit) for f in reversed(facturas))}.")
+    if len(parecidas) > 5:
+        partes.append("Hay más: fijate en Mis comprobantes.")
     return " ".join([*partes, _SI_ES_OTRA])
 
 

@@ -1,0 +1,7 @@
+# PRUEBA E1.182 (no se mergea).
+appId: app.copiloto.emprendedor.e2e
+---
+- swipe:
+    start: 50%,75%
+    end: 50%,30%
+- waitForAnimationToEnd

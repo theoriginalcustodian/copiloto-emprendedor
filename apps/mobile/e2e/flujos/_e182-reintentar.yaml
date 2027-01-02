@@ -1,0 +1,18 @@
+# PRUEBA E1.182 (no se mergea).
+appId: app.copiloto.emprendedor.e2e
+---
+- scrollUntilVisible:
+    element:
+      text: Reintentar
+    direction: UP
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    text: Reintentar
+- extendedWaitUntil:
+    visible:
+      id: facturacion-paso-resumen-confirmar|facturacion-volver-lista
+    timeout: 60000
+- waitForAnimationToEnd
+- waitForAnimationToEnd

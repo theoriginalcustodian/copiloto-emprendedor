@@ -204,6 +204,7 @@ contar_falla() { # contar_falla <carpeta>
   echo "::endgroup::"
 }
 
+source "$AQUI/flujos/_e182.sh"
 corridos=0
 fallados=()
 repetidos=()
