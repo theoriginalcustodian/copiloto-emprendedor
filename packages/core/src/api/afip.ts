@@ -272,6 +272,8 @@ export interface EstadoFacturaResp {
   intentosSinSalir?: number;
   /** Por qué no salió la última vez, mientras espera que se confirme de nuevo. */
   avisoNoSalio?: string | null;
+  /** El ambiente en que sale si se confirma este estado. `null`: el servidor no lo sabe, y la pantalla lo dice. */
+  ambiente?: AmbienteAfip | null;
   /**
    * 🔴 **Flag EXPLÍCITO del workflow ("no voy a escribir nada más"), no una lista de estados.**
    * Cortar el polling por `estado` falla en los dos bordes y el backend ya los pagó: la factura se
@@ -929,6 +931,7 @@ interface EstadoFacturaRaw {
   repetida?: { id: number; punto_venta: number; nro: number; emitida_at: string; token: string } | null;
   intentos_sin_salir?: number;
   aviso_no_salio?: string | null;
+  ambiente?: string | null;
   terminado: boolean;
 }
 
@@ -985,6 +988,7 @@ function normalizarEstadoFactura(raw: EstadoFacturaRaw): EstadoFacturaResp {
       : null,
     intentosSinSalir: raw.intentos_sin_salir,
     avisoNoSalio: raw.aviso_no_salio,
+    ambiente: raw.ambiente === 'prod' || raw.ambiente === 'dev' ? raw.ambiente : null,
     terminado: raw.terminado,
   };
 }
@@ -1451,6 +1455,7 @@ export function firmaDeEstado(e: EstadoFacturaResp): string {
     e.receptor,
     e.datosVenta,
     e.motivo,
+    e.ambiente ?? null,
   ]);
 }
 
@@ -1663,6 +1668,8 @@ export interface ConfirmarResultado {
   enDuda?: true;
   /** No se mandó nada: la factura ya no es la que se mostraba. `estado` trae la de ahora. */
   cambio?: true;
+  /** No se mandó nada: la pantalla no mostraba el ambiente en que iba a salir. `estado` lo trae. */
+  otroAmbiente?: true;
   /** Presente cuando `emitida:false` — por qué no se pudo. */
   motivo?: string;
   /** El estado releído después del intento (o antes, si nunca se llegó a confirmar). */
@@ -1692,6 +1699,18 @@ async function releerTrasConfirmar(facturaId: string): Promise<EstadoFacturaResp
   }
 }
 
+export const MOTIVO_OTRO_AMBIENTE = 'No se emitió nada. Mirá si es una factura real o de prueba y volvé a tocar.';
+
+/** Qué pasa si se confirma. Uno solo para las cuatro pantallas. */
+export function textoDeAmbiente(ambiente: AmbienteAfip | null | undefined): string {
+  if (ambiente === 'prod') {
+    return 'Producción: esto emite un comprobante fiscal REAL a tu nombre. Anularlo requiere una nota de crédito.';
+  }
+  return ambiente === 'dev'
+    ? 'Homologación: es una factura de prueba, sin efecto fiscal.'
+    : 'No pudimos confirmar si tu cuenta está en Homologación (prueba, sin efecto fiscal) o Producción (comprobante fiscal real). Revisá Ajustes antes de confirmar.';
+}
+
 export const MOTIVO_CAMBIO = 'Esta factura cambió. Revisala antes de emitirla.';
 
 /** Lo que la persona tenía a la vista al tocar Emitir: el estado leído, o la propuesta del chat. */
@@ -1704,6 +1723,8 @@ export interface FacturaALaVista {
   cliente?: { razonSocial: string | null; cuit: string | null } | null;
   /** La factura repetida que ya se le mostró; con ella a la vista, tocar es «emitir otra igual». */
   repetida?: FacturaRepetida | null;
+  /** El ambiente que decía la pantalla; `null` si decía que no se sabe. Sin el dato no se confirma: no dijo nada. */
+  ambiente?: AmbienteAfip | null;
 }
 
 /** ¿El servidor frenó por una repetida que la persona todavía no vio? Se compara por `id`. */
@@ -1822,6 +1843,9 @@ export async function confirmarConTokenFresco(facturaId: string, vista: FacturaA
   if (repetidaSinVer(previo, vista)) return frenada(previo);
   const token = previo.repetida ? previo.repetida.token : previo.tokenConfirmacion;
   if (!token) return { emitida: false, motivo: 'la factura no está lista para emitir', estado: previo };
+  if (vista.ambiente !== (previo.ambiente ?? null)) {
+    return { emitida: false, otroAmbiente: true, motivo: MOTIVO_OTRO_AMBIENTE, estado: previo };
+  }
   if (!esLaMostrada(vista, previo)) return { emitida: false, cambio: true, motivo: MOTIVO_CAMBIO, estado: previo };
 
   // Después se compara contra lo que se MANDÓ: si se editó y el servidor la vuelve a frenar con la

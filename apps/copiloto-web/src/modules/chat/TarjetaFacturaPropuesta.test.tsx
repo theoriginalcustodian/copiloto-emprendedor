@@ -69,6 +69,13 @@ function propuesta(over: Record<string, unknown> = {}) {
 
 const MENSAJE_ID = 'assistant-1';
 
+/** Emitir recién se puede tocar cuando la tarjeta dijo en qué ambiente sale: se espera, como haría la persona. */
+async function tocarEmitir() {
+  await act(async () => {});
+  expect(screen.getByTestId('factura-propuesta-emitir')).toBeEnabled();
+  fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+}
+
 describe('TarjetaFacturaPropuesta', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -135,7 +142,7 @@ describe('TarjetaFacturaPropuesta', () => {
     mockConfirmar.mockResolvedValue({ emitida: false, cambio: true, motivo: 'cambió', estado: estadoEmitido() });
     const abrir = vi.fn();
     render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} onCompletarAMano={abrir} />);
-    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    await tocarEmitir();
 
     await waitFor(() => expect(screen.getByTestId('factura-propuesta-error')).toHaveTextContent('Revisala en Facturación'));
     expect(screen.queryByTestId('factura-propuesta-emitir')).toBeNull();
@@ -171,28 +178,18 @@ describe('TarjetaFacturaPropuesta', () => {
     expect(screen.queryByTestId('factura-propuesta-emitir')).toBeNull();
   });
 
-  it('la lectura de apertura que llega tarde no pisa el comprobante', async () => {
-    let contestar!: (e: EstadoFacturaResp) => void;
-    mockEstado.mockReturnValueOnce(new Promise((ok) => (contestar = ok)));
-    mockConfirmar.mockResolvedValue({ emitida: true, estado: estadoEmitido({ terminado: true }) });
+  it.each([
+    ['dice que se está emitiendo', () => Promise.resolve(estadoEmitido({ estado: 'emitiendo', resultado: null })), 'factura-propuesta-emitiendo'],
+    ['da 404', () => Promise.reject(new ApiError(404, 'no encontrada')), 'factura-propuesta-no-disponible'],
+  ])('la lectura de apertura tarda y %s: mientras tanto no se puede emitir', async (_, respuesta, queda) => {
+    let soltar!: () => void;
+    mockEstado.mockReturnValueOnce(new Promise<void>((ok) => (soltar = ok)).then(respuesta));
     render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
+    expect(screen.getByTestId('factura-propuesta-emitir')).toBeDisabled();
     fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
-    await screen.findByTestId('factura-propuesta-emitida');
-
-    await act(async () => contestar(estadoEmitido({ estado: 'emitiendo', resultado: null })));
-    expect(screen.getByTestId('factura-propuesta-emitida')).toBeInTheDocument();
-  });
-
-  it('un 404 de la lectura de apertura que llega tarde no pisa el comprobante', async () => {
-    let fallar!: (e: unknown) => void;
-    mockEstado.mockReturnValueOnce(new Promise((_, mal) => (fallar = mal)));
-    mockConfirmar.mockResolvedValue({ emitida: true, estado: estadoEmitido({ terminado: true }) });
-    render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
-    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
-    await screen.findByTestId('factura-propuesta-emitida');
-
-    await act(async () => fallar(new ApiError(404, 'no encontrada')));
-    expect(screen.getByTestId('factura-propuesta-emitida')).toBeInTheDocument();
+    await act(async () => soltar());
+    expect(mockConfirmar).not.toHaveBeenCalled();
+    expect(screen.getByTestId(queda)).toBeInTheDocument();
   });
 
   it('si cambia la factura de la tarjeta, la lectura de la anterior no la marca emitida', async () => {
@@ -233,9 +230,9 @@ describe('TarjetaFacturaPropuesta', () => {
 
     expect(screen.queryByTestId('factura-propuesta-completar')).toBeNull();
     expect(screen.getByTestId('factura-propuesta-emitir')).toHaveTextContent(/^Emitir la factura$/);
-    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    await tocarEmitir();
 
-    expect(mockConfirmar).toHaveBeenCalledWith('presu-12', propuesta());
+    expect(mockConfirmar).toHaveBeenCalledWith('presu-12', { ...propuesta(), ambiente: null });
     await waitFor(() => expect(screen.getByTestId('factura-propuesta-emitida')).toBeInTheDocument());
     expect(screen.getByTestId('factura-propuesta-emitida')).toHaveTextContent('Factura emitida.');
   });
@@ -247,9 +244,10 @@ describe('TarjetaFacturaPropuesta', () => {
       mockEstado.mockResolvedValue(
         estadoEmitido({ terminado: true, pdf: { url: 'https://afip.test/f.pdf', nombre: 'f.pdf', expiraAt: null } }),
       );
+      mockEstado.mockResolvedValueOnce(estadoEmitido({ estado: 'esperando_confirmacion', resultado: null })); // la de apertura
       render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
 
-      fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+      await tocarEmitir();
 
       await waitFor(() => expect(screen.getByTestId('factura-emitida-cae')).toHaveTextContent('74123456789012'));
       expect(screen.getByTestId('factura-emitida-numero')).toHaveTextContent('0001-00000042');
@@ -270,7 +268,7 @@ describe('TarjetaFacturaPropuesta', () => {
   it('BL-C2: terminado sin PDF ni Drive dice que se emitió (CAE válido), no que falló', async () => {
     mockConfirmar.mockResolvedValue({ emitida: true, estado: estadoEmitido({ terminado: true }) });
     render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
-    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    await tocarEmitir();
     expect(await screen.findByTestId('factura-emitida-sin-pdf')).toHaveTextContent('CAE es válido');
     expect(screen.getByTestId('factura-emitida-cae')).toBeInTheDocument();
   });
@@ -285,7 +283,7 @@ describe('TarjetaFacturaPropuesta', () => {
       }),
     });
     render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
-    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    await tocarEmitir();
     expect(await screen.findByTestId('factura-emitida-pdf')).toHaveAttribute('href', 'https://drive.test/f');
   });
 
@@ -296,7 +294,7 @@ describe('TarjetaFacturaPropuesta', () => {
     });
     render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
 
-    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    await tocarEmitir();
 
     await waitFor(() => expect(screen.getByTestId('factura-propuesta-error')).toBeInTheDocument());
     expect(screen.getByTestId('factura-propuesta-error')).toHaveTextContent(
@@ -340,8 +338,9 @@ describe('TarjetaFacturaPropuesta — factura que no salió (#166)', () => {
   const EMITIENDO = () => estadoEmitido({ estado: 'emitiendo', resultado: null });
 
   async function emitirYEsperar(ms: number) {
+    mockEstado.mockResolvedValueOnce(estadoEmitido({ estado: 'esperando_confirmacion', resultado: null })); // la de apertura
     render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
-    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    await tocarEmitir();
     // Dos `act`: el primero deja correr el efecto que arma el sondeo, el segundo lo adelanta.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -414,8 +413,9 @@ describe('TarjetaFacturaPropuesta — «emitida» sólo cuando ARCA contestó (#
   }
 
   async function confirmar() {
+    mockEstado.mockResolvedValueOnce(estadoEmitido({ estado: 'esperando_confirmacion', resultado: null })); // la de apertura
     render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);
-    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    await tocarEmitir();
     await avanzar(0);
   }
 
@@ -504,7 +504,7 @@ describe('TarjetaFacturaPropuesta — sin saber si salió (E1.55)', () => {
   const esperando = () => estadoEmitido({ estado: 'esperando_confirmacion', resultado: null });
   const avanzar = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
   const emitir = async () => {
-    fireEvent.click(screen.getByTestId('factura-propuesta-emitir'));
+    await tocarEmitir();
     await avanzar(0);
   };
   const montar = () => render(<TarjetaFacturaPropuesta propuesta={propuesta()} mensajeId={MENSAJE_ID} />);

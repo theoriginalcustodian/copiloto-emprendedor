@@ -301,6 +301,8 @@ export {
   seSupoQueNoSalio,
   ETIQUETA_REINTENTAR,
   ETIQUETA_REINTENTAR_REAL,
+  MOTIVO_OTRO_AMBIENTE,
+  textoDeAmbiente,
   textoDeRepetida,
   confirmarFactura,
   crearFactura,

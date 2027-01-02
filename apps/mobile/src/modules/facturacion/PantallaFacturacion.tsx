@@ -24,7 +24,6 @@ import {
   quitarItemYLeer,
   setCliente,
   setDatosVenta,
-  type AmbienteAfip,
   obtenerComprobante,
   type Comprobante,
   esRechazoDeArca,
@@ -131,15 +130,7 @@ type EstadoGate =
   | { tipo: 'error'; cuit: string | null }
   /** `motivo` null = falta configurar (CTA «Configurar»); con valor = SM-E1: no es por configurar. */
   | { tipo: 'bloqueado'; cuit: string; motivo: MotivoNoPuedeFacturar | null }
-  /**
-   * 🔴 `ambiente` viaja hasta acá a propósito. Es el dato que decide si el botón del resumen dice
-   * "Confirmar y emitir" o **"Emitir factura real"**, y el pedido de la sesión de backend fue
-   * explícito: *"emitir un comprobante fiscal real creyendo que se está probando es el error caro de
-   * este flujo, y el único lugar donde se puede evitar es la pantalla donde el usuario aprieta
-   * Confirmar"*. `undefined`/`null` = el backend no lo informó; la pantalla lo DICE, no asume
-   * homologación (que sería la suposición "segura" y es justo la que causa el error caro).
-   */
-  | { tipo: 'listo'; cuit: string; ambiente: AmbienteAfip | null };
+  | { tipo: 'listo'; cuit: string };
 
 /**
  * `PantallaFacturacion` — F6: emisión + comprobante + "Mis comprobantes", en UN solo `MarcoGlass`.
@@ -359,7 +350,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
         if (res.conectado) void guardarCuitCacheado(cuitReal);
         setGate(
           res.puedeFacturar
-            ? { tipo: 'listo', cuit: cuitReal, ambiente: res.ambiente ?? null }
+            ? { tipo: 'listo', cuit: cuitReal }
             : { tipo: 'bloqueado', cuit: cuitReal, motivo: res.motivoNoPuedeFacturar ?? null },
         );
       })
@@ -886,7 +877,6 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
             pasoBackend={pasoBackend}
             pasoEdicion={pasoEdicion}
             estado={estadoFacturaActual}
-            ambienteActivo={gate.tipo === 'listo' ? gate.ambiente : null}
             datosVentaLocal={datosVentaLocal}
             clienteLocal={clienteLocal}
             onGuardarDatosVenta={guardarDatosVenta}
@@ -1058,8 +1048,6 @@ interface PasoActivoProps {
   pasoBackend: PasoVisible;
   pasoEdicion: PasoEditable | null;
   estado: EstadoFacturaResp;
-  /** El ambiente de la credencial activa, o `null` si el backend no lo informó. Ver `EstadoGate`. */
-  ambienteActivo: AmbienteAfip | null;
   datosVentaLocal: DatosVentaInput | null;
   clienteLocal: ReceptorInput | null;
   onGuardarDatosVenta: (datos: DatosVentaInput) => Promise<boolean | void>;
@@ -1087,7 +1075,6 @@ function PasoActivo({
   pasoBackend,
   pasoEdicion,
   estado,
-  ambienteActivo,
   datosVentaLocal,
   clienteLocal,
   onGuardarDatosVenta,
@@ -1148,7 +1135,7 @@ function PasoActivo({
         <PasoResumen
           estado={estado}
           enDuda={enDuda}
-          ambiente={ambienteActivo}
+          ambiente={estado.ambiente ?? null}
           datosVenta={estado.datosVenta ?? datosVentaLocal}
           cliente={estado.receptor ?? clienteLocal}
           onConfirmar={onConfirmar}

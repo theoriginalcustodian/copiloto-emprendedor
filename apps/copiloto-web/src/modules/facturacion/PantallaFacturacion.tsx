@@ -20,7 +20,6 @@ import {
   quitarItemYLeer,
   setCliente,
   setDatosVenta,
-  type AmbienteAfip,
   type Comprobante,
   esRechazoDeArca,
   facturaSalio,
@@ -134,12 +133,7 @@ type EstadoGate =
   | { tipo: 'error' }
   /** `motivo` null = falta configurar (CTA «Configurar»); con valor = SM-E1: no es por configurar. */
   | { tipo: 'bloqueado'; cuit: string; motivo: MotivoNoPuedeFacturar | null }
-  /**
-   * 🔴 `ambiente` viaja hasta acá a propósito. Es el dato que decide si el botón del resumen dice
-   * "Confirmar y emitir" o **"Emitir factura real"**. `null` = el backend no lo informó; la pantalla lo
-   * DICE, no asume homologación (que sería la suposición "segura" y es justo la que causa el error caro).
-   */
-  | { tipo: 'listo'; cuit: string; ambiente: AmbienteAfip | null };
+  | { tipo: 'listo'; cuit: string };
 
 /**
  * `PantallaFacturacion` — port de `apps/mobile/src/modules/facturacion/PantallaFacturacion.tsx` a
@@ -285,7 +279,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
         }
         setGate(
           res.puedeFacturar
-            ? { tipo: 'listo', cuit, ambiente: res.ambiente ?? null }
+            ? { tipo: 'listo', cuit }
             : { tipo: 'bloqueado', cuit, motivo: res.motivoNoPuedeFacturar ?? null },
         );
       })
@@ -682,7 +676,6 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
           pasoBackend={pasoBackend}
           pasoEdicion={pasoEdicion}
           estado={estadoFacturaActual}
-          ambienteActivo={gate.tipo === 'listo' ? gate.ambiente : null}
           datosVentaLocal={datosVentaLocal}
           clienteLocal={clienteLocal}
           onGuardarDatosVenta={guardarDatosVenta}
@@ -836,8 +829,6 @@ interface PasoActivoProps {
   pasoBackend: PasoVisible;
   pasoEdicion: PasoEditable | null;
   estado: EstadoFacturaResp;
-  /** El ambiente de la credencial activa, o `null` si el backend no lo informó. Ver `EstadoGate`. */
-  ambienteActivo: AmbienteAfip | null;
   datosVentaLocal: DatosVentaInput | null;
   clienteLocal: ReceptorInput | null;
   onGuardarDatosVenta: (datos: DatosVentaInput) => Promise<boolean | void>;
@@ -869,7 +860,6 @@ function PasoActivo({
   pasoBackend,
   pasoEdicion,
   estado,
-  ambienteActivo,
   datosVentaLocal,
   clienteLocal,
   onGuardarDatosVenta,
@@ -925,7 +915,7 @@ function PasoActivo({
         <PasoResumen
           estado={estado}
           enDuda={enDuda}
-          ambiente={ambienteActivo}
+          ambiente={estado.ambiente ?? null}
           datosVenta={estado.datosVenta ?? datosVentaLocal}
           cliente={estado.receptor ?? clienteLocal}
           onConfirmar={onConfirmar}
