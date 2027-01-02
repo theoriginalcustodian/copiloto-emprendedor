@@ -210,6 +210,7 @@ def create_afip_app(
     cobro_store_factory: Callable | None = None,
     iniciar_factura: Callable | None = None,
     consultar_factura: Callable | None = None,
+    listar_pendientes: Callable | None = None,
     signal_factura: Callable | None = None,
     # Confirmar por Workflow Update en vez de signal: devuelve si la confirmación se TOMÓ. Opcionales
     # y con fallback al signal para no romper a quien arme el app sin ellas (tests, montajes parciales).
@@ -436,6 +437,13 @@ def create_afip_app(
 
         factura_id = await _maybe_async(iniciar_factura, cliente_id, body.cuit, body.idem_key)
         return {"ok": True, "factura_id": factura_id}
+
+    # Antes que `/{factura_id}`, o «pendientes» se lee como el id de una factura.
+    @app.get("/afip/facturas/pendientes")
+    async def facturas_pendientes(cliente_id: str = Depends(require_tenant)) -> dict:
+        if listar_pendientes is None:
+            raise HTTPException(503, detail="facturación no disponible")
+        return await _maybe_async(listar_pendientes, cliente_id)
 
     @app.get("/afip/facturas/{factura_id}")
     async def estado_factura(factura_id: str, cliente_id: str = Depends(require_tenant)) -> dict:

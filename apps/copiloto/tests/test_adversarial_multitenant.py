@@ -20,6 +20,7 @@ import re
 import os
 import sys
 import uuid
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -1429,6 +1430,46 @@ def test_adversarial_http_cancelar_a_cannot_cancel_b_propuesta(two_tenants):
 
     r = client.post("/afip/facturas/prop-b/cancelar", headers={"Authorization": f"Bearer {b.token}"})
     assert r.status_code == 200 and tocados[-1] == wf_b
+    declarar_tenant(None)
+
+
+def test_adversarial_http_pendientes_a_no_ve_las_facturas_de_b(two_tenants):
+    """E1.178: UNA app, dos tokens. La lista de A pide a Temporal sólo los ids de A y no trae lo de B. El doble de
+    Temporal respeta el `STARTS_WITH` del pedido: sin ese filtro, A vería la pendiente de B. Sin sesión, 401."""
+    a, b = two_tenants
+    de_quien = {web_module._wf_id_factura(t.cliente_id, uuid.uuid4().hex): nombre
+                for t, nombre in ((a, "Ana"), (b, "Beto"))}
+    leidas: list[str] = []
+
+    class _Cliente:
+        async def list_workflows(self, consulta, **k):
+            prefijo = re.search(r"WorkflowId STARTS_WITH '([^']*)'", consulta)
+            for wf_id in de_quien:
+                if "Running" in consulta and (not prefijo or wf_id.startswith(prefijo.group(1))):
+                    yield SimpleNamespace(id=wf_id)
+
+        def get_workflow_handle(self, wf_id):
+            async def query(*_a, **_k):
+                leidas.append(wf_id)
+                return {"terminado": False, "estado": "esperando_confirmacion", "vence": None,
+                        "contexto_cargado": False, "aviso_no_salio": "", "items": [], "datos_venta": None,
+                        "receptor": {"nombre": de_quien[wf_id]}, "total": "10.00", "motivo_codigo": None}
+            return SimpleNamespace(query=query)
+
+    app = FastAPI()
+    app.include_router(create_afip_app(
+        require_tenant=_RequireTenantByToken({a.token: a.cliente_id, b.token: b.cliente_id}),
+        perfil_store_factory=lambda cid: None, cred_store_factory=lambda cid: None,
+        handoff_factory=lambda cid: None, start_onboarding=lambda *args: "wf",
+        listar_pendientes=web_module.make_listar_facturas_pendientes(_Cliente())).router)
+    client = TestClient(app)
+
+    for tenant, nombre in ((a, "Ana"), (b, "Beto")):        # control positivo: cada una ve la suya
+        leidas.clear()
+        r = client.get("/afip/facturas/pendientes", headers={"Authorization": f"Bearer {tenant.token}"})
+        assert r.status_code == 200 and [f["cliente"] for f in r.json()["facturas"]] == [nombre]
+        assert [de_quien[w] for w in leidas] == [nombre]
+    assert client.get("/afip/facturas/pendientes").status_code == 401
     declarar_tenant(None)
 
 

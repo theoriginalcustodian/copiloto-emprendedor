@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from temporalio import workflow
@@ -63,6 +63,9 @@ TIMEOUT_CORTO = timedelta(seconds=60)
 # BL-B2: ventana de vida del borrador esperando confirmación. Un dictado abandonado no puede quedar
 # «abierto» para siempre (el link directo y el turno 2 lo reanudarían con datos de otro día).
 VENTANA_VIDA_BORRADOR = timedelta(hours=24)
+# Lo que se guarda una que no salió, desde el último intento: 5 días. Cambiarlo con facturas ya publicadas pide `patched`: el
+# reloj de las abiertas ya corre con el valor de antes y `vence` diría otra cosa.
+VENTANA_SIN_SALIR = timedelta(days=5)
 MOTIVO_CODIGO_VENCIDO = "dictado_vencido"
 # SM-H2: confirmar sobre una propuesta cancelada / cancelar sobre una ya emitida. Códigos propios,
 # distinguibles entre sí y de «no existe» (404): la app ramifica por el código, no por el texto.
@@ -134,6 +137,8 @@ class FacturaWorkflow:
         # Por qué no salió la última. Va aparte de `motivo`, que pisan la pregunta por repetida, un dato rechazado o
         # un toque viejo: el aviso sigue siendo cierto hasta que se confirme otra vez.
         self._aviso_no_salio = ""
+        # Hasta cuándo se guarda. `None`: no está esperando, o es de las viejas que no vencen.
+        self._vence: datetime | None = None
         # "El workflow no va a cambiar nada más", que NO es lo mismo que "el estado es terminal".
         # Derivar `terminado` del estado fallaba en los dos bordes: la factura se marca ENTREGADA
         # ANTES de archivarse en Drive (el cliente cortaba el polling y nunca veía el dato de Drive),
@@ -190,6 +195,7 @@ class FacturaWorkflow:
             # `_fin`, no el estado: ver el comentario de `__init__`. El cliente poletea hasta que esto
             # sea True, así que tiene que significar "ya no falta nada", no "el estado suena final".
             "terminado": self._fin,
+            "vence": self._vence.isoformat() if self._vence else None,
         }
 
     # -- signals ------------------------------------------------------------
@@ -385,9 +391,11 @@ class FacturaWorkflow:
             # (`dictado_vencido`) y ya no hay a quién confirmarle nada. `patched`: las ejecuciones en vuelo
             # (sin el marker en su history) conservan la espera sin límite de antes; sólo las nuevas expiran.
             if workflow.patched("ventana-de-vida-borrador"):
+                ventana = VENTANA_SIN_SALIR if self._intentos_sin_salir else VENTANA_VIDA_BORRADOR
+                self._vence = workflow.now() + ventana
                 try:
-                    await workflow.wait_condition(lambda: self._confirmado or self._cancelado,
-                                                  timeout=VENTANA_VIDA_BORRADOR)
+                    await workflow.wait_condition(lambda: self._confirmado or self._cancelado, timeout=ventana)
+                    self._vence = None
                 except asyncio.TimeoutError:
                     self._estado = EstadoFactura.CANCELADA
                     self._motivo = "el borrador venció sin confirmarse: si querés facturar, pedilo de nuevo"
@@ -441,7 +449,9 @@ class FacturaWorkflow:
                         continue
                     # E1.118: confirmar con `repetida` a la vista es aceptarla. Sin `patched` a propósito:
                     # el replay no compara argumentos, y una marca impediría volver a la versión anterior.
-                    control = {"aceptada": self._repetida["id"] if self._repetida else None}
+                    control = {"aceptada": self._repetida["id"] if self._repetida else None,
+                               "desde": workflow.info().start_time.isoformat(),
+                               "esperaba": self._intentos_sin_salir > 0}
                     emision = await workflow.execute_activity(
                         "emitir_comprobante",
                         args=[cliente_id, cuit, payload, idem_key, workflow.info().workflow_id,

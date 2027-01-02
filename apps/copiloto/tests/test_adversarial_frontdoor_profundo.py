@@ -49,6 +49,7 @@ _NO_LLEGAN: dict[tuple[str, str], str] = {
     ("GET", "/mp/connect"): _SERVICIO,
     ("GET", "/mi-dia/calendario"): _SERVICIO,
     ("POST", "/afip/facturas"): _SERVICIO,
+    ("GET", "/afip/facturas/pendientes"): _SERVICIO,     # su caso hostil está en test_adversarial_multitenant.py
     ("GET", "/afip/facturas/{factura_id}"): _SERVICIO,
     ("POST", "/afip/facturas/{factura_id}/datos-venta"): _SERVICIO,
     ("POST", "/afip/facturas/{factura_id}/items"): _SERVICIO,

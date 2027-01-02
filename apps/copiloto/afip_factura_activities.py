@@ -441,7 +441,8 @@ def _ya_registrado(gateway, store, cuit: str, idem_key: str, ambiente: str) -> d
 
 
 def _frenar_si_es_repetida(store, cuit: str, payload: dict, ambiente: str, idem_key: str,
-                          aceptada: int | None, sin_respuesta: list[dict]) -> dict | None:
+                          aceptada: int | None, sin_respuesta: list[dict],
+                          desde: str | None = None, esperaba: bool = False) -> dict | None:
     """Levanta `FacturaRepetida`, o devuelve el comprobante que ESTE pedido ya registró.
 
     Pregunta si ésta puede ser la misma venta que otra: una igual reciente, una recuperada que la persona no vio,
@@ -450,6 +451,8 @@ def _frenar_si_es_repetida(store, cuit: str, payload: dict, ambiente: str, idem_
     de cuáles son, así que el «sí» vale sólo para los que se nombraron."""
     doc_tipo = payload.get("DocTipo")
     ventana = VENTANA_REPETIDA_SIN_DOCUMENTO if doc_tipo == SIN_DOCUMENTO else VENTANA_REPETIDA
+    if desde:       # una pendiente de ayer: la misma venta pudo cargarse y salir aparte mientras ésta esperaba
+        ventana = max(ventana, datetime.now(timezone.utc) - datetime.fromisoformat(desde))
     # El «sí, es otra» vale para las ventas siguientes, pero no para la que puede ser la misma: un presupuesto de la
     # familia, o una igual reciente. Ésas preguntan aunque se haya contestado en otra; se anota quién contestó para
     # no preguntarle dos veces.
@@ -478,6 +481,16 @@ def _frenar_si_es_repetida(store, cuit: str, payload: dict, ambiente: str, idem_
     ya = {r["id"] for r in recuperadas}
     familia = [f for f in store.facturas_de_la_familia(idem_key, ambiente=ambiente)
                if f["id"] > (aceptada or 0) and f["id"] not in ya]
+    parecidas = []
+    if esperaba and desde:      # no salió y quedó pendiente: la misma venta pudo cargarse aparte con otro importe o sin documento
+        vistas = ya | {f["id"] for f in familia} | ({igual["id"]} if igual else set())
+        parecidas = store.parecidas_desde(
+            datetime.fromisoformat(desde), ambiente=ambiente, doc_tipo=doc_tipo, doc_nro=str(payload.get("DocNro") or ""),
+            total=payload.get("ImpTotal"), despues_de_id=aceptada, menos=vistas)
+    if parecidas:
+        _preguntar(max([*recuperadas, *familia, *parecidas, *([igual] if igual else [])], key=lambda f: f["id"]),
+                   motivo_puede_ser_la_misma(recuperadas, familia, igual if igual and igual["id"] not in ya | {f["id"] for f in familia} else None,
+                                             cuit, parecidas))
     if recuperadas or familia or igual and igual["cuit"] != cuit:
         ya |= {f["id"] for f in familia}
         _preguntar(max([*recuperadas, *familia, *([igual] if igual else [])], key=lambda f: f["id"]),
@@ -610,7 +623,8 @@ def _emitir_sync(cliente_id: str, cuit: str, payload: dict, idem_key: str,
             return _devolver_registrado(ya, payload, nro_reservado, cuit)
         if control_repetida is not None and not _asoc:
             ya = _frenar_si_es_repetida(store, cuit, payload, ambiente, idem_key,
-                                        control_repetida.get("aceptada"), sin_respuesta)
+                                        control_repetida.get("aceptada"), sin_respuesta,
+                                        control_repetida.get("desde"), control_repetida.get("esperaba", False))
             if ya:
                 return _devolver_registrado(ya, payload, nro_reservado, cuit)
         if not _asoc:

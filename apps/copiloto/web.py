@@ -27,6 +27,7 @@ import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Literal
 
@@ -40,7 +41,8 @@ from pydantic import BaseModel, ConfigDict
 from temporalio.common import WorkflowIDConflictPolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
-from afip_factura_workflow import MOTIVO_CODIGO_CANCELADA, MOTIVO_CODIGO_YA_EMITIDA
+from afip_factura_workflow import (MOTIVO_CODIGO_CANCELADA, MOTIVO_CODIGO_VENCIDO, MOTIVO_CODIGO_YA_EMITIDA,
+                                   VENTANA_SIN_SALIR, VENTANA_VIDA_BORRADOR)
 from backend.agent.inbound_router import route_inbound
 from app_version_web import create_app_version_app
 from fallas_app_web import _RutaSinEco, create_fallas_app
@@ -428,6 +430,89 @@ def make_consultar_factura(temporal_client) -> Callable:
         return await _estado_de_workflow(handle, "la factura")
 
     return consultar_factura
+
+
+# Cada «Nueva factura» que se abre y se deja es un workflow abierto: hay que mirar más de los que se muestran.
+TOPE_FACTURAS_ABIERTAS = 100
+TOPE_FACTURAS_VENCIDAS = 20
+# Lo que Temporal guarda una ejecución cerrada en el servidor.
+VENTANA_VENCIDAS = timedelta(hours=24)
+# La app espera 20 segundos: lo que no se leyó antes de esto se cuenta en `sin_leer`.
+_TOPE_LISTAR, _TOPE_LECTURA_PENDIENTE, _TOPE_LEER_TODAS = (timedelta(seconds=n) for n in (4, 4, 8))
+# Las formas del id de una factura. El prefijo solo no alcanza: el de la cuenta `a` también abre los ids de `a-2`.
+_FACTURA_ID = re.compile(r"[0-9a-f]{32}|idem-[0-9a-f]{32}|presu-\d+(?:-r\d+)?|dictado-.+")
+
+
+def _pendiente(factura_id: str, e: dict) -> dict | None:
+    """La fila de una factura sin emitir; `None` si ya salió, se canceló o no tiene nada cargado."""
+    if e["terminado"]:
+        situacion = "vencida" if e["motivo_codigo"] == MOTIVO_CODIGO_VENCIDO else None
+    elif e["estado"] == "emitiendo":
+        situacion = "emitiendo"
+    elif not e.get("vence") and e["contexto_cargado"]:
+        situacion = None                # de las viejas, que no vencen; mientras carga, todavía no lo tiene
+    else:
+        situacion = "no_salio" if e["aviso_no_salio"] else "sin_terminar"
+    if situacion is None or not (e["items"] or e["receptor"] or e["datos_venta"]):
+        return None
+    return {"factura_id": factura_id, "situacion": situacion, "cliente": (e["receptor"] or {}).get("nombre") or None,
+            # Sin cliente todavía no hay total: 0 sería falso.
+            "total": e["total"] if Decimal(e["total"]) else None,
+            "aviso": e["aviso_no_salio"], "vence": e.get("vence")}
+
+
+def make_listar_facturas_pendientes(temporal_client) -> Callable:
+    """Las facturas de la cuenta que se cargaron y no salieron. Se le pregunta a Temporal, que es donde viven.
+
+    Sólo lee: ninguna sale por estar acá. `sin_leer` cuenta las que no se pudieron consultar: la pantalla lo dice."""
+    async def listar(cliente_id: str) -> dict:
+        if not _CLIENTE_ID_OK.fullmatch(cliente_id):
+            raise HTTPException(status_code=400, detail="cliente_id inválido")
+        prefijo = _wf_id_factura(cliente_id, "")
+        de_la_cuenta = f"WorkflowType='FacturaWorkflow' AND WorkflowId STARTS_WITH '{prefijo}'"
+        desde = (datetime.now(timezone.utc) - VENTANA_VENCIDAS).strftime("%Y-%m-%dT%H:%M:%SZ")
+        vivas = int(min(VENTANA_VIDA_BORRADOR, VENTANA_SIN_SALIR).total_seconds())
+
+        async def ids(filtro: str, tope: int) -> list[str]:
+            return [e.id async for e in temporal_client.list_workflows(
+                f"{de_la_cuenta} AND {filtro}", limit=tope + 1, page_size=tope + 1, rpc_timeout=_TOPE_LISTAR)]
+
+        try:
+            # Una vencida estuvo abierta por lo menos la ventana entera: así no se leen todas las emitidas del día.
+            abiertas, vencidas = await asyncio.gather(
+                ids("ExecutionStatus='Running'", TOPE_FACTURAS_ABIERTAS),
+                ids(f"ExecutionStatus='Completed' AND CloseTime > '{desde}' AND ExecutionDuration >= '{vivas}s'",
+                    TOPE_FACTURAS_VENCIDAS))
+        except Exception as exc:  # noqa: BLE001
+            _log.error("no se pudieron listar las facturas pendientes (%s): %s", type(exc).__name__, exc)
+            raise HTTPException(503, detail="no pudimos leer tus facturas pendientes: reintentá en unos segundos")
+        hay_mas = len(abiertas) > TOPE_FACTURAS_ABIERTAS or len(vencidas) > TOPE_FACTURAS_VENCIDAS
+        turno = asyncio.Semaphore(10)
+
+        async def leer(wf_id: str):
+            async with turno:
+                try:
+                    estado = await temporal_client.get_workflow_handle(wf_id).query(
+                        "estado", rpc_timeout=_TOPE_LECTURA_PENDIENTE)
+                except Exception as exc:  # noqa: BLE001
+                    if _no_existe(exc):
+                        return None
+                    _log.error("no se pudo leer una factura pendiente (%s): %s", type(exc).__name__, exc)
+                    return False
+                return _pendiente(wf_id[len(prefijo):], estado)
+
+        propias = [i for i in dict.fromkeys([*abiertas[:TOPE_FACTURAS_ABIERTAS], *vencidas[:TOPE_FACTURAS_VENCIDAS]])
+                   if _FACTURA_ID.fullmatch(i[len(prefijo):])]
+        if not propias:
+            return {"facturas": [], "sin_leer": 0, "hay_mas": hay_mas}
+        lecturas = [asyncio.create_task(leer(i)) for i in propias]
+        _, tarde = await asyncio.wait(lecturas, timeout=_TOPE_LEER_TODAS.total_seconds())
+        for t in tarde:
+            t.cancel()
+        leidas = [False if t in tarde else t.result() for t in lecturas]
+        return {"facturas": [f for f in leidas if f], "sin_leer": sum(f is False for f in leidas), "hay_mas": hay_mas}
+
+    return listar
 
 
 async def _confirmar_por_update(handle, args: list, que: str) -> dict:

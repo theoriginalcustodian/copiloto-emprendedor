@@ -142,6 +142,9 @@ class Libro:
         self.filas[(kw["tipo_cbte"], kw["punto_venta"], kw["nro"])] = kw
         return len(self.filas)
 
+    def parecidas_desde(self, *a, **k):
+        return []       # sin reloj: se prueba con el libro real
+
     def igual_reciente(self, *, cuit, ambiente, doc_tipo, doc_nro, total, ventana, despues_de_id=None,
                        idem_key=None):
         """Sin reloj ni anuladas: acá todo es reciente y vigente."""
