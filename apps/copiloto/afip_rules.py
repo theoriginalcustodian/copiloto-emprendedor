@@ -1200,6 +1200,15 @@ def motivo_de_no_iniciada(tipo: str | None, detalle: str) -> str:
             "El servicio puede tardar horas en volver.")
 
 
+def motivo_otro_ambiente(ambiente: str) -> str:
+    """Se confirmó viendo un ambiente y la cuenta está en otro. Dice qué pasa si se confirma ahora."""
+    if ambiente == "prod":
+        return ("No se emitió nada: tu cuenta de ARCA está en producción. Si confirmás ahora, sale una factura real "
+                "a tu nombre.")
+    return ("No se emitió nada: tu cuenta de ARCA está en homologación. Si confirmás ahora, sale una factura de "
+            "prueba, sin efecto fiscal.")
+
+
 def motivo_de_no_emision(activity_type: str, tipo: str | None, detalle: str, *,
                          comprobante: str, repetir: str) -> tuple[str, str]:
     """Código y texto de por qué no se emitió. `rechazo_afip` es sólo lo que ARCA rechazó."""

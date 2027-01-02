@@ -85,10 +85,11 @@ def _ambiente_activo(cliente_id: str, cuit: str) -> str | None:
 
 def _cargar_contexto_sync(cliente_id: str, cuit: str) -> dict:
     perfil = _perfil_store_factory(cliente_id).get(cuit)
-    tiene_cert = autorizado_para_facturar(_cred_store_factory(cliente_id).get(cuit))
+    creds = _cred_store_factory(cliente_id).get(cuit)
+    tiene_cert = autorizado_para_facturar(creds)
     if perfil and isinstance(perfil.get("inicio_actividades"), date):
         perfil = {**perfil, "inicio_actividades": perfil["inicio_actividades"].isoformat()}
-    return {"perfil": perfil, "tiene_certificado": tiene_cert}
+    return {"perfil": perfil, "tiene_certificado": tiene_cert, "ambiente": creds.get("ambiente", "dev") if creds else None}
 
 
 @activity.defn
@@ -713,8 +714,8 @@ async def buscar_emision_registrada(cliente_id: str, cuit: str, payload: dict, i
 
 
 def _generar_pdf_sync(cliente_id: str, cuit: str, template: str, params: dict,
-                      nro: int, tipo_cbte: int, punto_venta: int) -> dict:
-    gateway, ambiente = _conexion(cliente_id, cuit)
+                      nro: int, tipo_cbte: int, punto_venta: int, *donde_salio: str) -> dict:
+    gateway, ambiente = _conexion(cliente_id, cuit, *donde_salio)
     nombre = f"{cuit}_{tipo_cbte:03d}_{punto_venta:05d}_{nro:08d}"
     pdf = gateway.generar_pdf(template=template, params=params, nombre_archivo=nombre)
 
@@ -731,14 +732,17 @@ def _generar_pdf_sync(cliente_id: str, cuit: str, template: str, params: dict,
 
 @activity.defn
 async def generar_pdf_comprobante(cliente_id: str, cuit: str, template: str, params: dict,
-                                  nro: int, tipo_cbte: int, punto_venta: int) -> dict:
-    """Genera el PDF. ⚠️ La URL expira a las 24 h y NO la re-hosteamos: la UI debe avisarlo."""
+                                  nro: int, tipo_cbte: int, punto_venta: int,
+                                  ambiente: str | None = None) -> dict:
+    """Genera el PDF. ⚠️ La URL expira a las 24 h y NO la re-hosteamos: la UI debe avisarlo.
+
+    `ambiente`: donde salió el comprobante. `None` es de una historia anterior a E1.180: el activo."""
     return await asyncio.to_thread(_generar_pdf_sync, cliente_id, cuit, template, params,
-                                   nro, tipo_cbte, punto_venta)
+                                   nro, tipo_cbte, punto_venta, *([ambiente] if ambiente else []))
 
 
 def _archivar_en_drive_sync(cliente_id: str, cuit: str, tipo_cbte: int, punto_venta: int,
-                            nro: int, pdf_url: str) -> dict:
+                            nro: int, pdf_url: str, ambiente: str | None = None) -> dict:
     """Copia el PDF al Drive del emprendedor si él lo activó en Ajustes.
 
     Falla BLANDO en todos sus caminos: la factura ya tiene CAE y existe en AFIP. Ni el ajuste apagado,
@@ -754,7 +758,7 @@ def _archivar_en_drive_sync(cliente_id: str, cuit: str, tipo_cbte: int, punto_ve
     if _composio_gateway is None:
         return {"guardado": False, "motivo": "composio_no_disponible"}
 
-    ambiente = _ambiente_activo(cliente_id, cuit)     # antes de subir: si falla, no queda una copia suelta
+    ambiente = ambiente or _ambiente_activo(cliente_id, cuit)     # antes de subir: si falla, no queda una copia suelta
     nombre = nombre_de_archivo(cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro)
     # `composio_user_id == cliente_id` es la convención del proyecto (ver `context_factory`): un solo
     # identificador de tenant en todo el sistema.
@@ -771,7 +775,7 @@ def _archivar_en_drive_sync(cliente_id: str, cuit: str, tipo_cbte: int, punto_ve
 
 @activity.defn
 async def archivar_factura_en_drive(cliente_id: str, cuit: str, tipo_cbte: int, punto_venta: int,
-                                    nro: int, pdf_url: str) -> dict:
+                                    nro: int, pdf_url: str, ambiente: str | None = None) -> dict:
     """Archiva el PDF en el Drive del emprendedor. Nunca levanta: devuelve por qué no pudo.
 
     Si esto lanzara, el reintento de la activity volvería a subir el archivo y el emprendedor
@@ -781,25 +785,25 @@ async def archivar_factura_en_drive(cliente_id: str, cuit: str, tipo_cbte: int, 
         # `con_latido` (item #12): subir a Drive bloquea el hilo hasta ~2 min.
         return await con_latido(
             asyncio.to_thread(_archivar_en_drive_sync, cliente_id, cuit, tipo_cbte,
-                              punto_venta, nro, pdf_url))
+                              punto_venta, nro, pdf_url, ambiente))
     except Exception as exc:  # noqa: BLE001
         activity.logger.warning("archivado en Drive falló para %s-%s: %s", punto_venta, nro, exc)
         return {"guardado": False, "motivo": f"error_drive: {type(exc).__name__}"}
 
 
 def _marcar_anulada_sync(cliente_id: str, cuit: str, tipo_cbte: int, punto_venta: int,
-                         nro: int, nro_nc: int) -> dict:
+                         nro: int, nro_nc: int, ambiente: str | None = None) -> dict:
     _comprobante_store_factory(cliente_id).marcar_anulada(
         cuit=cuit, tipo_cbte=tipo_cbte, punto_venta=punto_venta, nro=nro, nro_nota_credito=nro_nc,
-        ambiente=_ambiente_activo(cliente_id, cuit))
+        ambiente=ambiente or _ambiente_activo(cliente_id, cuit))
     return {"ok": True}
 
 
 @activity.defn
 async def marcar_comprobante_anulado(cliente_id: str, cuit: str, tipo_cbte: int, punto_venta: int,
-                                     nro: int, nro_nc: int) -> dict:
+                                     nro: int, nro_nc: int, ambiente: str | None = None) -> dict:
     return await asyncio.to_thread(_marcar_anulada_sync, cliente_id, cuit, tipo_cbte,
-                                   punto_venta, nro, nro_nc)
+                                   punto_venta, nro, nro_nc, ambiente)
 
 
 def _buscar_comprobante_sync(cliente_id: str, cuit: str, tipo_cbte: int, punto_venta: int,

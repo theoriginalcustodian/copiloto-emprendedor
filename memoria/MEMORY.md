@@ -174,5 +174,7 @@
 - [📱🔀 El dev-server sirve el CHECKOUT COMPARTIDO](metro-sirve-el-bundle-del-checkout-compartido-no-del-worktree.md) - Metro y vite. Pedile que se identifique.
 - [🧩🔀 Resolver "tomando un lado" NUNCA converge](resolver-tomando-un-lado-nunca-converge.md) - `--ours`/`--theirs` descarta una mitad. Un grep por CADA mitad.
 
+- [🧾 Se emite lo confirmado](ambiente-confirmado.md)
+
 ## 🗄️ Historia
 → [HISTORIA.md](HISTORIA.md) - cerrados y bajados. NO se carga; buscable.

@@ -28,7 +28,7 @@ ITEM = {"descripcion": "a", "cantidad": "1", "precio_unitario": "100", "clave": 
 
 @activity.defn(name="cargar_contexto_factura")
 async def contexto(*a) -> dict:
-    return {"tiene_certificado": True, "perfil": PERFIL}
+    return {"tiene_certificado": True, "ambiente": act._ambiente_activo(*a[:2]) or "dev", "perfil": PERFIL}
 
 
 @activity.defn(name="generar_pdf_comprobante")

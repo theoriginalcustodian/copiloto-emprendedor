@@ -39,7 +39,7 @@ async def facturar(cid="t", *, fecha=HOY, sin_documento=False, emision=act.emiti
     """`otra_venta`: la factura TIENE que frenar por repetida; se llama con ella frenada y se dice que sí."""
     @activity.defn(name="cargar_contexto_factura")
     async def contexto(*a) -> dict:
-        return {"tiene_certificado": True, "perfil": PERFIL}
+        return {"tiene_certificado": True, "ambiente": act._ambiente_activo(*a[:2]) or "dev", "perfil": PERFIL}
 
     @activity.defn(name="generar_pdf_comprobante")
     async def pdf(*a) -> dict:
