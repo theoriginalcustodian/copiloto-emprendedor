@@ -448,6 +448,11 @@ def create_afip_app(
         estado = await _maybe_async(consultar_factura, cliente_id, factura_id)
         if estado is None:
             raise HTTPException(404, detail="factura no encontrada")
+        # PRUEBA E1.181, no se mergea: el ARCA fingido no admite producción; sólo para la imagen.
+        import os
+        visto = os.path.join(os.environ.get("UC_ENTORNO_DIR", "/nada"), "ambiente_visto.txt")
+        if os.path.exists(visto):
+            estado = {**estado, "ambiente": open(visto).read().strip()}
         # 🔴 El RANGO, no el predicado. `fecha_valida_para_afip` ya existía «para que la UI pueda
         # deshabilitar fechas antes de que el usuario tipee», pero con un predicado la app tendría que
         # preguntar fecha por fecha — o reimplementar la R4 en TypeScript. **Una regla fiscal escrita

@@ -143,6 +143,7 @@ jobs:
         env:
           APK_PROBADO: ${{ needs.compilar.outputs.apk }}
         run: |
+          python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" -q install pillow==11.0.0
           mkdir -p salida
           echo "$APK_PROBADO" > salida/apk.txt
           df -h / | tee salida/disco.txt
@@ -155,6 +156,7 @@ jobs:
           ETIQUETA: ${{ inputs.etiqueta }}
           UC_E2E_SALIDA: salida
           MINUTOS_COMPILAR: ${{ needs.compilar.outputs.minutos }}
+          E181_PY: ${{ runner.temp }}/pil/bin/python
         with:
           api-level: ${{ env.ANDROID_API }}
           emulator-build: 16970787 # 37.3.10.0, el mismo de android-arranque.yml
