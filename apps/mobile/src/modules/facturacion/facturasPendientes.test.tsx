@@ -18,8 +18,9 @@ jest.mock('expo-router', () => {
     },
   };
 });
+const mockDictar = jest.fn(async (_t: string): Promise<{ facturaId: string } | null> => null);
 jest.mock('./useDictadoFactura', () => ({
-  useDictadoFactura: () => ({ ocupado: false, pregunta: null, aviso: null, dictar: async () => null }),
+  useDictadoFactura: () => ({ ocupado: false, pregunta: null, aviso: null, dictar: (t: string) => mockDictar(t) }),
 }));
 
 const BASE = 'facturacion-paso-resumen';
@@ -230,33 +231,110 @@ describe('PantallaFacturacion (mobile) — pendientes de emitir (E1.182)', () =>
   });
 
   it.each([
-    ['cancelada', 'facturacion-cancelada', { estado: 'cancelada', terminado: true, token_confirmacion: null, vence: null }],
-    ['vencida', 'facturacion-cancelada', { estado: 'cancelada', motivo_codigo: 'dictado_vencido', terminado: true, token_confirmacion: null, vence: null }],
-  ])('(h) %s y a la vista, tocar su fila vieja la vuelve a mostrar, sin quedar cargando', async (_caso, donde, estado) => {
-    s.lista = [fila('a', 'sin_terminar')];
+    ['emitida, todavía sin PDF', { estado: 'emitida', terminado: false, token_confirmacion: null, vence: null, resultado: { ok: true, duplicado: false, cae: '74', cae_vto: '2027-01-14', nro: 46, tipo_cbte: 11, punto_venta: 1 } }],
+    ['cancelada', { estado: 'cancelada', terminado: true, token_confirmacion: null, vence: null }],
+    ['vencida', { estado: 'cancelada', motivo_codigo: 'dictado_vencido', terminado: true, token_confirmacion: null, vence: null }],
+    ['rechazada', { estado: 'rechazada', motivo: 'no', terminado: true, token_confirmacion: null, vence: null }],
+  ])('(l) %s y a la vista: no figura como pendiente, tampoco si no se puede releer', async (_caso, estado) => {
+    pendiente('b', 'sin_terminar');
+    s.lista.push(fila('a', 'emitiendo'));
     s.facturas.a = factura('Cliente a', estado);
     await montar();
+    s.listaFalla = 503;
     await abrir('a');
-    expect(ver(donde)).toBeTruthy();
-    await abrir('a');
-    await pasar(1000);
-    expect(ver(donde)).toBeTruthy();
-    expect(ver('facturacion-cargando')).toBeNull();
-    expect(s.leidas.filter((x) => x === 'a')).toHaveLength(2);
+    await pasar(3000);
+    expect(ver(`${LISTA}-error`)).toBeTruthy();
+    expect(ver(`${LISTA}-fila-b`)).toBeTruthy();
+    expect(ver(`${LISTA}-fila-a`)).toBeNull();
+    // Abrir otra y volver, sin poder releer, no la trae de nuevo.
+    await abrir('b');
+    await atras();
+    await pasar(3000);
+    expect(ver(`${LISTA}-fila-b`)).toBeTruthy();
+    expect(ver(`${LISTA}-fila-a`)).toBeNull();
   });
 
-  it('(h) recién emitida y a la vista, tocar su fila vieja muestra el comprobante, sin quedar cargando', async () => {
-    s.atraso = true;
+  it('(l) recién emitida ahí mismo y sin poder releer: no figura como pendiente, las demás sí', async () => {
     pendiente('a');
+    pendiente('b', 'sin_terminar');
     await montar();
     await abrir('a');
+    s.listaFalla = 503;
     await tocar(`${BASE}-confirmar`);
     await pasar(3000);
-    await abrir('a');
-    await pasar(1000);
     expect(ver('facturacion-comprobante')).toBeTruthy();
+    expect(ver(`${LISTA}-error`)).toBeTruthy();
+    expect(ver(`${LISTA}-fila-a`)).toBeNull();
+    expect(ver(`${LISTA}-fila-b`)).toBeTruthy();
+  });
+
+  it('(o) la que se vio cancelar y se reabrió desde otro lado con el mismo id vuelve a figurar al releer', async () => {
+    s.lista = [fila('presu-12', 'sin_terminar')];
+    s.facturas['presu-12'] = factura('Cliente a', { estado: 'cancelada', terminado: true, token_confirmacion: null, vence: null });
+    await montar();
+    s.lista = [];
+    await abrir('presu-12');
+    await pasar(3000);
+    expect(ver(LISTA)).toBeNull();
+    s.lista = [fila('presu-12', 'sin_terminar')];
+    await act(async () => mockAlEnfocar.actual?.());
+    await pasar(100);
+    expect(ver(`${LISTA}-fila-presu-12`)).toBeTruthy();
+  });
+
+  it('(o) una lectura que contesta justo cuando se la ve terminar no tapa lo que trae la siguiente', async () => {
+    s.lista = [fila('a', 'sin_terminar')];
+    s.facturas.a = factura('Cliente a', { estado: 'cancelada', motivo_codigo: 'dictado_vencido', terminado: true, token_confirmacion: null, vence: null });
+    await montar();
+    s.demorasLista = [60];
+    s.demora.a = 60;
+    await act(async () => mockAlEnfocar.actual?.());
+    s.lista = [fila('a', 'vencida')];
+    await fireEvent.press(screen.getByTestId(`${LISTA}-abrir-a`));
+    await pasar(100);
+    s.listaFalla = 503;
+    await pasar(3000);
+    expect(ver(`${LISTA}-error`)).toBeTruthy();
+    expect(ver(`${LISTA}-fila-a`)).toBeTruthy();
+  });
+
+  it('(l) la que se vio vencer figura como vencida cuando el servidor ya lo dice', async () => {
+    s.lista = [fila('a', 'sin_terminar')];
+    s.facturas.a = factura('Cliente a', { estado: 'cancelada', motivo_codigo: 'dictado_vencido', terminado: true, token_confirmacion: null, vence: null });
+    await montar();
+    s.lista = [fila('a', 'vencida')];
+    await abrir('a');
+    await pasar(3000);
+    expect(ver(`${LISTA}-fila-a`)).toBeTruthy();
+    expect(ver(`${LISTA}-abrir-a`)).toBeNull();
+  });
+
+  it('(l) ocultar una no toca «sin leer» ni «hay más»', async () => {
+    s.sinLeer = 2;
+    s.hayMas = true;
+    s.lista = [fila('a', 'emitiendo')];
+    s.facturas.a = factura('Cliente a', { estado: 'cancelada', terminado: true, token_confirmacion: null, vence: null });
+    await montar();
+    s.listaFalla = 503;
+    await abrir('a');
+    await pasar(3000);
+    expect(ver(`${LISTA}-fila-a`)).toBeNull();
+    expect(ver(`${LISTA}-sin-leer`)).toBeTruthy();
+    expect(ver(`${LISTA}-hay-mas`)).toBeTruthy();
+  });
+
+  it('(n) el dictado que devuelve la factura que se acaba de terminar la vuelve a leer, sin quedar cargando', async () => {
+    s.lista = [fila('a', 'sin_terminar')];
+    s.facturas.a = factura('Cliente a', { estado: 'cancelada', terminado: true, token_confirmacion: null, vence: null });
+    mockDictar.mockResolvedValue({ facturaId: 'a' });
+    await montar();
+    await abrir('a');
+    await fireEvent.changeText(screen.getByTestId('chat-composer'), 'facturá 100');
+    await tocar('chat-enviar');
+    await pasar(1000);
+    expect(mockDictar).toHaveBeenCalledTimes(1);
     expect(ver('facturacion-cargando')).toBeNull();
-    expect(s.confirmados).toEqual(['a']);
+    expect(ver('facturacion-cancelada')).toBeTruthy();
   });
 
   it('(d) se relee al volver a la pantalla y al deslizar', async () => {

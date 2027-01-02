@@ -285,6 +285,123 @@ describe('PantallaFacturacion (web) — pendientes de emitir (E1.182)', () => {
     expect(ver(`${LISTA}-fila-vieja`)).toBeNull();
   });
 
+  it.each([
+    ['emitida, todavía sin PDF', { estado: 'emitida', terminado: false, token_confirmacion: null, vence: null, resultado: { ok: true, duplicado: false, cae: '74', cae_vto: '2027-01-14', nro: 46, tipo_cbte: 11, punto_venta: 1 } }],
+    ['cancelada', { estado: 'cancelada', terminado: true, token_confirmacion: null, vence: null }],
+    ['vencida', { estado: 'cancelada', motivo_codigo: 'dictado_vencido', terminado: true, token_confirmacion: null, vence: null }],
+    ['rechazada', { estado: 'rechazada', motivo: 'no', terminado: true, token_confirmacion: null, vence: null }],
+  ])('(l) %s y a la vista: no figura como pendiente, tampoco si no se puede releer', async (_caso, estado) => {
+    pendiente('b', 'sin_terminar');
+    s.lista.push(fila('a', 'emitiendo'));
+    s.facturas.a = factura('Cliente a', estado);
+    await montar();
+    s.listaFalla = 503;
+    await abrir('a');
+    await pasar(3000);
+    expect(ver(`${LISTA}-error`)).not.toBeNull();
+    expect(ver(`${LISTA}-fila-b`)).not.toBeNull();
+    expect(ver(`${LISTA}-fila-a`)).toBeNull();
+    // Abrir otra y volver, sin poder releer, no la trae de nuevo.
+    await abrir('b');
+    await tocar(VOLVER);
+    await pasar(3000);
+    expect(ver(`${LISTA}-fila-b`)).not.toBeNull();
+    expect(ver(`${LISTA}-fila-a`)).toBeNull();
+  });
+
+  it('(l) recién emitida ahí mismo y sin poder releer: no figura como pendiente, las demás sí', async () => {
+    pendiente('a');
+    pendiente('b', 'sin_terminar');
+    await montar();
+    await abrir('a');
+    s.listaFalla = 503;
+    await tocar(`${BASE}-confirmar`);
+    await pasar(3000);
+    expect(ver('facturacion-comprobante')).not.toBeNull();
+    expect(ver(`${LISTA}-error`)).not.toBeNull();
+    expect(ver(`${LISTA}-fila-a`)).toBeNull();
+    expect(ver(`${LISTA}-fila-b`)).not.toBeNull();
+  });
+
+  it('(o) la que se vio cancelar y se reabrió desde otro lado con el mismo id vuelve a figurar al releer', async () => {
+    s.lista = [fila('presu-12', 'sin_terminar')];
+    s.facturas['presu-12'] = factura('Cliente a', { estado: 'cancelada', terminado: true, token_confirmacion: null, vence: null });
+    await montar();
+    s.lista = [];
+    await abrir('presu-12');
+    await pasar(3000);
+    expect(ver(LISTA)).toBeNull();
+    s.lista = [fila('presu-12', 'sin_terminar')];
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await pasar(100);
+    expect(ver(`${LISTA}-fila-presu-12`)).not.toBeNull();
+  });
+
+  it('(o) una lectura que contesta justo cuando se la ve terminar no tapa lo que trae la siguiente', async () => {
+    s.lista = [fila('a', 'sin_terminar')];
+    s.facturas.a = factura('Cliente a', { estado: 'cancelada', motivo_codigo: 'dictado_vencido', terminado: true, token_confirmacion: null, vence: null });
+    await montar();
+    s.demorasLista = [60];
+    s.demora.a = 60;
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    s.lista = [fila('a', 'vencida')];
+    fireEvent.click(screen.getByTestId(`${LISTA}-abrir-a`));
+    await pasar(100);
+    s.listaFalla = 503;
+    await pasar(3000);
+    expect(ver(`${LISTA}-error`)).not.toBeNull();
+    expect(ver(`${LISTA}-fila-a`)).not.toBeNull();
+  });
+
+  it('(l) la que se vio vencer figura como vencida cuando el servidor ya lo dice', async () => {
+    s.lista = [fila('a', 'sin_terminar')];
+    s.facturas.a = factura('Cliente a', { estado: 'cancelada', motivo_codigo: 'dictado_vencido', terminado: true, token_confirmacion: null, vence: null });
+    await montar();
+    s.lista = [fila('a', 'vencida')];
+    await abrir('a');
+    await pasar(3000);
+    expect(ver(`${LISTA}-fila-a`)).not.toBeNull();
+    expect(ver(`${LISTA}-abrir-a`)).toBeNull();
+  });
+
+  it('(l) ocultar una no toca «sin leer» ni «hay más»', async () => {
+    s.sinLeer = 2;
+    s.hayMas = true;
+    s.lista = [fila('a', 'emitiendo')];
+    s.facturas.a = factura('Cliente a', { estado: 'cancelada', terminado: true, token_confirmacion: null, vence: null });
+    await montar();
+    s.listaFalla = 503;
+    await abrir('a');
+    await pasar(3000);
+    expect(ver(`${LISTA}-fila-a`)).toBeNull();
+    expect(ver(`${LISTA}-sin-leer`)).not.toBeNull();
+    expect(ver(`${LISTA}-hay-mas`)).not.toBeNull();
+  });
+
+  it('(m) «Volver a la lista» desde una terminada relee al momento y a los 2 segundos', async () => {
+    s.lista = [fila('a', 'sin_terminar')];
+    s.facturas.a = factura('Cliente a', { estado: 'cancelada', terminado: true, token_confirmacion: null, vence: null });
+    await montar();
+    await abrir('a');
+    await pasar(5000);
+    s.lista = [fila('b', 'sin_terminar')];
+    await tocar(VOLVER);
+    expect(ver(`${LISTA}-fila-b`)).not.toBeNull();
+    s.lista = [fila('c', 'sin_terminar')];
+    await pasar(2000);
+    expect(ver(`${LISTA}-fila-c`)).not.toBeNull();
+  });
+
+  it('(m) lo mismo si Facturación se abrió con esa factura', async () => {
+    s.facturas.a = factura('Cliente a', { estado: 'cancelada', terminado: true, token_confirmacion: null, vence: null });
+    render(<PantallaFacturacion facturaIdInicial="a" />);
+    await pasar(5000);
+    await tocar(VOLVER);
+    s.lista = [fila('c', 'sin_terminar')];
+    await pasar(2000);
+    expect(ver(`${LISTA}-fila-c`)).not.toBeNull();
+  });
+
   it('(e) si no se pudo leer lo dice, conserva lo mostrado y «Volver a leer» la trae; con 404 no hay sección', async () => {
     s.listaFalla = 503;
     const { unmount } = await montar();

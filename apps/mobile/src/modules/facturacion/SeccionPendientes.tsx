@@ -14,6 +14,7 @@ import {
   facturasPendientes,
   filasDePendientes,
   formatearImporte,
+  sinLasTerminadas,
   TEXTO_HAY_MAS_PENDIENTES,
   TEXTO_PENDIENTES_SIN_LECTURA,
   textoDeSinLeer,
@@ -35,13 +36,15 @@ export interface SeccionPendientesHandle {
 
 export interface SeccionPendientesProps {
   visible: boolean;
+  /** La factura a la vista, si ya salió o terminó. */
+  terminada: string | null;
   onAbrir: (facturaId: string) => void;
 }
 
 export const SeccionPendientes = forwardRef<SeccionPendientesHandle, SeccionPendientesProps>(
-  function SeccionPendientes({ visible, onAbrir }, ref) {
+  function SeccionPendientes({ visible, terminada, onAbrir }, ref) {
     const tema = useTema();
-    const [datos, setDatos] = useState<FacturasPendientes | null>(null);
+    const [datos, setDatos] = useState<(FacturasPendientes & { pedido: number }) | null>(null);
     const [fallo, setFallo] = useState(false);
     const ultimoPedido = useRef(0);
 
@@ -51,7 +54,7 @@ export const SeccionPendientes = forwardRef<SeccionPendientesHandle, SeccionPend
         const res = await facturasPendientes();
         // Una respuesta vieja no pisa a una nueva.
         if (pedido !== ultimoPedido.current) return;
-        setDatos(res.status === 'ok' ? res : null);
+        setDatos(res.status === 'ok' ? { ...res, pedido } : null);
         setFallo(false);
       } catch {
         if (pedido === ultimoPedido.current) setFallo(true);
@@ -59,6 +62,14 @@ export const SeccionPendientes = forwardRef<SeccionPendientesHandle, SeccionPend
     }, []);
 
     useImperativeHandle(ref, () => ({ recargar: cargar }), [cargar]);
+
+    // Antes que los efectos que piden la lista: lo que se pida desde acá ya sabe cómo quedó.
+    const [terminadas, setTerminadas] = useState<Readonly<Record<string, number>>>({});
+    useEffect(() => {
+      if (terminada === null) return;
+      const hasta = ultimoPedido.current; // acá y no adentro: React puede correr esa función después del próximo pedido
+      setTerminadas((t) => ({ ...t, [terminada]: hasta }));
+    }, [terminada]);
 
     // Al abrir, al volver a la pantalla y al volver a la lista.
     useFocusEffect(
@@ -78,7 +89,7 @@ export const SeccionPendientes = forwardRef<SeccionPendientesHandle, SeccionPend
       return () => clearTimeout(otra);
     }, [visible, cargar]);
 
-    const filas = filasDePendientes(datos?.facturas ?? []);
+    const filas = filasDePendientes(datos ? sinLasTerminadas(datos, terminadas, terminada) : []);
     const sinLeer = datos?.sinLeer ?? 0;
     const hayMas = datos?.hayMas === true;
     if (!visible || (!fallo && filas.length === 0 && sinLeer === 0 && !hayMas)) return null;

@@ -447,6 +447,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
    */
   const salio = facturaSalio(estadoFacturaActual);
   const termino = estadoFacturaActual?.terminado === true;
+  const terminada = salio || termino ? facturaId : null;
   useEffect(() => {
     if (!salio && !termino) return;
     void refComprobantes.current?.recargar();
@@ -789,7 +790,7 @@ export function PantallaFacturacion({ facturaIdInicial, onConfigurar }: Pantalla
         <>
           <ResumenFacturacion ref={refResumen} />
 
-          {gate.tipo === 'listo' && <SeccionPendientes visible={sinFacturaEnCurso} onAbrir={abrirFactura} />}
+          {gate.tipo === 'listo' && <SeccionPendientes visible={sinFacturaEnCurso} enLista={vista === 'listado'} terminada={terminada} onAbrir={abrirFactura} />}
 
           <SeccionMeDeben ref={refMeDeben} onVerDetalle={abrirDetalle} />
 

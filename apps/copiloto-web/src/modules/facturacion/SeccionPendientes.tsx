@@ -6,6 +6,7 @@ import {
   facturasPendientes,
   filasDePendientes,
   formatearImporte,
+  sinLasTerminadas,
   TEXTO_HAY_MAS_PENDIENTES,
   TEXTO_PENDIENTES_SIN_LECTURA,
   textoDeSinLeer,
@@ -24,8 +25,15 @@ const ESPERA_RELECTURA_MS = 2000;
  *
  * Queda montada aunque no se vea (`visible`), para no perder lo ya mostrado si la próxima lectura falla.
  */
-export function SeccionPendientes({ visible, onAbrir }: { visible: boolean; onAbrir: (facturaId: string) => void }) {
-  const [datos, setDatos] = useState<FacturasPendientes | null>(null);
+export function SeccionPendientes({ visible, enLista, terminada, onAbrir }: {
+  visible: boolean;
+  /** En la lista, sin ninguna factura a la vista. Al volver a ella se relee. */
+  enLista: boolean;
+  /** La factura a la vista, si ya salió o terminó. */
+  terminada: string | null;
+  onAbrir: (facturaId: string) => void;
+}) {
+  const [datos, setDatos] = useState<(FacturasPendientes & { pedido: number }) | null>(null);
   const [fallo, setFallo] = useState(false);
   const ultimoPedido = useRef(0);
 
@@ -35,14 +43,23 @@ export function SeccionPendientes({ visible, onAbrir }: { visible: boolean; onAb
       const res = await facturasPendientes();
       // Una respuesta vieja no pisa a una nueva.
       if (pedido !== ultimoPedido.current) return;
-      setDatos(res.status === 'ok' ? res : null);
+      setDatos(res.status === 'ok' ? { ...res, pedido } : null);
       setFallo(false);
     } catch {
       if (pedido === ultimoPedido.current) setFallo(true);
     }
   }, []);
 
-  const estuvoOculta = useRef(!visible);
+  // Antes que los efectos que piden la lista: lo que se pida desde acá ya sabe cómo quedó.
+  const [terminadas, setTerminadas] = useState<Readonly<Record<string, number>>>({});
+  useEffect(() => {
+    if (terminada === null) return;
+    const hasta = ultimoPedido.current; // acá y no adentro: React puede correr esa función después del próximo pedido
+    setTerminadas((t) => ({ ...t, [terminada]: hasta }));
+  }, [terminada]);
+
+  // Montada con una factura a la vista, al volver también se la dejó.
+  const estuvoOculta = useRef(!visible || !enLista);
   useEffect(() => {
     if (!visible) {
       estuvoOculta.current = true;
@@ -58,9 +75,9 @@ export function SeccionPendientes({ visible, onAbrir }: { visible: boolean; onAb
       if (otra !== null) clearTimeout(otra);
       document.removeEventListener('visibilitychange', alVolver);
     };
-  }, [visible, cargar]);
+  }, [visible, enLista, cargar]);
 
-  const filas = filasDePendientes(datos?.facturas ?? []);
+  const filas = filasDePendientes(datos ? sinLasTerminadas(datos, terminadas, terminada) : []);
   const sinLeer = datos?.sinLeer ?? 0;
   const hayMas = datos?.hayMas === true;
   if (!visible || (!fallo && filas.length === 0 && sinLeer === 0 && !hayMas)) return null;

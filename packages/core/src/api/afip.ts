@@ -1300,6 +1300,16 @@ export interface FilaPendiente {
   boton: string | null;
 }
 
+/** Sin las que esta pantalla vio salir o terminar después de pedir la lista (`terminadas`: id y último pedido de entonces;
+ *  `aLaVista`: la que recién terminó). Un pedido posterior manda: el mismo id puede reabrirse desde un presupuesto. */
+export function sinLasTerminadas(
+  lista: { pedido: number; facturas: readonly FacturaPendiente[] },
+  terminadas: Readonly<Record<string, number>>,
+  aLaVista: string | null,
+): FacturaPendiente[] {
+  return lista.facturas.filter((f) => lista.pedido > (terminadas[f.facturaId] ?? (f.facturaId === aLaVista ? Infinity : -1)));
+}
+
 /** Orden y textos de la sección, iguales en web y app. `total` va crudo: lo formatea cada pantalla. */
 export function filasDePendientes(facturas: readonly FacturaPendiente[]): FilaPendiente[] {
   const vence = (f: FacturaPendiente) => (f.vence ? Date.parse(f.vence) : NaN) || Number.MAX_SAFE_INTEGER;

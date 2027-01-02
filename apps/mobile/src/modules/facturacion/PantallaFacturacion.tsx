@@ -267,13 +267,12 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   // temprano cuando `facturaId !== null`, así que esto es todo lo que hace falta para adoptarlo — el
   // polling de estado se encarga de traer sus datos, igual que con un borrador propio.
   const [facturaId, setFacturaId] = useState<string | null>(facturaIdInicial ?? null);
-  // Borrador que llega de AFUERA (presupuesto) o del dictado (SM-P19): dispara la carga de su estado (efecto 2.bis).
-  const [idAdoptado, setIdAdoptado] = useState<string | null>(facturaIdInicial ?? null);
+  // Borrador que llega de AFUERA (presupuesto, dictado, «Pendientes»): dispara la carga de su estado (efecto 2.bis).
+  // Un objeto, como en la web: cada pedido es uno nuevo, aunque sea la misma factura.
+  const [adoptado, setAdoptado] = useState(facturaIdInicial != null ? { id: facturaIdInicial } : null);
   const [creandoBorrador, setCreandoBorrador] = useState(false);
   const [errorBorrador, setErrorBorrador] = useState(false);
   const [reintentoBorrador, setReintentoBorrador] = useState(0);
-  /** Sube para volver a leer el borrador adoptado. */
-  const [relectura, setRelectura] = useState(0);
   const [estadoFacturaActual, setEstadoFacturaActual] = useState<EstadoFacturaResp | null>(null);
   // Eco LOCAL de lo que el usuario tipeó en los pasos 1 y 3 -- `FacturaWorkflow.estado()` no lo
   // devuelve (ver el docstring de `PasoResumen` para las 9 claves reales). Sólo alimenta el resumen;
@@ -403,12 +402,12 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   }, [comprobanteIdInicial]);
 
   useEffect(() => {
-    if (idAdoptado == null) return;
+    if (adoptado == null) return;
     let cancelado = false;
     setCreandoBorrador(true);
     setErrorBorrador(false);
     (async () => {
-      const { estado } = await esperarEstadoEstable(idAdoptado);
+      const { estado } = await esperarEstadoEstable(adoptado.id);
       if (cancelado || !vivo.current) return;
       setEstadoFacturaActual(estado);
       if (estado.receptor) setClienteLocal(estado.receptor);
@@ -416,7 +415,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       setCreandoBorrador(false);
     })().catch((error: unknown) => {
       if (!cancelado && vivo.current) {
-        if (error instanceof ApiError && error.status === 404) setYaNoEsta(idAdoptado);
+        if (error instanceof ApiError && error.status === 404) setYaNoEsta(adoptado.id);
         else setErrorBorrador(true);
         setCreandoBorrador(false);
       }
@@ -424,7 +423,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     return () => {
       cancelado = true;
     };
-  }, [idAdoptado, relectura]);
+  }, [adoptado]);
 
   // 3. Gate pasado, vista wizard y sin factura activa -> crear el borrador y esperar a que el estado
   // se estabilice. `vista !== 'wizard'` es el guard de H-A4-5: sin él, este efecto crea un borrador
@@ -475,7 +474,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
   /** Si lo que falló fue leer una factura que ya existe, se vuelve a leer; si fue crearla, a crearla. */
   const reintentarBorrador = () => {
     setReintentoBorrador((t) => t + 1);
-    if (idAdoptado !== null && idAdoptado === facturaId) setRelectura((t) => t + 1);
+    setAdoptado((a) => (a !== null && a.id === facturaId ? { ...a } : a));
   };
 
   const pasoBackend = estadoFacturaActual ? derivarPasoVisible(estadoFacturaActual) : null;
@@ -562,6 +561,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
    */
   const salio = facturaSalio(estadoFacturaActual);
   const termino = estadoFacturaActual?.terminado === true;
+  const terminada = salio || termino ? facturaId : null;
   useEffect(() => {
     if (!salio && !termino) return;
     void refComprobantes.current?.recargar();
@@ -739,7 +739,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
     facturaALaVista.current = null;
     setFacturaId(null);
     // Corta la lectura del borrador adoptado: si llega tarde no pisa al nuevo.
-    setIdAdoptado(null);
+    setAdoptado(null);
     setCreandoBorrador(false);
     setYaNoEsta(null);
     setCargado(false);
@@ -769,9 +769,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
       if (hayCapturaEnCurso()) return;
       reiniciarAsistente();
       setFacturaId(id);
-      setIdAdoptado(id);
-      // Puede ser la que ya estaba adoptada (se la terminó y se toca su fila vieja): se la lee igual.
-      setRelectura((t) => t + 1);
+      setAdoptado({ id });
       setVista('wizard');
     },
     [reiniciarAsistente],
@@ -809,7 +807,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
         setErrorBorrador(false);
         setCargado(true);
         setFacturaId(propuesta.facturaId);
-        setIdAdoptado(propuesta.facturaId);
+        setAdoptado({ id: propuesta.facturaId });
         setVista('wizard');
       }
       // Sin card: o hay una PREGUNTA pendiente (dictado incompleto; el hilo queda abierto en el hook y la próxima frase
@@ -868,7 +866,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
         ) : errorBorrador ? (
           <View testID="facturacion-error-borrador" style={{ gap: tema.espacio.sm }}>
             <Text style={{ color: tema.color.peligro, fontSize: tema.tipo.base }}>
-              {facturaId !== null && idAdoptado === facturaId ? 'No pudimos abrir esta factura.' : 'No pudimos iniciar una factura nueva.'}
+              {facturaId !== null && adoptado?.id === facturaId ? 'No pudimos abrir esta factura.' : 'No pudimos iniciar una factura nueva.'}
             </Text>
             <FilaBotones
               testID="facturacion-error-borrador-botones"
@@ -965,7 +963,7 @@ export function PantallaFacturacion({ facturaIdInicial, comprobanteIdInicial }: 
               </View>
             )}
             {gate.tipo === 'listo' && (
-              <SeccionPendientes ref={refPendientes} visible={sinFacturaEnCurso} onAbrir={abrirPendiente} />
+              <SeccionPendientes ref={refPendientes} visible={sinFacturaEnCurso} terminada={terminada} onAbrir={abrirPendiente} />
             )}
             {/* Las listas tampoco están con una factura a medio armar: el detalle que abren tapa la pregunta de salida. */}
             {(sinFacturaEnCurso || gate.tipo !== 'listo') && (

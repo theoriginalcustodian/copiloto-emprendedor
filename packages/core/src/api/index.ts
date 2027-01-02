@@ -328,6 +328,7 @@ export {
   SinCertificadoError,
   facturasPendientes,
   filasDePendientes,
+  sinLasTerminadas,
   textoDePlazo,
   textoDeSalirSinEmitir,
   textoDeSinLeer,
